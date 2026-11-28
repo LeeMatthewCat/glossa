@@ -1,0 +1,6 @@
+# Optional dependencies for `--mode full` open-source dictionary pipeline.
+# `--mode sample` and `verify_dict.py` require only Python 3.12 stdlib.
+opencc-python-reimplemented>=0.1.7
+lemminflect>=0.2.3
+wn>=0.9.5
+wordfreq>=3.1.1

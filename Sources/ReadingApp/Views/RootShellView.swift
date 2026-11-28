@@ -1,0 +1,217 @@
+import SwiftUI
+import ReadingCore
+
+public struct RootShellView: View {
+    @Bindable var appState: AppState
+
+    public init(appState: AppState) {
+        self.appState = appState
+    }
+
+    private var palette: ThemePalette { appState.palette }
+
+    public var body: some View {
+        ZStack(alignment: .bottom) {
+            HStack(spacing: 0) {
+                if !appState.sidebarCollapsed {
+                    sidebarView
+                        .frame(width: 216)
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                }
+
+                mainWorkspace
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .background(palette.bgCanvas)
+            .animation(.easeOut(duration: 0.2), value: appState.sidebarCollapsed)
+
+            if let toast = appState.toastMessage {
+                Text(toast)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(palette.accentInk)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 9)
+                    .background(palette.inkPrimary.opacity(0.92), in: Capsule())
+                    .shadow(color: Color.black.opacity(0.18), radius: 12, x: 0, y: 4)
+                    .padding(.bottom, 24)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: appState.toastMessage)
+        .preferredColorScheme(palette.colorScheme)
+    }
+
+    // MARK: - Left Sidebar
+
+    private var sidebarView: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 9) {
+                Text("R")
+                    .font(.system(size: 14, weight: .bold, design: .serif))
+                    .foregroundStyle(palette.accentInk)
+                    .frame(width: 24, height: 24)
+                    .background(palette.accent, in: RoundedRectangle(cornerRadius: 7))
+
+                Text("英文閱讀")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(palette.inkPrimary)
+
+                Spacer()
+
+                Button {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        appState.sidebarCollapsed = true
+                    }
+                } label: {
+                    Image(systemName: "sidebar.left")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(palette.inkMuted)
+                        .frame(width: 26, height: 26)
+                        .background(Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+                .help("收合側邊欄")
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 14)
+            .padding(.bottom, 18)
+
+            VStack(spacing: 3) {
+                sidebarNavButton(
+                    title: "文章庫",
+                    systemImage: "doc.text",
+                    count: appState.articles.count,
+                    isActive: isArticlesActive
+                ) {
+                    appState.stopSpeaking()
+                    appState.destination = .articles
+                }
+
+                sidebarNavButton(
+                    title: "單字庫",
+                    systemImage: "book.closed",
+                    count: appState.vocabCounts.all,
+                    isActive: appState.destination == .vocab
+                ) {
+                    appState.stopSpeaking()
+                    appState.destination = .vocab
+                }
+            }
+
+            Spacer()
+
+            Divider()
+                .overlay(palette.borderHairline)
+                .padding(.bottom, 10)
+
+            sidebarNavButton(
+                title: "設定",
+                systemImage: "gearshape",
+                count: nil,
+                isActive: appState.destination == .settings
+            ) {
+                appState.stopSpeaking()
+                appState.destination = .settings
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 14)
+        .frame(maxHeight: .infinity)
+        .background(palette.bgSidebar)
+        .overlay(alignment: .trailing) {
+            Rectangle()
+                .fill(palette.borderHairline)
+                .frame(width: 1)
+        }
+    }
+
+    private var isArticlesActive: Bool {
+        switch appState.destination {
+        case .articles, .reader: return true
+        case .vocab, .settings: return false
+        }
+    }
+
+    private func sidebarNavButton(
+        title: String,
+        systemImage: String,
+        count: Int?,
+        isActive: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 14, weight: isActive ? .semibold : .medium))
+                    .frame(width: 18)
+                Text(title)
+                    .font(.system(size: 14, weight: isActive ? .semibold : .medium))
+                Spacer()
+                if let count {
+                    Text("\(count)")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(isActive ? palette.accent : palette.inkMuted)
+                }
+            }
+            .foregroundStyle(isActive ? palette.accent : palette.inkSecondary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(
+                isActive ? palette.bgActive : Color.clear,
+                in: RoundedRectangle(cornerRadius: 8)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Main Workspace
+
+    @ViewBuilder
+    private var mainWorkspace: some View {
+        switch appState.destination {
+        case .articles:
+            ArticleLibraryView(appState: appState)
+        case .reader(let articleId):
+            FocusedReaderView(appState: appState, articleId: articleId)
+                .id(articleId)
+        case .vocab:
+            ZStack(alignment: .topLeading) {
+                VocabLibraryView(appState: appState)
+                if appState.sidebarCollapsed {
+                    floatingSidebarRestoreButton
+                }
+            }
+        case .settings:
+            ZStack(alignment: .topLeading) {
+                SettingsView(appState: appState)
+                if appState.sidebarCollapsed {
+                    floatingSidebarRestoreButton
+                }
+            }
+        }
+    }
+
+    private var floatingSidebarRestoreButton: some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.2)) {
+                appState.sidebarCollapsed = false
+            }
+        } label: {
+            Image(systemName: "sidebar.left")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(palette.inkSecondary)
+                .frame(width: 30, height: 30)
+                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 7))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7)
+                        .stroke(palette.borderHairline, lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 14)
+        .padding(.leading, 14)
+        .help("展開側邊欄")
+    }
+}

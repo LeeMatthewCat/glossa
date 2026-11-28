@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+"""Contract and data-quality checker for the offline SQLite reference dictionary."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sqlite3
+import sys
+from pathlib import Path
+from typing import Any
+
+VALID_POS_TAGS = {"動", "名", "形", "副", "介", "連", "代", "感"}
+VALID_RELATION_TYPES = {"pos_family", "synonym", "confusable"}
+
+EXPECTED_TABLES: dict[str, set[str]] = {
+    "entries": {
+        "lemma",
+        "ipa",
+        "primary_pos",
+        "zh_brief",
+        "definitions_json",
+        "examples_json",
+        "inflections_json",
+        "word_freq",
+    },
+    "inflections": {"form", "lemma", "form_label"},
+    "relations": {"source_lemma", "target_lemma", "relation_type", "rank"},
+    "metadata": {"key", "value"},
+}
+
+EXPECTED_INDEXES = {"idx_inflections_form", "idx_relations_source"}
+
+REQUIRED_INFLECTION_LOOKUPS: list[tuple[str, str]] = [
+    ("went", "go"),
+    ("gone", "go"),
+    ("running", "run"),
+    ("reshaped", "reshape"),
+    ("children", "child"),
+    ("better", "good"),
+]
+
+
+def verify_database(db_path: Path) -> tuple[bool, list[str], dict[str, Any]]:
+    """Verify schema, foreign keys, gloss coverage, inflections, and relation invariants."""
+    errors: list[str] = []
+    summary: dict[str, Any] = {}
+
+    if not db_path.exists():
+        return False, [f"Database file does not exist: {db_path}"], summary
+
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        # 1. SQLite integrity & foreign key checks
+        integrity = conn.execute("PRAGMA integrity_check;").fetchone()
+        if not integrity or integrity[0] != "ok":
+            errors.append(f"PRAGMA integrity_check failed: {integrity}")
+
+        fk_rows = conn.execute("PRAGMA foreign_key_check;").fetchall()
+        if fk_rows:
+            errors.append(f"PRAGMA foreign_key_check found {len(fk_rows)} violation(s): {fk_rows[:5]}")
+
+        # 2. Schema tables, columns, and indexes
+        tables = {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        }
+        for tbl, req_cols in EXPECTED_TABLES.items():
+            if tbl not in tables:
+                errors.append(f"Missing required table: {tbl}")
+                continue
+            cols = {row[1] for row in conn.execute(f"PRAGMA table_info({tbl});").fetchall()}
+            missing = req_cols - cols
+            if missing:
+                errors.append(f"Table '{tbl}' missing columns: {sorted(missing)}")
+
+        indexes = {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'index'"
+            ).fetchall()
+        }
+        missing_idx = EXPECTED_INDEXES - indexes
+        if missing_idx:
+            errors.append(f"Missing required indexes: {sorted(missing_idx)}")
+
+        if errors:
+            return False, errors, summary
+
+        # 3. Metadata validation
+        meta = dict(conn.execute("SELECT key, value FROM metadata").fetchall())
+        if meta.get("schema_version") != "1":
+            errors.append(f"Unexpected schema_version: {meta.get('schema_version')!r}")
+        if meta.get("build_mode") not in {"sample", "full"}:
+            errors.append(f"Unexpected build_mode: {meta.get('build_mode')!r}")
+        if not meta.get("built_at"):
+            errors.append("Missing metadata 'built_at'")
+
+        entry_count = conn.execute("SELECT COUNT(*) FROM entries").fetchone()[0]
+        if str(entry_count) != meta.get("entry_count"):
+            errors.append(
+                f"metadata.entry_count ({meta.get('entry_count')!r}) != actual entries ({entry_count})"
+            )
+        if entry_count == 0:
+            errors.append("entries table is empty")
+
+        try:
+            licenses = json.loads(meta.get("licenses", "[]"))
+            if not isinstance(licenses, list) or not licenses:
+                errors.append("metadata.licenses must be a non-empty JSON array")
+        except json.JSONDecodeError as exc:
+            errors.append(f"metadata.licenses invalid JSON: {exc}")
+
+        # 4. 100% of entries have valid zh_brief, primary_pos, and valid JSON payloads
+        bad_entries: list[str] = []
+        for (
+            lemma,
+            primary_pos,
+            zh_brief,
+            defs_json,
+            examples_json,
+            infls_json,
+        ) in conn.execute(
+            """
+            SELECT lemma, primary_pos, zh_brief, definitions_json, examples_json, inflections_json
+            FROM entries
+            """
+        ):
+            if not zh_brief or not zh_brief.strip():
+                bad_entries.append(f"{lemma}: empty zh_brief")
+            if primary_pos not in VALID_POS_TAGS:
+                bad_entries.append(f"{lemma}: invalid primary_pos {primary_pos!r}")
+            for field_name, raw in (
+                ("definitions_json", defs_json),
+                ("examples_json", examples_json),
+                ("inflections_json", infls_json),
+            ):
+                try:
+                    parsed = json.loads(raw)
+                    if not isinstance(parsed, list):
+                        bad_entries.append(f"{lemma}: {field_name} is not a JSON list")
+                    elif field_name == "definitions_json":
+                        if not parsed:
+                            bad_entries.append(f"{lemma}: empty definitions_json")
+                        else:
+                            for d in parsed:
+                                if not isinstance(d, dict) or not d.get("zh") or not d.get("pos"):
+                                    bad_entries.append(f"{lemma}: definition missing pos/zh")
+                                    break
+                except json.JSONDecodeError:
+                    bad_entries.append(f"{lemma}: invalid JSON in {field_name}")
+
+        if bad_entries:
+            errors.append(f"Invalid entries ({len(bad_entries)}): {bad_entries[:5]}")
+
+        # 5. Inflection reverse lookups & integrity
+        inflection_count = conn.execute("SELECT COUNT(*) FROM inflections").fetchone()[0]
+        empty_labels = conn.execute(
+            "SELECT COUNT(*) FROM inflections WHERE TRIM(form_label) = ''"
+        ).fetchone()[0]
+        if empty_labels:
+            errors.append(f"Found {empty_labels} inflections with empty form_label")
+
+        for surface, expected_lemma in REQUIRED_INFLECTION_LOOKUPS:
+            row = conn.execute(
+                "SELECT lemma, form_label FROM inflections WHERE form = ? AND lemma = ?",
+                (surface, expected_lemma),
+            ).fetchone()
+            if not row:
+                errors.append(f"Missing required inflection lookup: {surface} -> {expected_lemma}")
+
+        # 6. Relation invariants
+        invalid_rel_types = conn.execute(
+            """
+            SELECT DISTINCT relation_type FROM relations
+            WHERE relation_type NOT IN ('pos_family', 'synonym', 'confusable')
+            """
+        ).fetchall()
+        if invalid_rel_types:
+            errors.append(f"Invalid relation_type values: {invalid_rel_types}")
+
+        self_loops = conn.execute(
+            "SELECT source_lemma, relation_type FROM relations WHERE source_lemma = target_lemma"
+        ).fetchall()
+        if self_loops:
+            errors.append(f"Found {len(self_loops)} self-loop relation(s): {self_loops[:5]}")
+
+        # Every relation target MUST exist in entries with non-empty zh_brief and primary_pos
+        bad_targets = conn.execute(
+            """
+            SELECT r.source_lemma, r.target_lemma, r.relation_type
+            FROM relations r
+            LEFT JOIN entries e ON e.lemma = r.target_lemma
+            WHERE e.lemma IS NULL
+               OR TRIM(e.zh_brief) = ''
+               OR TRIM(e.primary_pos) = ''
+            """
+        ).fetchall()
+        if bad_targets:
+            errors.append(
+                f"Found {len(bad_targets)} relation target(s) missing zh_brief/primary_pos: {bad_targets[:5]}"
+            )
+
+        # synonym <= 3 and confusable <= 3 per source_lemma
+        for rel_type in ("synonym", "confusable"):
+            over_limit = conn.execute(
+                """
+                SELECT source_lemma, COUNT(*) AS cnt
+                FROM relations
+                WHERE relation_type = ?
+                GROUP BY source_lemma
+                HAVING cnt > 3
+                """,
+                (rel_type,),
+            ).fetchall()
+            if over_limit:
+                errors.append(
+                    f"Relation '{rel_type}' exceeded max 3 for {len(over_limit)} word(s): {over_limit[:5]}"
+                )
+
+        # confusable must NEVER overlap with source_lemma or pos_family
+        conf_overlap = conn.execute(
+            """
+            SELECT c.source_lemma, c.target_lemma
+            FROM relations c
+            JOIN relations p
+              ON c.source_lemma = p.source_lemma
+             AND c.target_lemma = p.target_lemma
+            WHERE c.relation_type = 'confusable'
+              AND p.relation_type = 'pos_family'
+            """
+        ).fetchall()
+        if conf_overlap:
+            errors.append(
+                f"Found {len(conf_overlap)} confusable/pos_family overlap(s): {conf_overlap[:5]}"
+            )
+
+        rel_counts = dict(
+            conn.execute(
+                "SELECT relation_type, COUNT(*) FROM relations GROUP BY relation_type"
+            ).fetchall()
+        )
+
+        summary = {
+            "build_mode": meta.get("build_mode"),
+            "schema_version": meta.get("schema_version"),
+            "entries": entry_count,
+            "inflections": inflection_count,
+            "relations": {
+                "pos_family": rel_counts.get("pos_family", 0),
+                "synonym": rel_counts.get("synonym", 0),
+                "confusable": rel_counts.get("confusable", 0),
+            },
+        }
+    finally:
+        conn.close()
+
+    return len(errors) == 0, errors, summary
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Verify schema and quality contract of an offline reference SQLite dictionary."
+    )
+    parser.add_argument("--db", required=True, type=Path, help="Path to SQLite database to verify.")
+    args = parser.parse_args(argv)
+
+    ok, errors, summary = verify_database(args.db)
+    if ok:
+        rels = summary["relations"]
+        print(
+            f"[PASS] {args.db} verified successfully "
+            f"(mode={summary['build_mode']}, schema=v{summary['schema_version']}, "
+            f"entries={summary['entries']}, inflections={summary['inflections']}, "
+            f"relations: pos_family={rels['pos_family']}, synonym={rels['synonym']}, confusable={rels['confusable']})"
+        )
+        return 0
+
+    print(f"[FAIL] {args.db} failed {len(errors)} check(s):", file=sys.stderr)
+    for err in errors:
+        print(f"  - {err}", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

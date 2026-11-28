@@ -1,0 +1,148 @@
+import Foundation
+import Observation
+import ReadingCore
+
+public enum MainDestination: Equatable {
+    case articles
+    case reader(articleId: String)
+    case vocab
+    case settings
+}
+
+@MainActor @Observable
+public final class AppState {
+    public let service: ReadingService
+    public let speechService: SystemSpeechService
+    public var destination: MainDestination = .articles
+    public var sidebarCollapsed: Bool = false
+    public var preferences: AppPreferences
+    public var articles: [Article] = []
+    public var vocabCounts: VocabFilterCounts = .init(
+        all: 0,
+        unknown: 0,
+        learning: 0,
+        mastered: 0,
+        extended: 0,
+        properNoun: 0
+    )
+    public var dataRevision: Int = 0
+    public var toastMessage: String? = nil
+    public var pendingReaderFocusIndex: Int? = nil
+
+    public var palette: ThemePalette { ThemePalette.forTheme(preferences.theme) }
+
+    public var isSpeaking: Bool { speechService.isSpeaking }
+    public var speakingText: String? { speechService.currentText }
+
+    private var toastTask: Task<Void, Never>?
+
+    public init() {
+        let userDBPath = Self.resolveUserDatabasePath()
+        let refDBPath = Self.resolveReferenceDatabasePath()
+        self.speechService = SystemSpeechService()
+
+        do {
+            self.service = try ReadingService(userDBPath: userDBPath, referenceDBPath: refDBPath)
+        } catch {
+            // Fall back to in-memory DB if disk path fails unexpectedly.
+            self.service = try! ReadingService(userDBPath: ":memory:", referenceDBPath: refDBPath)
+        }
+
+        self.preferences = (try? service.getPreferences()) ?? AppPreferences()
+        self.reloadAll()
+    }
+
+    public func reloadAll() {
+        if let fetchedPrefs = try? service.getPreferences() {
+            preferences = fetchedPrefs
+        }
+        articles = (try? service.listArticles()) ?? []
+        vocabCounts = (try? service.vocabCounts()) ?? .init()
+        dataRevision += 1
+    }
+
+    public func openArticle(id: String, focusIndex: Int? = nil) {
+        stopSpeaking()
+        pendingReaderFocusIndex = focusIndex
+        destination = .reader(articleId: id)
+    }
+
+    public func updatePreferences(_ mutate: (inout AppPreferences) -> Void) {
+        var updated = preferences
+        mutate(&updated)
+        preferences = updated
+        try? service.savePreferences(updated)
+        dataRevision += 1
+    }
+
+    public func showToast(_ message: String) {
+        toastTask?.cancel()
+        toastMessage = message
+        toastTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_600_000_000)
+            guard !Task.isCancelled else { return }
+            self?.toastMessage = nil
+        }
+    }
+
+    public func speak(_ text: String) {
+        speechService.speak(text)
+    }
+
+    public func toggleSpeak(_ text: String) {
+        speechService.toggleSpeak(text)
+    }
+
+    public func stopSpeaking() {
+        speechService.stop()
+    }
+
+    // MARK: - Path Resolution
+
+    private static func resolveUserDatabasePath() -> String {
+        let fm = FileManager.default
+        let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
+        let dir = appSupport.appendingPathComponent("EnglishReadingApp", isDirectory: true)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("user.sqlite").path
+    }
+
+    private static func resolveReferenceDatabasePath() -> String? {
+        let fm = FileManager.default
+
+        // 1. Inside app bundle Resources
+        for name in ["reference", "sample_reference"] {
+            if let url = Bundle.main.url(forResource: name, withExtension: "sqlite"),
+               fm.fileExists(atPath: url.path) {
+                return url.path
+            }
+        }
+
+        // 2. Relative to current working directory
+        let cwd = URL(fileURLWithPath: fm.currentDirectoryPath, isDirectory: true)
+        for rel in ["data/reference.sqlite", "data/sample_reference.sqlite"] {
+            let candidate = cwd.appendingPathComponent(rel)
+            if fm.fileExists(atPath: candidate.path) {
+                return candidate.path
+            }
+        }
+
+        // 3. Walk up from Bundle.main.executableURL (handles swift run / .build/debug)
+        if var current = Bundle.main.executableURL?.deletingLastPathComponent() {
+            for _ in 0..<8 {
+                for rel in ["data/reference.sqlite", "data/sample_reference.sqlite"] {
+                    let candidate = current.appendingPathComponent(rel)
+                    if fm.fileExists(atPath: candidate.path) {
+                        return candidate.path
+                    }
+                }
+                let parent = current.deletingLastPathComponent()
+                if parent.path == current.path { break }
+                current = parent
+            }
+        }
+
+        return nil
+    }
+}

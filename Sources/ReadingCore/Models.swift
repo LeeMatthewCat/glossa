@@ -1,0 +1,672 @@
+import Foundation
+
+// MARK: - Errors
+
+public enum ReadingCoreError: Error, LocalizedError, Sendable, Equatable {
+    case sqliteError(code: Int32, message: String)
+    case articleNotFound(String)
+    case invalidFocusIndex(Int)
+    case invalidInput(String)
+    case translationUnavailable
+    case invalidBackupFile(String)
+    case ioError(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case let .sqliteError(code, message):
+            return "SQLite error (\(code)): \(message)"
+        case let .articleNotFound(id):
+            return "Article not found: \(id)"
+        case let .invalidFocusIndex(index):
+            return "Invalid focus index: \(index)"
+        case let .invalidInput(message):
+            return message
+        case .translationUnavailable:
+            return "Sentence translator is not configured."
+        case let .invalidBackupFile(reason):
+            return "Invalid backup file: \(reason)"
+        case let .ioError(message):
+            return "I/O error: \(message)"
+        }
+    }
+}
+
+// MARK: - Articles & Focus Units
+
+public struct FocusUnit: Identifiable, Hashable, Sendable {
+    public var id: Int { index }
+    public let index: Int
+    public let text: String
+    public let isTitle: Bool
+    public let paragraphIndex: Int?
+
+    public init(index: Int, text: String, isTitle: Bool, paragraphIndex: Int?) {
+        self.index = index
+        self.text = text
+        self.isTitle = isTitle
+        self.paragraphIndex = paragraphIndex
+    }
+}
+
+public struct Article: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let title: String
+    public let rawBody: String
+    public let paragraphs: [[String]]
+    public let sentenceCount: Int
+    public let farthestFocusIndex: Int
+    public let lastFocusIndex: Int
+    public let createdAt: Date
+    public let updatedAt: Date
+    public let lang: String
+
+    public init(
+        id: String,
+        title: String,
+        rawBody: String,
+        paragraphs: [[String]],
+        sentenceCount: Int,
+        farthestFocusIndex: Int,
+        lastFocusIndex: Int,
+        createdAt: Date,
+        updatedAt: Date,
+        lang: String = "en"
+    ) {
+        self.id = id
+        self.title = title
+        self.rawBody = rawBody
+        self.paragraphs = paragraphs
+        self.sentenceCount = sentenceCount
+        self.farthestFocusIndex = farthestFocusIndex
+        self.lastFocusIndex = lastFocusIndex
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.lang = lang
+    }
+
+    /// Total focusable units: index 0 is Title, indices 1...sentenceCount are body sentences.
+    public var totalFocusUnits: Int {
+        1 + sentenceCount
+    }
+
+    /// Monotonic reading progress percentage (0...100).
+    public var progressPercent: Int {
+        let maxIndex = totalFocusUnits - 1
+        guard maxIndex > 0 else { return 100 }
+        let clamped = min(max(farthestFocusIndex, 0), maxIndex)
+        return Int((Double(clamped) / Double(maxIndex) * 100.0).rounded())
+    }
+
+    /// Short 2-line preview snippet from body text.
+    public var previewText: String {
+        ArticleSplitter.makePreview(rawBody: rawBody, paragraphs: paragraphs)
+    }
+
+    /// Ordered focus units where index 0 is always the article title.
+    public var focusUnits: [FocusUnit] {
+        var units: [FocusUnit] = [
+            FocusUnit(index: 0, text: title, isTitle: true, paragraphIndex: nil)
+        ]
+        var nextIndex = 1
+        for (pIdx, sentences) in paragraphs.enumerated() {
+            for sentence in sentences {
+                units.append(
+                    FocusUnit(
+                        index: nextIndex,
+                        text: sentence,
+                        isTitle: false,
+                        paragraphIndex: pIdx
+                    )
+                )
+                nextIndex += 1
+            }
+        }
+        return units
+    }
+}
+
+public struct SentenceTranslation: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let articleId: String
+    public let focusIndex: Int
+    public let sourceText: String
+    public let translatedZh: String
+    public let provider: String
+    public let updatedAt: Date
+    public let lang: String
+
+    public init(
+        id: String,
+        articleId: String,
+        focusIndex: Int,
+        sourceText: String,
+        translatedZh: String,
+        provider: String,
+        updatedAt: Date,
+        lang: String = "en"
+    ) {
+        self.id = id
+        self.articleId = articleId
+        self.focusIndex = focusIndex
+        self.sourceText = sourceText
+        self.translatedZh = translatedZh
+        self.provider = provider
+        self.updatedAt = updatedAt
+        self.lang = lang
+    }
+}
+
+// MARK: - Reference Dictionary
+
+public struct DictionaryDefinition: Codable, Hashable, Sendable {
+    public let pos: String
+    public let zh: String
+    public let en: String
+
+    public init(pos: String, zh: String, en: String) {
+        self.pos = pos
+        self.zh = zh
+        self.en = en
+    }
+}
+
+public struct DictionaryExample: Codable, Hashable, Sendable {
+    public let en: String
+    public let zh: String
+
+    public init(en: String, zh: String) {
+        self.en = en
+        self.zh = zh
+    }
+}
+
+public struct DictionaryInflection: Codable, Hashable, Sendable {
+    public let label: String
+    public let form: String
+
+    public init(label: String, form: String) {
+        self.label = label
+        self.form = form
+    }
+}
+
+public enum RelationType: String, Codable, Hashable, CaseIterable, Sendable {
+    case posFamily = "pos_family"
+    case synonym = "synonym"
+    case confusable = "confusable"
+    case properCounterpart = "proper_counterpart"
+
+    public var displayTitle: String {
+        switch self {
+        case .posFamily: return "其他詞性"
+        case .synonym: return "語意相近"
+        case .confusable: return "形似字"
+        case .properCounterpart: return "對應詞條"
+        }
+    }
+}
+
+public struct RelatedWordItem: Identifiable, Hashable, Sendable {
+    public var id: String { "\(lemma)#\(isProperNoun ? "proper" : "general")#\(relationType.rawValue)" }
+    public let lemma: String
+    public let english: String
+    public let zhBrief: String
+    public let pos: String
+    public let relationType: RelationType
+    public let isProperNoun: Bool
+    public let userEntryKind: VocabEntryKind?
+    public let familiarity: Familiarity?
+
+    public init(
+        lemma: String,
+        english: String,
+        zhBrief: String,
+        pos: String,
+        relationType: RelationType,
+        isProperNoun: Bool = false,
+        userEntryKind: VocabEntryKind? = nil,
+        familiarity: Familiarity? = nil
+    ) {
+        self.lemma = lemma
+        self.english = english
+        self.zhBrief = zhBrief
+        self.pos = pos
+        self.relationType = relationType
+        self.isProperNoun = isProperNoun
+        self.userEntryKind = userEntryKind
+        self.familiarity = familiarity
+    }
+
+    /// Standard display format required by UI spec: "英文 中文 詞性".
+    public var formattedDisplay: String {
+        [english, zhBrief, pos].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+}
+
+public struct RelatedWordGroups: Hashable, Sendable {
+    public let posFamily: [RelatedWordItem]
+    public let synonyms: [RelatedWordItem]
+    public let confusables: [RelatedWordItem]
+    public let properCounterparts: [RelatedWordItem]
+
+    public init(
+        posFamily: [RelatedWordItem] = [],
+        synonyms: [RelatedWordItem] = [],
+        confusables: [RelatedWordItem] = [],
+        properCounterparts: [RelatedWordItem] = []
+    ) {
+        self.posFamily = posFamily
+        self.synonyms = synonyms
+        self.confusables = confusables
+        self.properCounterparts = properCounterparts
+    }
+
+    public var isEmpty: Bool {
+        posFamily.isEmpty && synonyms.isEmpty && confusables.isEmpty && properCounterparts.isEmpty
+    }
+
+    public var totalCount: Int {
+        posFamily.count + synonyms.count + confusables.count + properCounterparts.count
+    }
+}
+
+public struct DictionaryEntry: Hashable, Sendable {
+    public let lemma: String
+    public let ipa: String
+    public let primaryPos: String
+    public let zhBrief: String
+    public let definitions: [DictionaryDefinition]
+    public let examples: [DictionaryExample]
+    public let inflections: [DictionaryInflection]
+    public let wordFreq: Double
+    public let relatedGroups: RelatedWordGroups
+
+    public init(
+        lemma: String,
+        ipa: String,
+        primaryPos: String,
+        zhBrief: String,
+        definitions: [DictionaryDefinition],
+        examples: [DictionaryExample],
+        inflections: [DictionaryInflection],
+        wordFreq: Double,
+        relatedGroups: RelatedWordGroups = RelatedWordGroups()
+    ) {
+        self.lemma = lemma
+        self.ipa = ipa
+        self.primaryPos = primaryPos
+        self.zhBrief = zhBrief
+        self.definitions = definitions
+        self.examples = examples
+        self.inflections = inflections
+        self.wordFreq = wordFreq
+        self.relatedGroups = relatedGroups
+    }
+}
+
+public struct LicenseAttribution: Codable, Hashable, Identifiable, Sendable {
+    public var id: String { name }
+    public let name: String
+    public let license: String
+    public let url: String?
+    public let note: String?
+
+    public init(name: String, license: String, url: String? = nil, note: String? = nil) {
+        self.name = name
+        self.license = license
+        self.url = url
+        self.note = note
+    }
+}
+
+// MARK: - Vocab Entries & Highlights
+
+public enum VocabEntryKind: String, Codable, Hashable, CaseIterable, Sendable {
+    case active
+    case extended
+    case properNoun = "proper_noun"
+    case ignored
+}
+
+public enum Familiarity: String, Codable, Hashable, CaseIterable, Sendable {
+    case unknown
+    case learning
+    case mastered
+
+    public var displayTitle: String {
+        switch self {
+        case .unknown: return "不會"
+        case .learning: return "不熟"
+        case .mastered: return "已掌握"
+        }
+    }
+}
+
+public struct VocabEntry: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let lemma: String
+    public let displayForm: String
+    public let isProperNoun: Bool
+    public let entryKind: VocabEntryKind
+    public let familiarity: Familiarity?
+    public let properNote: String
+    public let extendedSourceLemma: String?
+    public let fsrsStability: Double
+    public let fsrsDifficulty: Double
+    public let fsrsDueAt: Date?
+    public let fsrsReps: Int
+    public let fsrsLapses: Int
+    public let createdAt: Date
+    public let updatedAt: Date
+    public let lang: String
+
+    public init(
+        id: String,
+        lemma: String,
+        displayForm: String,
+        isProperNoun: Bool,
+        entryKind: VocabEntryKind,
+        familiarity: Familiarity?,
+        properNote: String,
+        extendedSourceLemma: String?,
+        fsrsStability: Double = 0,
+        fsrsDifficulty: Double = 0,
+        fsrsDueAt: Date? = nil,
+        fsrsReps: Int = 0,
+        fsrsLapses: Int = 0,
+        createdAt: Date,
+        updatedAt: Date,
+        lang: String = "en"
+    ) {
+        self.id = id
+        self.lemma = lemma
+        self.displayForm = displayForm
+        self.isProperNoun = isProperNoun
+        self.entryKind = entryKind
+        self.familiarity = familiarity
+        self.properNote = properNote
+        self.extendedSourceLemma = extendedSourceLemma
+        self.fsrsStability = fsrsStability
+        self.fsrsDifficulty = fsrsDifficulty
+        self.fsrsDueAt = fsrsDueAt
+        self.fsrsReps = fsrsReps
+        self.fsrsLapses = fsrsLapses
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.lang = lang
+    }
+}
+
+public enum HighlightStyle: String, Hashable, CaseIterable, Sendable {
+    case none
+    case unknown
+    case learning
+    case mastered
+    case extended
+    case properNoun
+}
+
+// MARK: - Tokenization & Lookup
+
+public struct TextToken: Identifiable, Hashable, Sendable {
+    public let id: Int
+    public let text: String
+    public let isWord: Bool
+    public let normalizedWord: String?
+
+    public init(id: Int, text: String, isWord: Bool, normalizedWord: String?) {
+        self.id = id
+        self.text = text
+        self.isWord = isWord
+        self.normalizedWord = normalizedWord
+    }
+}
+
+public struct LookupItem: Hashable, Sendable {
+    public let surfaceForm: String
+    public let lemma: String
+    public let preferProperNoun: Bool
+
+    public init(surfaceForm: String, lemma: String, preferProperNoun: Bool = false) {
+        self.surfaceForm = surfaceForm
+        self.lemma = lemma.lowercased()
+        self.preferProperNoun = preferProperNoun
+    }
+}
+
+public struct WordLookupResult: Hashable, Sendable {
+    public let surfaceForm: String
+    public let lemma: String
+    public let inflectionLabel: String?
+    public let dictionaryEntry: DictionaryEntry?
+    public let generalEntry: VocabEntry?
+    public let properNounEntry: VocabEntry?
+    public let isIgnored: Bool
+    public let extendedSourceLemma: String?
+    public let counterpartInfo: RelatedWordItem?
+    public let showingProperNoun: Bool
+
+    public init(
+        surfaceForm: String,
+        lemma: String,
+        inflectionLabel: String?,
+        dictionaryEntry: DictionaryEntry?,
+        generalEntry: VocabEntry?,
+        properNounEntry: VocabEntry?,
+        isIgnored: Bool,
+        extendedSourceLemma: String?,
+        counterpartInfo: RelatedWordItem?,
+        showingProperNoun: Bool
+    ) {
+        self.surfaceForm = surfaceForm
+        self.lemma = lemma
+        self.inflectionLabel = inflectionLabel
+        self.dictionaryEntry = dictionaryEntry
+        self.generalEntry = generalEntry
+        self.properNounEntry = properNounEntry
+        self.isIgnored = isIgnored
+        self.extendedSourceLemma = extendedSourceLemma
+        self.counterpartInfo = counterpartInfo
+        self.showingProperNoun = showingProperNoun
+    }
+}
+
+// MARK: - Vocab Library & Details
+
+public enum VocabFilter: String, CaseIterable, Hashable, Sendable {
+    case all
+    case unknown
+    case learning
+    case mastered
+    case extended
+    case properNoun
+
+    public var displayTitle: String {
+        switch self {
+        case .all: return "全部"
+        case .unknown: return "不會"
+        case .learning: return "不熟"
+        case .mastered: return "已掌握"
+        case .extended: return "延伸單字"
+        case .properNoun: return "專有名詞"
+        }
+    }
+}
+
+public struct VocabFilterCounts: Hashable, Sendable {
+    public let all: Int
+    public let unknown: Int
+    public let learning: Int
+    public let mastered: Int
+    public let extended: Int
+    public let properNoun: Int
+
+    public init(
+        all: Int = 0,
+        unknown: Int = 0,
+        learning: Int = 0,
+        mastered: Int = 0,
+        extended: Int = 0,
+        properNoun: Int = 0
+    ) {
+        self.all = all
+        self.unknown = unknown
+        self.learning = learning
+        self.mastered = mastered
+        self.extended = extended
+        self.properNoun = properNoun
+    }
+
+    public func count(for filter: VocabFilter) -> Int {
+        switch filter {
+        case .all: return all
+        case .unknown: return unknown
+        case .learning: return learning
+        case .mastered: return mastered
+        case .extended: return extended
+        case .properNoun: return properNoun
+        }
+    }
+}
+
+public struct VocabSummaryItem: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let lemma: String
+    public let displayForm: String
+    public let isProperNoun: Bool
+    public let entryKind: VocabEntryKind
+    public let familiarity: Familiarity?
+    public let zhBrief: String
+    public let primaryPos: String
+    public let properNote: String
+    public let extendedSourceLemma: String?
+    public let updatedAt: Date
+
+    public init(
+        id: String,
+        lemma: String,
+        displayForm: String,
+        isProperNoun: Bool,
+        entryKind: VocabEntryKind,
+        familiarity: Familiarity?,
+        zhBrief: String,
+        primaryPos: String,
+        properNote: String,
+        extendedSourceLemma: String?,
+        updatedAt: Date
+    ) {
+        self.id = id
+        self.lemma = lemma
+        self.displayForm = displayForm
+        self.isProperNoun = isProperNoun
+        self.entryKind = entryKind
+        self.familiarity = familiarity
+        self.zhBrief = zhBrief
+        self.primaryPos = primaryPos
+        self.properNote = properNote
+        self.extendedSourceLemma = extendedSourceLemma
+        self.updatedAt = updatedAt
+    }
+}
+
+public struct SourceSentenceMatch: Identifiable, Hashable, Sendable {
+    public var id: String { "\(articleId)#\(focusIndex)" }
+    public let articleId: String
+    public let articleTitle: String
+    public let focusIndex: Int
+    public let isTitle: Bool
+    public let sentenceText: String
+    public let matchedSurfaceForms: [String]
+
+    public init(
+        articleId: String,
+        articleTitle: String,
+        focusIndex: Int,
+        isTitle: Bool,
+        sentenceText: String,
+        matchedSurfaceForms: [String]
+    ) {
+        self.articleId = articleId
+        self.articleTitle = articleTitle
+        self.focusIndex = focusIndex
+        self.isTitle = isTitle
+        self.sentenceText = sentenceText
+        self.matchedSurfaceForms = matchedSurfaceForms
+    }
+}
+
+public struct VocabDetail: Hashable, Sendable {
+    public let lemma: String
+    public let displayForm: String
+    public let isProperNoun: Bool
+    public let entry: VocabEntry?
+    public let dictionaryEntry: DictionaryEntry?
+    public let sourceSentences: [SourceSentenceMatch]
+    public let relatedGroups: RelatedWordGroups
+
+    public init(
+        lemma: String,
+        displayForm: String,
+        isProperNoun: Bool,
+        entry: VocabEntry?,
+        dictionaryEntry: DictionaryEntry?,
+        sourceSentences: [SourceSentenceMatch],
+        relatedGroups: RelatedWordGroups
+    ) {
+        self.lemma = lemma
+        self.displayForm = displayForm
+        self.isProperNoun = isProperNoun
+        self.entry = entry
+        self.dictionaryEntry = dictionaryEntry
+        self.sourceSentences = sourceSentences
+        self.relatedGroups = relatedGroups
+    }
+}
+
+// MARK: - Preferences
+
+public enum AppTheme: String, Codable, CaseIterable, Hashable, Sendable {
+    case paper
+    case light
+    case dark
+
+    public var displayTitle: String {
+        switch self {
+        case .paper: return "暖紙"
+        case .light: return "淺色"
+        case .dark: return "深色"
+        }
+    }
+}
+
+public enum ReaderFontSize: String, Codable, CaseIterable, Hashable, Sendable {
+    case small
+    case standard
+    case large
+    case xlarge
+
+    public var displayTitle: String {
+        switch self {
+        case .small: return "小"
+        case .standard: return "標準"
+        case .large: return "大"
+        case .xlarge: return "特大"
+        }
+    }
+}
+
+public struct AppPreferences: Codable, Hashable, Sendable {
+    public var theme: AppTheme
+    public var fontSize: ReaderFontSize
+    public var showExtendedHighlights: Bool
+
+    public init(
+        theme: AppTheme = .paper,
+        fontSize: ReaderFontSize = .standard,
+        showExtendedHighlights: Bool = true
+    ) {
+        self.theme = theme
+        self.fontSize = fontSize
+        self.showExtendedHighlights = showExtendedHighlights
+    }
+}

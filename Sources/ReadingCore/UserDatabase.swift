@@ -1,0 +1,491 @@
+import Foundation
+
+/// Read-write personal SQLite database for articles, cached translations, vocab entries, relations, and preferences.
+public final class UserDatabase: @unchecked Sendable {
+    private let db: SQLiteDatabase
+    private let encoder = JSONEncoder()
+    private let decoder = JSONDecoder()
+
+    public init(path: String) throws {
+        self.db = try SQLiteDatabase(path: path, readOnly: false)
+        try ensureSchema()
+    }
+
+    public func ensureSchema() throws {
+        try db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS articles (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                raw_body TEXT NOT NULL,
+                paragraphs_json TEXT NOT NULL,
+                sentence_count INTEGER NOT NULL,
+                farthest_focus_index INTEGER NOT NULL DEFAULT 0,
+                last_focus_index INTEGER NOT NULL DEFAULT 0,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                deleted_at REAL,
+                lang TEXT NOT NULL DEFAULT 'en'
+            );
+
+            CREATE TABLE IF NOT EXISTS sentence_translations (
+                id TEXT PRIMARY KEY,
+                article_id TEXT NOT NULL,
+                focus_index INTEGER NOT NULL,
+                source_text TEXT NOT NULL,
+                translated_zh TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                updated_at REAL NOT NULL,
+                deleted_at REAL,
+                lang TEXT NOT NULL DEFAULT 'en',
+                UNIQUE(article_id, focus_index)
+            );
+            CREATE INDEX IF NOT EXISTS idx_sentence_translations_article
+                ON sentence_translations(article_id, focus_index);
+
+            CREATE TABLE IF NOT EXISTS vocab_entries (
+                id TEXT PRIMARY KEY,
+                lemma TEXT NOT NULL,
+                display_form TEXT NOT NULL,
+                is_proper_noun INTEGER NOT NULL DEFAULT 0,
+                entry_kind TEXT NOT NULL,
+                familiarity TEXT,
+                proper_note TEXT NOT NULL DEFAULT '',
+                extended_source_lemma TEXT,
+                fsrs_stability REAL NOT NULL DEFAULT 0,
+                fsrs_difficulty REAL NOT NULL DEFAULT 0,
+                fsrs_due_at REAL,
+                fsrs_reps INTEGER NOT NULL DEFAULT 0,
+                fsrs_lapses INTEGER NOT NULL DEFAULT 0,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                deleted_at REAL,
+                lang TEXT NOT NULL DEFAULT 'en',
+                UNIQUE(lemma, is_proper_noun)
+            );
+            CREATE INDEX IF NOT EXISTS idx_vocab_entries_lemma ON vocab_entries(lemma);
+            CREATE INDEX IF NOT EXISTS idx_vocab_entries_kind ON vocab_entries(entry_kind, familiarity);
+
+            CREATE TABLE IF NOT EXISTS vocab_relations (
+                id TEXT PRIMARY KEY,
+                source_entry_id TEXT NOT NULL,
+                target_entry_id TEXT NOT NULL,
+                relation_type TEXT NOT NULL,
+                updated_at REAL NOT NULL,
+                deleted_at REAL,
+                UNIQUE(source_entry_id, target_entry_id, relation_type)
+            );
+            CREATE INDEX IF NOT EXISTS idx_vocab_relations_source ON vocab_relations(source_entry_id);
+            CREATE INDEX IF NOT EXISTS idx_vocab_relations_target ON vocab_relations(target_entry_id);
+
+            CREATE TABLE IF NOT EXISTS preferences (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at REAL NOT NULL
+            );
+            """
+        )
+    }
+
+    public func inTransaction<T>(_ body: () throws -> T) throws -> T {
+        try db.inTransaction(body)
+    }
+
+    // MARK: - Articles
+
+    public func insertArticle(_ article: Article) throws {
+        let paragraphsData = try encoder.encode(article.paragraphs)
+        let paragraphsJSON = String(data: paragraphsData, encoding: .utf8) ?? "[]"
+        try db.execute(
+            """
+            INSERT INTO articles (
+                id, title, raw_body, paragraphs_json, sentence_count,
+                farthest_focus_index, last_focus_index, created_at, updated_at, deleted_at, lang
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?);
+            """,
+            bindings: [
+                .text(article.id),
+                .text(article.title),
+                .text(article.rawBody),
+                .text(paragraphsJSON),
+                .int(article.sentenceCount),
+                .int(article.farthestFocusIndex),
+                .int(article.lastFocusIndex),
+                .real(article.createdAt.timeIntervalSince1970),
+                .real(article.updatedAt.timeIntervalSince1970),
+                .text(article.lang)
+            ]
+        )
+    }
+
+    public func fetchArticles() throws -> [Article] {
+        let rows = try db.query(
+            """
+            SELECT id, title, raw_body, paragraphs_json, sentence_count,
+                   farthest_focus_index, last_focus_index, created_at, updated_at, lang
+            FROM articles
+            WHERE deleted_at IS NULL
+            ORDER BY created_at DESC;
+            """
+        )
+        return rows.map(mapArticle)
+    }
+
+    public func fetchArticle(id: String) throws -> Article? {
+        let rows = try db.query(
+            """
+            SELECT id, title, raw_body, paragraphs_json, sentence_count,
+                   farthest_focus_index, last_focus_index, created_at, updated_at, lang
+            FROM articles
+            WHERE id = ? AND deleted_at IS NULL
+            LIMIT 1;
+            """,
+            bindings: [.text(id)]
+        )
+        return rows.first.map(mapArticle)
+    }
+
+    public func updateArticleFocus(id: String, lastFocusIndex: Int, farthestFocusIndex: Int, updatedAt: Date) throws {
+        try db.execute(
+            """
+            UPDATE articles
+            SET last_focus_index = ?, farthest_focus_index = ?, updated_at = ?
+            WHERE id = ? AND deleted_at IS NULL;
+            """,
+            bindings: [
+                .int(lastFocusIndex),
+                .int(farthestFocusIndex),
+                .real(updatedAt.timeIntervalSince1970),
+                .text(id)
+            ]
+        )
+    }
+
+    public func deleteArticle(id: String) throws {
+        try db.inTransaction {
+            try db.execute(
+                "DELETE FROM sentence_translations WHERE article_id = ?;",
+                bindings: [.text(id)]
+            )
+            try db.execute(
+                "DELETE FROM articles WHERE id = ?;",
+                bindings: [.text(id)]
+            )
+        }
+    }
+
+    private func mapArticle(_ row: SQLiteRow) -> Article {
+        let rawJSON = row.text(3)
+        let paragraphs: [[String]] = rawJSON.data(using: .utf8)
+            .flatMap { try? decoder.decode([[String]].self, from: $0) } ?? []
+        return Article(
+            id: row.text(0),
+            title: row.text(1),
+            rawBody: row.text(2),
+            paragraphs: paragraphs,
+            sentenceCount: row.int(4),
+            farthestFocusIndex: row.int(5),
+            lastFocusIndex: row.int(6),
+            createdAt: row.date(7),
+            updatedAt: row.date(8),
+            lang: row.text(9)
+        )
+    }
+
+    // MARK: - Sentence Translations
+
+    public func fetchTranslation(articleId: String, focusIndex: Int) throws -> SentenceTranslation? {
+        let rows = try db.query(
+            """
+            SELECT id, article_id, focus_index, source_text, translated_zh, provider, updated_at, lang
+            FROM sentence_translations
+            WHERE article_id = ? AND focus_index = ? AND deleted_at IS NULL
+            LIMIT 1;
+            """,
+            bindings: [.text(articleId), .int(focusIndex)]
+        )
+        return rows.first.map(mapTranslation)
+    }
+
+    public func fetchTranslations(articleId: String) throws -> [SentenceTranslation] {
+        let rows = try db.query(
+            """
+            SELECT id, article_id, focus_index, source_text, translated_zh, provider, updated_at, lang
+            FROM sentence_translations
+            WHERE article_id = ? AND deleted_at IS NULL
+            ORDER BY focus_index ASC;
+            """,
+            bindings: [.text(articleId)]
+        )
+        return rows.map(mapTranslation)
+    }
+
+    public func upsertTranslation(_ translation: SentenceTranslation) throws {
+        try db.execute(
+            """
+            INSERT INTO sentence_translations (
+                id, article_id, focus_index, source_text, translated_zh, provider, updated_at, deleted_at, lang
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)
+            ON CONFLICT(article_id, focus_index) DO UPDATE SET
+                source_text = excluded.source_text,
+                translated_zh = excluded.translated_zh,
+                provider = excluded.provider,
+                updated_at = excluded.updated_at,
+                deleted_at = NULL,
+                lang = excluded.lang;
+            """,
+            bindings: [
+                .text(translation.id),
+                .text(translation.articleId),
+                .int(translation.focusIndex),
+                .text(translation.sourceText),
+                .text(translation.translatedZh),
+                .text(translation.provider),
+                .real(translation.updatedAt.timeIntervalSince1970),
+                .text(translation.lang)
+            ]
+        )
+    }
+
+    private func mapTranslation(_ row: SQLiteRow) -> SentenceTranslation {
+        SentenceTranslation(
+            id: row.text(0),
+            articleId: row.text(1),
+            focusIndex: row.int(2),
+            sourceText: row.text(3),
+            translatedZh: row.text(4),
+            provider: row.text(5),
+            updatedAt: row.date(6),
+            lang: row.text(7)
+        )
+    }
+
+    // MARK: - Vocab Entries
+
+    public func fetchVocabEntry(lemma: String, isProperNoun: Bool) throws -> VocabEntry? {
+        let rows = try db.query(
+            """
+            SELECT id, lemma, display_form, is_proper_noun, entry_kind, familiarity,
+                   proper_note, extended_source_lemma, fsrs_stability, fsrs_difficulty,
+                   fsrs_due_at, fsrs_reps, fsrs_lapses, created_at, updated_at, lang
+            FROM vocab_entries
+            WHERE lemma = ? AND is_proper_noun = ? AND deleted_at IS NULL
+            LIMIT 1;
+            """,
+            bindings: [.text(lemma.lowercased()), .bool(isProperNoun)]
+        )
+        return rows.first.map(mapVocabEntry)
+    }
+
+    public func fetchVocabEntry(id: String) throws -> VocabEntry? {
+        let rows = try db.query(
+            """
+            SELECT id, lemma, display_form, is_proper_noun, entry_kind, familiarity,
+                   proper_note, extended_source_lemma, fsrs_stability, fsrs_difficulty,
+                   fsrs_due_at, fsrs_reps, fsrs_lapses, created_at, updated_at, lang
+            FROM vocab_entries
+            WHERE id = ? AND deleted_at IS NULL
+            LIMIT 1;
+            """,
+            bindings: [.text(id)]
+        )
+        return rows.first.map(mapVocabEntry)
+    }
+
+    public func fetchAllVocabEntries(includeIgnored: Bool = false) throws -> [VocabEntry] {
+        let whereClause = includeIgnored
+            ? "WHERE deleted_at IS NULL"
+            : "WHERE deleted_at IS NULL AND entry_kind != 'ignored'"
+        let rows = try db.query(
+            """
+            SELECT id, lemma, display_form, is_proper_noun, entry_kind, familiarity,
+                   proper_note, extended_source_lemma, fsrs_stability, fsrs_difficulty,
+                   fsrs_due_at, fsrs_reps, fsrs_lapses, created_at, updated_at, lang
+            FROM vocab_entries
+            \(whereClause)
+            ORDER BY updated_at DESC, lemma ASC;
+            """
+        )
+        return rows.map(mapVocabEntry)
+    }
+
+    public func upsertVocabEntry(_ entry: VocabEntry) throws -> VocabEntry {
+        try db.execute(
+            """
+            INSERT INTO vocab_entries (
+                id, lemma, display_form, is_proper_noun, entry_kind, familiarity,
+                proper_note, extended_source_lemma, fsrs_stability, fsrs_difficulty,
+                fsrs_due_at, fsrs_reps, fsrs_lapses, created_at, updated_at, deleted_at, lang
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+            ON CONFLICT(lemma, is_proper_noun) DO UPDATE SET
+                display_form = excluded.display_form,
+                entry_kind = excluded.entry_kind,
+                familiarity = excluded.familiarity,
+                proper_note = excluded.proper_note,
+                extended_source_lemma = excluded.extended_source_lemma,
+                updated_at = excluded.updated_at,
+                deleted_at = NULL;
+            """,
+            bindings: [
+                .text(entry.id),
+                .text(entry.lemma.lowercased()),
+                .text(entry.displayForm),
+                .bool(entry.isProperNoun),
+                .text(entry.entryKind.rawValue),
+                .optionalText(entry.familiarity?.rawValue),
+                .text(entry.properNote),
+                .optionalText(entry.extendedSourceLemma),
+                .real(entry.fsrsStability),
+                .real(entry.fsrsDifficulty),
+                .optionalDate(entry.fsrsDueAt),
+                .int(entry.fsrsReps),
+                .int(entry.fsrsLapses),
+                .real(entry.createdAt.timeIntervalSince1970),
+                .real(entry.updatedAt.timeIntervalSince1970),
+                .text(entry.lang)
+            ]
+        )
+        // Return the persisted row (preserving original id & created_at on conflict update).
+        return try fetchVocabEntry(lemma: entry.lemma, isProperNoun: entry.isProperNoun) ?? entry
+    }
+
+    public func deleteVocabEntry(lemma: String, isProperNoun: Bool) throws {
+        try db.inTransaction {
+            if let existing = try fetchVocabEntry(lemma: lemma, isProperNoun: isProperNoun) {
+                try db.execute(
+                    "DELETE FROM vocab_relations WHERE source_entry_id = ? OR target_entry_id = ?;",
+                    bindings: [.text(existing.id), .text(existing.id)]
+                )
+                try db.execute(
+                    "DELETE FROM vocab_entries WHERE id = ?;",
+                    bindings: [.text(existing.id)]
+                )
+            }
+        }
+    }
+
+    private func mapVocabEntry(_ row: SQLiteRow) -> VocabEntry {
+        VocabEntry(
+            id: row.text(0),
+            lemma: row.text(1),
+            displayForm: row.text(2),
+            isProperNoun: row.bool(3),
+            entryKind: VocabEntryKind(rawValue: row.text(4)) ?? .active,
+            familiarity: row.optionalText(5).flatMap { Familiarity(rawValue: $0) },
+            properNote: row.text(6),
+            extendedSourceLemma: row.optionalText(7),
+            fsrsStability: row.double(8),
+            fsrsDifficulty: row.double(9),
+            fsrsDueAt: row.optionalDate(10),
+            fsrsReps: row.int(11),
+            fsrsLapses: row.int(12),
+            createdAt: row.date(13),
+            updatedAt: row.date(14),
+            lang: row.text(15)
+        )
+    }
+
+    // MARK: - Vocab Relations
+
+    public func upsertBidirectionalRelation(
+        sourceEntryId: String,
+        targetEntryId: String,
+        relationType: RelationType,
+        now: Date = Date()
+    ) throws {
+        guard sourceEntryId != targetEntryId else { return }
+        let ts = now.timeIntervalSince1970
+        let pairs = [(sourceEntryId, targetEntryId), (targetEntryId, sourceEntryId)]
+        for (src, dst) in pairs {
+            try db.execute(
+                """
+                INSERT INTO vocab_relations (id, source_entry_id, target_entry_id, relation_type, updated_at, deleted_at)
+                VALUES (?, ?, ?, ?, ?, NULL)
+                ON CONFLICT(source_entry_id, target_entry_id, relation_type) DO UPDATE SET
+                    updated_at = excluded.updated_at,
+                    deleted_at = NULL;
+                """,
+                bindings: [
+                    .text(UUID().uuidString),
+                    .text(src),
+                    .text(dst),
+                    .text(relationType.rawValue),
+                    .real(ts)
+                ]
+            )
+        }
+    }
+
+    public func fetchRelatedEntries(forEntryId entryId: String) throws -> [(entry: VocabEntry, relationType: RelationType)] {
+        let rows = try db.query(
+            """
+            SELECT e.id, e.lemma, e.display_form, e.is_proper_noun, e.entry_kind, e.familiarity,
+                   e.proper_note, e.extended_source_lemma, e.fsrs_stability, e.fsrs_difficulty,
+                   e.fsrs_due_at, e.fsrs_reps, e.fsrs_lapses, e.created_at, e.updated_at, e.lang,
+                   r.relation_type
+            FROM vocab_relations r
+            JOIN vocab_entries e ON e.id = r.target_entry_id
+            WHERE r.source_entry_id = ?
+              AND r.deleted_at IS NULL
+              AND e.deleted_at IS NULL
+              AND e.entry_kind != 'ignored'
+            ORDER BY r.relation_type ASC, e.lemma ASC;
+            """,
+            bindings: [.text(entryId)]
+        )
+
+        return rows.compactMap { row in
+            guard let type = RelationType(rawValue: row.text(16)) else { return nil }
+            return (mapVocabEntry(row), type)
+        }
+    }
+
+    // MARK: - Preferences
+
+    public func fetchPreferences() throws -> AppPreferences {
+        let rows = try db.query("SELECT key, value FROM preferences;")
+        var map: [String: String] = [:]
+        for row in rows {
+            map[row.text(0)] = row.text(1)
+        }
+        return AppPreferences(
+            theme: map["theme"].flatMap(AppTheme.init(rawValue:)) ?? .paper,
+            fontSize: map["readerFontSize"].flatMap(ReaderFontSize.init(rawValue:)) ?? .standard,
+            showExtendedHighlights: map["showExtendedHighlights"].map { $0 != "false" } ?? true
+        )
+    }
+
+    public func savePreferences(_ prefs: AppPreferences, now: Date = Date()) throws {
+        let ts = now.timeIntervalSince1970
+        let pairs: [(String, String)] = [
+            ("theme", prefs.theme.rawValue),
+            ("readerFontSize", prefs.fontSize.rawValue),
+            ("showExtendedHighlights", prefs.showExtendedHighlights ? "true" : "false")
+        ]
+        try db.inTransaction {
+            for (key, value) in pairs {
+                try db.execute(
+                    """
+                    INSERT INTO preferences (key, value, updated_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(key) DO UPDATE SET
+                        value = excluded.value,
+                        updated_at = excluded.updated_at;
+                    """,
+                    bindings: [.text(key), .text(value), .real(ts)]
+                )
+            }
+        }
+    }
+
+    // MARK: - Backup & Restore
+
+    public func exportBackup(to destinationURL: URL) throws {
+        try db.backup(to: destinationURL)
+    }
+
+    public func importBackup(from sourceURL: URL) throws {
+        try db.restore(from: sourceURL, requiredTables: ["articles", "vocab_entries"])
+        try ensureSchema()
+    }
+}

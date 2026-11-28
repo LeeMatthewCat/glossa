@@ -1,0 +1,544 @@
+import Foundation
+import XCTest
+@testable import ReadingCore
+
+final class ReadingCoreTests: XCTestCase {
+
+    // MARK: - 1. Articles & Focus Units (#1, #3)
+
+    func testArticleSplittingHandlesAbbreviationsDecimalsAndParagraphs() {
+        let body = """
+        Dr. Smith visited the U.S. economy in 2026. He met Mrs. Chen, e.g. at 3.14 p.m. near Mr. Lee's lab!
+
+        Did models improve, i.e. by 15.0 percent? Yes, they did.
+        """
+
+        let paragraphs = ArticleSplitter.splitArticle(rawBody: body)
+        XCTAssertEqual(paragraphs.count, 2)
+        XCTAssertEqual(paragraphs[0], [
+            "Dr. Smith visited the U.S. economy in 2026.",
+            "He met Mrs. Chen, e.g. at 3.14 p.m. near Mr. Lee's lab!"
+        ])
+        XCTAssertEqual(paragraphs[1], [
+            "Did models improve, i.e. by 15.0 percent?",
+            "Yes, they did."
+        ])
+        XCTAssertEqual(ArticleSplitter.countSentences(rawBody: body), 4)
+    }
+
+    func testArticleImportBlankTitleFocusUnitsProgressAndDeletionCascade() async throws {
+        let translator = MockTranslator()
+        let service = try TestFixtureBuilder.makeInMemoryService(translator: translator)
+
+        let body = """
+        Transformers reshaped modern language models. They adapt rapidly across tasks.
+
+        Readers learn naturally in context.
+        """
+        let imported = try service.importArticle(title: "   ", rawBody: body)
+
+        // Blank title auto-extracted from first sentence.
+        XCTAssertEqual(imported.title, "Transformers reshaped modern language models.")
+        XCTAssertEqual(imported.sentenceCount, 3)
+        XCTAssertEqual(imported.totalFocusUnits, 4) // 0 = title, 1..3 = body sentences
+        XCTAssertEqual(imported.progressPercent, 0)
+        XCTAssertFalse(imported.previewText.isEmpty)
+
+        // Verify focus unit 0 is Title and indices 1..3 map to paragraphs.
+        let units = imported.focusUnits
+        XCTAssertEqual(units.count, 4)
+        XCTAssertTrue(units[0].isTitle)
+        XCTAssertEqual(units[0].index, 0)
+        XCTAssertNil(units[0].paragraphIndex)
+        XCTAssertEqual(units[1].paragraphIndex, 0)
+        XCTAssertEqual(units[2].paragraphIndex, 0)
+        XCTAssertEqual(units[3].paragraphIndex, 1)
+
+        // Progress moves forward monotonically and never decreases when scrolling back.
+        let step1 = try service.updateFocus(articleId: imported.id, focusIndex: 2)
+        XCTAssertEqual(step1.lastFocusIndex, 2)
+        XCTAssertEqual(step1.farthestFocusIndex, 2)
+        XCTAssertEqual(step1.progressPercent, 67) // round(2 / 3 * 100)
+
+        let stepBack = try service.updateFocus(articleId: imported.id, focusIndex: 1)
+        XCTAssertEqual(stepBack.lastFocusIndex, 1)
+        XCTAssertEqual(stepBack.farthestFocusIndex, 2) // monotonic!
+        XCTAssertEqual(stepBack.progressPercent, 67)
+
+        let stepEnd = try service.updateFocus(articleId: imported.id, focusIndex: 3)
+        XCTAssertEqual(stepEnd.progressPercent, 100)
+
+        // Persist a translation and confirm deletion cascades.
+        _ = try await service.translateFocusUnit(articleId: imported.id, focusIndex: 0)
+        XCTAssertNotNil(try service.cachedTranslation(articleId: imported.id, focusIndex: 0))
+
+        try service.deleteArticle(id: imported.id)
+        XCTAssertNil(try service.getArticle(id: imported.id))
+        XCTAssertNil(try service.cachedTranslation(articleId: imported.id, focusIndex: 0))
+    }
+
+    // MARK: - 2. Translation Cache & Speech Adapter (#4)
+
+    func testSentenceTranslationCacheHitMissAndSpeechAdapter() async throws {
+        let translator = MockTranslator { "翻譯(\($0))" }
+        let speaker = MockSpeaker()
+        let service = try TestFixtureBuilder.makeInMemoryService(translator: translator, speaker: speaker)
+
+        let article = try service.importArticle(
+            title: "Language Learning",
+            rawBody: "They went far. AI reshaped reading."
+        )
+
+        // Cache miss on title (focusIndex 0)
+        let firstTitle = try await service.translateFocusUnit(articleId: article.id, focusIndex: 0)
+        XCTAssertEqual(firstTitle.translatedZh, "翻譯(Language Learning)")
+        XCTAssertEqual(translator.callCount, 1)
+
+        // Cache hit on title -> translator must NOT be called again
+        let secondTitle = try await service.translateFocusUnit(articleId: article.id, focusIndex: 0)
+        XCTAssertEqual(secondTitle.translatedZh, firstTitle.translatedZh)
+        XCTAssertEqual(translator.callCount, 1)
+
+        // Cache miss on body sentence 1
+        let body1 = try await service.translateFocusUnit(articleId: article.id, focusIndex: 1)
+        XCTAssertEqual(body1.translatedZh, "翻譯(They went far.)")
+        XCTAssertEqual(translator.callCount, 2)
+
+        let allCached = try service.cachedTranslations(articleId: article.id)
+        XCTAssertEqual(allCached.count, 2)
+        XCTAssertEqual(allCached[0]?.translatedZh, "翻譯(Language Learning)")
+        XCTAssertEqual(allCached[1]?.translatedZh, "翻譯(They went far.)")
+
+        // Speech adapter delegation
+        XCTAssertFalse(service.isSpeaking)
+        service.speak("They went far.")
+        XCTAssertTrue(service.isSpeaking)
+        XCTAssertEqual(speaker.spokenTexts, ["They went far."])
+
+        service.stopSpeaking()
+        XCTAssertFalse(service.isSpeaking)
+        XCTAssertEqual(speaker.stopCount, 1)
+    }
+
+    // MARK: - 3. Tokenization, Inflection Reverse Lookup & 5-Step Sliding Window (#5)
+
+    func testTokenizationAndInflectionReverseLookup() throws {
+        let service = try TestFixtureBuilder.makeInMemoryService()
+
+        let sentence = "Dr. Chen's models went far, and AI reshaped reading!"
+        let tokens = service.tokenize(sentence)
+        XCTAssertEqual(tokens.map(\.text).joined(), sentence)
+        XCTAssertTrue(tokens.contains(where: { $0.isWord && $0.text == "went" }))
+        XCTAssertTrue(tokens.contains(where: { $0.isWord && $0.text == "reshaped" }))
+
+        let wentLookup = try service.lookupWord(surfaceForm: "went")
+        XCTAssertEqual(wentLookup.lemma, "go")
+        XCTAssertEqual(wentLookup.inflectionLabel, "過去式")
+        XCTAssertEqual(wentLookup.dictionaryEntry?.zhBrief, "去；進行")
+
+        let reshapedLookup = try service.lookupWord(surfaceForm: "Reshaped")
+        XCTAssertEqual(reshapedLookup.lemma, "reshape")
+        XCTAssertEqual(reshapedLookup.inflectionLabel, "過去式")
+        XCTAssertEqual(reshapedLookup.dictionaryEntry?.zhBrief, "重塑；改造")
+
+        let possessiveLookup = try service.lookupWord(surfaceForm: "model's")
+        XCTAssertEqual(possessiveLookup.lemma, "model")
+    }
+
+    func testLookupHistoryFiveStepSlidingWindow() {
+        var history = LookupHistory()
+        XCTAssertTrue(history.isEmpty)
+        XCTAssertFalse(history.trimmed)
+
+        let items = (1...7).map { LookupItem(surfaceForm: "word\($0)", lemma: "word\($0)") }
+
+        // Push 1..5 -> full window without trimming
+        for item in items[0..<5] {
+            history.push(item)
+        }
+        XCTAssertEqual(history.entries.map(\.lemma), ["word1", "word2", "word3", "word4", "word5"])
+        XCTAssertFalse(history.trimmed)
+
+        // Consecutive duplicate is ignored
+        history.push(items[4])
+        XCTAssertEqual(history.entries.map(\.lemma), ["word1", "word2", "word3", "word4", "word5"])
+        XCTAssertFalse(history.trimmed)
+
+        // Push 6 -> slides window to [2, 3, 4, 5, 6] and sets trimmed = true
+        history.push(items[5])
+        XCTAssertEqual(history.entries.map(\.lemma), ["word2", "word3", "word4", "word5", "word6"])
+        XCTAssertTrue(history.trimmed)
+
+        // Push 7 -> slides window to [3, 4, 5, 6, 7]
+        history.push(items[6])
+        XCTAssertEqual(history.entries.map(\.lemma), ["word3", "word4", "word5", "word6", "word7"])
+        XCTAssertTrue(history.trimmed)
+
+        // Pop steps back one level
+        let popped = history.pop()
+        XCTAssertEqual(popped?.lemma, "word6")
+        XCTAssertEqual(history.entries.map(\.lemma), ["word3", "word4", "word5", "word6"])
+
+        // JumpTo truncates after target index
+        let jumped = history.jumpTo(index: 1)
+        XCTAssertEqual(jumped?.lemma, "word4")
+        XCTAssertEqual(history.entries.map(\.lemma), ["word3", "word4"])
+
+        // Clear resets state
+        history.clear()
+        XCTAssertTrue(history.isEmpty)
+        XCTAssertFalse(history.trimmed)
+    }
+
+    // MARK: - 4. Vocab Collection, Familiarity, Extended Words & Proper Nouns (#6, #7)
+
+    func testVocabCollectionAutoImportsExtendedWordsAndSupportsDowngrade() throws {
+        let service = try TestFixtureBuilder.makeInMemoryService()
+
+        // Initial vocab DB is completely empty.
+        let initialCounts = try service.vocabCounts()
+        XCTAssertEqual(initialCounts.all, 0)
+
+        // Collect active word `adapt`:
+        // - Defaults to `.unknown`
+        // - Imports all 4 pos_family, capped 3 synonyms (not 4th `tailor`), capped 3 confusables (not 4th `apt`)
+        let adapt = try service.collectActiveWord(lemma: "adapt")
+        XCTAssertEqual(adapt.entryKind, .active)
+        XCTAssertEqual(adapt.familiarity, .unknown)
+
+        let countsAfterAdapt = try service.vocabCounts()
+        XCTAssertEqual(countsAfterAdapt.unknown, 1)
+        XCTAssertEqual(countsAfterAdapt.extended, 10) // 4 pos_family + 3 synonyms + 3 confusables
+        XCTAssertEqual(countsAfterAdapt.all, 11)
+
+        // Verify extended word carries source attribution (`extendedSourceLemma == "adapt"`).
+        let adoptLookup = try service.lookupWord(surfaceForm: "adopted")
+        XCTAssertEqual(adoptLookup.lemma, "adopt")
+        XCTAssertEqual(adoptLookup.generalEntry?.entryKind, .extended)
+        XCTAssertEqual(adoptLookup.extendedSourceLemma, "adapt")
+
+        // Verify 4th synonym (`tailor`) and 4th confusable (`apt`) were NOT imported.
+        let tailorLookup = try service.lookupWord(surfaceForm: "tailor")
+        XCTAssertNil(tailorLookup.generalEntry)
+        let aptLookup = try service.lookupWord(surfaceForm: "apt")
+        XCTAssertNil(aptLookup.generalEntry)
+
+        // Upgrade familiarity to mastered, then downgrade back to learning & unknown.
+        let mastered = try service.setFamiliarity(lemma: "adapt", familiarity: .mastered)
+        XCTAssertEqual(mastered.familiarity, .mastered)
+        XCTAssertEqual(try service.vocabCounts().mastered, 1)
+        XCTAssertEqual(try service.vocabCounts().unknown, 0)
+
+        let downgraded = try service.setFamiliarity(lemma: "adapt", familiarity: .learning)
+        XCTAssertEqual(downgraded.familiarity, .learning)
+        XCTAssertEqual(try service.vocabCounts().learning, 1)
+        XCTAssertEqual(try service.vocabCounts().mastered, 0)
+
+        // Promote extended word `adopt` -> active `.unknown`.
+        let promoted = try service.collectActiveWord(lemma: "adopt")
+        XCTAssertEqual(promoted.entryKind, .active)
+        XCTAssertEqual(promoted.familiarity, .unknown)
+        XCTAssertNil(promoted.extendedSourceLemma)
+        XCTAssertEqual(try service.vocabCounts().extended, 9)
+        XCTAssertEqual(try service.vocabCounts().unknown, 1)
+    }
+
+    func testProperNounBidirectionalLinkAndIgnoredExclusion() throws {
+        let service = try TestFixtureBuilder.makeInMemoryService()
+
+        // Mark `Transformer` as proper noun before collecting general `transformer`.
+        let proper = try service.markAsProperNoun(
+            lemma: "transformer",
+            displayForm: "Transformer",
+            note: "AI 深度學習架構"
+        )
+        XCTAssertTrue(proper.isProperNoun)
+        XCTAssertEqual(proper.displayForm, "Transformer")
+        XCTAssertEqual(proper.properNote, "AI 深度學習架構")
+
+        // Even before general `transformer` is collected, detail & lookup MUST expose general counterpart!
+        let properDetailBefore = try service.vocabDetail(lemma: "transformer", isProperNoun: true)
+        XCTAssertEqual(properDetailBefore.relatedGroups.properCounterparts.count, 1)
+        XCTAssertEqual(properDetailBefore.relatedGroups.properCounterparts.first?.english, "transformer")
+        XCTAssertEqual(properDetailBefore.relatedGroups.properCounterparts.first?.zhBrief, "變壓器")
+        XCTAssertEqual(properDetailBefore.relatedGroups.properCounterparts.first?.isProperNoun, false)
+
+        // Update proper noun note.
+        let updatedProper = try service.updateProperNounNote(lemma: "transformer", note: "注意力機制神經網路架構")
+        XCTAssertEqual(updatedProper.properNote, "注意力機制神經網路架構")
+
+        // Collect general `transformer` as active — both rows coexist cleanly!
+        let general = try service.collectActiveWord(lemma: "transformer")
+        XCTAssertFalse(general.isProperNoun)
+        XCTAssertEqual(general.entryKind, .active)
+
+        let counts = try service.vocabCounts()
+        XCTAssertEqual(counts.properNoun, 1)
+        XCTAssertEqual(counts.unknown, 1)
+        XCTAssertEqual(counts.all, 2)
+
+        // Bidirectional detail from general -> proper noun
+        let generalDetail = try service.vocabDetail(lemma: "transformer", isProperNoun: false)
+        XCTAssertEqual(generalDetail.relatedGroups.properCounterparts.count, 1)
+        XCTAssertEqual(generalDetail.relatedGroups.properCounterparts.first?.english, "Transformer")
+        XCTAssertEqual(generalDetail.relatedGroups.properCounterparts.first?.zhBrief, "注意力機制神經網路架構")
+        XCTAssertEqual(generalDetail.relatedGroups.properCounterparts.first?.isProperNoun, true)
+
+        // Ignored words never highlight and are excluded from all counts & listings.
+        _ = try service.markAsIgnored(lemma: "model")
+        XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "models"), .none)
+        XCTAssertEqual(try service.vocabCounts().all, 2)
+        XCTAssertTrue(try service.listVocab(filter: .all, searchQuery: "model").isEmpty)
+        XCTAssertTrue(try service.lookupWord(surfaceForm: "model").isIgnored)
+
+        // Unignore clears ignored state cleanly.
+        try service.unignore(lemma: "model")
+        XCTAssertFalse(try service.lookupWord(surfaceForm: "model").isIgnored)
+    }
+
+    // MARK: - 5. All 5 Highlight Styles & Extended Toggle (#7)
+
+    func testAllFiveHighlightStylesAndExtendedToggle() throws {
+        let service = try TestFixtureBuilder.makeInMemoryService()
+
+        // 1. Unknown (active default)
+        _ = try service.collectActiveWord(lemma: "adapt")
+        // 2. Learning
+        _ = try service.setFamiliarity(lemma: "reshape", familiarity: .learning)
+        // 3. Mastered
+        _ = try service.setFamiliarity(lemma: "go", familiarity: .mastered)
+        // 4. Extended (`adopt` came from `adapt`)
+        // 5. Proper noun + general coexistence (`Transformer` vs `transformer`)
+        _ = try service.markAsProperNoun(lemma: "transformer", displayForm: "Transformer", note: "AI 架構")
+        _ = try service.collectActiveWord(lemma: "transformer")
+        // Ignored
+        _ = try service.markAsIgnored(lemma: "language")
+
+        XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "adapted", showExtendedHighlights: true), .unknown)
+        XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "reshaped", showExtendedHighlights: true), .learning)
+        XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "went", showExtendedHighlights: true), .mastered)
+        XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "adopted", showExtendedHighlights: true), .extended)
+        XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "adopted", showExtendedHighlights: false), .none)
+        XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "Transformer", showExtendedHighlights: true), .properNoun)
+        XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "transformer", showExtendedHighlights: true), .unknown)
+        XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "language", showExtendedHighlights: true), .none)
+        XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "uncollected", showExtendedHighlights: true), .none)
+
+        // Only proper noun (no general entry) highlights as `.properNoun` regardless of casing.
+        _ = try service.markAsProperNoun(lemma: "model", displayForm: "ModelX", note: "專名")
+        XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "model", showExtendedHighlights: true), .properNoun)
+
+        // Batch token highlighter
+        let tokens = service.tokenize("Transformer went and adopted.")
+        let styles = try service.highlightStyles(forTokens: tokens, showExtendedHighlights: true)
+        let byText = Dictionary(uniqueKeysWithValues: tokens.filter(\.isWord).map { ($0.text, styles[$0.id]) })
+        XCTAssertEqual(byText["Transformer"], .properNoun)
+        XCTAssertEqual(byText["went"], .mastered)
+        XCTAssertEqual(byText["adopted"], .extended)
+    }
+
+    // MARK: - 6. Vocab Library Search, Filters & Source Sentences (#8)
+
+    func testVocabLibraryFiltersSearchAndSourceSentenceReverseLookup() throws {
+        let service = try TestFixtureBuilder.makeInMemoryService()
+
+        let article = try service.importArticle(
+            title: "How Transformer Reshaped Language",
+            rawBody: "Researchers went beyond old limits. Teams adapted quickly to new models."
+        )
+
+        _ = try service.collectActiveWord(lemma: "adapt") // 1 unknown + 10 extended
+        _ = try service.setFamiliarity(lemma: "reshape", familiarity: .learning)
+        _ = try service.setFamiliarity(lemma: "go", familiarity: .mastered)
+        _ = try service.markAsProperNoun(lemma: "transformer", displayForm: "Transformer", note: "神經網路架構")
+        _ = try service.markAsIgnored(lemma: "language")
+
+        let counts = try service.vocabCounts()
+        XCTAssertEqual(counts.unknown, 1)
+        XCTAssertEqual(counts.learning, 1)
+        XCTAssertEqual(counts.mastered, 1)
+        XCTAssertEqual(counts.extended, 10)
+        XCTAssertEqual(counts.properNoun, 1)
+        XCTAssertEqual(counts.all, 14)
+
+        XCTAssertEqual(try service.listVocab(filter: .unknown).map(\.lemma), ["adapt"])
+        XCTAssertEqual(try service.listVocab(filter: .learning).map(\.lemma), ["reshape"])
+        XCTAssertEqual(try service.listVocab(filter: .mastered).map(\.lemma), ["go"])
+        XCTAssertEqual(try service.listVocab(filter: .properNoun).map(\.displayForm), ["Transformer"])
+        XCTAssertEqual(try service.listVocab(filter: .extended).count, 10)
+
+        // English search
+        let enSearch = try service.listVocab(filter: .all, searchQuery: "reshap")
+        XCTAssertEqual(enSearch.map(\.lemma), ["reshape"])
+
+        // Chinese zhBrief search
+        let zhSearch = try service.listVocab(filter: .all, searchQuery: "重塑")
+        XCTAssertEqual(zhSearch.map(\.lemma), ["reshape"])
+
+        // Chinese proper noun note search
+        let noteSearch = try service.listVocab(filter: .all, searchQuery: "神經網路")
+        XCTAssertEqual(noteSearch.map(\.displayForm), ["Transformer"])
+
+        // Source sentence reverse lookup includes Title (focusIndex 0) and inflected matches!
+        let reshapeDetail = try service.vocabDetail(lemma: "reshape", isProperNoun: false)
+        XCTAssertEqual(reshapeDetail.sourceSentences.count, 1)
+        XCTAssertEqual(reshapeDetail.sourceSentences[0].articleId, article.id)
+        XCTAssertEqual(reshapeDetail.sourceSentences[0].focusIndex, 0)
+        XCTAssertTrue(reshapeDetail.sourceSentences[0].isTitle)
+        XCTAssertEqual(reshapeDetail.sourceSentences[0].matchedSurfaceForms, ["Reshaped"])
+
+        let goDetail = try service.vocabDetail(lemma: "go", isProperNoun: false)
+        XCTAssertEqual(goDetail.sourceSentences.count, 1)
+        XCTAssertEqual(goDetail.sourceSentences[0].focusIndex, 1)
+        XCTAssertEqual(goDetail.sourceSentences[0].matchedSurfaceForms, ["went"])
+
+        // Related words format: "英文 中文 詞性"
+        let adaptDetail = try service.vocabDetail(lemma: "adapt", isProperNoun: false)
+        XCTAssertEqual(adaptDetail.relatedGroups.posFamily.count, 4)
+        XCTAssertEqual(adaptDetail.relatedGroups.synonyms.count, 3)
+        XCTAssertEqual(adaptDetail.relatedGroups.confusables.count, 3)
+        let firstConfusable = adaptDetail.relatedGroups.confusables.first
+        XCTAssertEqual(firstConfusable?.formattedDisplay, "adopt 採用；收養 動")
+    }
+
+    // MARK: - 7. Preferences, Licenses & Real File-Based SQLite Backup/Restore (#9)
+
+    func testPreferencesLicensesAndFileBasedSQLiteBackupRestore() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ReadingCoreTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let liveDBURL = tempDir.appendingPathComponent("user.sqlite")
+        let backupURL = tempDir.appendingPathComponent("backup.sqlite")
+        let invalidBackupURL = tempDir.appendingPathComponent("not-a-db.txt")
+        try Data("plain text".utf8).write(to: invalidBackupURL)
+
+        let refDict = try TestFixtureBuilder.makeSampleReferenceDictionary()
+        let userDB = try UserDatabase(path: liveDBURL.path)
+        let service = ReadingService(
+            userDB: userDB,
+            referenceDictionary: refDict,
+            translator: MockTranslator()
+        )
+
+        // Default preferences
+        let defaultPrefs = try service.getPreferences()
+        XCTAssertEqual(defaultPrefs, AppPreferences(theme: .paper, fontSize: .standard, showExtendedHighlights: true))
+
+        // Licenses metadata
+        XCTAssertEqual(service.dictionaryLicenses().count, 2)
+
+        // Populate data
+        let customPrefs = AppPreferences(theme: .dark, fontSize: .large, showExtendedHighlights: false)
+        try service.savePreferences(customPrefs)
+        let article = try service.importArticle(title: "Backup Test", rawBody: "Models adapt fast. They went far.")
+        _ = try service.updateFocus(articleId: article.id, focusIndex: 2)
+        _ = try await service.translateFocusUnit(articleId: article.id, focusIndex: 1)
+        _ = try service.collectActiveWord(lemma: "adapt")
+        _ = try service.markAsProperNoun(lemma: "transformer", displayForm: "Transformer", note: "備份筆記")
+
+        // Export live WAL SQLite backup
+        try service.exportBackup(to: backupURL)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: backupURL.path))
+
+        // Mutate and wipe live DB
+        try service.deleteArticle(id: article.id)
+        try service.removeGeneralEntry(lemma: "adapt")
+        try service.removeProperNoun(lemma: "transformer")
+        try service.savePreferences(AppPreferences(theme: .light, fontSize: .small, showExtendedHighlights: true))
+        XCTAssertTrue(try service.listArticles().isEmpty)
+
+        // Invalid backup must throw without corrupting live DB
+        XCTAssertThrowsError(try service.importBackup(from: invalidBackupURL)) { error in
+            guard case ReadingCoreError.invalidBackupFile = error else {
+                XCTFail("Expected invalidBackupFile, got \(error)")
+                return
+            }
+        }
+
+        // Import valid backup and verify full restoration immediately!
+        try service.importBackup(from: backupURL)
+
+        let restoredArticles = try service.listArticles()
+        XCTAssertEqual(restoredArticles.count, 1)
+        XCTAssertEqual(restoredArticles[0].title, "Backup Test")
+        XCTAssertEqual(restoredArticles[0].progressPercent, 100)
+        XCTAssertNotNil(try service.cachedTranslation(articleId: article.id, focusIndex: 1))
+        XCTAssertEqual(try service.getPreferences(), customPrefs)
+
+        let restoredProper = try service.vocabDetail(lemma: "transformer", isProperNoun: true)
+        XCTAssertEqual(restoredProper.entry?.properNote, "備份筆記")
+        XCTAssertEqual(try service.vocabCounts().unknown, 1)
+        XCTAssertEqual(try service.vocabCounts().properNoun, 1)
+    }
+
+    // MARK: - 8. Cross-Layer Integration with Real `data/sample_reference.sqlite`
+
+    func testRealSampleReferenceDictionaryIntegration() throws {
+        // Resolve repo root from Tests/ReadingCoreTests/ReadingCoreTests.swift -> repoRoot/data/sample_reference.sqlite
+        let testFileURL = URL(fileURLWithPath: #filePath)
+        let repoRoot = testFileURL
+            .deletingLastPathComponent() // ReadingCoreTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // repo root
+        let sampleDBURL = repoRoot.appendingPathComponent("data/sample_reference.sqlite")
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: sampleDBURL.path),
+            "Expected data/sample_reference.sqlite at \(sampleDBURL.path)"
+        )
+
+        let service = try ReadingService(userDBPath: ":memory:", referenceDBPath: sampleDBURL.path)
+
+        // 1. Irregular inflection reverse lookup: went -> go
+        let went = try service.lookupWord(surfaceForm: "went")
+        XCTAssertEqual(went.lemma, "go")
+        XCTAssertEqual(went.inflectionLabel, "過去式")
+        XCTAssertFalse(went.dictionaryEntry?.zhBrief.isEmpty ?? true)
+
+        // 2. Inflection reverse lookup: reshaped -> reshape
+        let reshaped = try service.lookupWord(surfaceForm: "reshaped")
+        XCTAssertEqual(reshaped.lemma, "reshape")
+        XCTAssertFalse(reshaped.dictionaryEntry?.zhBrief.isEmpty ?? true)
+
+        // 3. Collect active word `adapt` -> auto-creates extended words & every related item has english/zhBrief/pos
+        _ = try service.collectActiveWord(lemma: "adapt")
+        XCTAssertGreaterThan(try service.vocabCounts().extended, 0)
+
+        let adaptDetail = try service.vocabDetail(lemma: "adapt", isProperNoun: false)
+        let allRelated = adaptDetail.relatedGroups.posFamily
+            + adaptDetail.relatedGroups.synonyms
+            + adaptDetail.relatedGroups.confusables
+        XCTAssertFalse(allRelated.isEmpty)
+        for item in allRelated {
+            XCTAssertFalse(item.english.isEmpty, "Related item missing english: \(item)")
+            XCTAssertFalse(item.zhBrief.isEmpty, "Related item missing zhBrief: \(item)")
+            XCTAssertFalse(item.pos.isEmpty, "Related item missing pos: \(item)")
+        }
+
+        // 4. Proper noun `Transformer` <-> general `transformer` bidirectional counterpart
+        _ = try service.markAsProperNoun(
+            lemma: "transformer",
+            displayForm: "Transformer",
+            note: "基於注意力機制的深度學習架構"
+        )
+        let properDetail = try service.vocabDetail(lemma: "transformer", isProperNoun: true)
+        XCTAssertTrue(
+            properDetail.relatedGroups.properCounterparts.contains(where: {
+                $0.lemma == "transformer" && !$0.isProperNoun && !$0.zhBrief.isEmpty
+            })
+        )
+
+        let generalDetail = try service.vocabDetail(lemma: "transformer", isProperNoun: false)
+        XCTAssertTrue(
+            generalDetail.relatedGroups.properCounterparts.contains(where: {
+                $0.lemma == "transformer" && $0.isProperNoun && $0.english == "Transformer"
+            })
+        )
+
+        // 5. Open-source licenses parsed from real reference DB metadata
+        let licenses = service.dictionaryLicenses()
+        XCTAssertFalse(licenses.isEmpty)
+        XCTAssertTrue(licenses.allSatisfy { !$0.name.isEmpty && !$0.license.isEmpty })
+    }
+}

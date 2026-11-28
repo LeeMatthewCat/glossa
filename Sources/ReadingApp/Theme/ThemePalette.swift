@@ -1,0 +1,186 @@
+import SwiftUI
+import ReadingCore
+
+public struct ThemePalette: Sendable {
+    public let colorScheme: ColorScheme
+    public let bgCanvas: Color
+    public let bgSidebar: Color
+    public let bgSurface: Color
+    public let bgSurfaceSoft: Color
+    public let bgHover: Color
+    public let bgActive: Color
+    public let borderHairline: Color
+    public let borderStrong: Color
+    public let inkPrimary: Color
+    public let inkSecondary: Color
+    public let inkMuted: Color
+    public let accent: Color
+    public let accentHover: Color
+    public let accentSoft: Color
+    public let accentInk: Color
+    public let hlUnknownBg: Color
+    public let hlUnknownDot: Color
+    public let hlLearningBg: Color
+    public let hlLearningDot: Color
+    public let hlMasteredDot: Color
+    public let hlExtendedLine: Color
+    public let hlExtendedDot: Color
+    public let hlProperBg: Color
+    public let hlProperDot: Color
+    public let hlProperSurface: Color
+    public let hlProperBorder: Color
+    public let wordHoverBg: Color
+    public let wordSelectedRing: Color
+    public let cardShadow: Color
+
+    public static func forTheme(_ theme: AppTheme) -> ThemePalette {
+        switch theme {
+        case .paper:
+            return ThemePalette(
+                colorScheme: .light,
+                bgCanvas: Color(hex: 0xFAF7F0),
+                bgSidebar: Color(hex: 0xF2ECE0),
+                bgSurface: Color(hex: 0xFFFFFF),
+                bgSurfaceSoft: Color(hex: 0xF5EFE4),
+                bgHover: Color(r: 36, g: 31, b: 27, a: 0.055),
+                bgActive: Color(r: 140, g: 74, b: 39, a: 0.10),
+                borderHairline: Color(r: 36, g: 31, b: 27, a: 0.10),
+                borderStrong: Color(r: 36, g: 31, b: 27, a: 0.18),
+                inkPrimary: Color(hex: 0x231E1A),
+                inkSecondary: Color(hex: 0x5B534B),
+                inkMuted: Color(hex: 0x766D64),
+                accent: Color(hex: 0x8C4A27),
+                accentHover: Color(hex: 0x733B1D),
+                accentSoft: Color(r: 140, g: 74, b: 39, a: 0.11),
+                accentInk: Color(hex: 0xFFFFFF),
+                hlUnknownBg: Color(r: 220, g: 68, b: 68, a: 0.15),
+                hlUnknownDot: Color(hex: 0xD64545),
+                hlLearningBg: Color(r: 217, g: 155, b: 16, a: 0.21),
+                hlLearningDot: Color(hex: 0xC98A0C),
+                hlMasteredDot: Color(hex: 0x2E8B57),
+                hlExtendedLine: Color(r: 124, g: 58, b: 237, a: 0.56),
+                hlExtendedDot: Color(hex: 0x7C3AED),
+                hlProperBg: Color(r: 37, g: 99, b: 235, a: 0.13),
+                hlProperDot: Color(hex: 0x2563EB),
+                hlProperSurface: Color(r: 37, g: 99, b: 235, a: 0.065),
+                hlProperBorder: Color(r: 37, g: 99, b: 235, a: 0.22),
+                wordHoverBg: Color(r: 36, g: 31, b: 27, a: 0.08),
+                wordSelectedRing: Color(r: 140, g: 74, b: 39, a: 0.45),
+                cardShadow: Color(r: 35, g: 30, b: 26, a: 0.06)
+            )
+        case .light:
+            return ThemePalette(
+                colorScheme: .light,
+                bgCanvas: Color(hex: 0xFFFFFF),
+                bgSidebar: Color(hex: 0xF5F5F7),
+                bgSurface: Color(hex: 0xFFFFFF),
+                bgSurfaceSoft: Color(hex: 0xF7F7F9),
+                bgHover: Color(r: 29, g: 29, b: 31, a: 0.05),
+                bgActive: Color(r: 37, g: 99, b: 235, a: 0.09),
+                borderHairline: Color(r: 29, g: 29, b: 31, a: 0.09),
+                borderStrong: Color(r: 29, g: 29, b: 31, a: 0.17),
+                inkPrimary: Color(hex: 0x1D1D1F),
+                inkSecondary: Color(hex: 0x515156),
+                inkMuted: Color(hex: 0x6E6E73),
+                accent: Color(hex: 0x2563EB),
+                accentHover: Color(hex: 0x1D4ED8),
+                accentSoft: Color(r: 37, g: 99, b: 235, a: 0.10),
+                accentInk: Color(hex: 0xFFFFFF),
+                hlUnknownBg: Color(r: 239, g: 68, b: 68, a: 0.14),
+                hlUnknownDot: Color(hex: 0xDC2626),
+                hlLearningBg: Color(r: 234, g: 179, b: 8, a: 0.22),
+                hlLearningDot: Color(hex: 0xCA8A04),
+                hlMasteredDot: Color(hex: 0x16A34A),
+                hlExtendedLine: Color(r: 139, g: 92, b: 246, a: 0.58),
+                hlExtendedDot: Color(hex: 0x7C3AED),
+                hlProperBg: Color(r: 59, g: 130, b: 246, a: 0.13),
+                hlProperDot: Color(hex: 0x2563EB),
+                hlProperSurface: Color(r: 59, g: 130, b: 246, a: 0.06),
+                hlProperBorder: Color(r: 59, g: 130, b: 246, a: 0.22),
+                wordHoverBg: Color(r: 29, g: 29, b: 31, a: 0.07),
+                wordSelectedRing: Color(r: 37, g: 99, b: 235, a: 0.45),
+                cardShadow: Color(r: 15, g: 23, b: 42, a: 0.05)
+            )
+        case .dark:
+            return ThemePalette(
+                colorScheme: .dark,
+                bgCanvas: Color(hex: 0x15171B),
+                bgSidebar: Color(hex: 0x1C1F25),
+                bgSurface: Color(hex: 0x1F2229),
+                bgSurfaceSoft: Color(hex: 0x252932),
+                bgHover: Color(r: 255, g: 255, b: 255, a: 0.06),
+                bgActive: Color(r: 96, g: 165, b: 250, a: 0.14),
+                borderHairline: Color(r: 255, g: 255, b: 255, a: 0.09),
+                borderStrong: Color(r: 255, g: 255, b: 255, a: 0.18),
+                inkPrimary: Color(hex: 0xECEEF2),
+                inkSecondary: Color(hex: 0xB7BDC9),
+                inkMuted: Color(hex: 0x8E95A4),
+                accent: Color(hex: 0x60A5FA),
+                accentHover: Color(hex: 0x93C5FD),
+                accentSoft: Color(r: 96, g: 165, b: 250, a: 0.15),
+                accentInk: Color(hex: 0x0F172A),
+                hlUnknownBg: Color(r: 248, g: 113, b: 113, a: 0.22),
+                hlUnknownDot: Color(hex: 0xF87171),
+                hlLearningBg: Color(r: 250, g: 204, b: 21, a: 0.20),
+                hlLearningDot: Color(hex: 0xFACC15),
+                hlMasteredDot: Color(hex: 0x4ADE80),
+                hlExtendedLine: Color(r: 167, g: 139, b: 250, a: 0.65),
+                hlExtendedDot: Color(hex: 0xA78BFA),
+                hlProperBg: Color(r: 96, g: 165, b: 250, a: 0.21),
+                hlProperDot: Color(hex: 0x60A5FA),
+                hlProperSurface: Color(r: 96, g: 165, b: 250, a: 0.09),
+                hlProperBorder: Color(r: 96, g: 165, b: 250, a: 0.28),
+                wordHoverBg: Color(r: 255, g: 255, b: 255, a: 0.10),
+                wordSelectedRing: Color(r: 96, g: 165, b: 250, a: 0.65),
+                cardShadow: Color(r: 0, g: 0, b: 0, a: 0.28)
+            )
+        }
+    }
+}
+
+private extension Color {
+    init(hex: UInt32, alpha: Double = 1.0) {
+        let r = Double((hex >> 16) & 0xFF) / 255.0
+        let g = Double((hex >> 8) & 0xFF) / 255.0
+        let b = Double(hex & 0xFF) / 255.0
+        self.init(.sRGB, red: r, green: g, blue: b, opacity: alpha)
+    }
+
+    init(r: Double, g: Double, b: Double, a: Double) {
+        self.init(.sRGB, red: r / 255.0, green: g / 255.0, blue: b / 255.0, opacity: a)
+    }
+}
+
+public extension ReaderFontSize {
+    var bodyFontSize: CGFloat {
+        switch self {
+        case .small: return 17
+        case .standard: return 20
+        case .large: return 23
+        case .xlarge: return 26
+        }
+    }
+
+    var titleFontSize: CGFloat {
+        bodyFontSize * 1.45
+    }
+
+    var labelZh: String {
+        switch self {
+        case .small: return "小"
+        case .standard: return "標準"
+        case .large: return "大"
+        case .xlarge: return "特大"
+        }
+    }
+}
+
+public extension AppTheme {
+    var labelZh: String {
+        switch self {
+        case .light: return "淺色"
+        case .paper: return "暖紙"
+        case .dark: return "深色"
+        }
+    }
+}

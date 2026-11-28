@@ -6,12 +6,14 @@
 .swiftpm/
 DerivedData/
 *.xcuserdata
+*.xcuserstate
 *.xcscmblueprint
 
 # Python
 __pycache__/
 *.pyc
 .venv/
+tools/dict-builder/.venv/
 
 # Secrets & local runtime DBs
 .env

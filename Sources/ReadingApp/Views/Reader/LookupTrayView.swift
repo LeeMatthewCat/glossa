@@ -1,0 +1,795 @@
+import SwiftUI
+import ReadingCore
+
+struct LookupTrayView: View {
+    @Bindable var appState: AppState
+    let result: WordLookupResult
+    let history: LookupHistory
+    let availableWidth: CGFloat
+    let onSelectHistoryIndex: (Int) -> Void
+    let onGoBack: () -> Void
+    let onLookupChained: (LookupItem) -> Void
+    let onRefreshLookup: (Bool?) -> Void
+    let onClose: () -> Void
+
+    @State private var properNoteDraft: String = ""
+    @State private var showInflections: Bool = false
+    @State private var showRelatedWords: Bool = false
+    @State private var noteSavedFeedback: Bool = false
+
+    private var palette: ThemePalette { appState.palette }
+
+    private var headwordText: String {
+        if result.showingProperNoun {
+            return result.properNounEntry?.displayForm ?? result.surfaceForm
+        }
+        return result.dictionaryEntry?.lemma ?? result.lemma
+    }
+
+    private var isTwoColumn: Bool {
+        availableWidth >= 660
+    }
+
+    private var hasRightColumnContent: Bool {
+        let hasProper = result.showingProperNoun || result.counterpartInfo != nil
+        let hasInflections = !(result.dictionaryEntry?.inflections.isEmpty ?? true)
+        let hasRelated = !(result.dictionaryEntry?.relatedGroups.isEmpty ?? true)
+        return hasProper || hasInflections || hasRelated
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if history.entries.count > 1 {
+                breadcrumbBar
+                    .padding(.bottom, 12)
+                Divider()
+                    .overlay(palette.borderHairline)
+                    .padding(.bottom, 12)
+            }
+
+            headerBar
+
+            Divider()
+                .overlay(palette.borderHairline)
+                .padding(.vertical, 14)
+
+            if isTwoColumn && hasRightColumnContent {
+                HStack(alignment: .top, spacing: 22) {
+                    leftColumn
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Rectangle()
+                        .fill(palette.borderHairline)
+                        .frame(width: 1)
+
+                    rightColumn
+                        .frame(width: min(360, max(250, availableWidth * 0.38)), alignment: .leading)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 16) {
+                    leftColumn
+                    if hasRightColumnContent {
+                        Divider()
+                            .overlay(palette.borderHairline)
+                        rightColumn
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 18)
+        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
+        .onAppear {
+            syncLocalState(resetDisclosures: true)
+        }
+        .onChange(of: result.lemma) { _, _ in
+            syncLocalState(resetDisclosures: true)
+        }
+        .onChange(of: result.showingProperNoun) { _, _ in
+            syncLocalState(resetDisclosures: true)
+        }
+        .onChange(of: result.properNounEntry?.properNote) { _, newValue in
+            if let newValue, newValue != properNoteDraft {
+                properNoteDraft = newValue
+            }
+        }
+    }
+
+    private func syncLocalState(resetDisclosures: Bool) {
+        properNoteDraft = result.properNounEntry?.properNote ?? ""
+        noteSavedFeedback = false
+        if resetDisclosures {
+            showInflections = false
+            showRelatedWords = false
+        }
+    }
+
+    // MARK: - Breadcrumb (5-Step Sliding Window)
+
+    private var breadcrumbBar: some View {
+        HStack(spacing: 6) {
+            Button {
+                onGoBack()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text("返回")
+                        .font(.system(size: 12.5, weight: .semibold))
+                }
+                .foregroundStyle(palette.accent)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 5))
+            }
+            .buttonStyle(.plain)
+
+            if history.trimmed {
+                Text("… ›")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(palette.inkMuted)
+            }
+
+            ForEach(Array(history.entries.enumerated()), id: \.offset) { index, item in
+                let isCurrent = index == history.entries.count - 1
+                if index > 0 {
+                    Text("›")
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.inkMuted)
+                }
+
+                if isCurrent {
+                    Text(item.surfaceForm)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(palette.inkPrimary)
+                        .lineLimit(1)
+                } else {
+                    Button {
+                        onSelectHistoryIndex(index)
+                    } label: {
+                        Text(item.surfaceForm)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(palette.inkMuted)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 2)
+                            .background(Color.clear, in: RoundedRectangle(cornerRadius: 4))
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Spacer()
+
+            Text("\(history.entries.count)/\(LookupHistory.capacity)")
+                .font(.system(size: 11.5))
+                .foregroundStyle(palette.inkMuted)
+                .monospacedDigit()
+        }
+    }
+
+    // MARK: - Header Row
+
+    private var headerBar: some View {
+        HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .center, spacing: 8) {
+                    Text(headwordText)
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(palette.inkPrimary)
+
+                    if let ipa = result.dictionaryEntry?.ipa, !ipa.isEmpty {
+                        Text(ipa)
+                            .font(.system(size: 13.5))
+                            .foregroundStyle(palette.inkMuted)
+                    }
+
+                    Button {
+                        appState.toggleSpeak(headwordText)
+                    } label: {
+                        let isPlayingThis = appState.isSpeaking && appState.speakingText == headwordText
+                        Image(systemName: isPlayingThis ? "speaker.wave.2.fill" : "speaker.wave.2")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(isPlayingThis ? palette.accent : palette.inkMuted)
+                            .frame(width: 28, height: 28)
+                            .background(
+                                isPlayingThis ? palette.accentSoft : palette.bgHover,
+                                in: RoundedRectangle(cornerRadius: 7)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .help("朗讀單字發音")
+                }
+
+                // Inflection / Extended / Ignored badges
+                HStack(spacing: 8) {
+                    if let inflection = result.inflectionLabel,
+                       !inflection.isEmpty,
+                       result.surfaceForm.lowercased() != result.lemma.lowercased() {
+                        Text("來自 \(result.surfaceForm) · \(inflection)")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.inkSecondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2.5)
+                            .background(palette.bgSidebar, in: Capsule())
+                    }
+
+                    if !result.showingProperNoun,
+                       let sourceLemma = result.extendedSourceLemma,
+                       !sourceLemma.isEmpty {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(palette.hlExtendedDot)
+                                .frame(width: 6, height: 6)
+                            Text("延伸單字 · 來自 \(sourceLemma)")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(palette.hlExtendedDot)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2.5)
+                        .background(palette.hlExtendedDot.opacity(0.10), in: Capsule())
+                    }
+
+                    if result.isIgnored {
+                        Text("已忽略")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.inkMuted)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2.5)
+                            .background(palette.bgSidebar, in: Capsule())
+                    }
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            HStack(spacing: 8) {
+                if result.showingProperNoun {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(palette.hlProperDot)
+                            .frame(width: 7, height: 7)
+                        Text("專有名詞")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(palette.hlProperDot)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(palette.hlProperSurface, in: RoundedRectangle(cornerRadius: 7))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7)
+                            .stroke(palette.hlProperBorder, lineWidth: 1)
+                    )
+                } else if result.generalEntry?.entryKind == .active {
+                    familiaritySegmentControl(current: result.generalEntry?.familiarity ?? .unknown)
+                } else {
+                    Button {
+                        collectActiveWord()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 12, weight: .bold))
+                            Text("加入單字庫")
+                                .font(.system(size: 13.5, weight: .semibold))
+                        }
+                        .foregroundStyle(palette.accentInk)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(palette.accent, in: RoundedRectangle(cornerRadius: 7))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                moreActionsMenu
+
+                Button {
+                    onClose()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(palette.inkMuted)
+                        .frame(width: 28, height: 28)
+                        .background(palette.bgHover, in: RoundedRectangle(cornerRadius: 7))
+                }
+                .buttonStyle(.plain)
+                .help("關閉查詞區 (Esc)")
+            }
+        }
+    }
+
+    private func familiaritySegmentControl(current: Familiarity) -> some View {
+        HStack(spacing: 2) {
+            ForEach(Familiarity.allCases, id: \.self) { level in
+                let isSelected = level == current
+                Button {
+                    setFamiliarity(level)
+                } label: {
+                    Text(level.displayTitle)
+                        .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? familiarityColor(level) : palette.inkSecondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            isSelected ? palette.bgSurface : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 5)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(palette.bgSidebar, in: RoundedRectangle(cornerRadius: 7))
+        .overlay(
+            RoundedRectangle(cornerRadius: 7)
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
+    }
+
+    private func familiarityColor(_ familiarity: Familiarity) -> Color {
+        switch familiarity {
+        case .unknown: return palette.hlUnknownDot
+        case .learning: return palette.hlLearningDot
+        case .mastered: return palette.hlMasteredDot
+        }
+    }
+
+    private var moreActionsMenu: some View {
+        Menu {
+            if result.properNounEntry == nil {
+                Button("標為專有名詞") {
+                    markAsProperNoun()
+                }
+            } else {
+                Button("取消專有名詞") {
+                    removeProperNoun()
+                }
+            }
+
+            if result.isIgnored {
+                Button("取消已忽略") {
+                    unignoreWord()
+                }
+            } else {
+                Button("標為已忽略") {
+                    markAsIgnored()
+                }
+            }
+
+            if let general = result.generalEntry, general.entryKind != .ignored {
+                Divider()
+                Button("移出單字庫", role: .destructive) {
+                    removeGeneralEntry()
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(palette.inkSecondary)
+                .frame(width: 28, height: 28)
+                .background(palette.bgHover, in: RoundedRectangle(cornerRadius: 7))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("更多操作")
+    }
+
+    // MARK: - Left Column (Definitions & Chained-Lookup Examples)
+
+    private var leftColumn: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let dict = result.dictionaryEntry, !dict.definitions.isEmpty {
+                VStack(alignment: .leading, spacing: 7) {
+                    ForEach(Array(dict.definitions.enumerated()), id: \.offset) { _, def in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            if !def.pos.isEmpty {
+                                Text(def.pos)
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundStyle(palette.accent)
+                                    .frame(minWidth: 24, alignment: .leading)
+                            }
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                if !def.zh.isEmpty {
+                                    Text(def.zh)
+                                        .font(.system(size: 14.5, weight: .medium))
+                                        .foregroundStyle(palette.inkPrimary)
+                                }
+                                if !def.en.isEmpty {
+                                    Text(def.en)
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(palette.inkMuted)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                Text("離線詞典尚未收錄此詞條，仍可加入單字庫或標記為專有名詞。")
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(palette.inkMuted)
+            }
+
+            if let examples = result.dictionaryEntry?.examples, !examples.isEmpty {
+                VStack(alignment: .leading, spacing: 9) {
+                    ForEach(Array(examples.enumerated()), id: \.offset) { _, example in
+                        VStack(alignment: .leading, spacing: 3) {
+                            InteractiveSentenceTokensView(
+                                text: example.en,
+                                tokens: appState.service.tokenize(example.en),
+                                highlightStyles: [:],
+                                selectedTokenId: nil,
+                                fontSize: 14,
+                                fontWeight: .regular,
+                                isSerif: false,
+                                isFocused: true,
+                                palette: palette,
+                                onTapWord: { token in
+                                    let (lemma, _) = appState.service.resolveLemma(for: token.text)
+                                    onLookupChained(
+                                        LookupItem(
+                                            surfaceForm: token.text,
+                                            lemma: lemma.isEmpty ? token.text.lowercased() : lemma,
+                                            preferProperNoun: false
+                                        )
+                                    )
+                                }
+                            )
+
+                            if !example.zh.isEmpty {
+                                Text(example.zh)
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(palette.inkMuted)
+                            }
+                        }
+                        .padding(.leading, 11)
+                        .overlay(alignment: .leading) {
+                            Rectangle()
+                                .fill(palette.borderStrong)
+                                .frame(width: 2)
+                        }
+                    }
+                }
+                .padding(.top, 2)
+            }
+        }
+    }
+
+    // MARK: - Right Column (Proper Noun Note, Counterpart, Collapsible Inflections & Related Words)
+
+    private var rightColumn: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if result.showingProperNoun {
+                properNounNoteBox
+            }
+
+            if let counterpart = result.counterpartInfo {
+                counterpartButton(counterpart)
+            }
+
+            if let inflections = result.dictionaryEntry?.inflections, !inflections.isEmpty {
+                collapsibleSection(
+                    title: "詞形變化",
+                    count: inflections.count,
+                    isExpanded: $showInflections
+                ) {
+                    WrappingFlowLayout(horizontalSpacing: 8, verticalSpacing: 6) {
+                        ForEach(Array(inflections.enumerated()), id: \.offset) { _, infl in
+                            HStack(spacing: 4) {
+                                Text(infl.label)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(palette.inkMuted)
+                                Text(infl.form)
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundStyle(palette.inkPrimary)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 6))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .stroke(palette.borderHairline, lineWidth: 1)
+                            )
+                        }
+                    }
+                    .padding(.top, 6)
+                }
+            }
+
+            if let groups = result.dictionaryEntry?.relatedGroups, !groups.isEmpty {
+                collapsibleSection(
+                    title: "關聯字",
+                    count: groups.totalCount,
+                    isExpanded: $showRelatedWords
+                ) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if !groups.properCounterparts.isEmpty {
+                            relatedGroupBlock(title: "專有名詞／一般詞條對照", items: groups.properCounterparts)
+                        }
+                        if !groups.posFamily.isEmpty {
+                            relatedGroupBlock(title: "其他詞性", items: groups.posFamily)
+                        }
+                        if !groups.synonyms.isEmpty {
+                            relatedGroupBlock(title: "語意相近", items: groups.synonyms)
+                        }
+                        if !groups.confusables.isEmpty {
+                            relatedGroupBlock(title: "形似字", items: groups.confusables)
+                        }
+                    }
+                    .padding(.top, 6)
+                }
+            }
+        }
+    }
+
+    private var properNounNoteBox: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(palette.hlProperDot)
+                        .frame(width: 6, height: 6)
+                    Text("專有名詞筆記")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(palette.hlProperDot)
+                }
+                Spacer()
+                if noteSavedFeedback {
+                    Text("已儲存")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(palette.hlProperDot)
+                }
+            }
+
+            HStack(spacing: 6) {
+                TextField("輸入專有名詞中文備註…", text: $properNoteDraft)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(palette.inkPrimary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 7))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7)
+                            .stroke(palette.borderStrong, lineWidth: 1)
+                    )
+                    .onSubmit {
+                        saveProperNote()
+                    }
+
+                Button("儲存") {
+                    saveProperNote()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(palette.hlProperDot)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 7))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7)
+                        .stroke(palette.hlProperBorder, lineWidth: 1)
+                )
+            }
+        }
+        .padding(12)
+        .background(palette.hlProperSurface, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(palette.hlProperBorder, lineWidth: 1)
+        )
+    }
+
+    private func counterpartButton(_ counterpart: RelatedWordItem) -> some View {
+        let labelPrefix = counterpart.isProperNoun ? "查看專有名詞：" : "查看一般詞條："
+        return Button {
+            onLookupChained(
+                LookupItem(
+                    surfaceForm: counterpart.english,
+                    lemma: counterpart.lemma,
+                    preferProperNoun: counterpart.isProperNoun
+                )
+            )
+        } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(labelPrefix)\(counterpart.english)")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(palette.inkPrimary)
+                    if !counterpart.zhBrief.isEmpty {
+                        Text(counterpart.zhBrief)
+                            .font(.system(size: 12))
+                            .foregroundStyle(palette.inkMuted)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer()
+                Text("前往 →")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.accent)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 8)
+            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(palette.borderHairline, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func collapsibleSection<Content: View>(
+        title: String,
+        count: Int,
+        isExpanded: Binding<Bool>,
+        @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        DisclosureGroup(isExpanded: isExpanded) {
+            content()
+        } label: {
+            HStack {
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(palette.inkSecondary)
+                Text("(\(count))")
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.inkMuted)
+                    .monospacedDigit()
+                Spacer()
+                Text(isExpanded.wrappedValue ? "收合" : "展開")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(palette.inkMuted)
+            }
+            .contentShape(Rectangle())
+        }
+        .tint(palette.inkMuted)
+        .padding(.vertical, 4)
+    }
+
+    private func relatedGroupBlock(title: String, items: [RelatedWordItem]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(palette.inkMuted)
+
+            WrappingFlowLayout(horizontalSpacing: 7, verticalSpacing: 7) {
+                ForEach(items) { item in
+                    Button {
+                        onLookupChained(
+                            LookupItem(
+                                surfaceForm: item.english,
+                                lemma: item.lemma,
+                                preferProperNoun: item.isProperNoun
+                            )
+                        )
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Text(item.english)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(palette.inkPrimary)
+                            if !item.zhBrief.isEmpty {
+                                Text(item.zhBrief)
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(palette.inkSecondary)
+                            }
+                            if !item.pos.isEmpty {
+                                Text(item.pos)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(palette.accent)
+                            }
+                        }
+                        .accessibilityLabel(item.formattedDisplay)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 7))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7)
+                                .stroke(palette.borderHairline, lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    // MARK: - Actions
+
+    private func collectActiveWord() {
+        do {
+            let display = result.dictionaryEntry?.lemma ?? result.lemma
+            try appState.service.collectActiveWord(lemma: result.lemma, displayForm: display)
+            appState.reloadAll()
+            onRefreshLookup(false)
+            appState.showToast("已將 \(display) 加入單字庫")
+        } catch {
+            appState.showToast("加入單字庫失敗")
+        }
+    }
+
+    private func setFamiliarity(_ familiarity: Familiarity) {
+        do {
+            try appState.service.setFamiliarity(lemma: result.lemma, familiarity: familiarity)
+            appState.reloadAll()
+            onRefreshLookup(false)
+        } catch {
+            appState.showToast("更新熟練度失敗")
+        }
+    }
+
+    private func markAsProperNoun() {
+        do {
+            let display = result.surfaceForm.isEmpty ? result.lemma : result.surfaceForm
+            try appState.service.markAsProperNoun(lemma: result.lemma, displayForm: display)
+            appState.reloadAll()
+            onRefreshLookup(true)
+            appState.showToast("已標記為專有名詞")
+        } catch {
+            appState.showToast("標記專有名詞失敗")
+        }
+    }
+
+    private func removeProperNoun() {
+        do {
+            try appState.service.removeProperNoun(lemma: result.lemma)
+            appState.reloadAll()
+            onRefreshLookup(false)
+            appState.showToast("已取消專有名詞")
+        } catch {
+            appState.showToast("取消專有名詞失敗")
+        }
+    }
+
+    private func saveProperNote() {
+        do {
+            try appState.service.updateProperNounNote(lemma: result.lemma, note: properNoteDraft)
+            appState.reloadAll()
+            onRefreshLookup(true)
+            noteSavedFeedback = true
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                noteSavedFeedback = false
+            }
+        } catch {
+            appState.showToast("儲存專有名詞筆記失敗")
+        }
+    }
+
+    private func markAsIgnored() {
+        do {
+            try appState.service.markAsIgnored(lemma: result.lemma)
+            appState.reloadAll()
+            onRefreshLookup(false)
+            appState.showToast("已標記為已忽略")
+        } catch {
+            appState.showToast("標記已忽略失敗")
+        }
+    }
+
+    private func unignoreWord() {
+        do {
+            try appState.service.unignore(lemma: result.lemma)
+            appState.reloadAll()
+            onRefreshLookup(false)
+            appState.showToast("已取消忽略")
+        } catch {
+            appState.showToast("取消忽略失敗")
+        }
+    }
+
+    private func removeGeneralEntry() {
+        do {
+            try appState.service.removeGeneralEntry(lemma: result.lemma)
+            appState.reloadAll()
+            onRefreshLookup(false)
+            appState.showToast("已移出單字庫")
+        } catch {
+            appState.showToast("移出單字庫失敗")
+        }
+    }
+}
