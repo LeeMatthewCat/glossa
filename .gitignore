@@ -1,0 +1,19 @@
+# macOS
+.DS_Store
+
+# Swift / Xcode
+.build/
+.swiftpm/
+DerivedData/
+*.xcuserdata
+*.xcscmblueprint
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Secrets & local runtime DBs
+.env
+*.sqlite-wal
+*.sqlite-shm
