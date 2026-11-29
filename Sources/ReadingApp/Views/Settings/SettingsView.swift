@@ -31,10 +31,16 @@ struct SettingsView: View {
 
     private static let fallbackLicenses: [LicenseAttribution] = [
         LicenseAttribution(
-            name: "Kaikki.org / Wiktionary",
+            name: "Kaikki.org (English Wiktionary)",
             license: "CC BY-SA 4.0",
             url: "https://kaikki.org/dictionary/English/",
-            note: "核心原型詞條、音標、釋義與例句來源。"
+            note: "核心英文詞條、IPA 音標、英文／繁體中文釋義、例句與片語。"
+        ),
+        LicenseAttribution(
+            name: "Kaikki.org (Chinese Wiktionary / 中文維基詞典)",
+            license: "CC BY-SA 4.0",
+            url: "https://kaikki.org/dictionary/rawdata.html",
+            note: "英文詞條之台灣繁體中文釋義補齊來源。"
         ),
         LicenseAttribution(
             name: "Open English Wordnet (OEWN)",

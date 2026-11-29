@@ -14,8 +14,10 @@ __pycache__/
 *.pyc
 .venv/
 tools/dict-builder/.venv/
+tools/dict-builder/.cache/
 
-# Secrets & local runtime DBs
+# Secrets & local runtime / generated full DBs
 .env
 *.sqlite-wal
 *.sqlite-shm
+data/reference.sqlite

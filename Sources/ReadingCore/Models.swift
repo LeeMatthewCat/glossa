@@ -270,6 +270,48 @@ public struct RelatedWordGroups: Hashable, Sendable {
     }
 }
 
+public enum DictionarySource: String, Codable, Hashable, Sendable {
+    case offlineReference = "offline_reference"
+    case appleSystemDictionary = "apple_system_dictionary"
+    case appleOfflineTranslation = "apple_offline_translation"
+
+    public var displayLabel: String {
+        switch self {
+        case .offlineReference: return ""
+        case .appleSystemDictionary: return "來自系統字典"
+        case .appleOfflineTranslation: return "來自系統離線翻譯"
+        }
+    }
+}
+
+public struct FallbackDictionaryRecord: Hashable, Sendable {
+    public let lemma: String
+    public let displayForm: String
+    public let primaryPos: String
+    public let zhBrief: String
+    public let definitions: [DictionaryDefinition]
+    public let source: DictionarySource
+    public let updatedAt: Date
+
+    public init(
+        lemma: String,
+        displayForm: String,
+        primaryPos: String = "",
+        zhBrief: String = "",
+        definitions: [DictionaryDefinition],
+        source: DictionarySource,
+        updatedAt: Date = Date()
+    ) {
+        self.lemma = lemma
+        self.displayForm = displayForm
+        self.primaryPos = primaryPos
+        self.zhBrief = zhBrief
+        self.definitions = definitions
+        self.source = source
+        self.updatedAt = updatedAt
+    }
+}
+
 public struct DictionaryEntry: Hashable, Sendable {
     public let lemma: String
     public let ipa: String
@@ -280,6 +322,7 @@ public struct DictionaryEntry: Hashable, Sendable {
     public let inflections: [DictionaryInflection]
     public let wordFreq: Double
     public let relatedGroups: RelatedWordGroups
+    public let source: DictionarySource
 
     public init(
         lemma: String,
@@ -290,7 +333,8 @@ public struct DictionaryEntry: Hashable, Sendable {
         examples: [DictionaryExample],
         inflections: [DictionaryInflection],
         wordFreq: Double,
-        relatedGroups: RelatedWordGroups = RelatedWordGroups()
+        relatedGroups: RelatedWordGroups = RelatedWordGroups(),
+        source: DictionarySource = .offlineReference
     ) {
         self.lemma = lemma
         self.ipa = ipa
@@ -301,6 +345,12 @@ public struct DictionaryEntry: Hashable, Sendable {
         self.inflections = inflections
         self.wordFreq = wordFreq
         self.relatedGroups = relatedGroups
+        self.source = source
+    }
+
+    public var hasChineseGloss: Bool {
+        !zhBrief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+        definitions.contains { !$0.zh.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 }
 
@@ -422,6 +472,57 @@ public struct TextToken: Identifiable, Hashable, Sendable {
     }
 }
 
+public enum SpanExpansionDirection: Hashable, Sendable {
+    case left
+    case right
+}
+
+public struct TokenSpan: Hashable, Sendable {
+    public let startTokenId: Int
+    public let endTokenId: Int
+    public let wordTokenIds: [Int]
+    public let surfaceText: String
+    public let matchedLemma: String
+
+    public var isPhrase: Bool { wordTokenIds.count > 1 }
+
+    public init(
+        startTokenId: Int,
+        endTokenId: Int,
+        wordTokenIds: [Int],
+        surfaceText: String,
+        matchedLemma: String
+    ) {
+        self.startTokenId = startTokenId
+        self.endTokenId = endTokenId
+        self.wordTokenIds = wordTokenIds
+        self.surfaceText = surfaceText
+        self.matchedLemma = matchedLemma.lowercased()
+    }
+}
+
+public struct TapResolution: Hashable, Sendable {
+    public let selectedSpan: TokenSpan
+    public let singleWordSpan: TokenSpan
+    public let autoPhraseSpan: TokenSpan?
+    public let canExpandLeft: Bool
+    public let canExpandRight: Bool
+
+    public init(
+        selectedSpan: TokenSpan,
+        singleWordSpan: TokenSpan,
+        autoPhraseSpan: TokenSpan?,
+        canExpandLeft: Bool,
+        canExpandRight: Bool
+    ) {
+        self.selectedSpan = selectedSpan
+        self.singleWordSpan = singleWordSpan
+        self.autoPhraseSpan = autoPhraseSpan
+        self.canExpandLeft = canExpandLeft
+        self.canExpandRight = canExpandRight
+    }
+}
+
 public struct LookupItem: Hashable, Sendable {
     public let surfaceForm: String
     public let lemma: String
@@ -431,6 +532,32 @@ public struct LookupItem: Hashable, Sendable {
         self.surfaceForm = surfaceForm
         self.lemma = lemma.lowercased()
         self.preferProperNoun = preferProperNoun
+    }
+}
+
+public struct CompoundComponent: Identifiable, Hashable, Sendable {
+    public var id: String { "\(surfacePart.lowercased()):\(lemma)" }
+    public let surfacePart: String
+    public let lemma: String
+    public let inflectionLabel: String?
+    public let primaryPos: String
+    public let zhBrief: String
+    public let enBrief: String
+
+    public init(
+        surfacePart: String,
+        lemma: String,
+        inflectionLabel: String? = nil,
+        primaryPos: String = "",
+        zhBrief: String = "",
+        enBrief: String = ""
+    ) {
+        self.surfacePart = surfacePart
+        self.lemma = lemma
+        self.inflectionLabel = inflectionLabel
+        self.primaryPos = primaryPos
+        self.zhBrief = zhBrief
+        self.enBrief = enBrief
     }
 }
 
@@ -445,6 +572,7 @@ public struct WordLookupResult: Hashable, Sendable {
     public let extendedSourceLemma: String?
     public let counterpartInfo: RelatedWordItem?
     public let showingProperNoun: Bool
+    public let compoundComponents: [CompoundComponent]
 
     public init(
         surfaceForm: String,
@@ -456,7 +584,8 @@ public struct WordLookupResult: Hashable, Sendable {
         isIgnored: Bool,
         extendedSourceLemma: String?,
         counterpartInfo: RelatedWordItem?,
-        showingProperNoun: Bool
+        showingProperNoun: Bool,
+        compoundComponents: [CompoundComponent] = []
     ) {
         self.surfaceForm = surfaceForm
         self.lemma = lemma
@@ -468,6 +597,14 @@ public struct WordLookupResult: Hashable, Sendable {
         self.extendedSourceLemma = extendedSourceLemma
         self.counterpartInfo = counterpartInfo
         self.showingProperNoun = showingProperNoun
+        self.compoundComponents = compoundComponents
+    }
+
+    /// True when the entry is absent from the offline reference dictionary or lacks Traditional Chinese
+    /// and has not yet been supplemented by a cached offline fallback.
+    public var needsFallbackLookup: Bool {
+        guard let dict = dictionaryEntry else { return true }
+        return !dict.hasChineseGloss && dict.source != .appleOfflineTranslation
     }
 }
 

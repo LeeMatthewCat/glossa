@@ -145,6 +145,214 @@ final class ReadingCoreTests: XCTestCase {
         XCTAssertEqual(possessiveLookup.lemma, "model")
     }
 
+    func testSystemLemmatizationFallbackResolvesUnlistedInflections() throws {
+        let service = try TestFixtureBuilder.makeInMemoryService()
+
+        // None of these forms are in the fixture's `inflections` table.
+        let tailored = try service.lookupWord(surfaceForm: "tailored")
+        XCTAssertEqual(tailored.lemma, "tailor")
+        XCTAssertNotNil(tailored.inflectionLabel)
+        XCTAssertEqual(tailored.dictionaryEntry?.zhBrief, "量身打造")
+
+        let accommodating = try service.lookupWord(surfaceForm: "accommodating")
+        XCTAssertEqual(accommodating.lemma, "accommodate")
+        XCTAssertEqual(accommodating.dictionaryEntry?.zhBrief, "容納；遷就")
+
+        let modifies = try service.lookupWord(surfaceForm: "modifies")
+        XCTAssertEqual(modifies.lemma, "modify")
+        XCTAssertEqual(modifies.dictionaryEntry?.zhBrief, "修改；微調")
+
+        // Unknown word stays untouched
+        let unknown = try service.lookupWord(surfaceForm: "zqxjkw")
+        XCTAssertEqual(unknown.lemma, "zqxjkw")
+        XCTAssertNil(unknown.dictionaryEntry)
+        XCTAssertNil(unknown.inflectionLabel)
+    }
+
+    func testHyphenatedCompoundDecompositionAndVocabCollection() throws {
+        let service = try TestFixtureBuilder.makeInMemoryService()
+
+        let compound = try service.lookupWord(surfaceForm: "language-adaptive")
+        XCTAssertNil(compound.dictionaryEntry)
+        XCTAssertEqual(compound.lemma, "language-adaptive")
+        XCTAssertEqual(compound.compoundComponents.count, 2)
+        XCTAssertEqual(compound.compoundComponents[0].surfacePart, "language")
+        XCTAssertEqual(compound.compoundComponents[0].lemma, "language")
+        XCTAssertEqual(compound.compoundComponents[0].zhBrief, "語言")
+        XCTAssertEqual(compound.compoundComponents[1].surfacePart, "adaptive")
+        XCTAssertEqual(compound.compoundComponents[1].lemma, "adaptive")
+        XCTAssertEqual(compound.compoundComponents[1].zhBrief, "適應性的")
+
+        // Component with unlisted inflection also resolves via lemmatizer
+        let inflectedCompound = try service.lookupWord(surfaceForm: "model-tailored")
+        XCTAssertEqual(inflectedCompound.compoundComponents.count, 2)
+        XCTAssertEqual(inflectedCompound.compoundComponents[1].lemma, "tailor")
+        XCTAssertEqual(inflectedCompound.compoundComponents[1].zhBrief, "量身打造")
+
+        // Still collectable as an active word
+        try service.collectActiveWord(lemma: compound.lemma, displayForm: compound.surfaceForm)
+        let afterCollect = try service.lookupWord(surfaceForm: "language-adaptive")
+        XCTAssertEqual(afterCollect.generalEntry?.entryKind, .active)
+    }
+
+    func testOfflineSystemFallbackCachingAndGracefulMiss() async throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ReadingCoreFallbackTest-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let userDBPath = tmpDir.appendingPathComponent("user.sqlite").path
+
+        let sysDict = MockSystemDictionary(entries: [
+            "serendipity": "意外發現珍奇事物的運氣；機緣巧合"
+        ])
+        let translator = MockTranslator { term in
+            switch term.lowercased() {
+            case "quiddity": return "本質；實質"
+            case "ephemerality": return "短暫性"
+            default: return ""
+            }
+        }
+        let refDict = try TestFixtureBuilder.makeSampleReferenceDictionary()
+        let service = ReadingService(
+            userDB: try UserDatabase(path: userDBPath),
+            referenceDictionary: refDict,
+            translator: translator,
+            systemDictionary: sysDict
+        )
+
+        // 1. Missing word hits macOS system dictionary silently and caches
+        let beforeSys = try service.lookupWord(surfaceForm: "serendipity")
+        XCTAssertNil(beforeSys.dictionaryEntry)
+        XCTAssertTrue(beforeSys.needsFallbackLookup)
+
+        let afterSys = try await service.resolveFallbackLookup(for: "serendipity")
+        XCTAssertEqual(afterSys.dictionaryEntry?.source, .appleSystemDictionary)
+        XCTAssertTrue(afterSys.dictionaryEntry?.zhBrief.contains("機緣巧合") == true)
+        XCTAssertFalse(afterSys.needsFallbackLookup)
+        XCTAssertEqual(sysDict.queriedTerms.count, 1)
+
+        // 2. English-only offline entry gets supplemented via offline translation while keeping IPA/en
+        let enOnlyBefore = try service.lookupWord(surfaceForm: "quiddity")
+        XCTAssertNotNil(enOnlyBefore.dictionaryEntry)
+        XCTAssertTrue(enOnlyBefore.needsFallbackLookup)
+
+        let enOnlyAfter = try await service.resolveFallbackLookup(for: "quiddity")
+        XCTAssertEqual(enOnlyAfter.dictionaryEntry?.source, .appleOfflineTranslation)
+        XCTAssertEqual(enOnlyAfter.dictionaryEntry?.zhBrief, "本質；實質")
+        XCTAssertEqual(enOnlyAfter.dictionaryEntry?.ipa, "/ˈkwɪd.ɪ.ti/")
+        XCTAssertFalse(enOnlyAfter.needsFallbackLookup)
+
+        // 3. Reopening the database reads directly from cache without re-querying adapters
+        let reopenedSys = MockSystemDictionary(entries: [:])
+        let reopenedTranslator = MockTranslator { _ in "不應被呼叫" }
+        let reopenedService = ReadingService(
+            userDB: try UserDatabase(path: userDBPath),
+            referenceDictionary: refDict,
+            translator: reopenedTranslator,
+            systemDictionary: reopenedSys
+        )
+
+        let cachedSerendipity = try reopenedService.lookupWord(surfaceForm: "serendipity")
+        XCTAssertEqual(cachedSerendipity.dictionaryEntry?.source, .appleSystemDictionary)
+        XCTAssertFalse(cachedSerendipity.needsFallbackLookup)
+        XCTAssertEqual(reopenedSys.queriedTerms.count, 0)
+
+        let cachedQuiddity = try reopenedService.lookupWord(surfaceForm: "quiddity")
+        XCTAssertEqual(cachedQuiddity.dictionaryEntry?.zhBrief, "本質；實質")
+        XCTAssertEqual(reopenedTranslator.callCount, 0)
+
+        // Fallback-cached entries can be collected into vocab library or marked as proper nouns
+        try reopenedService.collectActiveWord(lemma: "serendipity", displayForm: "serendipity")
+        try reopenedService.markAsProperNoun(lemma: "quiddity", displayForm: "Quiddity", note: "哲學術語")
+        let vocabList = try reopenedService.listVocab(filter: .all)
+        XCTAssertTrue(vocabList.contains(where: { $0.lemma == "serendipity" && $0.zhBrief.contains("機緣巧合") }))
+        XCTAssertTrue(vocabList.contains(where: { $0.lemma == "quiddity" && $0.isProperNoun }))
+
+        // 4. Graceful miss when neither system dictionary nor translator produces anything
+        let miss = try await service.resolveFallbackLookup(for: "zzzznotaword")
+        XCTAssertNil(miss.dictionaryEntry)
+    }
+
+    func testMultiWordPhraseAutoSelectionDowngradeExpansionAndLongestHighlight() async throws {
+        let translator = MockTranslator { term in
+            term.lowercased() == "large language model" ? "大型語言模型" : "繁中：\(term)"
+        }
+        let service = try TestFixtureBuilder.makeInMemoryService(translator: translator)
+
+        // 1. Auto-frame inflected phrasal verb "gave up" -> "give up" (tapping either word)
+        let phraseTokens = service.tokenize("She gave up, then gave hope.")
+        let firstGave = try XCTUnwrap(phraseTokens.first(where: { $0.text == "gave" }))
+        let upToken = try XCTUnwrap(phraseTokens.first(where: { $0.text == "up" }))
+        let secondGave = try XCTUnwrap(phraseTokens.last(where: { $0.text == "gave" }))
+
+        let tapGave = try service.resolveTapInSentence(tokens: phraseTokens, tappedTokenId: firstGave.id)
+        XCTAssertEqual(tapGave.selectedSpan.surfaceText, "gave up")
+        XCTAssertEqual(tapGave.selectedSpan.matchedLemma, "give up")
+        XCTAssertEqual(tapGave.selectedSpan.wordTokenIds, [firstGave.id, upToken.id])
+        XCTAssertEqual(tapGave.singleWordSpan.surfaceText, "gave")
+        XCTAssertNotNil(tapGave.autoPhraseSpan)
+        XCTAssertFalse(tapGave.canExpandRight) // comma blocks expansion past "up"
+
+        let tapUp = try service.resolveTapInSentence(tokens: phraseTokens, tappedTokenId: upToken.id)
+        XCTAssertEqual(tapUp.selectedSpan.matchedLemma, "give up")
+
+        let phraseLookup = try service.lookupWord(surfaceForm: tapGave.selectedSpan.surfaceText)
+        XCTAssertEqual(phraseLookup.lemma, "give up")
+        XCTAssertEqual(phraseLookup.inflectionLabel, "過去式")
+        XCTAssertEqual(phraseLookup.dictionaryEntry?.zhBrief, "放棄；戒除")
+
+        // Downgrade to single word resolves "gave" -> "give"
+        let singleLookup = try service.lookupWord(surfaceForm: tapGave.singleWordSpan.surfaceText)
+        XCTAssertEqual(singleLookup.lemma, "give")
+        XCTAssertEqual(singleLookup.dictionaryEntry?.zhBrief, "給；給予")
+
+        // Punctuation boundary prevents cross-comma phrase matching
+        let commaTokens = service.tokenize("She gave, up quickly.")
+        let commaGave = try XCTUnwrap(commaTokens.first(where: { $0.text == "gave" }))
+        let tapComma = try service.resolveTapInSentence(tokens: commaTokens, tappedTokenId: commaGave.id)
+        XCTAssertNil(tapComma.autoPhraseSpan)
+        XCTAssertEqual(tapComma.selectedSpan.surfaceText, "gave")
+        XCTAssertFalse(tapComma.canExpandRight)
+
+        // 2. Manual left/right expansion for unlisted multi-word proper noun + offline fallback cache
+        let llmTokens = service.tokenize("A Large Language Model works.")
+        let langTok = try XCTUnwrap(llmTokens.first(where: { $0.text == "Language" }))
+        let tapLang = try service.resolveTapInSentence(tokens: llmTokens, tappedTokenId: langTok.id)
+        XCTAssertEqual(tapLang.selectedSpan.surfaceText, "Language")
+        XCTAssertTrue(tapLang.canExpandLeft)
+        XCTAssertTrue(tapLang.canExpandRight)
+
+        let expandedLeft = try XCTUnwrap(service.expandSpan(tokens: llmTokens, currentSpan: tapLang.selectedSpan, direction: .left))
+        XCTAssertEqual(expandedLeft.span.surfaceText, "Large Language")
+        let expandedBoth = try XCTUnwrap(service.expandSpan(tokens: llmTokens, currentSpan: expandedLeft.span, direction: .right))
+        XCTAssertEqual(expandedBoth.span.surfaceText, "Large Language Model")
+
+        let llmFallback = try await service.resolveFallbackLookup(for: expandedBoth.span.surfaceText)
+        XCTAssertEqual(llmFallback.dictionaryEntry?.zhBrief, "大型語言模型")
+        XCTAssertEqual(llmFallback.dictionaryEntry?.source, .appleOfflineTranslation)
+
+        try service.markAsProperNoun(lemma: expandedBoth.span.matchedLemma, displayForm: "Large Language Model", note: "大型語言模型")
+        // Now tapping "Language" auto-frames the saved 3-word proper noun!
+        let tapSavedLlm = try service.resolveTapInSentence(tokens: llmTokens, tappedTokenId: langTok.id)
+        XCTAssertEqual(tapSavedLlm.selectedSpan.surfaceText, "Large Language Model")
+        XCTAssertEqual(tapSavedLlm.selectedSpan.wordTokenIds.count, 3)
+
+        // 3. Independent familiarity & longest-match highlight priority
+        try service.setFamiliarity(lemma: "give", familiarity: .mastered)
+        try service.setFamiliarity(lemma: "give up", familiarity: .unknown)
+
+        let highlights = try service.highlightStyles(forTokens: phraseTokens)
+        XCTAssertEqual(highlights[firstGave.id], .unknown)
+        XCTAssertEqual(highlights[upToken.id], .unknown)
+        XCTAssertEqual(highlights[secondGave.id], .mastered)
+
+        let batchHighlights = try service.highlightStylesByUnit(forTokenGroups: [1: phraseTokens, 2: llmTokens])
+        XCTAssertEqual(batchHighlights[1]?[firstGave.id], .unknown)
+        XCTAssertEqual(batchHighlights[1]?[upToken.id], .unknown)
+        XCTAssertEqual(batchHighlights[1]?[secondGave.id], .mastered)
+        XCTAssertEqual(batchHighlights[2]?[langTok.id], .properNoun)
+    }
+
     func testLookupHistoryFiveStepSlidingWindow() {
         var history = LookupHistory()
         XCTAssertTrue(history.isEmpty)

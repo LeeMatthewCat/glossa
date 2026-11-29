@@ -75,6 +75,25 @@ final class MockSpeaker: SpeechSpeaking, @unchecked Sendable {
     }
 }
 
+final class MockSystemDictionary: SystemDictionaryLookingUp, @unchecked Sendable {
+    private let lock = NSLock()
+    private let entries: [String: String]
+    private var _queriedTerms: [String] = []
+
+    init(entries: [String: String] = [:]) {
+        self.entries = entries
+    }
+
+    var queriedTerms: [String] {
+        lock.withLock { _queriedTerms }
+    }
+
+    func lookupDefinition(for term: String) -> String? {
+        lock.withLock { _queriedTerms.append(term) }
+        return entries[term.lowercased()]
+    }
+}
+
 enum TestFixtureBuilder {
     static func makeSampleReferenceDictionary() throws -> ReferenceDictionary {
         let db = try SQLiteDatabase(path: ":memory:", readOnly: false)
@@ -230,6 +249,34 @@ enum TestFixtureBuilder {
                 examples: [],
                 inflections: [["label": "複數", "form": "languages"]],
                 freq: 5.9
+            ),
+            SeedEntry(
+                lemma: "quiddity", ipa: "/ˈkwɪd.ɪ.ti/", pos: "名", zh: "",
+                defs: [["pos": "名", "zh": "", "en": "the inherent nature or essence of someone or something"]],
+                examples: [],
+                inflections: [],
+                freq: 2.1
+            ),
+            SeedEntry(
+                lemma: "give", ipa: "/ɡɪv/", pos: "動", zh: "給；給予",
+                defs: [["pos": "動", "zh": "給；給予", "en": "freely transfer the possession of something"]],
+                examples: [],
+                inflections: [["label": "過去式", "form": "gave"], ["label": "過去分詞", "form": "given"]],
+                freq: 6.2
+            ),
+            SeedEntry(
+                lemma: "give up", ipa: "", pos: "動", zh: "放棄；戒除",
+                defs: [["pos": "動", "zh": "放棄；戒除", "en": "cease making an effort; admit defeat"]],
+                examples: [["en": "Never give up on reading.", "zh": "永遠不要放棄閱讀。"]],
+                inflections: [],
+                freq: 4.9
+            ),
+            SeedEntry(
+                lemma: "large", ipa: "/lɑːrdʒ/", pos: "形", zh: "大的；大型的",
+                defs: [["pos": "形", "zh": "大的；大型的", "en": "of considerable size"]],
+                examples: [],
+                inflections: [],
+                freq: 5.7
             )
         ]
 
@@ -261,7 +308,10 @@ enum TestFixtureBuilder {
             ("adopted", "adopt", "過去式"),
             ("models", "model", "複數"),
             ("transformers", "transformer", "複數"),
-            ("languages", "language", "複數")
+            ("languages", "language", "複數"),
+            ("gave", "give", "過去式"),
+            ("given", "give", "過去分詞"),
+            ("giving", "give", "現在分詞")
         ]
         for (form, lemma, label) in inflectionRows {
             try db.execute(
@@ -311,7 +361,8 @@ enum TestFixtureBuilder {
 
     static func makeInMemoryService(
         translator: (any SentenceTranslating)? = nil,
-        speaker: (any SpeechSpeaking)? = nil
+        speaker: (any SpeechSpeaking)? = nil,
+        systemDictionary: (any SystemDictionaryLookingUp)? = nil
     ) throws -> ReadingService {
         let userDB = try UserDatabase(path: ":memory:")
         let refDict = try makeSampleReferenceDictionary()
@@ -319,7 +370,8 @@ enum TestFixtureBuilder {
             userDB: userDB,
             referenceDictionary: refDict,
             translator: translator,
-            speaker: speaker
+            speaker: speaker,
+            systemDictionary: systemDictionary
         )
     }
 }

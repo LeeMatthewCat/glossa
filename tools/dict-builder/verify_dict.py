@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-VALID_POS_TAGS = {"動", "名", "形", "副", "介", "連", "代", "感"}
+VALID_POS_TAGS = {"動", "名", "形", "副", "介", "連", "代", "感", "片", "縮"}
 VALID_RELATION_TYPES = {"pos_family", "synonym", "confusable"}
 
 EXPECTED_TABLES: dict[str, set[str]] = {
@@ -113,8 +113,10 @@ def verify_database(db_path: Path) -> tuple[bool, list[str], dict[str, Any]]:
         except json.JSONDecodeError as exc:
             errors.append(f"metadata.licenses invalid JSON: {exc}")
 
-        # 4. 100% of entries have valid zh_brief, primary_pos, and valid JSON payloads
+        # 4. 100% of entries have valid primary_pos, valid JSON payloads, and zh OR en gloss
         bad_entries: list[str] = []
+        valid_entry_lemmas: set[str] = set()
+        zh_gloss_entries = 0
         for (
             lemma,
             primary_pos,
@@ -128,10 +130,12 @@ def verify_database(db_path: Path) -> tuple[bool, list[str], dict[str, Any]]:
             FROM entries
             """
         ):
-            if not zh_brief or not zh_brief.strip():
-                bad_entries.append(f"{lemma}: empty zh_brief")
+            entry_ok = True
             if primary_pos not in VALID_POS_TAGS:
                 bad_entries.append(f"{lemma}: invalid primary_pos {primary_pos!r}")
+                entry_ok = False
+            has_zh = bool(zh_brief and zh_brief.strip())
+            has_en = False
             for field_name, raw in (
                 ("definitions_json", defs_json),
                 ("examples_json", examples_json),
@@ -141,16 +145,32 @@ def verify_database(db_path: Path) -> tuple[bool, list[str], dict[str, Any]]:
                     parsed = json.loads(raw)
                     if not isinstance(parsed, list):
                         bad_entries.append(f"{lemma}: {field_name} is not a JSON list")
+                        entry_ok = False
                     elif field_name == "definitions_json":
                         if not parsed:
                             bad_entries.append(f"{lemma}: empty definitions_json")
+                            entry_ok = False
                         else:
                             for d in parsed:
-                                if not isinstance(d, dict) or not d.get("zh") or not d.get("pos"):
-                                    bad_entries.append(f"{lemma}: definition missing pos/zh")
+                                if not isinstance(d, dict) or not d.get("pos") or not (d.get("zh") or d.get("en")):
+                                    bad_entries.append(f"{lemma}: definition missing pos or missing both zh and en")
+                                    entry_ok = False
                                     break
+                                if d.get("zh"):
+                                    has_zh = True
+                                if d.get("en"):
+                                    has_en = True
                 except json.JSONDecodeError:
                     bad_entries.append(f"{lemma}: invalid JSON in {field_name}")
+                    entry_ok = False
+
+            if not (has_zh or has_en):
+                bad_entries.append(f"{lemma}: missing both zh and en gloss")
+                entry_ok = False
+            if has_zh:
+                zh_gloss_entries += 1
+            if entry_ok:
+                valid_entry_lemmas.add(lemma)
 
         if bad_entries:
             errors.append(f"Invalid entries ({len(bad_entries)}): {bad_entries[:5]}")
@@ -171,6 +191,15 @@ def verify_database(db_path: Path) -> tuple[bool, list[str], dict[str, Any]]:
             if not row:
                 errors.append(f"Missing required inflection lookup: {surface} -> {expected_lemma}")
 
+        if "be" in valid_entry_lemmas:
+            for form in ("am", "is", "are", "was", "were"):
+                row = conn.execute(
+                    "SELECT lemma FROM inflections WHERE form = ? AND lemma = 'be'",
+                    (form,),
+                ).fetchone()
+                if not row:
+                    errors.append(f"Missing required 'be' inflection lookup: {form} -> be")
+
         # 6. Relation invariants
         invalid_rel_types = conn.execute(
             """
@@ -187,20 +216,17 @@ def verify_database(db_path: Path) -> tuple[bool, list[str], dict[str, Any]]:
         if self_loops:
             errors.append(f"Found {len(self_loops)} self-loop relation(s): {self_loops[:5]}")
 
-        # Every relation target MUST exist in entries with non-empty zh_brief and primary_pos
-        bad_targets = conn.execute(
-            """
-            SELECT r.source_lemma, r.target_lemma, r.relation_type
-            FROM relations r
-            LEFT JOIN entries e ON e.lemma = r.target_lemma
-            WHERE e.lemma IS NULL
-               OR TRIM(e.zh_brief) = ''
-               OR TRIM(e.primary_pos) = ''
-            """
-        ).fetchall()
+        # Every relation target MUST exist in entries with valid gloss and primary_pos
+        bad_targets = [
+            row
+            for row in conn.execute(
+                "SELECT source_lemma, target_lemma, relation_type FROM relations"
+            ).fetchall()
+            if row[1] not in valid_entry_lemmas
+        ]
         if bad_targets:
             errors.append(
-                f"Found {len(bad_targets)} relation target(s) missing zh_brief/primary_pos: {bad_targets[:5]}"
+                f"Found {len(bad_targets)} relation target(s) missing valid entry/gloss: {bad_targets[:5]}"
             )
 
         # synonym <= 3 and confusable <= 3 per source_lemma
@@ -247,6 +273,7 @@ def verify_database(db_path: Path) -> tuple[bool, list[str], dict[str, Any]]:
             "build_mode": meta.get("build_mode"),
             "schema_version": meta.get("schema_version"),
             "entries": entry_count,
+            "zh_gloss_entries": zh_gloss_entries,
             "inflections": inflection_count,
             "relations": {
                 "pos_family": rel_counts.get("pos_family", 0),

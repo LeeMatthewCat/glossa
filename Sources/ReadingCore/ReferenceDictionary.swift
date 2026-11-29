@@ -1,9 +1,18 @@
 import Foundation
+#if canImport(NaturalLanguage)
+import NaturalLanguage
+#endif
 
 /// Read-only access to the bundled offline reference dictionary SQLite database.
 public final class ReferenceDictionary: @unchecked Sendable {
     private let db: SQLiteDatabase
     private let decoder = JSONDecoder()
+    private let cacheLock = NSLock()
+    private var resolveCache: [String: (lemma: String, inflectionLabel: String?)] = [:]
+    private var cachedPhraseSet: Set<String>? = nil
+    #if canImport(NaturalLanguage)
+    private let lemmaTagger = NLTagger(tagSchemes: [.lemma])
+    #endif
 
     public init(path: String) throws {
         self.db = try SQLiteDatabase(path: path, readOnly: true)
@@ -20,6 +29,18 @@ public final class ReferenceDictionary: @unchecked Sendable {
         let normalized = WordTokenizer.normalizeSurfaceWord(surfaceForm)
         guard !normalized.isEmpty else { return ("", nil) }
 
+        if let cached = cacheLock.withLock({ resolveCache[normalized] }) {
+            return cached
+        }
+
+        let resolved = resolveSurfaceFormUncached(normalized)
+        cacheLock.withLock {
+            resolveCache[normalized] = resolved
+        }
+        return resolved
+    }
+
+    private func resolveSurfaceFormUncached(_ normalized: String) -> (lemma: String, inflectionLabel: String?) {
         if let resolved = resolveExactOrInflection(normalized) {
             return resolved
         }
@@ -30,10 +51,57 @@ public final class ReferenceDictionary: @unchecked Sendable {
             if let resolved = resolveExactOrInflection(base) {
                 return resolved
             }
+            if let nlResolved = resolveWithSystemLemmatizer(base) {
+                return nlResolved
+            }
             return (base, nil)
         }
 
+        if let nlResolved = resolveWithSystemLemmatizer(normalized) {
+            return nlResolved
+        }
+
         return (normalized, nil)
+    }
+
+    private func resolveWithSystemLemmatizer(_ word: String) -> (lemma: String, inflectionLabel: String?)? {
+        guard !word.contains(" "), !word.contains("-") else { return nil }
+        #if canImport(NaturalLanguage)
+        let candidate: String? = cacheLock.withLock {
+            // Try bare word first, then light verb context if bare word stays unchanged.
+            func tagLemma(_ text: String, targetRange: Range<String.Index>) -> String? {
+                lemmaTagger.string = text
+                lemmaTagger.setLanguage(.english, range: text.startIndex..<text.endIndex)
+                let (tag, _) = lemmaTagger.tag(at: targetRange.lowerBound, unit: .word, scheme: .lemma)
+                let raw = tag?.rawValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                return (raw?.isEmpty == false) ? raw : nil
+            }
+            if let bare = tagLemma(word, targetRange: word.startIndex..<word.endIndex), bare != word {
+                return bare
+            }
+            let framed = "They \(word) it."
+            if let range = framed.range(of: word),
+               let contextual = tagLemma(framed, targetRange: range),
+               contextual != word {
+                return contextual
+            }
+            return nil
+        }
+        if let candidate, candidate != word, let resolved = resolveExactOrInflection(candidate) {
+            let label = resolved.inflectionLabel ?? Self.inferInflectionLabel(surface: word, lemma: resolved.lemma)
+            return (resolved.lemma, label)
+        }
+        #endif
+        return nil
+    }
+
+    private static func inferInflectionLabel(surface: String, lemma: String) -> String {
+        if surface.hasSuffix("ing") { return "現在分詞" }
+        if surface.hasSuffix("ed") { return "過去式／過去分詞" }
+        if surface.hasSuffix("er") && !lemma.hasSuffix("er") { return "比較級" }
+        if surface.hasSuffix("est") && !lemma.hasSuffix("est") { return "最高級" }
+        if surface.hasSuffix("s") { return "複數／第三人稱" }
+        return "詞形變化"
     }
 
     /// Fetches the full dictionary entry including definitions, examples, inflections, and related words.
@@ -67,6 +135,27 @@ public final class ReferenceDictionary: @unchecked Sendable {
             wordFreq: row.double(7),
             relatedGroups: related
         )
+    }
+
+    /// Returns true if the offline reference dictionary explicitly contains the multi-word phrase/idiom.
+    public func containsPhrase(_ phrase: String) -> Bool {
+        let key = phrase.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard key.contains(" ") else { return false }
+        if let existing = cacheLock.withLock({ cachedPhraseSet }) {
+            return existing.contains(key)
+        }
+        guard let rows = try? db.query("SELECT lemma FROM entries WHERE lemma LIKE '% %';") else {
+            return false
+        }
+        var loaded: Set<String> = []
+        loaded.reserveCapacity(rows.count)
+        for row in rows {
+            loaded.insert(row.text(0).lowercased())
+        }
+        cacheLock.withLock {
+            cachedPhraseSet = loaded
+        }
+        return loaded.contains(key)
     }
 
     /// Lightweight summary lookup for a lemma (`zhBrief` and `primaryPos`).

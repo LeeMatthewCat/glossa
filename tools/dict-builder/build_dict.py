@@ -34,9 +34,13 @@ from sample_data import CORE_ENTRIES, GLOSSARY_ENTRIES
 
 SCHEMA_VERSION = "1"
 KAIKKI_DEFAULT_URL = "https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl.gz"
-VALID_POS_TAGS = {"動", "名", "形", "副", "介", "連", "代", "感"}
-LEMMA_RE = re.compile(r"^[a-z]{2,24}$")
+ZH_KAIKKI_DEFAULT_URL = "https://kaikki.org/dictionary/downloads/zh/zh-extract.jsonl.gz"
+VALID_POS_TAGS = {"動", "名", "形", "副", "介", "連", "代", "感", "片", "縮"}
+SINGLE_LEMMA_RE = re.compile(r"^[a-z](?:[a-z'-]{0,30}[a-z])?$")
+PHRASE_LEMMA_RE = re.compile(r"^[a-z](?:[a-z'-]*[a-z])?(?: [a-z](?:[a-z'-]*[a-z])?){1,4}$")
+LEMMA_RE = SINGLE_LEMMA_RE
 CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+_ZH_FORM_OF_RE = re.compile(r"的(複數|复数|過去式|过去式|過去分詞|过去分词|現在分詞|现在分词|第三人稱單數|第三人称单数|比較級|比较级|最高級|最高级|變體|变体|縮寫|缩写|拼寫|拼写)")
 
 KAIKKI_POS_MAP = {
     "verb": "動",
@@ -50,7 +54,14 @@ KAIKKI_POS_MAP = {
     "det": "形",
     "article": "形",
     "num": "名",
+    "contraction": "縮",
+    "phrase": "片",
+    "prep_phrase": "片",
+    "idiom": "片",
+    "proverb": "片",
 }
+
+PHRASE_ALLOWED_POS = {"verb", "phrase", "prep_phrase", "idiom", "proverb"}
 
 POS_TO_UPOS = {
     "動": "VERB",
@@ -74,7 +85,13 @@ LICENSES_METADATA = [
         "name": "Kaikki.org (English Wiktionary)",
         "license": "CC BY-SA 4.0",
         "url": "https://kaikki.org/dictionary/English/",
-        "note": "核心英文詞條、IPA 音標、繁體中文翻譯與例句",
+        "note": "核心英文詞條、IPA 音標、英文／繁體中文釋義、例句與片語",
+    },
+    {
+        "name": "Kaikki.org (Chinese Wiktionary / 中文維基詞典)",
+        "license": "CC BY-SA 4.0",
+        "url": "https://kaikki.org/dictionary/rawdata.html",
+        "note": "英文詞條之台灣繁體中文釋義補齊來源",
     },
     {
         "name": "Open English Wordnet (OEWN)",
@@ -130,7 +147,15 @@ _FALLBACK_IRREGULARS: dict[str, list[tuple[str, str]]] = {
     "child": [("複數", "children")],
     "good": [("比較級", "better"), ("最高級", "best")],
     "bad": [("比較級", "worse"), ("最高級", "worst")],
-    "be": [("過去式", "was"), ("過去分詞", "been"), ("現在分詞", "being")],
+    "be": [
+        ("第一人稱單數", "am"),
+        ("第三人稱單數", "is"),
+        ("複數／第二人稱", "are"),
+        ("過去式", "was"),
+        ("過去式複數", "were"),
+        ("過去分詞", "been"),
+        ("現在分詞", "being"),
+    ],
     "do": [("第三人稱單數", "does"), ("過去式", "did"), ("過去分詞", "done"), ("現在分詞", "doing")],
     "have": [("第三人稱單數", "has"), ("過去式", "had"), ("過去分詞", "had"), ("現在分詞", "having")],
     "write": [("第三人稱單數", "writes"), ("過去式", "wrote"), ("過去分詞", "written"), ("現在分詞", "writing")],
@@ -257,6 +282,8 @@ def _regular_inflections(lemma: str, pos: str) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     if lemma in _FALLBACK_IRREGULARS:
         return list(_FALLBACK_IRREGULARS[lemma])
+    if not lemma.isalpha():
+        return out
     if pos == "動" and len(lemma) >= 3:
         if lemma.endswith("e") and not lemma.endswith("ee"):
             out.extend([
@@ -360,7 +387,7 @@ def find_confusables(
         if freq < min_freq and w not in seed_confusables:
             continue
         lw = len(w)
-        if lw < 3:
+        if lw < 3 or not w.isalpha():
             continue
         del1_index[w].append(w)
         for i in range(lw):
@@ -384,7 +411,7 @@ def find_confusables(
                 if len(chosen) >= max_per_word:
                     break
 
-        if len(chosen) >= max_per_word or len(lemma) < 3:
+        if len(chosen) >= max_per_word or len(lemma) < 3 or not lemma.isalpha():
             result[lemma] = chosen[:max_per_word]
             continue
 
@@ -677,6 +704,8 @@ def _extract_kaikki_form_label(tags: list[str]) -> str | None:
         return "現在分詞"
     if "third-person" in tag_set and "singular" in tag_set:
         return "第三人稱單數"
+    if "first-person" in tag_set and "singular" in tag_set and "present" in tag_set:
+        return "第一人稱單數"
     if "plural" in tag_set:
         return "複數"
     if "comparative" in tag_set:
@@ -684,6 +713,121 @@ def _extract_kaikki_form_label(tags: list[str]) -> str | None:
     if "superlative" in tag_set:
         return "最高級"
     return None
+
+
+def _normalize_candidate_word(raw_word: str, pos_raw: str, sense_tags: set[str]) -> str | None:
+    """Validate and normalize a candidate lemma (single word, hyphenated, contraction, or phrasal verb/idiom)."""
+    w = raw_word.strip()
+    if not w or len(w) > 48:
+        return None
+    # Reject proper nouns (pos='name') and general capitalized words, except pronoun 'I' and its contractions ('I'm', 'I've', 'I'll', 'I'd')
+    if pos_raw == "name":
+        return None
+    if any(ch.isupper() for ch in w):
+        if w == "I" or w.startswith(("I'", "I’")):
+            w = w.lower()
+        else:
+            return None
+    w = w.replace("’", "'")
+    if "--" in w or "''" in w or "  " in w:
+        return None
+
+    if " " not in w:
+        if not SINGLE_LEMMA_RE.match(w):
+            return None
+        # Only allow common single-letter words 'a' and 'i'
+        if len(w) == 1 and w not in {"a", "i"}:
+            return None
+        return w
+
+    # Multi-word entries: only keep phrasal verbs and explicit idioms/phrases
+    if not PHRASE_LEMMA_RE.match(w):
+        return None
+    if pos_raw in PHRASE_ALLOWED_POS or "idiomatic" in sense_tags or "phrasal" in sense_tags:
+        return w
+    return None
+
+
+def _clean_zh_gloss(raw: str, convert_zh: Callable[[str], str]) -> str:
+    """Clean a Chinese Wiktionary gloss into a concise Traditional Chinese meaning."""
+    text = raw.strip()
+    if not text or not CJK_RE.search(text):
+        return ""
+    if _ZH_FORM_OF_RE.search(text):
+        return ""
+    text = convert_zh(text)
+    # Trim overly long parenthetical explanations while keeping the core meaning
+    text = re.sub(r"（[^（）]{18,}）", "", text).strip()
+    text = re.sub(r"\([^()]{18,}\)", "", text).strip()
+    text = text.strip("；;，,。.")
+    if len(text) > 36:
+        for sep in ("。", "；", ";", "，", ","):
+            if sep in text[:36]:
+                text = text[: text.index(sep)].strip()
+                break
+        if len(text) > 36:
+            text = text[:36].rstrip("；;，,")
+    return text if CJK_RE.search(text) else ""
+
+
+def parse_zh_wiktionary_jsonl(
+    jsonl_path: Path,
+    convert_zh: Callable[[str], str],
+) -> tuple[dict[str, list[str]], dict[tuple[str, str], list[str]]]:
+    """Stream-parse Kaikki Chinese Wiktionary (`zh-extract.jsonl.gz`) for English -> Traditional Chinese glosses.
+
+    Returns:
+      - zh_by_lemma: lemma -> list of concise zh glosses
+      - zh_by_lemma_pos: (lemma, pos_zh) -> list of concise zh glosses
+    """
+    zh_by_lemma: dict[str, list[str]] = defaultdict(list)
+    zh_by_lemma_pos: dict[tuple[str, str], list[str]] = defaultdict(list)
+
+    for line in _open_jsonl(jsonl_path):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+
+        lang_code = str(obj.get("lang_code") or "").lower()
+        if lang_code != "en":
+            continue
+
+        pos_raw = str(obj.get("pos") or "").lower()
+        pos_zh = KAIKKI_POS_MAP.get(pos_raw)
+        if not pos_zh:
+            continue
+
+        senses = obj.get("senses") or []
+        sense_tags: set[str] = set()
+        for s in senses:
+            if isinstance(s, dict):
+                sense_tags.update(str(t).lower() for t in (s.get("tags") or []))
+
+        word = _normalize_candidate_word(str(obj.get("word") or ""), pos_raw, sense_tags)
+        if not word:
+            continue
+
+        for sense in senses[:4]:
+            if not isinstance(sense, dict):
+                continue
+            tags = {str(t).lower() for t in (sense.get("tags") or [])}
+            if tags & {"form-of", "alt-of", "obsolete", "archaic"} or sense.get("form_of"):
+                continue
+            for g in sense.get("glosses") or []:
+                cleaned = _clean_zh_gloss(str(g), convert_zh)
+                if not cleaned:
+                    continue
+                if cleaned not in zh_by_lemma[word] and len(zh_by_lemma[word]) < 4:
+                    zh_by_lemma[word].append(cleaned)
+                key = (word, pos_zh)
+                if cleaned not in zh_by_lemma_pos[key] and len(zh_by_lemma_pos[key]) < 3:
+                    zh_by_lemma_pos[key].append(cleaned)
+
+    return zh_by_lemma, zh_by_lemma_pos
 
 
 def _extract_zh_translations(
@@ -751,6 +895,8 @@ def parse_kaikki_jsonl(
     jsonl_path: Path,
     convert_zh: Callable[[str], str],
     zh_glossary: dict[str, str] | None = None,
+    zh_wikt_by_lemma: dict[str, list[str]] | None = None,
+    zh_wikt_by_pos: dict[tuple[str, str], list[str]] | None = None,
 ) -> tuple[
     dict[str, EntryRecord],
     dict[str, list[tuple[str, str]]],
@@ -760,12 +906,14 @@ def parse_kaikki_jsonl(
     """Stream-parse a Kaikki.org English Wiktionary JSONL(.gz) file.
 
     Returns:
-      - raw_entries: lemma -> EntryRecord (only entries with valid POS + zh gloss)
+      - raw_entries: lemma -> EntryRecord (entries with Chinese gloss OR English gloss fallback)
       - form_of_reverse: lemma -> list[(form_label, surface_form)]
       - kaikki_synonyms: lemma -> list[synonym]
       - kaikki_derived: lemma -> list[derived_word]
     """
     zh_glossary = zh_glossary or {}
+    zh_wikt_by_lemma = zh_wikt_by_lemma or {}
+    zh_wikt_by_pos = zh_wikt_by_pos or {}
     buckets: dict[str, dict[str, Any]] = {}
     form_of_reverse: dict[str, list[tuple[str, str]]] = defaultdict(list)
     kaikki_synonyms: dict[str, list[str]] = defaultdict(list)
@@ -787,29 +935,30 @@ def parse_kaikki_jsonl(
         if not lang_code and lang and lang != "english":
             continue
 
-        word = str(obj.get("word") or "").strip()
-        if not LEMMA_RE.match(word):
-            continue
-
         pos_raw = str(obj.get("pos") or "").lower()
         pos_zh = KAIKKI_POS_MAP.get(pos_raw)
         if not pos_zh:
             continue
 
-        # Capture form-of reverse entries (e.g. "went" -> form_of [{"word": "go"}])
+        raw_word = str(obj.get("word") or "").strip()
         senses = obj.get("senses") or []
+
+        # Capture form-of reverse entries (e.g. "went" -> form_of [{"word": "go"}])
         non_form_senses: list[dict[str, Any]] = []
+        all_sense_tags: set[str] = set()
         for sense in senses:
             if not isinstance(sense, dict):
                 continue
             tags = [str(t) for t in (sense.get("tags") or [])]
             tag_set = {t.lower() for t in tags}
+            all_sense_tags.update(tag_set)
             if "form-of" in tag_set or sense.get("form_of"):
                 label = _extract_kaikki_form_label(tags)
+                w_low = raw_word.lower()
                 for fref in sense.get("form_of") or []:
                     base = str(fref.get("word") or "").strip().lower() if isinstance(fref, dict) else ""
-                    if base and LEMMA_RE.match(base) and base != word and label:
-                        form_of_reverse[base].append((label, word))
+                    if base and SINGLE_LEMMA_RE.match(base) and SINGLE_LEMMA_RE.match(w_low) and base != w_low and label:
+                        form_of_reverse[base].append((label, w_low))
                 continue
             if "alt-of" in tag_set or "obsolete" in tag_set or "archaic" in tag_set:
                 continue
@@ -817,6 +966,13 @@ def parse_kaikki_jsonl(
 
         if not non_form_senses:
             continue
+
+        word = _normalize_candidate_word(raw_word, pos_raw, all_sense_tags)
+        if not word:
+            continue
+
+        # Multi-word idioms/phrases tagged idiomatic use "片" for clarity
+        effective_pos = "片" if (" " in word and pos_raw != "verb") else pos_zh
 
         bucket = buckets.setdefault(
             word,
@@ -833,6 +989,8 @@ def parse_kaikki_jsonl(
             bucket["ipa"] = _extract_ipa(obj)
 
         zh_terms = _extract_zh_translations(obj, convert_zh)
+        if not zh_terms:
+            zh_terms = list(zh_wikt_by_pos.get((word, effective_pos)) or zh_wikt_by_lemma.get(word) or [])
         for z in zh_terms:
             if z not in bucket["zh_terms"]:
                 bucket["zh_terms"].append(z)
@@ -855,58 +1013,68 @@ def parse_kaikki_jsonl(
                         bucket["examples"].append({"en": ex_en, "zh": ex_zh})
             for syn in sense.get("synonyms") or []:
                 sw = str(syn.get("word") or "").strip().lower() if isinstance(syn, dict) else ""
-                if LEMMA_RE.match(sw) and sw != word:
+                if SINGLE_LEMMA_RE.match(sw) and sw != word:
                     kaikki_synonyms[word].append(sw)
 
-        if pos_zh not in bucket["pos_order"]:
-            bucket["pos_order"].append(pos_zh)
+        if effective_pos not in bucket["pos_order"]:
+            bucket["pos_order"].append(effective_pos)
 
         zh_for_pos = "；".join(zh_terms[:3]) if zh_terms else convert_zh(zh_glossary.get(word, ""))
-        if zh_for_pos and len(bucket["definitions"]) < 4:
+        en_gloss = en_glosses[0] if en_glosses else ""
+        if (zh_for_pos or en_gloss) and len(bucket["definitions"]) < 4:
             bucket["definitions"].append(
                 {
-                    "pos": pos_zh,
+                    "pos": effective_pos,
                     "zh": zh_for_pos,
-                    "en": en_glosses[0] if en_glosses else "",
+                    "en": en_gloss,
                 }
             )
 
         # Extract forms table from Kaikki entry
-        for form_obj in obj.get("forms") or []:
-            if not isinstance(form_obj, dict):
-                continue
-            f_text = str(form_obj.get("form") or "").strip().lower()
-            if not LEMMA_RE.match(f_text) or f_text == word:
-                continue
-            label = _extract_kaikki_form_label([str(t) for t in (form_obj.get("tags") or [])])
-            if label:
-                pair = {"label": label, "form": f_text}
-                if pair not in bucket["inflections"]:
-                    bucket["inflections"].append(pair)
+        if " " not in word:
+            for form_obj in obj.get("forms") or []:
+                if not isinstance(form_obj, dict):
+                    continue
+                f_text = str(form_obj.get("form") or "").strip().lower()
+                if not SINGLE_LEMMA_RE.match(f_text) or f_text == word:
+                    continue
+                label = _extract_kaikki_form_label([str(t) for t in (form_obj.get("tags") or [])])
+                if label:
+                    pair = {"label": label, "form": f_text}
+                    if pair not in bucket["inflections"]:
+                        bucket["inflections"].append(pair)
 
         # Top-level synonyms / derived / related
         for syn in obj.get("synonyms") or []:
             sw = str(syn.get("word") or "").strip().lower() if isinstance(syn, dict) else ""
-            if LEMMA_RE.match(sw) and sw != word:
+            if SINGLE_LEMMA_RE.match(sw) and sw != word:
                 kaikki_synonyms[word].append(sw)
         for rel_key in ("derived", "related"):
             for rel in obj.get(rel_key) or []:
                 rw = str(rel.get("word") or "").strip().lower() if isinstance(rel, dict) else ""
-                if LEMMA_RE.match(rw) and rw != word:
+                if SINGLE_LEMMA_RE.match(rw) and rw != word:
                     kaikki_derived[word].append(rw)
 
-    # Finalize EntryRecords keeping only lemmas with valid Traditional Chinese gloss
+    # Finalize EntryRecords: keep entries with Chinese gloss OR English gloss fallback
     raw_entries: dict[str, EntryRecord] = {}
     for word, b in buckets.items():
-        zh_terms = b["zh_terms"]
+        if not b["pos_order"]:
+            continue
+        zh_terms = list(b["zh_terms"])
+        if not zh_terms and word in zh_wikt_by_lemma:
+            zh_terms = list(zh_wikt_by_lemma[word])
         if not zh_terms and word in zh_glossary:
             zh_terms = [convert_zh(zh_glossary[word])]
-        if not zh_terms or not b["pos_order"]:
-            continue
 
         primary_pos = b["pos_order"][0]
-        zh_brief = "；".join(zh_terms[:2])
-        defs = b["definitions"] or [{"pos": primary_pos, "zh": zh_brief, "en": ""}]
+        zh_brief = "；".join(zh_terms[:2]) if zh_terms else ""
+        defs = b["definitions"]
+        if not defs and zh_brief:
+            defs = [{"pos": primary_pos, "zh": zh_brief, "en": ""}]
+        # Must have at least a Chinese gloss OR an English gloss
+        if not defs or not any(d.get("zh") or d.get("en") for d in defs):
+            continue
+
         raw_entries[word] = EntryRecord(
             lemma=word,
             ipa=b["ipa"],
@@ -932,7 +1100,15 @@ def enrich_inflections_with_lemminflect(
         getAllInflections = None
 
     for lemma, entry in entries.items():
+        if not lemma.isalpha():
+            continue
         existing = {(i["label"], i["form"]) for i in entry.inflections}
+
+        # Always include core irregulars (e.g. be -> am/is/are/was/were/been/being)
+        for label, form in _FALLBACK_IRREGULARS.get(lemma, []):
+            if form != lemma and (label, form) not in existing:
+                entry.inflections.append({"label": label, "form": form})
+                existing.add((label, form))
 
         # Add any Kaikki form_of reverse inflections for this lemma
         for label, form in extra_reverse.get(lemma, []):
@@ -940,20 +1116,31 @@ def enrich_inflections_with_lemminflect(
                 entry.inflections.append({"label": label, "form": form})
                 existing.add((label, form))
 
+        # Collect all POS tags for this lemma so multi-POS words get all inflections
+        pos_tags = [entry.primary_pos]
+        for d in entry.definitions:
+            p = d.get("pos", "")
+            if p and p not in pos_tags:
+                pos_tags.append(p)
+
         if getAllInflections is not None:
-            upos = POS_TO_UPOS.get(entry.primary_pos)
-            infl_dict = getAllInflections(lemma, upos=upos) if upos else {}
-            for tag, label in LEMMINFLECT_TAG_LABELS.items():
-                for form in infl_dict.get(tag, ()):
-                    f_clean = str(form).strip().lower()
-                    if f_clean and f_clean != lemma and f_clean.isalpha() and (label, f_clean) not in existing:
-                        entry.inflections.append({"label": label, "form": f_clean})
-                        existing.add((label, f_clean))
-        elif not entry.inflections:
-            for label, form in _regular_inflections(lemma, entry.primary_pos):
-                if form != lemma and (label, form) not in existing:
-                    entry.inflections.append({"label": label, "form": form})
-                    existing.add((label, form))
+            for pos_zh in pos_tags:
+                upos = POS_TO_UPOS.get(pos_zh)
+                if not upos:
+                    continue
+                infl_dict = getAllInflections(lemma, upos=upos)
+                for tag, label in LEMMINFLECT_TAG_LABELS.items():
+                    for form in infl_dict.get(tag, ()):
+                        f_clean = str(form).strip().lower()
+                        if f_clean and f_clean != lemma and f_clean.isalpha() and (label, f_clean) not in existing:
+                            entry.inflections.append({"label": label, "form": f_clean})
+                            existing.add((label, f_clean))
+        else:
+            for pos_zh in pos_tags:
+                for label, form in _regular_inflections(lemma, pos_zh):
+                    if form != lemma and (label, form) not in existing:
+                        entry.inflections.append({"label": label, "form": form})
+                        existing.add((label, form))
 
     return _normalize_inflection_rows(entries, extra_reverse=extra_reverse)
 
@@ -1010,18 +1197,24 @@ def _share_derivational_stem(a: str, b: str) -> bool:
 def build_full_dictionary(
     output_path: Path,
     kaikki_jsonl: Path | None,
-    max_entries: int = 28000,
+    max_entries: int = 55000,
     min_freq: float = 2.0,
     zh_glossary_path: Path | None = None,
+    zh_kaikki_jsonl: Path | None = None,
 ) -> dict[str, int]:
     """Build the full open-source offline reference SQLite database."""
+    cache_dir = _SCRIPT_DIR / ".cache"
     if kaikki_jsonl is None:
-        cache_dir = _SCRIPT_DIR / ".cache"
         cache_dir.mkdir(parents=True, exist_ok=True)
         kaikki_jsonl = cache_dir / "kaikki.org-dictionary-English.jsonl.gz"
         if not kaikki_jsonl.exists():
             print(f"Downloading Kaikki English Wiktionary JSONL to {kaikki_jsonl} ...")
             urllib.request.urlretrieve(KAIKKI_DEFAULT_URL, kaikki_jsonl)
+        if zh_kaikki_jsonl is None:
+            zh_kaikki_jsonl = cache_dir / "zh-extract.jsonl.gz"
+            if not zh_kaikki_jsonl.exists():
+                print(f"Downloading Kaikki Chinese Wiktionary JSONL to {zh_kaikki_jsonl} ...")
+                urllib.request.urlretrieve(ZH_KAIKKI_DEFAULT_URL, zh_kaikki_jsonl)
     if not kaikki_jsonl.exists():
         raise FileNotFoundError(f"Kaikki JSONL not found: {kaikki_jsonl}")
 
@@ -1032,21 +1225,45 @@ def build_full_dictionary(
     convert_zh = make_opencc_converter()
     freq_fn = make_wordfreq_fn()
 
+    zh_wikt_by_lemma: dict[str, list[str]] = {}
+    zh_wikt_by_pos: dict[tuple[str, str], list[str]] = {}
+    if zh_kaikki_jsonl is not None:
+        if not zh_kaikki_jsonl.exists():
+            raise FileNotFoundError(f"Chinese Wiktionary JSONL not found: {zh_kaikki_jsonl}")
+        zh_wikt_by_lemma, zh_wikt_by_pos = parse_zh_wiktionary_jsonl(
+            jsonl_path=zh_kaikki_jsonl,
+            convert_zh=convert_zh,
+        )
+
     raw_entries, form_of_reverse, kaikki_syns, kaikki_derived = parse_kaikki_jsonl(
         jsonl_path=kaikki_jsonl,
         convert_zh=convert_zh,
         zh_glossary=zh_glossary,
+        zh_wikt_by_lemma=zh_wikt_by_lemma,
+        zh_wikt_by_pos=zh_wikt_by_pos,
     )
 
-    # Score frequency and select top `max_entries` core lemmas
+    # Score frequency and select top `max_entries` core lemmas.
+    # Reserve up to ~10% (max 5,000) of slots for high-value phrasal verbs & idioms so they
+    # neither starve core single words nor get squeezed out by single-word frequency differences.
     for lemma, entry in raw_entries.items():
         entry.word_freq = freq_fn(lemma)
 
-    sorted_lemmas = sorted(
-        raw_entries.keys(),
-        key=lambda w: (-raw_entries[w].word_freq, w),
+    single_lemmas = sorted(
+        (w for w in raw_entries if " " not in w),
+        key=lambda w: (-raw_entries[w].word_freq, 0 if raw_entries[w].zh_brief else 1, w),
     )
-    selected_lemmas = sorted_lemmas[:max_entries]
+    phrase_lemmas = sorted(
+        (w for w in raw_entries if " " in w),
+        key=lambda w: (0 if raw_entries[w].zh_brief else 1, -raw_entries[w].word_freq, w),
+    )
+
+    if len(single_lemmas) + len(phrase_lemmas) <= max_entries:
+        selected_lemmas = single_lemmas + phrase_lemmas
+    else:
+        phrase_budget = min(len(phrase_lemmas), min(5000, max(500, max_entries // 10)))
+        single_budget = max_entries - phrase_budget
+        selected_lemmas = single_lemmas[:single_budget] + phrase_lemmas[:phrase_budget]
     entries = {w: raw_entries[w] for w in selected_lemmas}
 
     # Build inflections (Kaikki + lemminflect + fallback)
@@ -1136,10 +1353,16 @@ def main(argv: list[str] | None = None) -> int:
         help="Path to local Kaikki English Wiktionary JSONL(.gz) file (full mode).",
     )
     parser.add_argument(
+        "--zh-kaikki-jsonl",
+        type=Path,
+        default=None,
+        help="Path to local Kaikki Chinese Wiktionary zh-extract.jsonl(.gz) file (full mode).",
+    )
+    parser.add_argument(
         "--max-entries",
         type=int,
-        default=28000,
-        help="Maximum number of core lemmas to keep in full mode (default: 28000).",
+        default=55000,
+        help="Maximum number of core lemmas to keep in full mode (default: 55000).",
     )
     parser.add_argument(
         "--min-freq",
@@ -1164,6 +1387,7 @@ def main(argv: list[str] | None = None) -> int:
             max_entries=args.max_entries,
             min_freq=args.min_freq,
             zh_glossary_path=args.zh_glossary,
+            zh_kaikki_jsonl=args.zh_kaikki_jsonl,
         )
 
     print(

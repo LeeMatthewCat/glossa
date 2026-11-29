@@ -7,12 +7,14 @@ public final class ReadingService: @unchecked Sendable {
     private let adapterLock = NSLock()
     private var _translator: (any SentenceTranslating)?
     private var _speaker: (any SpeechSpeaking)?
+    private var _systemDictionary: (any SystemDictionaryLookingUp)?
 
     public init(
         userDBPath: String,
         referenceDBPath: String? = nil,
         translator: (any SentenceTranslating)? = nil,
-        speaker: (any SpeechSpeaking)? = nil
+        speaker: (any SpeechSpeaking)? = nil,
+        systemDictionary: (any SystemDictionaryLookingUp)? = nil
     ) throws {
         self.userDB = try UserDatabase(path: userDBPath)
         if let referenceDBPath {
@@ -22,18 +24,21 @@ public final class ReadingService: @unchecked Sendable {
         }
         self._translator = translator
         self._speaker = speaker
+        self._systemDictionary = systemDictionary
     }
 
     public init(
         userDB: UserDatabase,
         referenceDictionary: ReferenceDictionary? = nil,
         translator: (any SentenceTranslating)? = nil,
-        speaker: (any SpeechSpeaking)? = nil
+        speaker: (any SpeechSpeaking)? = nil,
+        systemDictionary: (any SystemDictionaryLookingUp)? = nil
     ) {
         self.userDB = userDB
         self.referenceDictionary = referenceDictionary
         self._translator = translator
         self._speaker = speaker
+        self._systemDictionary = systemDictionary
     }
 
     public func setTranslator(_ translator: (any SentenceTranslating)?) {
@@ -48,6 +53,12 @@ public final class ReadingService: @unchecked Sendable {
         _speaker = speaker
     }
 
+    public func setSystemDictionary(_ systemDictionary: (any SystemDictionaryLookingUp)?) {
+        adapterLock.lock()
+        defer { adapterLock.unlock() }
+        _systemDictionary = systemDictionary
+    }
+
     private var translator: (any SentenceTranslating)? {
         adapterLock.lock()
         defer { adapterLock.unlock() }
@@ -58,6 +69,12 @@ public final class ReadingService: @unchecked Sendable {
         adapterLock.lock()
         defer { adapterLock.unlock() }
         return _speaker
+    }
+
+    private var systemDictionary: (any SystemDictionaryLookingUp)? {
+        adapterLock.lock()
+        defer { adapterLock.unlock() }
+        return _systemDictionary
     }
 
     // MARK: - Articles & Focus Units (#1, #3)
@@ -238,17 +255,292 @@ public final class ReadingService: @unchecked Sendable {
     }
 
     public func resolveLemma(for surfaceForm: String) -> (lemma: String, inflectionLabel: String?) {
+        let trimmed = surfaceForm.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return ("", nil) }
+
+        if trimmed.contains(where: \.isWhitespace) {
+            return resolveMultiWordLemma(for: trimmed)
+        }
+        return resolveSingleWordLemma(for: trimmed)
+    }
+
+    private func resolveSingleWordLemma(for surfaceForm: String) -> (lemma: String, inflectionLabel: String?) {
         if let referenceDictionary {
             return referenceDictionary.resolveSurfaceForm(surfaceForm)
         }
         return (WordTokenizer.normalizeSurfaceWord(surfaceForm), nil)
     }
 
+    private func resolveMultiWordLemma(for surfaceForm: String) -> (lemma: String, inflectionLabel: String?) {
+        let parts = surfaceForm.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard parts.count >= 2 else {
+            return resolveSingleWordLemma(for: surfaceForm)
+        }
+        let normalizedParts = parts.map(WordTokenizer.normalizeSurfaceWord)
+        let exact = normalizedParts.joined(separator: " ")
+
+        func existsAsPhrase(_ candidate: String) -> Bool {
+            if referenceDictionary?.containsPhrase(candidate) == true {
+                return true
+            }
+            if let g = try? userDB.fetchVocabEntry(lemma: candidate, isProperNoun: false), g.entryKind != .ignored {
+                return true
+            }
+            if (try? userDB.fetchVocabEntry(lemma: candidate, isProperNoun: true)) != nil {
+                return true
+            }
+            return false
+        }
+
+        if existsAsPhrase(exact) {
+            return (exact, nil)
+        }
+
+        let (firstLemma, firstLabel) = resolveSingleWordLemma(for: parts[0])
+        if !firstLemma.isEmpty && firstLemma != normalizedParts[0] {
+            let firstLemmatized = ([firstLemma] + normalizedParts.dropFirst()).joined(separator: " ")
+            if existsAsPhrase(firstLemmatized) {
+                return (firstLemmatized, firstLabel)
+            }
+        }
+
+        let allLemmatized = parts.map { resolveSingleWordLemma(for: $0).lemma }.joined(separator: " ")
+        if allLemmatized != exact && existsAsPhrase(allLemmatized) {
+            return (allLemmatized, firstLabel)
+        }
+
+        return (exact, nil)
+    }
+
+    // MARK: - Multi-Word Phrase Auto-Selection & Span Expansion (#14)
+
+    /// Resolves a word tap inside a tokenized sentence, automatically framing the longest matching
+    /// saved multi-word entry or dictionary phrasal verb/idiom without crossing punctuation.
+    public func resolveTapInSentence(tokens: [TextToken], tappedTokenId: Int) throws -> TapResolution {
+        let runs = Self.contiguousWordRuns(in: tokens)
+        guard let run = runs.first(where: { $0.contains(where: { $0.id == tappedTokenId }) }),
+              let tappedPos = run.firstIndex(where: { $0.id == tappedTokenId }) else {
+            let fallbackToken = tokens.first(where: { $0.id == tappedTokenId })
+            let text = fallbackToken?.text ?? ""
+            let span = TokenSpan(
+                startTokenId: tappedTokenId,
+                endTokenId: tappedTokenId,
+                wordTokenIds: [tappedTokenId],
+                surfaceText: text,
+                matchedLemma: resolveLemma(for: text).lemma
+            )
+            return TapResolution(
+                selectedSpan: span,
+                singleWordSpan: span,
+                autoPhraseSpan: nil,
+                canExpandLeft: false,
+                canExpandRight: false
+            )
+        }
+
+        let tappedToken = run[tappedPos]
+        let singleLemma = resolveSingleWordLemma(for: tappedToken.text).lemma
+        let singleSpan = TokenSpan(
+            startTokenId: tappedToken.id,
+            endTokenId: tappedToken.id,
+            wordTokenIds: [tappedToken.id],
+            surfaceText: tappedToken.text,
+            matchedLemma: singleLemma
+        )
+
+        // Collect saved non-ignored multi-word lemmas from user's vocab library
+        let savedEntries = try userDB.fetchAllVocabEntries(includeIgnored: false)
+        var savedMultiWord: Set<String> = []
+        var maxSavedWords = 0
+        for entry in savedEntries where entry.lemma.contains(" ") {
+            savedMultiWord.insert(entry.lemma.lowercased())
+            let wc = entry.lemma.split(separator: " ").count
+            if wc > maxSavedWords { maxSavedWords = wc }
+        }
+
+        let maxPhraseWords = min(6, max(5, maxSavedWords))
+        var autoPhraseSpan: TokenSpan? = nil
+        let maxLen = min(maxPhraseWords, run.count)
+        var lemmaCache: [String: String] = [:]
+
+        if maxLen >= 2 {
+            // Longest match first, earliest start breaks ties
+            outer: for len in stride(from: maxLen, through: 2, by: -1) {
+                let minStart = max(0, tappedPos - len + 1)
+                let maxStart = min(tappedPos, run.count - len)
+                guard minStart <= maxStart else { continue }
+                for start in minStart...maxStart {
+                    let slice = Array(run[start..<(start + len)])
+                    if let matchedLemma = resolveMatchedPhraseKey(
+                        wordSlice: slice,
+                        lemmaCache: &lemmaCache,
+                        predicate: { cand in
+                            savedMultiWord.contains(cand) || referenceDictionary?.containsPhrase(cand) == true
+                        }
+                    ) {
+                        let surface = Self.sliceSurfaceText(tokens: tokens, startId: slice.first!.id, endId: slice.last!.id)
+                        autoPhraseSpan = TokenSpan(
+                            startTokenId: slice.first!.id,
+                            endTokenId: slice.last!.id,
+                            wordTokenIds: slice.map(\.id),
+                            surfaceText: surface,
+                            matchedLemma: matchedLemma
+                        )
+                        break outer
+                    }
+                }
+            }
+        }
+
+        let selected = autoPhraseSpan ?? singleSpan
+        let expandFlags = expansionBounds(for: selected, in: run)
+        return TapResolution(
+            selectedSpan: selected,
+            singleWordSpan: singleSpan,
+            autoPhraseSpan: autoPhraseSpan,
+            canExpandLeft: expandFlags.left,
+            canExpandRight: expandFlags.right
+        )
+    }
+
+    /// Expands a selected token span by one adjacent word to the left or right without crossing punctuation.
+    public func expandSpan(
+        tokens: [TextToken],
+        currentSpan: TokenSpan,
+        direction: SpanExpansionDirection
+    ) -> (span: TokenSpan, canExpandLeft: Bool, canExpandRight: Bool)? {
+        let runs = Self.contiguousWordRuns(in: tokens)
+        guard let run = runs.first(where: { $0.contains(where: { $0.id == currentSpan.startTokenId }) }),
+              let startIdx = run.firstIndex(where: { $0.id == currentSpan.startTokenId }),
+              let endIdx = run.firstIndex(where: { $0.id == currentSpan.endTokenId }),
+              startIdx <= endIdx else {
+            return nil
+        }
+
+        let maxManualWords = 6
+        guard (endIdx - startIdx + 1) < maxManualWords else { return nil }
+
+        let newStart: Int
+        let newEnd: Int
+        switch direction {
+        case .left:
+            guard startIdx > 0 else { return nil }
+            newStart = startIdx - 1
+            newEnd = endIdx
+        case .right:
+            guard endIdx + 1 < run.count else { return nil }
+            newStart = startIdx
+            newEnd = endIdx + 1
+        }
+
+        let slice = Array(run[newStart...newEnd])
+        let surface = Self.sliceSurfaceText(tokens: tokens, startId: slice.first!.id, endId: slice.last!.id)
+        let matchedLemma = resolveLemma(for: surface).lemma
+        let nextSpan = TokenSpan(
+            startTokenId: slice.first!.id,
+            endTokenId: slice.last!.id,
+            wordTokenIds: slice.map(\.id),
+            surfaceText: surface,
+            matchedLemma: matchedLemma
+        )
+        let bounds = expansionBounds(for: nextSpan, in: run)
+        return (nextSpan, bounds.left, bounds.right)
+    }
+
+    public func canExpandSpan(tokens: [TextToken], currentSpan: TokenSpan) -> (left: Bool, right: Bool) {
+        let runs = Self.contiguousWordRuns(in: tokens)
+        guard let run = runs.first(where: { $0.contains(where: { $0.id == currentSpan.startTokenId }) }) else {
+            return (false, false)
+        }
+        return expansionBounds(for: currentSpan, in: run)
+    }
+
+    private func expansionBounds(for span: TokenSpan, in run: [TextToken], maxWords: Int = 6) -> (left: Bool, right: Bool) {
+        guard let startIdx = run.firstIndex(where: { $0.id == span.startTokenId }),
+              let endIdx = run.firstIndex(where: { $0.id == span.endTokenId }),
+              startIdx <= endIdx else {
+            return (false, false)
+        }
+        let count = endIdx - startIdx + 1
+        guard count < maxWords else { return (false, false) }
+        return (left: startIdx > 0, right: endIdx + 1 < run.count)
+    }
+
+    /// Shared phrase-key matcher (exact -> first-word lemmatized -> all-words lemmatized)
+    /// used consistently across tap framing, sentence highlighting, and source-sentence lookup.
+    private func resolveMatchedPhraseKey(
+        wordSlice: [TextToken],
+        lemmaCache: inout [String: String],
+        predicate: (String) -> Bool
+    ) -> String? {
+        let normalized = wordSlice.map { $0.normalizedWord ?? WordTokenizer.normalizeSurfaceWord($0.text) }
+        let exact = normalized.joined(separator: " ")
+        if predicate(exact) {
+            return exact
+        }
+
+        func cachedLemma(for token: TextToken, norm: String) -> String {
+            if let hit = lemmaCache[norm] { return hit }
+            let resolved = resolveSingleWordLemma(for: token.text).lemma
+            lemmaCache[norm] = resolved
+            return resolved
+        }
+
+        let firstLemma = cachedLemma(for: wordSlice[0], norm: normalized[0])
+        if !firstLemma.isEmpty && firstLemma != normalized[0] {
+            let firstCandidate = ([firstLemma] + normalized.dropFirst()).joined(separator: " ")
+            if predicate(firstCandidate) {
+                return firstCandidate
+            }
+        }
+
+        let allLemmas = zip(wordSlice, normalized).map { cachedLemma(for: $0.0, norm: $0.1) }.joined(separator: " ")
+        if allLemmas != exact && predicate(allLemmas) {
+            return allLemmas
+        }
+
+        return nil
+    }
+
+    /// Groups word tokens into contiguous runs separated strictly by whitespace (never crossing commas, periods, etc.).
+    private static func contiguousWordRuns(in tokens: [TextToken]) -> [[TextToken]] {
+        var runs: [[TextToken]] = []
+        var current: [TextToken] = []
+        for token in tokens {
+            if token.isWord {
+                current.append(token)
+            } else {
+                let isPureWhitespace = !token.text.isEmpty && token.text.allSatisfy(\.isWhitespace)
+                if !isPureWhitespace {
+                    if !current.isEmpty {
+                        runs.append(current)
+                        current.removeAll(keepingCapacity: true)
+                    }
+                }
+            }
+        }
+        if !current.isEmpty {
+            runs.append(current)
+        }
+        return runs
+    }
+
+    private static func sliceSurfaceText(tokens: [TextToken], startId: Int, endId: Int) -> String {
+        guard let startPos = tokens.firstIndex(where: { $0.id == startId }),
+              let endPos = tokens.firstIndex(where: { $0.id == endId }),
+              startPos <= endPos else {
+            return ""
+        }
+        return tokens[startPos...endPos].map(\.text).joined()
+    }
+
     public func lookupWord(surfaceForm: String, preferProperNoun: Bool? = nil) throws -> WordLookupResult {
         let trimmed = surfaceForm.trimmingCharacters(in: .whitespacesAndNewlines)
         let (lemma, inflectionLabel) = resolveLemma(for: trimmed)
 
-        let rawDictEntry = referenceDictionary?.entry(forLemma: lemma)
+        let rawRefEntry = referenceDictionary?.entry(forLemma: lemma)
+        let cachedFallback = try userDB.fetchFallbackEntry(lemma: lemma)
+        let rawDictEntry = mergeDictionaryEntry(reference: rawRefEntry, fallback: cachedFallback)
         let generalEntry = try userDB.fetchVocabEntry(lemma: lemma, isProperNoun: false)
         let properNounEntry = try userDB.fetchVocabEntry(lemma: lemma, isProperNoun: true)
 
@@ -285,7 +577,8 @@ public final class ReadingService: @unchecked Sendable {
                     generalEntry: generalEntry,
                     properNounEntry: properNounEntry,
                     dictEntry: entry
-                )
+                ),
+                source: entry.source
             )
         }
 
@@ -297,6 +590,10 @@ public final class ReadingService: @unchecked Sendable {
             dictEntry: rawDictEntry
         )
 
+        let compoundComponents = (rawRefEntry == nil)
+            ? decomposeHyphenatedCompound(trimmed)
+            : []
+
         return WordLookupResult(
             surfaceForm: trimmed,
             lemma: lemma,
@@ -307,8 +604,248 @@ public final class ReadingService: @unchecked Sendable {
             isIgnored: isIgnored,
             extendedSourceLemma: extendedSourceLemma,
             counterpartInfo: counterpartInfo,
-            showingProperNoun: showingProperNoun
+            showingProperNoun: showingProperNoun,
+            compoundComponents: compoundComponents
         )
+    }
+
+    // MARK: - Offline System Dictionary & Translation Fallback Cache (#13)
+
+    /// Saves a system-fallback definition/translation into the personal SQLite cache.
+    @discardableResult
+    public func saveFallbackLookup(
+        lemma: String,
+        displayForm: String? = nil,
+        primaryPos: String = "",
+        zhBrief: String,
+        definitions: [DictionaryDefinition],
+        source: DictionarySource,
+        now: Date = Date()
+    ) throws -> FallbackDictionaryRecord {
+        let normalized = WordTokenizer.normalizeSurfaceWord(lemma)
+        guard !normalized.isEmpty else {
+            throw ReadingCoreError.invalidInput("Lemma cannot be empty.")
+        }
+        let record = FallbackDictionaryRecord(
+            lemma: normalized,
+            displayForm: (displayForm?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? normalized,
+            primaryPos: primaryPos,
+            zhBrief: zhBrief.trimmingCharacters(in: .whitespacesAndNewlines),
+            definitions: definitions,
+            source: source,
+            updatedAt: now
+        )
+        return try userDB.upsertFallbackEntry(record)
+    }
+
+    /// Persists an Apple offline translation fallback result using consistent brief truncation and existing English gloss retention.
+    @discardableResult
+    public func saveOfflineTranslationFallback(
+        lemma: String,
+        displayForm: String? = nil,
+        translatedZh: String,
+        now: Date = Date()
+    ) throws -> FallbackDictionaryRecord? {
+        let trimmedZh = translatedZh.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedZh.isEmpty else { return nil }
+        let normalized = WordTokenizer.normalizeSurfaceWord(lemma)
+        guard !normalized.isEmpty else { return nil }
+
+        let existingRef = referenceDictionary?.entry(forLemma: normalized)
+        let existingCached = try userDB.fetchFallbackEntry(lemma: normalized)
+        let existingEn = existingRef?.definitions.first(where: { !$0.en.isEmpty })?.en
+            ?? existingCached?.definitions.first(where: { !$0.en.isEmpty })?.en
+            ?? ""
+        let pos = existingRef?.primaryPos ?? existingCached?.primaryPos ?? ""
+        let def = DictionaryDefinition(pos: pos, zh: trimmedZh, en: existingEn)
+
+        return try saveFallbackLookup(
+            lemma: normalized,
+            displayForm: displayForm ?? existingCached?.displayForm ?? normalized,
+            primaryPos: pos,
+            zhBrief: Self.makeConciseBrief(trimmedZh),
+            definitions: [def],
+            source: .appleOfflineTranslation,
+            now: now
+        )
+    }
+
+    /// Synchronously attempts silent lookup via macOS built-in system dictionary (when configured) and caches hits.
+    @discardableResult
+    public func trySystemDictionaryFallback(
+        for surfaceForm: String,
+        preferProperNoun: Bool? = nil,
+        now: Date = Date()
+    ) throws -> WordLookupResult {
+        let initial = try lookupWord(surfaceForm: surfaceForm, preferProperNoun: preferProperNoun)
+        guard initial.needsFallbackLookup, let sysDict = systemDictionary else {
+            return initial
+        }
+
+        let queryTerm = initial.lemma.isEmpty ? initial.surfaceForm : initial.lemma
+        // Do not re-query macOS system dictionary if a fallback cache record already exists.
+        if (try userDB.fetchFallbackEntry(lemma: queryTerm)) != nil {
+            return initial
+        }
+
+        guard let rawDef = sysDict.lookupDefinition(for: queryTerm)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+            !rawDef.isEmpty else {
+            return initial
+        }
+
+        let containsCJK = Self.containsChineseCharacters(rawDef)
+        // If offline reference already has an English definition, only cache system dict when it adds Chinese.
+        if initial.dictionaryEntry != nil && !containsCJK {
+            return initial
+        }
+
+        let zhBrief = containsCJK ? Self.makeConciseBrief(rawDef) : ""
+        let def = DictionaryDefinition(
+            pos: initial.dictionaryEntry?.primaryPos ?? "",
+            zh: containsCJK ? rawDef : "",
+            en: containsCJK ? "" : rawDef
+        )
+
+        try saveFallbackLookup(
+            lemma: queryTerm,
+            displayForm: initial.surfaceForm,
+            primaryPos: initial.dictionaryEntry?.primaryPos ?? "",
+            zhBrief: zhBrief,
+            definitions: [def],
+            source: .appleSystemDictionary,
+            now: now
+        )
+        return try lookupWord(surfaceForm: surfaceForm, preferProperNoun: preferProperNoun)
+    }
+
+    /// Runs silent offline fallback chain: cache -> system dictionary -> offline translation, persisting hits.
+    @discardableResult
+    public func resolveFallbackLookup(
+        for surfaceForm: String,
+        preferProperNoun: Bool? = nil,
+        now: Date = Date()
+    ) async throws -> WordLookupResult {
+        let afterSys = try trySystemDictionaryFallback(
+            for: surfaceForm,
+            preferProperNoun: preferProperNoun,
+            now: now
+        )
+        if let dict = afterSys.dictionaryEntry, dict.hasChineseGloss {
+            return afterSys
+        }
+
+        guard let translator else {
+            return afterSys
+        }
+
+        let queryTerm = afterSys.lemma.isEmpty ? afterSys.surfaceForm : afterSys.lemma
+        guard !queryTerm.isEmpty else { return afterSys }
+
+        let translated = try await translator.translateToTraditionalChinese(queryTerm)
+        guard (try saveOfflineTranslationFallback(
+            lemma: queryTerm,
+            displayForm: afterSys.surfaceForm,
+            translatedZh: translated,
+            now: now
+        )) != nil else {
+            return afterSys
+        }
+        return try lookupWord(surfaceForm: surfaceForm, preferProperNoun: preferProperNoun)
+    }
+
+    private func mergeDictionaryEntry(
+        reference: DictionaryEntry?,
+        fallback: FallbackDictionaryRecord?
+    ) -> DictionaryEntry? {
+        guard let fallback else { return reference }
+        guard let reference else {
+            return DictionaryEntry(
+                lemma: fallback.lemma,
+                ipa: "",
+                primaryPos: fallback.primaryPos,
+                zhBrief: fallback.zhBrief,
+                definitions: fallback.definitions,
+                examples: [],
+                inflections: [],
+                wordFreq: 0,
+                relatedGroups: RelatedWordGroups(),
+                source: fallback.source
+            )
+        }
+        if reference.hasChineseGloss {
+            return reference
+        }
+        // Supplement English-only reference entry with cached Traditional Chinese fallback
+        var mergedDefs: [DictionaryDefinition] = []
+        if !fallback.zhBrief.isEmpty {
+            let firstRef = reference.definitions.first
+            mergedDefs.append(
+                DictionaryDefinition(
+                    pos: firstRef?.pos.isEmpty == false ? firstRef!.pos : fallback.primaryPos,
+                    zh: fallback.definitions.first?.zh.isEmpty == false ? fallback.definitions.first!.zh : fallback.zhBrief,
+                    en: firstRef?.en ?? fallback.definitions.first?.en ?? ""
+                )
+            )
+            if reference.definitions.count > 1 {
+                mergedDefs.append(contentsOf: reference.definitions.dropFirst())
+            }
+        } else {
+            mergedDefs = fallback.definitions + reference.definitions
+        }
+        return DictionaryEntry(
+            lemma: reference.lemma,
+            ipa: reference.ipa,
+            primaryPos: reference.primaryPos,
+            zhBrief: fallback.zhBrief.isEmpty ? reference.zhBrief : fallback.zhBrief,
+            definitions: mergedDefs,
+            examples: reference.examples,
+            inflections: reference.inflections,
+            wordFreq: reference.wordFreq,
+            relatedGroups: reference.relatedGroups,
+            source: fallback.source
+        )
+    }
+
+    private static func containsChineseCharacters(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            (0x4E00...0x9FFF).contains(scalar.value) || (0x3400...0x4DBF).contains(scalar.value)
+        }
+    }
+
+    private static func makeConciseBrief(_ text: String, maxLength: Int = 40) -> String {
+        let singleLine = text
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard singleLine.count > maxLength else { return singleLine }
+        return String(singleLine.prefix(maxLength)).trimmingCharacters(in: .whitespacesAndNewlines) + "…"
+    }
+
+    private func decomposeHyphenatedCompound(_ surfaceForm: String) -> [CompoundComponent] {
+        guard surfaceForm.contains("-"), !surfaceForm.contains(" ") else { return [] }
+        let parts = surfaceForm.split(separator: "-", omittingEmptySubsequences: true).map(String.init)
+        guard parts.count >= 2 else { return [] }
+
+        var components: [CompoundComponent] = []
+        var anyResolved = false
+        for part in parts {
+            let (partLemma, partLabel) = resolveLemma(for: part)
+            let entry = referenceDictionary?.entry(forLemma: partLemma)
+            if entry != nil {
+                anyResolved = true
+            }
+            components.append(
+                CompoundComponent(
+                    surfacePart: part,
+                    lemma: partLemma.isEmpty ? part.lowercased() : partLemma,
+                    inflectionLabel: partLabel,
+                    primaryPos: entry?.primaryPos ?? "",
+                    zhBrief: entry?.zhBrief ?? "",
+                    enBrief: entry?.definitions.first(where: { !$0.en.isEmpty })?.en ?? ""
+                )
+            )
+        }
+        return anyResolved ? components : []
     }
 
     // MARK: - Vocab Collection, Familiarity, Proper Nouns & Ignored (#6, #7)
@@ -580,7 +1117,7 @@ public final class ReadingService: @unchecked Sendable {
             if let cached = lemmaCache[key] {
                 lemma = cached
             } else {
-                let resolved = resolveLemma(for: token.text).lemma
+                let resolved = resolveSingleWordLemma(for: token.text).lemma
                 lemmaCache[key] = resolved
                 lemma = resolved
             }
@@ -603,7 +1140,161 @@ public final class ReadingService: @unchecked Sendable {
                 showExtendedHighlights: showExtended
             )
         }
+
+        // Longest saved multi-word phrase/proper-noun overrides shorter single-word highlights
+        let allEntries = try userDB.fetchAllVocabEntries(includeIgnored: false)
+        var multiWordByLemma: [String: (general: VocabEntry?, proper: VocabEntry?)] = [:]
+        var maxWords = 0
+        for entry in allEntries where entry.lemma.contains(" ") {
+            var pair = multiWordByLemma[entry.lemma] ?? (nil, nil)
+            if entry.isProperNoun { pair.proper = entry } else { pair.general = entry }
+            multiWordByLemma[entry.lemma] = pair
+            let wc = entry.lemma.split(separator: " ").count
+            if wc > maxWords { maxWords = wc }
+        }
+        if !multiWordByLemma.isEmpty {
+            applyMultiWordHighlights(
+                tokens: tokens,
+                multiWordByLemma: multiWordByLemma,
+                maxWords: maxWords,
+                showExtendedHighlights: showExtended,
+                lemmaCache: &lemmaCache,
+                into: &result
+            )
+        }
+
         return result
+    }
+
+    /// Batch highlighter across all focus units in an article using a single vocab table fetch and shared lemma cache.
+    public func highlightStylesByUnit(
+        forTokenGroups tokenGroups: [Int: [TextToken]],
+        showExtendedHighlights: Bool? = nil
+    ) throws -> [Int: [Int: HighlightStyle]] {
+        let showExtended: Bool
+        if let showExtendedHighlights {
+            showExtended = showExtendedHighlights
+        } else {
+            showExtended = try userDB.fetchPreferences().showExtendedHighlights
+        }
+
+        let allEntries = try userDB.fetchAllVocabEntries()
+        guard !allEntries.isEmpty else { return [:] }
+
+        var entriesByLemma: [String: (general: VocabEntry?, proper: VocabEntry?)] = [:]
+        var multiWordByLemma: [String: (general: VocabEntry?, proper: VocabEntry?)] = [:]
+        var maxPhraseWords = 0
+        entriesByLemma.reserveCapacity(allEntries.count)
+        for entry in allEntries {
+            var pair = entriesByLemma[entry.lemma] ?? (nil, nil)
+            if entry.isProperNoun {
+                pair.proper = entry
+            } else {
+                pair.general = entry
+            }
+            entriesByLemma[entry.lemma] = pair
+            if entry.lemma.contains(" ") && entry.entryKind != .ignored {
+                var mPair = multiWordByLemma[entry.lemma] ?? (nil, nil)
+                if entry.isProperNoun { mPair.proper = entry } else { mPair.general = entry }
+                multiWordByLemma[entry.lemma] = mPair
+                let wc = entry.lemma.split(separator: " ").count
+                if wc > maxPhraseWords { maxPhraseWords = wc }
+            }
+        }
+
+        var result: [Int: [Int: HighlightStyle]] = [:]
+        result.reserveCapacity(tokenGroups.count)
+        var lemmaCache: [String: String] = [:]
+
+        for (unitIndex, tokens) in tokenGroups {
+            var unitStyles: [Int: HighlightStyle] = [:]
+            for token in tokens where token.isWord {
+                let key = token.normalizedWord ?? WordTokenizer.normalizeSurfaceWord(token.text)
+                let lemma: String
+                if let cached = lemmaCache[key] {
+                    lemma = cached
+                } else {
+                    let resolved = resolveSingleWordLemma(for: token.text).lemma
+                    lemmaCache[key] = resolved
+                    lemma = resolved
+                }
+                guard !lemma.isEmpty, let pair = entriesByLemma[lemma] else { continue }
+
+                let style = resolveHighlightStyle(
+                    surfaceForm: token.text,
+                    generalEntry: pair.general,
+                    properEntry: pair.proper,
+                    showExtendedHighlights: showExtended
+                )
+                if style != .none {
+                    unitStyles[token.id] = style
+                }
+            }
+
+            if !multiWordByLemma.isEmpty {
+                applyMultiWordHighlights(
+                    tokens: tokens,
+                    multiWordByLemma: multiWordByLemma,
+                    maxWords: maxPhraseWords,
+                    showExtendedHighlights: showExtended,
+                    lemmaCache: &lemmaCache,
+                    into: &unitStyles
+                )
+            }
+
+            if !unitStyles.isEmpty {
+                result[unitIndex] = unitStyles
+            }
+        }
+        return result
+    }
+
+    private func applyMultiWordHighlights(
+        tokens: [TextToken],
+        multiWordByLemma: [String: (general: VocabEntry?, proper: VocabEntry?)],
+        maxWords: Int,
+        showExtendedHighlights: Bool,
+        lemmaCache: inout [String: String],
+        into styles: inout [Int: HighlightStyle]
+    ) {
+        guard maxWords >= 2 else { return }
+        let runs = Self.contiguousWordRuns(in: tokens)
+        var claimedTokenIds: Set<Int> = []
+
+        for run in runs where run.count >= 2 {
+            let cap = min(maxWords, run.count)
+            for len in stride(from: cap, through: 2, by: -1) {
+                for start in 0...(run.count - len) {
+                    let slice = Array(run[start..<(start + len)])
+                    if slice.contains(where: { claimedTokenIds.contains($0.id) }) {
+                        continue
+                    }
+
+                    guard let matchedKey = resolveMatchedPhraseKey(
+                        wordSlice: slice,
+                        lemmaCache: &lemmaCache,
+                        predicate: { multiWordByLemma[$0] != nil }
+                    ), let pair = multiWordByLemma[matchedKey] else {
+                        continue
+                    }
+                    let surface = Self.sliceSurfaceText(tokens: tokens, startId: slice.first!.id, endId: slice.last!.id)
+                    let style = resolveHighlightStyle(
+                        surfaceForm: surface,
+                        generalEntry: pair.general,
+                        properEntry: pair.proper,
+                        showExtendedHighlights: showExtendedHighlights
+                    )
+                    for tok in slice {
+                        claimedTokenIds.insert(tok.id)
+                        if style == .none {
+                            styles.removeValue(forKey: tok.id)
+                        } else {
+                            styles[tok.id] = style
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // MARK: - Vocab Library, Source Sentences & Bidirectional Details (#8)
@@ -653,7 +1344,10 @@ public final class ReadingService: @unchecked Sendable {
         for entry in entries {
             guard matchesFilter(entry, filter: filter) else { continue }
 
-            let dictEntry = referenceDictionary?.entry(forLemma: entry.lemma)
+            let dictEntry = mergeDictionaryEntry(
+                reference: referenceDictionary?.entry(forLemma: entry.lemma),
+                fallback: try userDB.fetchFallbackEntry(lemma: entry.lemma)
+            )
             let zhBrief: String
             let primaryPos: String
 
@@ -661,7 +1355,8 @@ public final class ReadingService: @unchecked Sendable {
                 zhBrief = entry.properNote.isEmpty ? (dictEntry?.zhBrief ?? "") : entry.properNote
                 primaryPos = "專"
             } else {
-                zhBrief = dictEntry?.zhBrief ?? ""
+                let rawZh = dictEntry?.zhBrief ?? ""
+                zhBrief = rawZh.isEmpty ? (dictEntry?.definitions.first(where: { !$0.en.isEmpty })?.en ?? "") : rawZh
                 primaryPos = dictEntry?.primaryPos ?? ""
             }
 
@@ -705,7 +1400,10 @@ public final class ReadingService: @unchecked Sendable {
             ? entry
             : try userDB.fetchVocabEntry(lemma: normalized, isProperNoun: true)
 
-        let rawDict = referenceDictionary?.entry(forLemma: normalized)
+        let rawDict = mergeDictionaryEntry(
+            reference: referenceDictionary?.entry(forLemma: normalized),
+            fallback: try userDB.fetchFallbackEntry(lemma: normalized)
+        )
         let baseGroups = rawDict?.relatedGroups ?? RelatedWordGroups()
 
         // Merge reference relations + persisted user vocab_relations + bidirectional proper counterpart.
@@ -729,7 +1427,8 @@ public final class ReadingService: @unchecked Sendable {
                 examples: d.examples,
                 inflections: d.inflections,
                 wordFreq: d.wordFreq,
-                relatedGroups: mergedGroups
+                relatedGroups: mergedGroups,
+                source: d.source
             )
         }
 
@@ -1037,24 +1736,42 @@ public final class ReadingService: @unchecked Sendable {
         let articles = try userDB.fetchArticles()
         var matches: [SourceSentenceMatch] = []
         var resolutionCache: [String: String] = [:]
+        let targetWords = targetLemma.split(separator: " ").map(String.init)
+        let isPhraseTarget = targetWords.count >= 2
 
         for article in articles {
             for unit in article.focusUnits {
                 let tokens = WordTokenizer.tokenize(unit.text)
                 var matchedForms: [String] = []
 
-                for token in tokens where token.isWord {
-                    let norm = token.normalizedWord ?? WordTokenizer.normalizeSurfaceWord(token.text)
-                    let resolved: String
-                    if let cached = resolutionCache[norm] {
-                        resolved = cached
-                    } else {
-                        let r = resolveLemma(for: token.text).lemma
-                        resolutionCache[norm] = r
-                        resolved = r
+                if isPhraseTarget {
+                    let len = targetWords.count
+                    for run in Self.contiguousWordRuns(in: tokens) where run.count >= len {
+                        for start in 0...(run.count - len) {
+                            let slice = Array(run[start..<(start + len)])
+                            if resolveMatchedPhraseKey(
+                                wordSlice: slice,
+                                lemmaCache: &resolutionCache,
+                                predicate: { $0 == targetLemma }
+                            ) != nil {
+                                matchedForms.append(Self.sliceSurfaceText(tokens: tokens, startId: slice.first!.id, endId: slice.last!.id))
+                            }
+                        }
                     }
-                    if resolved == targetLemma {
-                        matchedForms.append(token.text)
+                } else {
+                    for token in tokens where token.isWord {
+                        let norm = token.normalizedWord ?? WordTokenizer.normalizeSurfaceWord(token.text)
+                        let resolved: String
+                        if let cached = resolutionCache[norm] {
+                            resolved = cached
+                        } else {
+                            let r = resolveSingleWordLemma(for: token.text).lemma
+                            resolutionCache[norm] = r
+                            resolved = r
+                        }
+                        if resolved == targetLemma {
+                            matchedForms.append(token.text)
+                        }
                     }
                 }
 

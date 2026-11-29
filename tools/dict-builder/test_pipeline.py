@@ -225,12 +225,120 @@ def _make_synthetic_kaikki_records() -> list[dict]:
             "senses": [{"glosses": ["computer programs"]}],
             "translations": [{"lang_code": "zh-cn", "word": "软件"}],
         },
-        # Entry without any Chinese translation should be cleanly filtered out
+        # Entry without Chinese in en-Kaikki, supplemented by zh-Wiktionary
+        {
+            "lang_code": "en",
+            "word": "hospital",
+            "pos": "noun",
+            "sounds": [{"ipa": "/ˈhɑːspɪtəl/"}],
+            "senses": [{"glosses": ["a health care institution"]}],
+        },
+        # Entry without any Chinese translation in either source -> kept with English gloss fallback
         {
             "lang_code": "en",
             "word": "untranslatedword",
             "pos": "noun",
+            "sounds": [{"ipa": "/ˌʌntrænsˈleɪtɪdwɜːrd/"}],
             "senses": [{"glosses": ["something with no zh translation"]}],
+        },
+        # Single-letter words ("a", "I"), hyphenated compound, contraction, phrasal verb, idiom
+        {
+            "lang_code": "en",
+            "word": "a",
+            "pos": "article",
+            "sounds": [{"ipa": "/ə/"}],
+            "senses": [{"glosses": ["indefinite article"]}],
+            "translations": [{"lang_code": "zh-tw", "word": "一個"}],
+        },
+        {
+            "lang_code": "en",
+            "word": "I",
+            "pos": "pron",
+            "sounds": [{"ipa": "/aɪ/"}],
+            "senses": [{"glosses": ["first-person singular pronoun"]}],
+            "translations": [{"lang_code": "zh-tw", "word": "我"}],
+        },
+        {
+            "lang_code": "en",
+            "word": "well-known",
+            "pos": "adj",
+            "sounds": [{"ipa": "/ˌwelˈnoʊn/"}],
+            "senses": [{"glosses": ["known widely"]}],
+            "translations": [{"lang_code": "zh-tw", "word": "眾所周知的"}],
+        },
+        {
+            "lang_code": "en",
+            "word": "don't",
+            "pos": "contraction",
+            "sounds": [{"ipa": "/doʊnt/"}],
+            "senses": [{"glosses": ["contraction of do not"]}],
+            "translations": [{"lang_code": "zh-tw", "word": "不要；不"}],
+        },
+        {
+            "lang_code": "en",
+            "word": "give up",
+            "pos": "verb",
+            "senses": [{"glosses": ["to surrender or stop trying"]}],
+            "translations": [{"lang_code": "zh-tw", "word": "放棄"}],
+        },
+        {
+            "lang_code": "en",
+            "word": "piece of cake",
+            "pos": "phrase",
+            "senses": [{"tags": ["idiomatic"], "glosses": ["something very easy"]}],
+            "translations": [{"lang_code": "zh-tw", "word": "小菜一碟"}],
+        },
+        # Plain multi-word noun (not verb/idiom) should NOT pollute phrase entries
+        {
+            "lang_code": "en",
+            "word": "blue wooden table",
+            "pos": "noun",
+            "senses": [{"glosses": ["a table painted blue"]}],
+            "translations": [{"lang_code": "zh-tw", "word": "藍色木桌"}],
+        },
+        # Multi-POS word: noun first, then verb -> must generate both noun and verb inflections
+        {
+            "lang_code": "en",
+            "word": "record",
+            "pos": "noun",
+            "sounds": [{"ipa": "/ˈrekərd/"}],
+            "senses": [{"glosses": ["a written account"]}],
+            "translations": [{"lang_code": "zh-tw", "word": "紀錄"}],
+        },
+        {
+            "lang_code": "en",
+            "word": "record",
+            "pos": "verb",
+            "sounds": [{"ipa": "/rɪˈkɔːrd/"}],
+            "senses": [{"glosses": ["to set down in writing or sound"]}],
+            "translations": [{"lang_code": "zh-tw", "word": "記錄"}],
+        },
+        # Verb 'be' must get am/is/are/was/were/been/being reverse lookups
+        {
+            "lang_code": "en",
+            "word": "be",
+            "pos": "verb",
+            "sounds": [{"ipa": "/biː/"}],
+            "senses": [{"glosses": ["to exist or occupy a state"]}],
+            "translations": [{"lang_code": "zh-tw", "word": "是；存在"}],
+        },
+    ]
+
+
+def _make_synthetic_zh_wiktionary_records() -> list[dict]:
+    """Synthetic Chinese Wiktionary JSONL records supplementing English lemmas."""
+    return [
+        {
+            "lang_code": "en",
+            "word": "hospital",
+            "pos": "noun",
+            "senses": [{"glosses": ["医院；医疗机构"]}],
+        },
+        {
+            "lang_code": "zh",
+            "word": "醫院",
+            "pos": "noun",
+            "senses": [{"glosses": ["non-English entry to ignore"]}],
         },
     ]
 
@@ -300,14 +408,20 @@ class TestDictBuilderPipeline(unittest.TestCase):
                 for rec in _make_synthetic_kaikki_records():
                     f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
+            zh_jsonl_gz = tmp_dir / "synthetic_zh_wikt.jsonl.gz"
+            with gzip.open(zh_jsonl_gz, "wt", encoding="utf-8") as f:
+                for rec in _make_synthetic_zh_wiktionary_records():
+                    f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
             db_path = tmp_dir / "full_reference.sqlite"
             stats = build_full_dictionary(
                 output_path=db_path,
                 kaikki_jsonl=jsonl_gz,
+                zh_kaikki_jsonl=zh_jsonl_gz,
                 max_entries=100,
                 min_freq=0.0,
             )
-            self.assertEqual(stats["entries"], 17)
+            self.assertEqual(stats["entries"], 27)
 
             # Verify via Python API AND subprocess CLI
             ok, errors, summary = verify_database(db_path)
@@ -335,9 +449,45 @@ class TestDictBuilderPipeline(unittest.TestCase):
                 ad_zh = conn.execute("SELECT zh_brief FROM entries WHERE lemma='adapt'").fetchone()[0]
                 self.assertIn("適應", ad_zh)
 
-                # Untranslated entry excluded
+                # Supplemented from Chinese Wiktionary (zh-extract)
+                hosp_zh = conn.execute("SELECT zh_brief FROM entries WHERE lemma='hospital'").fetchone()[0]
+                self.assertTrue(hosp_zh and ("醫院" in hosp_zh or "医院" in hosp_zh))
+
+                # Untranslated entry is KEPT with English gloss fallback (not dropped!)
+                untrans = conn.execute(
+                    "SELECT zh_brief, definitions_json FROM entries WHERE lemma='untranslatedword'"
+                ).fetchone()
+                self.assertIsNotNone(untrans)
+                self.assertEqual(untrans[0], "")
+                untrans_defs = json.loads(untrans[1])
+                self.assertIn("no zh translation", untrans_defs[0]["en"])
+
+                # Relaxed lemma checks: single-letter, hyphenated, contraction, phrasal verb, idiom
+                for expected_lemma in ("a", "i", "well-known", "don't", "give up", "piece of cake"):
+                    row = conn.execute("SELECT lemma, zh_brief FROM entries WHERE lemma=?", (expected_lemma,)).fetchone()
+                    self.assertIsNotNone(row, f"Missing relaxed lemma: {expected_lemma}")
+                # Plain multi-word noun is NOT added
                 self.assertIsNone(
-                    conn.execute("SELECT lemma FROM entries WHERE lemma='untranslatedword'").fetchone()
+                    conn.execute("SELECT lemma FROM entries WHERE lemma='blue wooden table'").fetchone()
+                )
+
+                # Multi-POS inflections for 'record' (noun + verb)
+                for form in ("records", "recorded", "recording"):
+                    r = conn.execute("SELECT lemma FROM inflections WHERE form=? AND lemma='record'", (form,)).fetchone()
+                    self.assertIsNotNone(r, f"Missing multi-POS inflection {form} -> record")
+
+                # 'be' verb irregular forms
+                for form in ("am", "is", "are", "was", "were", "been", "being"):
+                    r = conn.execute("SELECT lemma FROM inflections WHERE form=? AND lemma='be'", (form,)).fetchone()
+                    self.assertIsNotNone(r, f"Missing 'be' inflection {form} -> be")
+
+                # Licenses metadata includes Chinese Wiktionary
+                licenses = json.loads(
+                    conn.execute("SELECT value FROM metadata WHERE key='licenses'").fetchone()[0]
+                )
+                self.assertTrue(
+                    any("Chinese Wiktionary" in lic["name"] or "中文維基詞典" in lic["name"] for lic in licenses),
+                    f"Missing Chinese Wiktionary license in: {licenses}",
                 )
 
                 # Synonyms capped at 3 even though Kaikki provided 5
@@ -380,7 +530,7 @@ class TestDictBuilderPipeline(unittest.TestCase):
                     VALUES ('adapt', 'adaptation', 'confusable', 99)
                     """
                 )
-                conn.execute("UPDATE entries SET zh_brief = '' WHERE lemma = 'altar'")
+                conn.execute("UPDATE entries SET zh_brief = '', definitions_json = '[{\"pos\":\"名\",\"zh\":\"\",\"en\":\"\"}]' WHERE lemma = 'altar'")
                 conn.commit()
             finally:
                 conn.close()
@@ -389,7 +539,7 @@ class TestDictBuilderPipeline(unittest.TestCase):
             self.assertFalse(ok)
             joined = "\n".join(errors)
             self.assertIn("confusable/pos_family overlap", joined)
-            self.assertIn("empty zh_brief", joined)
+            self.assertIn("missing both zh and en", joined)
 
 
 if __name__ == "__main__":

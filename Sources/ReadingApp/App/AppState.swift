@@ -13,6 +13,7 @@ public enum MainDestination: Equatable {
 public final class AppState {
     public let service: ReadingService
     public let speechService: SystemSpeechService
+    public let systemDictionarySheetPresenter: (any SystemDictionarySheetPresenting)?
     public var destination: MainDestination = .articles
     public var sidebarCollapsed: Bool = false
     public var preferences: AppPreferences
@@ -36,18 +37,40 @@ public final class AppState {
 
     private var toastTask: Task<Void, Never>?
 
-    public init() {
+    public init(systemDictionarySheetPresenter: (any SystemDictionarySheetPresenting)? = nil) {
         let userDBPath = Self.resolveUserDatabasePath()
         let refDBPath = Self.resolveReferenceDatabasePath()
         self.speechService = SystemSpeechService()
+        self.systemDictionarySheetPresenter = systemDictionarySheetPresenter
 
+        let sysDict = SystemDictionaryService()
         do {
-            self.service = try ReadingService(userDBPath: userDBPath, referenceDBPath: refDBPath)
+            self.service = try ReadingService(
+                userDBPath: userDBPath,
+                referenceDBPath: refDBPath,
+                systemDictionary: sysDict
+            )
         } catch {
             // Fall back to in-memory DB if disk path fails unexpectedly.
-            self.service = try! ReadingService(userDBPath: ":memory:", referenceDBPath: refDBPath)
+            self.service = try! ReadingService(
+                userDBPath: ":memory:",
+                referenceDBPath: refDBPath,
+                systemDictionary: sysDict
+            )
         }
 
+        self.preferences = (try? service.getPreferences()) ?? AppPreferences()
+        self.reloadAll()
+    }
+
+    public init(
+        service: ReadingService,
+        speechService: SystemSpeechService = SystemSpeechService(),
+        systemDictionarySheetPresenter: (any SystemDictionarySheetPresenting)? = nil
+    ) {
+        self.service = service
+        self.speechService = speechService
+        self.systemDictionarySheetPresenter = systemDictionarySheetPresenter
         self.preferences = (try? service.getPreferences()) ?? AppPreferences()
         self.reloadAll()
     }

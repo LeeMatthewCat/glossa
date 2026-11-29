@@ -5,11 +5,17 @@ struct LookupTrayView: View {
     @Bindable var appState: AppState
     let result: WordLookupResult
     let history: LookupHistory
+    var isFallbackLoading: Bool = false
+    var phraseToggleTitle: String? = nil
+    var canExpandLeft: Bool = false
+    var canExpandRight: Bool = false
     let availableWidth: CGFloat
     let onSelectHistoryIndex: (Int) -> Void
     let onGoBack: () -> Void
     let onLookupChained: (LookupItem) -> Void
     let onRefreshLookup: (Bool?) -> Void
+    var onTogglePhraseDowngrade: (() -> Void)? = nil
+    var onExpandSelection: ((SpanExpansionDirection) -> Void)? = nil
     let onClose: () -> Void
 
     @State private var properNoteDraft: String = ""
@@ -41,6 +47,12 @@ struct LookupTrayView: View {
         VStack(alignment: .leading, spacing: 0) {
             if history.entries.count > 1 {
                 breadcrumbBar
+                    .padding(.bottom, 12)
+                Divider()
+                    .overlay(palette.borderHairline)
+                    .padding(.bottom, 12)
+            } else if showPhraseSelectionBar {
+                phraseSelectionBar
                     .padding(.bottom, 12)
                 Divider()
                     .overlay(palette.borderHairline)
@@ -105,6 +117,64 @@ struct LookupTrayView: View {
         if resetDisclosures {
             showInflections = false
             showRelatedWords = false
+        }
+    }
+
+    // MARK: - Multi-Word Phrase Controls (#14)
+
+    private var showPhraseSelectionBar: Bool {
+        phraseToggleTitle != nil || canExpandLeft || canExpandRight
+    }
+
+    private var phraseSelectionBar: some View {
+        HStack(spacing: 8) {
+            if let toggleTitle = phraseToggleTitle, let onTogglePhraseDowngrade {
+                Button(action: onTogglePhraseDowngrade) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.left.arrow.right")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(toggleTitle)
+                            .font(.system(size: 12.5, weight: .semibold))
+                    }
+                    .foregroundStyle(palette.accent)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4.5)
+                    .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+            }
+
+            Spacer(minLength: 8)
+
+            if let onExpandSelection {
+                HStack(spacing: 6) {
+                    Button {
+                        onExpandSelection(.left)
+                    } label: {
+                        Text("← 多包一字")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(canExpandLeft ? palette.inkSecondary : palette.inkMuted.opacity(0.45))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(palette.bgHover, in: RoundedRectangle(cornerRadius: 6))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canExpandLeft)
+
+                    Button {
+                        onExpandSelection(.right)
+                    } label: {
+                        Text("多包一字 →")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(canExpandRight ? palette.inkSecondary : palette.inkMuted.opacity(0.45))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(palette.bgHover, in: RoundedRectangle(cornerRadius: 6))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canExpandRight)
+                }
+            }
         }
     }
 
@@ -232,6 +302,16 @@ struct LookupTrayView: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2.5)
                         .background(palette.hlExtendedDot.opacity(0.10), in: Capsule())
+                    }
+
+                    if let source = result.dictionaryEntry?.source,
+                       !source.displayLabel.isEmpty {
+                        Text(source.displayLabel)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(palette.accent)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2.5)
+                            .background(palette.accentSoft, in: Capsule())
                     }
 
                     if result.isIgnored {
@@ -408,10 +488,109 @@ struct LookupTrayView: View {
                         }
                     }
                 }
-            } else {
-                Text("離線詞典尚未收錄此詞條，仍可加入單字庫或標記為專有名詞。")
+            } else if isFallbackLoading {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("正在透過系統離線備援查詢…")
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(palette.inkMuted)
+                }
+            } else if result.compoundComponents.isEmpty {
+                Text("離線詞典與系統備援皆尚未收錄此詞條，仍可加入單字庫或標記為專有名詞。")
                     .font(.system(size: 13.5))
                     .foregroundStyle(palette.inkMuted)
+            }
+
+            if let presenter = appState.systemDictionarySheetPresenter,
+               result.dictionaryEntry == nil || !(result.dictionaryEntry?.hasChineseGloss ?? false) {
+                Button {
+                    presenter.presentSystemDictionary(for: headwordText)
+                } label: {
+                    Label("開啟系統字典", systemImage: "book.closed")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(palette.accent)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+            }
+
+            if isFallbackLoading && result.dictionaryEntry != nil {
+                HStack(spacing: 6) {
+                    ProgressView()
+                        .controlSize(.mini)
+                    Text("正在透過系統離線翻譯補齊中文…")
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.inkMuted)
+                }
+            }
+
+            if !result.compoundComponents.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("連字號複合詞拆解（點擊可查看各詞條詳情）")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(palette.inkSecondary)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(result.compoundComponents.enumerated()), id: \.offset) { _, comp in
+                            Button {
+                                onLookupChained(
+                                    LookupItem(
+                                        surfaceForm: comp.surfacePart,
+                                        lemma: comp.lemma,
+                                        preferProperNoun: false
+                                    )
+                                )
+                            } label: {
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text(comp.surfacePart)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(palette.inkPrimary)
+
+                                    if comp.surfacePart.lowercased() != comp.lemma.lowercased() {
+                                        Text("→ \(comp.lemma)")
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(palette.inkMuted)
+                                    }
+
+                                    if !comp.primaryPos.isEmpty {
+                                        Text(comp.primaryPos)
+                                            .font(.system(size: 11.5, weight: .semibold))
+                                            .foregroundStyle(palette.accent)
+                                    }
+
+                                    let gloss = !comp.zhBrief.isEmpty ? comp.zhBrief : comp.enBrief
+                                    if !gloss.isEmpty {
+                                        Text(gloss)
+                                            .font(.system(size: 13.5))
+                                            .foregroundStyle(palette.inkSecondary)
+                                            .lineLimit(1)
+                                    } else {
+                                        Text("未收錄")
+                                            .font(.system(size: 12.5))
+                                            .foregroundStyle(palette.inkMuted)
+                                    }
+
+                                    Spacer(minLength: 4)
+
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(palette.inkMuted)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 7))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 7)
+                                        .stroke(palette.borderHairline, lineWidth: 1)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
             }
 
             if let examples = result.dictionaryEntry?.examples, !examples.isEmpty {
@@ -422,7 +601,7 @@ struct LookupTrayView: View {
                                 text: example.en,
                                 tokens: appState.service.tokenize(example.en),
                                 highlightStyles: [:],
-                                selectedTokenId: nil,
+                                selectedTokenIds: [],
                                 fontSize: 14,
                                 fontWeight: .regular,
                                 isSerif: false,

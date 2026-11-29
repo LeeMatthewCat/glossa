@@ -6,8 +6,14 @@ struct FocusedReaderView: View {
     @Bindable var appState: AppState
     let articleId: String
 
-    @State private var article: Article? = nil
+    @State private var articleTitle: String = ""
+    @State private var hasArticle: Bool = false
+    @State private var focusUnits: [FocusUnit] = []
+    @State private var paragraphGapIndices: Set<Int> = []
+    @State private var totalFocusUnits: Int = 1
+    @State private var farthestFocusIndex: Int = 0
     @State private var focusedIndex: Int = 0
+
     @State private var cachedTranslations: [Int: SentenceTranslation] = [:]
     @State private var expandedTranslations: Set<Int> = []
     @State private var loadingTranslations: Set<Int> = []
@@ -16,39 +22,91 @@ struct FocusedReaderView: View {
 
     @State private var lookupHistory = LookupHistory()
     @State private var activeLookupResult: WordLookupResult? = nil
-    @State private var selectedTokenId: Int? = nil
+    @State private var selectedTokenIds: Set<Int> = []
+    @State private var activeSpan: TokenSpan? = nil
+    @State private var originSingleSpan: TokenSpan? = nil
+    @State private var autoPhraseSpan: TokenSpan? = nil
+    @State private var canExpandLeft: Bool = false
+    @State private var canExpandRight: Bool = false
     @State private var lastLookupItemByUnit: [Int: LookupItem] = [:]
+    @State private var wordFallbackRequest: OfflineTranslationRequest? = nil
+    @State private var isLoadingFallback: Bool = false
 
     @State private var unitTokens: [Int: [TextToken]] = [:]
+    @State private var unitClusters: [Int: [TokenCluster]] = [:]
     @State private var unitHighlights: [Int: [Int: HighlightStyle]] = [:]
     @State private var keyMonitor: Any? = nil
+    @State private var persistFocusTask: Task<Void, Never>? = nil
+    @State private var pendingPersistIndex: Int? = nil
 
     private var palette: ThemePalette { appState.palette }
+
+    private var progressPercent: Int {
+        let maxIndex = totalFocusUnits - 1
+        guard maxIndex > 0 else { return 100 }
+        let clamped = min(max(farthestFocusIndex, 0), maxIndex)
+        return Int((Double(clamped) / Double(maxIndex) * 100.0).rounded())
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             readerTopBar
 
-            if let article {
+            if hasArticle {
                 GeometryReader { proxy in
                     let columnWidth = min(1120, max(320, proxy.size.width - 96))
+                    let baseBodySize = appState.preferences.fontSize.bodyFontSize
+                    let baseTitleSize = appState.preferences.fontSize.titleFontSize
+                    let theme = appState.preferences.theme
 
                     ScrollViewReader { scrollProxy in
                         ScrollView {
-                            VStack(alignment: .leading, spacing: 0) {
-                                let units = article.focusUnits
-                                ForEach(Array(units.enumerated()), id: \.element.id) { idx, unit in
-                                    let needsParagraphGap: Bool = {
-                                        if unit.isTitle { return false }
-                                        guard idx > 0 else { return false }
-                                        let prev = units[idx - 1]
-                                        if prev.isTitle { return true }
-                                        return prev.paragraphIndex != unit.paragraphIndex
-                                    }()
+                            LazyVStack(alignment: .leading, spacing: 0) {
+                                ForEach(focusUnits) { unit in
+                                    let isFocused = unit.index == focusedIndex
+                                    let isTranslationOpen = expandedTranslations.contains(unit.index)
+                                    let isSpeakingUnit = isFocused && appState.isSpeaking && appState.speakingText == unit.text
 
-                                    focusUnitBlock(unit: unit, columnWidth: columnWidth)
-                                        .id(unit.index)
-                                        .padding(.top, needsParagraphGap ? 26 : (unit.isTitle ? 0 : 4))
+                                    FocusUnitRowView(
+                                        appState: appState,
+                                        unit: unit,
+                                        isFocused: isFocused,
+                                        needsParagraphGap: paragraphGapIndices.contains(unit.index),
+                                        tokens: unitTokens[unit.index] ?? [],
+                                        clusters: unitClusters[unit.index] ?? [],
+                                        highlightStyles: unitHighlights[unit.index] ?? [:],
+                                        selectedTokenIds: isFocused ? selectedTokenIds : [],
+                                        isTranslationOpen: isTranslationOpen,
+                                        isTranslationLoading: isTranslationOpen && loadingTranslations.contains(unit.index),
+                                        translationText: isTranslationOpen ? cachedTranslations[unit.index]?.translatedZh : nil,
+                                        translationError: isTranslationOpen ? translationErrors[unit.index] : nil,
+                                        isSpeakingUnit: isSpeakingUnit,
+                                        activeLookupResult: isFocused ? activeLookupResult : nil,
+                                        lookupHistory: isFocused ? lookupHistory : LookupHistory(),
+                                        isFallbackLoading: isFocused && isLoadingFallback,
+                                        phraseToggleTitle: isFocused ? currentPhraseToggleTitle : nil,
+                                        canExpandLeft: isFocused && canExpandLeft,
+                                        canExpandRight: isFocused && canExpandRight,
+                                        baseBodySize: baseBodySize,
+                                        baseTitleSize: baseTitleSize,
+                                        lookupColumnWidth: isFocused && activeLookupResult != nil ? columnWidth : 0,
+                                        theme: theme,
+                                        palette: palette,
+                                        onFocus: { moveFocus(to: unit.index) },
+                                        onTapWord: { token in handleTapWord(token: token, in: unit) },
+                                        onToggleTranslation: { toggleTranslation(for: unit) },
+                                        onRetryTranslation: { requestOfflineTranslation(for: unit) },
+                                        onToggleSpeak: { appState.toggleSpeak(unit.text) },
+                                        onSelectHistoryIndex: { index in jumpLookupHistory(to: index) },
+                                        onGoBackLookup: { popLookupHistory() },
+                                        onLookupChained: { item in pushChainedLookup(item) },
+                                        onRefreshLookup: { preferProper in refreshActiveLookup(preferProperNoun: preferProper) },
+                                        onTogglePhraseDowngrade: { togglePhraseDowngrade() },
+                                        onExpandSelection: { dir in expandActiveSpan(dir) },
+                                        onCloseLookup: { closeLookupTray() }
+                                    )
+                                    .equatable()
+                                    .id(unit.index)
                                 }
                             }
                             .frame(maxWidth: 1120, alignment: .leading)
@@ -58,7 +116,7 @@ struct FocusedReaderView: View {
                             .frame(maxWidth: .infinity)
                         }
                         .onChange(of: focusedIndex) { _, newIndex in
-                            withAnimation(.easeOut(duration: 0.22)) {
+                            withAnimation(.easeOut(duration: 0.2)) {
                                 scrollProxy.scrollTo(newIndex, anchor: .center)
                             }
                         }
@@ -87,11 +145,15 @@ struct FocusedReaderView: View {
         .offlineTranslationTask(request: $translationRequest) { req, result in
             handleTranslationCompletion(request: req, result: result)
         }
+        .offlineTranslationTask(request: $wordFallbackRequest) { req, result in
+            handleWordFallbackTranslationCompletion(request: req, result: result)
+        }
         .onAppear {
             loadArticle()
             installKeyboardMonitor()
         }
         .onDisappear {
+            flushPendingFocusPersistence()
             removeKeyboardMonitor()
             appState.stopSpeaking()
         }
@@ -100,8 +162,8 @@ struct FocusedReaderView: View {
             refreshActiveLookupIfOpen()
         }
         .onChange(of: appState.pendingReaderFocusIndex) { _, newPending in
-            if let target = newPending, let article {
-                let clamped = min(max(target, 0), max(0, article.totalFocusUnits - 1))
+            if let target = newPending, hasArticle {
+                let clamped = min(max(target, 0), max(0, totalFocusUnits - 1))
                 appState.pendingReaderFocusIndex = nil
                 moveFocus(to: clamped)
             }
@@ -113,6 +175,7 @@ struct FocusedReaderView: View {
     private var readerTopBar: some View {
         HStack(spacing: 10) {
             Button {
+                flushPendingFocusPersistence()
                 appState.stopSpeaking()
                 appState.destination = .articles
             } label: {
@@ -139,7 +202,7 @@ struct FocusedReaderView: View {
             .buttonStyle(.plain)
             .help(appState.sidebarCollapsed ? "展開側邊欄" : "收合側邊欄")
 
-            Text(article?.title ?? "")
+            Text(articleTitle)
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(palette.inkSecondary)
                 .lineLimit(1)
@@ -148,7 +211,8 @@ struct FocusedReaderView: View {
 
             Spacer(minLength: 16)
 
-            if let article {
+            if hasArticle {
+                let pct = progressPercent
                 HStack(spacing: 10) {
                     ZStack(alignment: .leading) {
                         Capsule()
@@ -157,11 +221,11 @@ struct FocusedReaderView: View {
                         Capsule()
                             .fill(palette.accent)
                             .frame(
-                                width: max(0, min(76, 76 * CGFloat(article.progressPercent) / 100.0)),
+                                width: max(0, min(76, 76 * CGFloat(pct) / 100.0)),
                                 height: 4
                             )
                     }
-                    Text("\(article.progressPercent)%")
+                    Text("\(pct)%")
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(palette.inkMuted)
                         .monospacedDigit()
@@ -179,206 +243,35 @@ struct FocusedReaderView: View {
         }
     }
 
-    // MARK: - Focus Unit Block (Title = 0, Sentences = 1...N)
-
-    @ViewBuilder
-    private func focusUnitBlock(unit: FocusUnit, columnWidth: CGFloat) -> some View {
-        let isFocused = unit.index == focusedIndex
-        let tokens = unitTokens[unit.index] ?? appState.service.tokenize(unit.text)
-        let highlights = unitHighlights[unit.index] ?? [:]
-
-        let baseBodySize = appState.preferences.fontSize.bodyFontSize
-        let baseTitleSize = appState.preferences.fontSize.titleFontSize
-
-        let fontSize: CGFloat = {
-            if unit.isTitle {
-                return isFocused ? baseTitleSize * 1.08 : baseTitleSize * 0.90
-            } else {
-                return isFocused ? baseBodySize * 1.15 : baseBodySize * 0.92
-            }
-        }()
-
-        let isTranslationOpen = expandedTranslations.contains(unit.index)
-        let isLookupOpen = isFocused && activeLookupResult != nil
-        let isSpeakingUnit = appState.isSpeaking && appState.speakingText == unit.text
-
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 14) {
-                InteractiveSentenceTokensView(
-                    text: unit.text,
-                    tokens: tokens,
-                    highlightStyles: highlights,
-                    selectedTokenId: isFocused ? selectedTokenId : nil,
-                    fontSize: fontSize,
-                    fontWeight: unit.isTitle ? .semibold : .regular,
-                    isSerif: true,
-                    isFocused: isFocused,
-                    palette: palette,
-                    onTapWord: { token in
-                        handleTapWord(token: token, in: unit)
-                    }
-                )
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .opacity(isFocused ? 1.0 : (unit.isTitle ? 0.56 : 0.45))
-
-                if isFocused {
-                    HStack(spacing: 4) {
-                        Button {
-                            toggleTranslation(for: unit)
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "character.book.closed")
-                                    .font(.system(size: 13, weight: .medium))
-                                Text("翻譯")
-                                    .font(.system(size: 12.5, weight: .medium))
-                            }
-                            .foregroundStyle(isTranslationOpen ? palette.accent : palette.inkMuted)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 6)
-                            .background(
-                                isTranslationOpen ? palette.accentSoft : palette.bgHover,
-                                in: RoundedRectangle(cornerRadius: 7)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .help("翻譯此句 (T)")
-
-                        Button {
-                            appState.toggleSpeak(unit.text)
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: isSpeakingUnit ? "speaker.wave.2.fill" : "speaker.wave.2")
-                                    .font(.system(size: 13, weight: .medium))
-                                Text("朗讀")
-                                    .font(.system(size: 12.5, weight: .medium))
-                            }
-                            .foregroundStyle(isSpeakingUnit ? palette.accent : palette.inkMuted)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 6)
-                            .background(
-                                isSpeakingUnit ? palette.accentSoft : palette.bgHover,
-                                in: RoundedRectangle(cornerRadius: 7)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .help("朗讀此句 (R)")
-                    }
-                    .padding(.top, unit.isTitle ? 6 : 3)
-                }
-            }
-
-            if isTranslationOpen {
-                translationBlock(for: unit, isFocused: isFocused)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-
-            if isLookupOpen, let lookupResult = activeLookupResult {
-                LookupTrayView(
-                    appState: appState,
-                    result: lookupResult,
-                    history: lookupHistory,
-                    availableWidth: max(300, columnWidth - 48),
-                    onSelectHistoryIndex: { index in
-                        jumpLookupHistory(to: index)
-                    },
-                    onGoBack: {
-                        popLookupHistory()
-                    },
-                    onLookupChained: { item in
-                        pushChainedLookup(item)
-                    },
-                    onRefreshLookup: { preferProper in
-                        refreshActiveLookup(preferProperNoun: preferProper)
-                    },
-                    onClose: {
-                        closeLookupTray()
-                    }
-                )
-                .padding(.top, 16)
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-        }
-        .padding(.horizontal, isFocused ? 24 : 18)
-        .padding(.vertical, isFocused ? 20 : 8)
-        .background(
-            RoundedRectangle(cornerRadius: isFocused ? 14 : 10)
-                .fill(isFocused ? palette.bgSurface : Color.clear)
-                .shadow(
-                    color: isFocused ? palette.cardShadow : Color.clear,
-                    radius: isFocused ? 14 : 0,
-                    x: 0,
-                    y: isFocused ? 4 : 0
-                )
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: isFocused ? 14 : 10)
-                .stroke(isFocused ? palette.borderHairline : Color.clear, lineWidth: 1)
-        )
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if !isFocused {
-                moveFocus(to: unit.index)
-            }
-        }
-        .animation(.easeOut(duration: 0.2), value: isFocused)
-        .animation(.easeOut(duration: 0.2), value: isTranslationOpen)
-        .animation(.easeOut(duration: 0.2), value: isLookupOpen)
-    }
-
-    @ViewBuilder
-    private func translationBlock(for unit: FocusUnit, isFocused: Bool) -> some View {
-        let baseSize = appState.preferences.fontSize.bodyFontSize
-        let transSize = isFocused ? max(15, baseSize * 0.80) : max(13, baseSize * 0.68)
-
-        VStack(alignment: .leading, spacing: 6) {
-            if isFocused {
-                Divider()
-                    .overlay(palette.borderHairline)
-                    .padding(.top, 12)
-                    .padding(.bottom, 4)
-            }
-
-            if loadingTranslations.contains(unit.index) {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("正在使用 macOS 離線翻譯…")
-                        .font(.system(size: 13.5))
-                        .foregroundStyle(palette.inkMuted)
-                }
-                .padding(.top, 4)
-            } else if let translation = cachedTranslations[unit.index] {
-                Text(translation.translatedZh)
-                    .font(.system(size: transSize))
-                    .foregroundStyle(palette.inkSecondary)
-                    .lineSpacing(4)
-                    .opacity(isFocused ? 1.0 : 0.46)
-                    .padding(.top, isFocused ? 2 : 5)
-            } else if let errorText = translationErrors[unit.index] {
-                HStack(alignment: .center, spacing: 10) {
-                    Text(errorText)
-                        .font(.system(size: 13))
-                        .foregroundStyle(palette.inkMuted)
-                    Button("重試") {
-                        requestOfflineTranslation(for: unit)
-                    }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(palette.accent)
-                }
-                .padding(.top, 4)
-            }
-        }
-    }
-
     // MARK: - Data Loading & Focus Transitions
 
     private func loadArticle() {
         guard let fetched = try? appState.service.getArticle(id: articleId) else {
-            article = nil
+            hasArticle = false
+            articleTitle = ""
+            focusUnits = []
             return
         }
-        article = fetched
+
+        let units = fetched.focusUnits
+        var gaps = Set<Int>()
+        for idx in 1..<units.count {
+            let unit = units[idx]
+            let prev = units[idx - 1]
+            if !unit.isTitle && (prev.isTitle || prev.paragraphIndex != unit.paragraphIndex) {
+                gaps.insert(unit.index)
+            }
+        }
+
+        var tokenMap: [Int: [TextToken]] = [:]
+        tokenMap.reserveCapacity(units.count)
+        var clusterMap: [Int: [TokenCluster]] = [:]
+        clusterMap.reserveCapacity(units.count)
+        for unit in units {
+            let tokens = appState.service.tokenize(unit.text)
+            tokenMap[unit.index] = tokens
+            clusterMap[unit.index] = TokenCluster.build(from: tokens)
+        }
 
         let initialFocus: Int
         if let pending = appState.pendingReaderFocusIndex {
@@ -387,53 +280,69 @@ struct FocusedReaderView: View {
         } else {
             initialFocus = min(max(fetched.lastFocusIndex, 0), max(0, fetched.totalFocusUnits - 1))
         }
+
+        hasArticle = true
+        articleTitle = fetched.title
+        focusUnits = units
+        paragraphGapIndices = gaps
+        totalFocusUnits = fetched.totalFocusUnits
+        farthestFocusIndex = max(fetched.farthestFocusIndex, initialFocus)
         focusedIndex = initialFocus
+        unitTokens = tokenMap
+        unitClusters = clusterMap
 
         if let savedTranslations = try? appState.service.cachedTranslations(articleId: articleId) {
             cachedTranslations = savedTranslations
         }
 
-        // Pre-tokenize all units once for snappy rendering.
-        var tokenMap: [Int: [TextToken]] = [:]
-        for unit in fetched.focusUnits {
-            tokenMap[unit.index] = appState.service.tokenize(unit.text)
-        }
-        unitTokens = tokenMap
         refreshHighlights()
 
-        // Ensure focus index is persisted if jumped from vocab library.
         if initialFocus != fetched.lastFocusIndex {
-            persistFocus(initialFocus)
+            scheduleFocusPersistence(initialFocus)
         }
     }
 
     private func refreshHighlights() {
-        guard let article else { return }
+        guard hasArticle else { return }
         let showExtended = appState.preferences.showExtendedHighlights
-        var map: [Int: [Int: HighlightStyle]] = [:]
-        for unit in article.focusUnits {
-            let tokens = unitTokens[unit.index] ?? appState.service.tokenize(unit.text)
-            if let styles = try? appState.service.highlightStyles(forTokens: tokens, showExtendedHighlights: showExtended) {
-                map[unit.index] = styles
-            }
+        if let map = try? appState.service.highlightStylesByUnit(
+            forTokenGroups: unitTokens,
+            showExtendedHighlights: showExtended
+        ) {
+            unitHighlights = map
         }
-        unitHighlights = map
     }
 
     private func moveFocus(to newIndex: Int) {
-        guard let article else { return }
-        let maxIdx = max(0, article.totalFocusUnits - 1)
+        guard hasArticle else { return }
+        let maxIdx = max(0, totalFocusUnits - 1)
         let clamped = min(max(newIndex, 0), maxIdx)
         guard clamped != focusedIndex else { return }
 
         closeLookupTray()
         focusedIndex = clamped
-        persistFocus(clamped)
+        if clamped > farthestFocusIndex {
+            farthestFocusIndex = clamped
+        }
+        scheduleFocusPersistence(clamped)
     }
 
-    private func persistFocus(_ index: Int) {
-        if let updated = try? appState.service.updateFocus(articleId: articleId, focusIndex: index) {
-            article = updated
+    private func scheduleFocusPersistence(_ index: Int) {
+        pendingPersistIndex = index
+        persistFocusTask?.cancel()
+        persistFocusTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled else { return }
+            flushPendingFocusPersistence()
+        }
+    }
+
+    private func flushPendingFocusPersistence() {
+        persistFocusTask?.cancel()
+        persistFocusTask = nil
+        guard let targetIndex = pendingPersistIndex else { return }
+        pendingPersistIndex = nil
+        if let updated = try? appState.service.updateFocus(articleId: articleId, focusIndex: targetIndex) {
             if let listIdx = appState.articles.firstIndex(where: { $0.id == updated.id }) {
                 appState.articles[listIdx] = updated
             }
@@ -500,26 +409,98 @@ struct FocusedReaderView: View {
         }
     }
 
-    // MARK: - Below-Sentence Lookup Tray & 5-Step Sliding Window (#5, #6, #7)
+    // MARK: - Below-Sentence Lookup Tray, Phrase Selection & 5-Step Sliding Window (#5, #6, #7, #14)
+
+    private var currentPhraseToggleTitle: String? {
+        guard lookupHistory.entries.count == 1,
+              let active = activeSpan,
+              let single = originSingleSpan else {
+            return nil
+        }
+        if active != single {
+            return "只看單字：\(single.surfaceText)"
+        }
+        if let autoPhrase = autoPhraseSpan {
+            return "切回片語：\(autoPhrase.surfaceText)"
+        }
+        return nil
+    }
 
     private func handleTapWord(token: TextToken, in unit: FocusUnit) {
         if unit.index != focusedIndex {
             moveFocus(to: unit.index)
         }
 
-        // Clicking the currently selected word again closes the tray.
-        if selectedTokenId == token.id && activeLookupResult != nil {
+        if selectedTokenIds.contains(token.id) && activeLookupResult != nil {
             closeLookupTray()
             return
         }
 
-        selectedTokenId = token.id
-        openFreshLookup(surfaceForm: token.text, preferProperNoun: nil, unitIndex: unit.index)
+        let tokens = unitTokens[unit.index] ?? appState.service.tokenize(unit.text)
+        if let resolution = try? appState.service.resolveTapInSentence(tokens: tokens, tappedTokenId: token.id) {
+            activeSpan = resolution.selectedSpan
+            originSingleSpan = resolution.singleWordSpan
+            autoPhraseSpan = resolution.autoPhraseSpan
+            canExpandLeft = resolution.canExpandLeft
+            canExpandRight = resolution.canExpandRight
+            selectedTokenIds = Set(resolution.selectedSpan.wordTokenIds)
+            openFreshLookup(surfaceForm: resolution.selectedSpan.surfaceText, preferProperNoun: nil, unitIndex: unit.index)
+        } else {
+            activeSpan = nil
+            originSingleSpan = nil
+            autoPhraseSpan = nil
+            canExpandLeft = false
+            canExpandRight = false
+            selectedTokenIds = [token.id]
+            openFreshLookup(surfaceForm: token.text, preferProperNoun: nil, unitIndex: unit.index)
+        }
+    }
+
+    private func togglePhraseDowngrade() {
+        guard let active = activeSpan,
+              let single = originSingleSpan,
+              focusedIndex >= 0 && focusedIndex < focusUnits.count else {
+            return
+        }
+        let targetSpan: TokenSpan
+        if active != single {
+            targetSpan = single
+        } else if let autoPhrase = autoPhraseSpan {
+            targetSpan = autoPhrase
+        } else {
+            return
+        }
+
+        let unit = focusUnits[focusedIndex]
+        let tokens = unitTokens[unit.index] ?? appState.service.tokenize(unit.text)
+        let bounds = appState.service.canExpandSpan(tokens: tokens, currentSpan: targetSpan)
+        activeSpan = targetSpan
+        selectedTokenIds = Set(targetSpan.wordTokenIds)
+        canExpandLeft = bounds.left
+        canExpandRight = bounds.right
+        openFreshLookup(surfaceForm: targetSpan.surfaceText, preferProperNoun: nil, unitIndex: focusedIndex)
+    }
+
+    private func expandActiveSpan(_ direction: SpanExpansionDirection) {
+        guard let current = activeSpan,
+              focusedIndex >= 0 && focusedIndex < focusUnits.count else {
+            return
+        }
+        let unit = focusUnits[focusedIndex]
+        let tokens = unitTokens[unit.index] ?? appState.service.tokenize(unit.text)
+        guard let expanded = appState.service.expandSpan(tokens: tokens, currentSpan: current, direction: direction) else {
+            return
+        }
+        activeSpan = expanded.span
+        selectedTokenIds = Set(expanded.span.wordTokenIds)
+        canExpandLeft = expanded.canExpandLeft
+        canExpandRight = expanded.canExpandRight
+        openFreshLookup(surfaceForm: expanded.span.surfaceText, preferProperNoun: nil, unitIndex: focusedIndex)
     }
 
     private func openFreshLookup(surfaceForm: String, preferProperNoun: Bool?, unitIndex: Int) {
         do {
-            let result = try appState.service.lookupWord(surfaceForm: surfaceForm, preferProperNoun: preferProperNoun)
+            let result = try lookupWithSilentFallback(surfaceForm: surfaceForm, preferProperNoun: preferProperNoun)
             let item = LookupItem(
                 surfaceForm: result.surfaceForm,
                 lemma: result.lemma,
@@ -535,7 +516,7 @@ struct FocusedReaderView: View {
 
     private func pushChainedLookup(_ item: LookupItem) {
         do {
-            let result = try appState.service.lookupWord(
+            let result = try lookupWithSilentFallback(
                 surfaceForm: item.surfaceForm,
                 preferProperNoun: item.preferProperNoun
             )
@@ -563,12 +544,51 @@ struct FocusedReaderView: View {
     }
 
     private func loadLookupItem(_ item: LookupItem) {
-        if let result = try? appState.service.lookupWord(
+        if let result = try? lookupWithSilentFallback(
             surfaceForm: item.surfaceForm,
             preferProperNoun: item.preferProperNoun
         ) {
             activeLookupResult = result
             lastLookupItemByUnit[focusedIndex] = item
+        }
+    }
+
+    /// Runs offline reference + cache + synchronous macOS system dictionary lookup,
+    /// then schedules silent Apple offline translation if Traditional Chinese is still absent.
+    private func lookupWithSilentFallback(surfaceForm: String, preferProperNoun: Bool?) throws -> WordLookupResult {
+        isLoadingFallback = false
+        let result = try appState.service.trySystemDictionaryFallback(
+            for: surfaceForm,
+            preferProperNoun: preferProperNoun
+        )
+        let hasChinese = result.dictionaryEntry?.hasChineseGloss ?? false
+        if !hasChinese && result.needsFallbackLookup && AppleTranslationSupport.isAvailable {
+            let term = result.lemma.isEmpty ? result.surfaceForm : result.lemma
+            if !term.isEmpty {
+                isLoadingFallback = true
+                wordFallbackRequest = OfflineTranslationRequest(focusIndex: -1, text: term)
+            }
+        }
+        return result
+    }
+
+    private func handleWordFallbackTranslationCompletion(
+        request: OfflineTranslationRequest,
+        result: Result<String, Error>
+    ) {
+        if wordFallbackRequest?.id == request.id {
+            isLoadingFallback = false
+        }
+        guard case .success(let rawZh) = result else { return }
+
+        let matchingActive = activeLookupResult?.lemma == request.text.lowercased() ? activeLookupResult : nil
+        _ = try? appState.service.saveOfflineTranslationFallback(
+            lemma: request.text,
+            displayForm: matchingActive?.surfaceForm ?? request.text,
+            translatedZh: rawZh
+        )
+        if let active = matchingActive {
+            refreshActiveLookup(preferProperNoun: active.showingProperNoun)
         }
     }
 
@@ -603,10 +623,8 @@ struct FocusedReaderView: View {
             return
         }
 
-        guard let article else { return }
-        let units = article.focusUnits
-        guard focusedIndex >= 0 && focusedIndex < units.count else { return }
-        let unit = units[focusedIndex]
+        guard focusedIndex >= 0 && focusedIndex < focusUnits.count else { return }
+        let unit = focusUnits[focusedIndex]
 
         if let lastItem = lastLookupItemByUnit[focusedIndex] {
             openFreshLookup(
@@ -619,15 +637,26 @@ struct FocusedReaderView: View {
 
         let tokens = unitTokens[unit.index] ?? appState.service.tokenize(unit.text)
         if let firstWord = tokens.first(where: { $0.isWord }) {
-            selectedTokenId = firstWord.id
-            openFreshLookup(surfaceForm: firstWord.text, preferProperNoun: nil, unitIndex: focusedIndex)
+            handleTapWord(token: firstWord, in: unit)
         }
     }
 
     private func closeLookupTray() {
-        activeLookupResult = nil
-        selectedTokenId = nil
-        lookupHistory.clear()
+        if activeLookupResult != nil {
+            activeLookupResult = nil
+        }
+        if !selectedTokenIds.isEmpty {
+            selectedTokenIds.removeAll()
+        }
+        activeSpan = nil
+        originSingleSpan = nil
+        autoPhraseSpan = nil
+        canExpandLeft = false
+        canExpandRight = false
+        isLoadingFallback = false
+        if !lookupHistory.isEmpty {
+            lookupHistory.clear()
+        }
     }
 
     private func handleEscapeCloseAll() {
@@ -641,13 +670,11 @@ struct FocusedReaderView: View {
     private func installKeyboardMonitor() {
         removeKeyboardMonitor()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            // Do not hijack when modifiers (Cmd, Ctrl, Option) are pressed.
             let blockedModifiers: NSEvent.ModifierFlags = [.command, .control, .option]
             if !event.modifierFlags.intersection(blockedModifiers).isEmpty {
                 return event
             }
 
-            // Do not hijack when a sheet is open or when a TextField/TextEditor has focus.
             if let keyWindow = NSApp.keyWindow {
                 if !keyWindow.sheets.isEmpty {
                     return event
@@ -658,7 +685,6 @@ struct FocusedReaderView: View {
                 }
             }
 
-            // Only handle when currently viewing this reader.
             guard case .reader(let currentId) = appState.destination, currentId == articleId else {
                 return event
             }
@@ -699,10 +725,8 @@ struct FocusedReaderView: View {
     }
 
     private var currentFocusedUnit: FocusUnit? {
-        guard let article else { return nil }
-        let units = article.focusUnits
-        guard focusedIndex >= 0 && focusedIndex < units.count else { return nil }
-        return units[focusedIndex]
+        guard focusedIndex >= 0 && focusedIndex < focusUnits.count else { return nil }
+        return focusUnits[focusedIndex]
     }
 
     private func removeKeyboardMonitor() {
@@ -713,22 +737,324 @@ struct FocusedReaderView: View {
     }
 }
 
+// MARK: - Isolated Equatable Focus Unit Row
+
+private struct FocusUnitRowView: View, Equatable {
+    let appState: AppState
+    let unit: FocusUnit
+    let isFocused: Bool
+    let needsParagraphGap: Bool
+    let tokens: [TextToken]
+    let clusters: [TokenCluster]
+    let highlightStyles: [Int: HighlightStyle]
+    let selectedTokenIds: Set<Int>
+    let isTranslationOpen: Bool
+    let isTranslationLoading: Bool
+    let translationText: String?
+    let translationError: String?
+    let isSpeakingUnit: Bool
+    let activeLookupResult: WordLookupResult?
+    let lookupHistory: LookupHistory
+    let isFallbackLoading: Bool
+    let phraseToggleTitle: String?
+    let canExpandLeft: Bool
+    let canExpandRight: Bool
+    let baseBodySize: CGFloat
+    let baseTitleSize: CGFloat
+    let lookupColumnWidth: CGFloat
+    let theme: AppTheme
+    let palette: ThemePalette
+
+    let onFocus: () -> Void
+    let onTapWord: (TextToken) -> Void
+    let onToggleTranslation: () -> Void
+    let onRetryTranslation: () -> Void
+    let onToggleSpeak: () -> Void
+    let onSelectHistoryIndex: (Int) -> Void
+    let onGoBackLookup: () -> Void
+    let onLookupChained: (LookupItem) -> Void
+    let onRefreshLookup: (Bool?) -> Void
+    let onTogglePhraseDowngrade: () -> Void
+    let onExpandSelection: (SpanExpansionDirection) -> Void
+    let onCloseLookup: () -> Void
+
+    nonisolated static func == (lhs: FocusUnitRowView, rhs: FocusUnitRowView) -> Bool {
+        lhs.unit == rhs.unit &&
+        lhs.isFocused == rhs.isFocused &&
+        lhs.needsParagraphGap == rhs.needsParagraphGap &&
+        lhs.highlightStyles == rhs.highlightStyles &&
+        lhs.selectedTokenIds == rhs.selectedTokenIds &&
+        lhs.isTranslationOpen == rhs.isTranslationOpen &&
+        lhs.isTranslationLoading == rhs.isTranslationLoading &&
+        lhs.translationText == rhs.translationText &&
+        lhs.translationError == rhs.translationError &&
+        lhs.isSpeakingUnit == rhs.isSpeakingUnit &&
+        lhs.activeLookupResult == rhs.activeLookupResult &&
+        lhs.lookupHistory == rhs.lookupHistory &&
+        lhs.isFallbackLoading == rhs.isFallbackLoading &&
+        lhs.phraseToggleTitle == rhs.phraseToggleTitle &&
+        lhs.canExpandLeft == rhs.canExpandLeft &&
+        lhs.canExpandRight == rhs.canExpandRight &&
+        lhs.baseBodySize == rhs.baseBodySize &&
+        lhs.baseTitleSize == rhs.baseTitleSize &&
+        lhs.lookupColumnWidth == rhs.lookupColumnWidth &&
+        lhs.theme == rhs.theme
+    }
+
+    private var fontSize: CGFloat {
+        if unit.isTitle {
+            return isFocused ? baseTitleSize * 1.08 : baseTitleSize * 0.90
+        } else {
+            return isFocused ? baseBodySize * 1.15 : baseBodySize * 0.92
+        }
+    }
+
+    private var isLookupOpen: Bool {
+        isFocused && activeLookupResult != nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 14) {
+                if isFocused {
+                    InteractiveSentenceTokensView(
+                        clusters: clusters,
+                        highlightStyles: highlightStyles,
+                        selectedTokenIds: selectedTokenIds,
+                        fontSize: fontSize,
+                        fontWeight: unit.isTitle ? .semibold : .regular,
+                        isSerif: true,
+                        palette: palette,
+                        onTapWord: onTapWord
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    HStack(spacing: 4) {
+                        Button(action: onToggleTranslation) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "character.book.closed")
+                                    .font(.system(size: 13, weight: .medium))
+                                Text("翻譯")
+                                    .font(.system(size: 12.5, weight: .medium))
+                            }
+                            .foregroundStyle(isTranslationOpen ? palette.accent : palette.inkMuted)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .background(
+                                isTranslationOpen ? palette.accentSoft : palette.bgHover,
+                                in: RoundedRectangle(cornerRadius: 7)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .help("翻譯此句 (T)")
+
+                        Button(action: onToggleSpeak) {
+                            HStack(spacing: 4) {
+                                Image(systemName: isSpeakingUnit ? "speaker.wave.2.fill" : "speaker.wave.2")
+                                    .font(.system(size: 13, weight: .medium))
+                                Text("朗讀")
+                                    .font(.system(size: 12.5, weight: .medium))
+                            }
+                            .foregroundStyle(isSpeakingUnit ? palette.accent : palette.inkMuted)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .background(
+                                isSpeakingUnit ? palette.accentSoft : palette.bgHover,
+                                in: RoundedRectangle(cornerRadius: 7)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .help("朗讀此句 (R)")
+                    }
+                    .padding(.top, unit.isTitle ? 6 : 3)
+                } else {
+                    Text(unfocusedAttributedText)
+                        .font(.system(size: fontSize, weight: unit.isTitle ? .semibold : .regular, design: .serif))
+                        .foregroundStyle(palette.inkPrimary)
+                        .lineSpacing(fontSize * 0.34)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .opacity(unit.isTitle ? 0.56 : 0.45)
+                }
+            }
+
+            if isTranslationOpen {
+                translationBlock
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            if isLookupOpen, let lookupResult = activeLookupResult {
+                LookupTrayView(
+                    appState: appState,
+                    result: lookupResult,
+                    history: lookupHistory,
+                    isFallbackLoading: isFallbackLoading,
+                    phraseToggleTitle: phraseToggleTitle,
+                    canExpandLeft: canExpandLeft,
+                    canExpandRight: canExpandRight,
+                    availableWidth: max(300, lookupColumnWidth - 48),
+                    onSelectHistoryIndex: onSelectHistoryIndex,
+                    onGoBack: onGoBackLookup,
+                    onLookupChained: onLookupChained,
+                    onRefreshLookup: onRefreshLookup,
+                    onTogglePhraseDowngrade: onTogglePhraseDowngrade,
+                    onExpandSelection: onExpandSelection,
+                    onClose: onCloseLookup
+                )
+                .padding(.top, 16)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(.horizontal, isFocused ? 24 : 18)
+        .padding(.vertical, isFocused ? 20 : 8)
+        .background(
+            RoundedRectangle(cornerRadius: isFocused ? 14 : 10)
+                .fill(isFocused ? palette.bgSurface : Color.clear)
+                .shadow(
+                    color: isFocused ? palette.cardShadow : Color.clear,
+                    radius: isFocused ? 14 : 0,
+                    x: 0,
+                    y: isFocused ? 4 : 0
+                )
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: isFocused ? 14 : 10)
+                .stroke(isFocused ? palette.borderHairline : Color.clear, lineWidth: 1)
+        )
+        .padding(.top, needsParagraphGap ? 26 : (unit.isTitle ? 0 : 4))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if !isFocused {
+                onFocus()
+            }
+        }
+        .animation(.easeOut(duration: 0.16), value: isFocused)
+        .animation(.easeOut(duration: 0.18), value: isTranslationOpen)
+        .animation(.easeOut(duration: 0.18), value: isLookupOpen)
+    }
+
+    private var unfocusedAttributedText: AttributedString {
+        guard !highlightStyles.isEmpty else {
+            return AttributedString(unit.text)
+        }
+        var attributed = AttributedString()
+        for token in tokens {
+            var segment = AttributedString(token.text)
+            if token.isWord, let style = highlightStyles[token.id] {
+                switch style {
+                case .unknown:
+                    segment.backgroundColor = palette.hlUnknownBg
+                case .learning:
+                    segment.backgroundColor = palette.hlLearningBg
+                case .properNoun:
+                    segment.backgroundColor = palette.hlProperBg
+                case .extended:
+                    segment.underlineStyle = Text.LineStyle(pattern: .dash, color: palette.hlExtendedLine)
+                case .mastered, .none:
+                    break
+                }
+            }
+            attributed.append(segment)
+        }
+        return attributed
+    }
+
+    @ViewBuilder
+    private var translationBlock: some View {
+        let transSize = isFocused ? max(15, baseBodySize * 0.80) : max(13, baseBodySize * 0.68)
+
+        VStack(alignment: .leading, spacing: 6) {
+            if isFocused {
+                Divider()
+                    .overlay(palette.borderHairline)
+                    .padding(.top, 12)
+                    .padding(.bottom, 4)
+            }
+
+            if isTranslationLoading {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("正在使用 macOS 離線翻譯…")
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(palette.inkMuted)
+                }
+                .padding(.top, 4)
+            } else if let translationText {
+                Text(translationText)
+                    .font(.system(size: transSize))
+                    .foregroundStyle(palette.inkSecondary)
+                    .lineSpacing(4)
+                    .opacity(isFocused ? 1.0 : 0.46)
+                    .padding(.top, isFocused ? 2 : 5)
+            } else if let translationError {
+                HStack(alignment: .center, spacing: 10) {
+                    Text(translationError)
+                        .font(.system(size: 13))
+                        .foregroundStyle(palette.inkMuted)
+                    Button("重試", action: onRetryTranslation)
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(palette.accent)
+                }
+                .padding(.top, 4)
+            }
+        }
+    }
+}
+
 // MARK: - Tokenized Interactive Sentence View & Wrapping Flow Layout
 
 struct InteractiveSentenceTokensView: View {
-    let text: String
-    let tokens: [TextToken]
+    let clusters: [TokenCluster]
     let highlightStyles: [Int: HighlightStyle]
-    let selectedTokenId: Int?
+    let selectedTokenIds: Set<Int>
     let fontSize: CGFloat
     let fontWeight: Font.Weight
     let isSerif: Bool
-    let isFocused: Bool
     let palette: ThemePalette
     let onTapWord: (TextToken) -> Void
 
-    private var clusters: [TokenCluster] {
-        TokenCluster.build(from: tokens)
+    init(
+        clusters: [TokenCluster],
+        highlightStyles: [Int: HighlightStyle],
+        selectedTokenIds: Set<Int>,
+        fontSize: CGFloat,
+        fontWeight: Font.Weight,
+        isSerif: Bool,
+        palette: ThemePalette,
+        onTapWord: @escaping (TextToken) -> Void
+    ) {
+        self.clusters = clusters
+        self.highlightStyles = highlightStyles
+        self.selectedTokenIds = selectedTokenIds
+        self.fontSize = fontSize
+        self.fontWeight = fontWeight
+        self.isSerif = isSerif
+        self.palette = palette
+        self.onTapWord = onTapWord
+    }
+
+    init(
+        text: String,
+        tokens: [TextToken],
+        highlightStyles: [Int: HighlightStyle],
+        selectedTokenIds: Set<Int> = [],
+        fontSize: CGFloat,
+        fontWeight: Font.Weight,
+        isSerif: Bool,
+        isFocused: Bool,
+        palette: ThemePalette,
+        onTapWord: @escaping (TextToken) -> Void
+    ) {
+        self.clusters = TokenCluster.build(from: tokens)
+        self.highlightStyles = highlightStyles
+        self.selectedTokenIds = selectedTokenIds
+        self.fontSize = fontSize
+        self.fontWeight = fontWeight
+        self.isSerif = isSerif
+        self.palette = palette
+        self.onTapWord = onTapWord
     }
 
     private var textFont: Font {
@@ -750,8 +1076,7 @@ struct InteractiveSentenceTokensView: View {
                             WordTokenView(
                                 token: token,
                                 style: highlightStyles[token.id] ?? .none,
-                                isSelected: selectedTokenId == token.id,
-                                isFocused: isFocused,
+                                isSelected: selectedTokenIds.contains(token.id),
                                 font: textFont,
                                 palette: palette,
                                 onTap: { onTapWord(token) }
@@ -772,7 +1097,6 @@ private struct WordTokenView: View {
     let token: TextToken
     let style: HighlightStyle
     let isSelected: Bool
-    let isFocused: Bool
     let font: Font
     let palette: ThemePalette
     let onTap: () -> Void
@@ -788,7 +1112,7 @@ private struct WordTokenView: View {
         case .properNoun:
             return palette.hlProperBg
         case .mastered, .extended, .none:
-            return (isHovered && isFocused) ? palette.wordHoverBg : Color.clear
+            return isHovered ? palette.wordHoverBg : Color.clear
         }
     }
 
@@ -801,7 +1125,6 @@ private struct WordTokenView: View {
             .background(
                 RoundedRectangle(cornerRadius: 5)
                     .fill(backgroundFill)
-                    .saturation(isFocused ? 1.0 : 0.55)
             )
             .overlay(alignment: .bottom) {
                 if style == .extended {
@@ -829,6 +1152,12 @@ private struct WordTokenView: View {
                     NSCursor.arrow.set()
                 }
             }
+            .onDisappear {
+                if isHovered {
+                    isHovered = false
+                    NSCursor.arrow.set()
+                }
+            }
             .onTapGesture {
                 onTap()
             }
@@ -844,7 +1173,7 @@ private struct DashedUnderlineShape: Shape {
     }
 }
 
-private enum TokenPiece: Identifiable {
+enum TokenPiece: Identifiable, Equatable {
     case word(TextToken)
     case punctuation(id: String, text: String)
 
@@ -856,7 +1185,7 @@ private enum TokenPiece: Identifiable {
     }
 }
 
-private struct TokenCluster: Identifiable {
+struct TokenCluster: Identifiable, Equatable {
     let id: Int
     let pieces: [TokenPiece]
 
@@ -906,15 +1235,29 @@ struct WrappingFlowLayout: Layout {
     var horizontalSpacing: CGFloat = 6
     var verticalSpacing: CGFloat = 6
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    struct Cache {
+        var sizes: [CGSize] = []
+    }
+
+    func makeCache(subviews: Subviews) -> Cache {
+        Cache(sizes: subviews.map { $0.sizeThatFits(.unspecified) })
+    }
+
+    func updateCache(_ cache: inout Cache, subviews: Subviews) {
+        cache.sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        if cache.sizes.count != subviews.count {
+            cache.sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        }
         let maxWidth = proposal.width ?? .infinity
         var currentX: CGFloat = 0
         var currentY: CGFloat = 0
         var lineHeight: CGFloat = 0
         var totalWidth: CGFloat = 0
 
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+        for size in cache.sizes {
             if currentX > 0 && currentX + horizontalSpacing + size.width > maxWidth {
                 currentY += lineHeight + verticalSpacing
                 currentX = 0
@@ -931,14 +1274,17 @@ struct WrappingFlowLayout: Layout {
         return CGSize(width: min(totalWidth, maxWidth), height: currentY + lineHeight)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        if cache.sizes.count != subviews.count {
+            cache.sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        }
         let maxWidth = bounds.width
         var currentX: CGFloat = 0
         var currentY: CGFloat = 0
         var lineHeight: CGFloat = 0
 
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+        for (index, subview) in subviews.enumerated() {
+            let size = cache.sizes[index]
             if currentX > 0 && currentX + horizontalSpacing + size.width > maxWidth {
                 currentY += lineHeight + verticalSpacing
                 currentX = 0

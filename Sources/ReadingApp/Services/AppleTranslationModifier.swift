@@ -1,5 +1,18 @@
 import SwiftUI
+#if canImport(Translation)
 import Translation
+#endif
+
+public enum AppleTranslationSupport {
+    public static var isAvailable: Bool {
+        #if canImport(Translation)
+        if #available(macOS 15.0, iOS 18.0, *) {
+            return true
+        }
+        #endif
+        return false
+    }
+}
 
 public struct OfflineTranslationRequest: Identifiable, Equatable, Sendable {
     public let id: UUID
@@ -13,6 +26,8 @@ public struct OfflineTranslationRequest: Identifiable, Equatable, Sendable {
     }
 }
 
+#if canImport(Translation)
+@available(macOS 15.0, iOS 18.0, *)
 struct AppleTranslationModifier: ViewModifier {
     @Binding var request: OfflineTranslationRequest?
     let onCompletion: @MainActor @Sendable (OfflineTranslationRequest, Result<String, Error>) -> Void
@@ -59,12 +74,22 @@ struct AppleTranslationModifier: ViewModifier {
         }
     }
 }
+#endif
 
 extension View {
+    @ViewBuilder
     func offlineTranslationTask(
         request: Binding<OfflineTranslationRequest?>,
         onCompletion: @escaping @MainActor @Sendable (OfflineTranslationRequest, Result<String, Error>) -> Void
     ) -> some View {
-        modifier(AppleTranslationModifier(request: request, onCompletion: onCompletion))
+        #if canImport(Translation)
+        if #available(macOS 15.0, iOS 18.0, *) {
+            modifier(AppleTranslationModifier(request: request, onCompletion: onCompletion))
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
     }
 }
