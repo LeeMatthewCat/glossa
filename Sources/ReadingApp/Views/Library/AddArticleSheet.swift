@@ -2,6 +2,8 @@ import SwiftUI
 import ReadingCore
 
 struct AddArticleSheet: View {
+    static let bodyPlaceholder = "貼上文章"
+
     @Bindable var appState: AppState
     @Environment(\.dismiss) private var dismiss
 
@@ -82,15 +84,24 @@ struct AddArticleSheet: View {
                         .font(.system(size: 14.5))
                         .foregroundStyle(palette.inkPrimary)
                         .scrollContentBackground(.hidden)
-                        .padding(8)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 10)
                         .frame(minHeight: 210, maxHeight: 280)
 
                     if bodyText.isEmpty {
-                        Text("貼上一段或多段英文文章，系統會自動分句並保留段落間距…")
-                            .font(.system(size: 14))
+                        Text(Self.bodyPlaceholder)
+                            .font(.system(size: 14.5))
                             .foregroundStyle(palette.inkMuted)
-                            .padding(.horizontal, 13)
-                            .padding(.vertical, 16)
+                            .background(
+                                GeometryReader { geo in
+                                    Color.clear.preference(
+                                        key: BodyPlaceholderFrameKey.self,
+                                        value: geo.frame(in: .global)
+                                    )
+                                }
+                            )
+                            .padding(.leading, 13)
+                            .padding(.top, 10)
                             .allowsHitTesting(false)
                     }
                 }
@@ -189,4 +200,14 @@ Modern Transformer models have reshaped how researchers perceive language compre
 
 When learners immerse themselves in authentic articles, they gradually acquire nuanced vocabulary rather than memorizing isolated lists. To adapt effectively, readers should distinguish between similar words such as adapt, adopt, and adept while reinforcing meaning through coherent sentences.
 """
+}
+
+struct BodyPlaceholderFrameKey: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next != .zero {
+            value = next
+        }
+    }
 }

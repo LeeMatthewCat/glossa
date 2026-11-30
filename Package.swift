@@ -34,6 +34,11 @@ let package = Package(
             name: "ReadingCoreTests",
             dependencies: ["ReadingCore"],
             path: "Tests/ReadingCoreTests"
+        ),
+        .testTarget(
+            name: "ReadingAppTests",
+            dependencies: ["ReadingApp", "ReadingCore"],
+            path: "Tests/ReadingAppTests"
         )
     ]
 )
