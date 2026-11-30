@@ -284,12 +284,25 @@ public enum DictionarySource: String, Codable, Hashable, Sendable {
     }
 }
 
+public struct FallbackTranslationTarget: Hashable, Sendable {
+    public let pos: String
+    public let sourceText: String
+    public let isEnglishGloss: Bool
+
+    public init(pos: String, sourceText: String, isEnglishGloss: Bool) {
+        self.pos = pos
+        self.sourceText = sourceText
+        self.isEnglishGloss = isEnglishGloss
+    }
+}
+
 public struct FallbackDictionaryRecord: Hashable, Sendable {
     public let lemma: String
     public let displayForm: String
     public let primaryPos: String
     public let zhBrief: String
     public let definitions: [DictionaryDefinition]
+    public let examples: [DictionaryExample]
     public let source: DictionarySource
     public let updatedAt: Date
 
@@ -299,6 +312,7 @@ public struct FallbackDictionaryRecord: Hashable, Sendable {
         primaryPos: String = "",
         zhBrief: String = "",
         definitions: [DictionaryDefinition],
+        examples: [DictionaryExample] = [],
         source: DictionarySource,
         updatedAt: Date = Date()
     ) {
@@ -307,6 +321,7 @@ public struct FallbackDictionaryRecord: Hashable, Sendable {
         self.primaryPos = primaryPos
         self.zhBrief = zhBrief
         self.definitions = definitions
+        self.examples = examples
         self.source = source
         self.updatedAt = updatedAt
     }
@@ -351,6 +366,19 @@ public struct DictionaryEntry: Hashable, Sendable {
     public var hasChineseGloss: Bool {
         !zhBrief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
         definitions.contains { !$0.zh.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    /// True when the entry has no Chinese gloss at all OR any POS definition row still lacks Chinese (#16).
+    public var hasMissingChineseDefinition: Bool {
+        if definitions.isEmpty {
+            return zhBrief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        return definitions.contains { $0.zh.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    /// Definition rows that currently lack a Traditional Chinese gloss (#16, #18).
+    public var missingChineseDefinitions: [DictionaryDefinition] {
+        definitions.filter { $0.zh.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 }
 
@@ -561,6 +589,26 @@ public struct CompoundComponent: Identifiable, Hashable, Sendable {
     }
 }
 
+public struct InflectionBaseLink: Identifiable, Hashable, Sendable {
+    public var id: String { "\(lemma)#\(formLabel)" }
+    public let lemma: String
+    public let formLabel: String
+    public let primaryPos: String
+    public let zhBrief: String
+
+    public init(
+        lemma: String,
+        formLabel: String,
+        primaryPos: String = "",
+        zhBrief: String = ""
+    ) {
+        self.lemma = lemma
+        self.formLabel = formLabel
+        self.primaryPos = primaryPos
+        self.zhBrief = zhBrief
+    }
+}
+
 public struct WordLookupResult: Hashable, Sendable {
     public let surfaceForm: String
     public let lemma: String
@@ -573,6 +621,7 @@ public struct WordLookupResult: Hashable, Sendable {
     public let counterpartInfo: RelatedWordItem?
     public let showingProperNoun: Bool
     public let compoundComponents: [CompoundComponent]
+    public let inflectionBaseLinks: [InflectionBaseLink]
 
     public init(
         surfaceForm: String,
@@ -585,7 +634,8 @@ public struct WordLookupResult: Hashable, Sendable {
         extendedSourceLemma: String?,
         counterpartInfo: RelatedWordItem?,
         showingProperNoun: Bool,
-        compoundComponents: [CompoundComponent] = []
+        compoundComponents: [CompoundComponent] = [],
+        inflectionBaseLinks: [InflectionBaseLink] = []
     ) {
         self.surfaceForm = surfaceForm
         self.lemma = lemma
@@ -598,13 +648,13 @@ public struct WordLookupResult: Hashable, Sendable {
         self.counterpartInfo = counterpartInfo
         self.showingProperNoun = showingProperNoun
         self.compoundComponents = compoundComponents
+        self.inflectionBaseLinks = inflectionBaseLinks
     }
 
-    /// True when the entry is absent from the offline reference dictionary or lacks Traditional Chinese
-    /// and has not yet been supplemented by a cached offline fallback.
+    /// True when the entry is absent from the offline reference dictionary or any POS definition still lacks Traditional Chinese.
     public var needsFallbackLookup: Bool {
         guard let dict = dictionaryEntry else { return true }
-        return !dict.hasChineseGloss && dict.source != .appleOfflineTranslation
+        return dict.hasMissingChineseDefinition
     }
 }
 

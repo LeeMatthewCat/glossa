@@ -420,6 +420,7 @@ class TestDictBuilderPipeline(unittest.TestCase):
                 zh_kaikki_jsonl=zh_jsonl_gz,
                 max_entries=100,
                 min_freq=0.0,
+                omw_cmn_by_pos={},
             )
             self.assertEqual(stats["entries"], 27)
 
@@ -540,6 +541,463 @@ class TestDictBuilderPipeline(unittest.TestCase):
             joined = "\n".join(errors)
             self.assertIn("confusable/pos_family overlap", joined)
             self.assertIn("missing both zh and en", joined)
+
+    def test_issue15_chinese_quality_alignment_dedup_and_archaic_filters(self) -> None:
+        """#15: no X /X dupes, no Cantonese/dialects, per-sense EN-ZH alignment, merged POS, no archaic forms/examples."""
+        kaikki_records = [
+            # 1. Duplicate slash + Cantonese + archaic forms & examples
+            {
+                "lang_code": "en",
+                "word": "take",
+                "pos": "verb",
+                "sounds": [{"ipa": "/teɪk/", "tags": ["US"]}],
+                "senses": [
+                    {
+                        "glosses": ["To get into one's hands, possession, or control."],
+                        "examples": [
+                            {"text": "All theſe Ceremonies thus being performed; the Prince taketh a torch."},
+                            {"text": "Please take a seat by the window."},
+                        ],
+                    }
+                ],
+                "translations": [
+                    {"lang_code": "yue", "lang": "Chinese Cantonese", "word": "攞 /𫽋", "sense": "to get into one's hands"},
+                    {"lang_code": "dng", "lang": "Chinese", "tags": ["Dungan"], "word": "на", "sense": "to get into one's hands"},
+                    {"lang_code": "cmn", "lang": "Chinese Mandarin", "word": "拿 /拿", "sense": "to get into one's hands"},
+                    {"lang_code": "cmn", "lang": "Chinese Mandarin", "word": "取", "sense": "to get into one's hands"},
+                ],
+                "forms": [
+                    {"form": "takes", "tags": ["third-person", "singular"]},
+                    {"form": "took", "tags": ["past"]},
+                    {"form": "taken", "tags": ["past", "participle"]},
+                    {"form": "taking", "tags": ["present", "participle"]},
+                    {"form": "taketh", "tags": ["archaic", "third-person", "singular"]},
+                    {"form": "tookest", "tags": ["obsolete", "past"]},
+                ],
+            },
+            # 2. Duplicate slash after OpenCC s2twp conversion
+            {
+                "lang_code": "en",
+                "word": "absolute",
+                "pos": "adj",
+                "sounds": [{"ipa": "/ˈæbsəluːt/"}],
+                "senses": [{"glosses": ["Complete; not limited."]}],
+                "translations": [
+                    {"lang_code": "cmn", "lang": "Chinese Mandarin", "word": "絕對的 /绝对的"},
+                    {"lang_code": "cmn", "lang": "Chinese Mandarin", "word": "完全的 /完全的"},
+                ],
+            },
+            # 3. Per-sense EN/ZH alignment (`critical` adj sense[2] has zh, sense[0] does not)
+            {
+                "lang_code": "en",
+                "word": "critical",
+                "pos": "adj",
+                "sounds": [{"ipa": "/ˈkrɪtɪkəl/"}],
+                "senses": [
+                    {"glosses": ["Inclined to find fault or criticize."]},
+                    {"glosses": ["Pertaining to a crisis."]},
+                    {
+                        "glosses": ["Extremely important."],
+                        "translations": [{"lang_code": "cmn", "word": "关键的"}],
+                    },
+                ],
+            },
+            {
+                "lang_code": "en",
+                "word": "critical",
+                "pos": "noun",
+                "senses": [{"glosses": ["A critical value, factor, etc."]}],
+            },
+            # 4. Obscure late sense must NOT hijack primary sense (`run` noun & `set up` verb), and adj must NOT borrow verb zh
+            {
+                "lang_code": "en",
+                "word": "run",
+                "pos": "verb",
+                "sounds": [{"ipa": "/rʌn/"}],
+                "senses": [{"glosses": ["To move swiftly."]}],
+                "translations": [
+                    {"lang_code": "yue", "lang": "Chinese Cantonese", "word": "走", "sense": "to move quickly"},
+                    {"lang_code": "cmn", "lang": "Chinese Mandarin", "word": "跑", "sense": "to move quickly"},
+                ],
+                "forms": [
+                    {"form": "ran", "tags": ["past"]},
+                    {"form": "running", "tags": ["present", "participle"]},
+                    {"form": "runneth", "tags": ["archaic", "third-person", "singular"]},
+                    {"form": "yronne", "tags": ["obsolete", "past", "participle"]},
+                ],
+            },
+            {
+                "lang_code": "en",
+                "word": "run",
+                "pos": "noun",
+                "senses": [
+                    {"glosses": ["Act or instance of running."]},
+                    {"glosses": ["Act of hurrying."]},
+                    {"glosses": ["A pleasure trip."]},
+                    {"glosses": ["Flight or fleeing."]},
+                    {
+                        "glosses": ["A ladder in stockings."],
+                        "translations": [{"lang_code": "cmn", "word": "拉絲 /拉丝"}],
+                    },
+                ],
+            },
+            {
+                "lang_code": "en",
+                "word": "run",
+                "pos": "adj",
+                "senses": [{"glosses": ["In a liquid state; melted."]}],
+            },
+            {
+                "lang_code": "en",
+                "word": "set up",
+                "pos": "verb",
+                "senses": [
+                    {"glosses": ["To make ready for use."]},
+                    {"glosses": ["To arrange logically."]},
+                    {"glosses": ["To cause to happen."]},
+                    {
+                        "glosses": ["To trap or ensnare."],
+                        "translations": [{"lang_code": "cmn", "word": "下套"}, {"lang_code": "cmn", "word": "誣陷 /诬陷"}],
+                    },
+                ],
+            },
+            # 5. Duplicate POS across two etymologies must merge into a single POS row
+            {
+                "lang_code": "en",
+                "word": "bank",
+                "pos": "noun",
+                "sounds": [{"ipa": "/bæŋk/"}],
+                "senses": [{"glosses": ["An institution where money is kept."]}],
+                "translations": [{"lang_code": "cmn", "word": "銀行 /银行"}],
+            },
+            {
+                "lang_code": "en",
+                "word": "bank",
+                "pos": "noun",
+                "senses": [{"glosses": ["The edge of a river."]}],
+                "translations": [{"lang_code": "cmn", "word": "河岸"}],
+            },
+            # 6. Required baseline words for verify_database
+            *_make_synthetic_kaikki_records(),
+        ]
+        zh_records = [
+            {
+                "lang_code": "en",
+                "word": "run",
+                "pos": "noun",
+                "senses": [{"glosses": ["奔跑；測試"]}],
+            },
+        ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            jsonl_gz = tmp_dir / "kaikki.jsonl.gz"
+            zh_gz = tmp_dir / "zh.jsonl.gz"
+            with gzip.open(jsonl_gz, "wt", encoding="utf-8") as f:
+                for rec in kaikki_records:
+                    f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            with gzip.open(zh_gz, "wt", encoding="utf-8") as f:
+                for rec in zh_records:
+                    f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+            db_path = tmp_dir / "clean.sqlite"
+            build_full_dictionary(
+                output_path=db_path,
+                kaikki_jsonl=jsonl_gz,
+                zh_kaikki_jsonl=zh_gz,
+                max_entries=100,
+                min_freq=0.0,
+                omw_cmn_by_pos={},
+            )
+
+            ok, errors, _ = verify_database(db_path)
+            self.assertTrue(ok, f"verify_database failed: {errors}")
+
+            conn = sqlite3.connect(str(db_path))
+            try:
+                # 1. take: no Cantonese '攞', no dup slash, no archaic example or forms
+                take_row = conn.execute(
+                    "SELECT zh_brief, definitions_json, examples_json, inflections_json FROM entries WHERE lemma='take'"
+                ).fetchone()
+                self.assertNotIn("攞", take_row[0])
+                self.assertNotIn("/", take_row[0])
+                self.assertIn("拿", take_row[0])
+                take_examples = json.loads(take_row[2])
+                self.assertTrue(all("ſ" not in ex["en"] and "taketh" not in ex["en"] for ex in take_examples))
+                self.assertTrue(any("take a seat" in ex["en"] for ex in take_examples))
+                take_infls = {i["form"] for i in json.loads(take_row[3])}
+                self.assertNotIn("taketh", take_infls)
+                self.assertNotIn("tookest", take_infls)
+                self.assertIn("took", take_infls)
+
+                # 2. absolute: no "絕對的 /絕對的"
+                abs_zh = conn.execute("SELECT zh_brief FROM entries WHERE lemma='absolute'").fetchone()[0]
+                self.assertEqual(abs_zh, "絕對的；完全的")
+
+                # 3. critical: adj zh='關鍵的' aligned with en='Extremely important.', noun zh='' (not borrowed!)
+                crit_defs = json.loads(
+                    conn.execute("SELECT definitions_json FROM entries WHERE lemma='critical'").fetchone()[0]
+                )
+                crit_by_pos = {d["pos"]: d for d in crit_defs}
+                self.assertEqual(crit_by_pos["形"]["zh"], "關鍵的")
+                self.assertEqual(crit_by_pos["形"]["en"], "Extremely important.")
+                self.assertEqual(crit_by_pos["名"]["zh"], "")
+
+                # 4. run: verb has '跑' not Cantonese '走'; noun does NOT have '拉絲'; adj does NOT borrow verb/noun zh; no archaic forms
+                run_row = conn.execute(
+                    "SELECT definitions_json, inflections_json FROM entries WHERE lemma='run'"
+                ).fetchone()
+                run_by_pos = {d["pos"]: d for d in json.loads(run_row[0])}
+                self.assertNotIn("走", run_by_pos["動"]["zh"])
+                self.assertIn("跑", run_by_pos["動"]["zh"])
+                self.assertNotIn("拉絲", run_by_pos["名"]["zh"])
+                self.assertEqual(run_by_pos["形"]["zh"], "")
+                run_infls = {i["form"] for i in json.loads(run_row[1])}
+                self.assertNotIn("runneth", run_infls)
+                self.assertNotIn("yronne", run_infls)
+
+                # 5. set up: sense[3] '下套；誣陷' must NOT hijack sense[0] 'To make ready for use.'
+                setup_defs = json.loads(
+                    conn.execute("SELECT definitions_json FROM entries WHERE lemma='set up'").fetchone()[0]
+                )
+                self.assertNotIn("下套", setup_defs[0]["zh"])
+                self.assertNotIn("誣陷", setup_defs[0]["zh"])
+
+                # 6. bank: merged into a single 名 row (no duplicate POS)
+                bank_defs = json.loads(
+                    conn.execute("SELECT definitions_json FROM entries WHERE lemma='bank'").fetchone()[0]
+                )
+                self.assertEqual([d["pos"] for d in bank_defs], ["名"])
+                self.assertIn("銀行", bank_defs[0]["zh"])
+            finally:
+                conn.close()
+
+    def test_issue17_pure_inflections_dropped_and_independent_inflections_linked(self) -> None:
+        """#17: Chinese-less grammatical inflections do not occupy standalone slots; meaningful inflections stay and keep reverse links."""
+        kaikki_records = [
+            {
+                "lang_code": "en",
+                "word": "walk",
+                "pos": "verb",
+                "sounds": [{"ipa": "/wɔːk/"}],
+                "senses": [{"glosses": ["To move on the feet."]}],
+                "translations": [{"lang_code": "cmn", "word": "走路；散步"}],
+                "forms": [
+                    {"form": "walks", "tags": ["third-person", "singular"]},
+                    {"form": "walked", "tags": ["past"]},
+                    {"form": "walking", "tags": ["present", "participle"]},
+                ],
+            },
+            # 'walked' has an obscure Chinese-less adj sense AND a form-of verb sense -> must NOT take a standalone slot!
+            {
+                "lang_code": "en",
+                "word": "walked",
+                "pos": "verb",
+                "senses": [{"tags": ["form-of", "past"], "form_of": [{"word": "walk"}], "glosses": ["past of walk"]}],
+            },
+            {
+                "lang_code": "en",
+                "word": "walked",
+                "pos": "adj",
+                "senses": [{"glosses": ["Having been walked."]}],
+            },
+            {
+                "lang_code": "en",
+                "word": "day",
+                "pos": "noun",
+                "sounds": [{"ipa": "/deɪ/"}],
+                "senses": [{"glosses": ["A period of 24 hours."]}],
+                "translations": [{"lang_code": "cmn", "word": "天；日子"}],
+                "forms": [{"form": "days", "tags": ["plural"]}],
+            },
+            # 'days' has a Chinese-less sense + plural of day -> must NOT take a standalone slot!
+            {
+                "lang_code": "en",
+                "word": "days",
+                "pos": "noun",
+                "senses": [
+                    {"tags": ["form-of", "plural"], "form_of": [{"word": "day"}], "glosses": ["plural of day"]},
+                    {"glosses": ["A particular time or period of vague extent."]},
+                ],
+            },
+            {
+                "lang_code": "en",
+                "word": "build",
+                "pos": "verb",
+                "sounds": [{"ipa": "/bɪld/"}],
+                "senses": [{"glosses": ["To construct."]}],
+                "translations": [{"lang_code": "cmn", "word": "建造；建立"}],
+                "forms": [{"form": "building", "tags": ["present", "participle"]}],
+            },
+            # 'building' has an independent Chinese noun meaning -> MUST stay in entries AND stay in inflections -> build!
+            {
+                "lang_code": "en",
+                "word": "building",
+                "pos": "noun",
+                "sounds": [{"ipa": "/ˈbɪldɪŋ/"}],
+                "senses": [{"glosses": ["A closed structure with walls and a roof."]}],
+                "translations": [{"lang_code": "cmn", "word": "建築物 /建筑物"}],
+            },
+            {
+                "lang_code": "en",
+                "word": "building",
+                "pos": "verb",
+                "senses": [
+                    {"tags": ["form-of", "present", "participle"], "form_of": [{"word": "build"}], "glosses": ["present participle of build"]}
+                ],
+            },
+            *_make_synthetic_kaikki_records(),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            jsonl_gz = tmp_dir / "kaikki.jsonl.gz"
+            with gzip.open(jsonl_gz, "wt", encoding="utf-8") as f:
+                for rec in kaikki_records:
+                    f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+            db_path = tmp_dir / "issue17.sqlite"
+            build_full_dictionary(
+                output_path=db_path,
+                kaikki_jsonl=jsonl_gz,
+                max_entries=100,
+                min_freq=0.0,
+                omw_cmn_by_pos={},
+            )
+            ok, errors, _ = verify_database(db_path)
+            self.assertTrue(ok, f"verify_database failed: {errors}")
+
+            conn = sqlite3.connect(str(db_path))
+            try:
+                # Chinese-less pure grammatical inflections are NOT in entries, but ARE in inflections
+                self.assertIsNone(conn.execute("SELECT lemma FROM entries WHERE lemma='walked'").fetchone())
+                self.assertIsNone(conn.execute("SELECT lemma FROM entries WHERE lemma='days'").fetchone())
+                self.assertEqual(
+                    conn.execute("SELECT lemma FROM inflections WHERE form='walked'").fetchone(),
+                    ("walk",),
+                )
+                self.assertEqual(
+                    conn.execute("SELECT lemma FROM inflections WHERE form='days'").fetchone(),
+                    ("day",),
+                )
+                # Independent-meaning inflection 'building' stays in entries AND links back to 'build'
+                bldg = conn.execute("SELECT zh_brief FROM entries WHERE lemma='building'").fetchone()
+                self.assertIsNotNone(bldg)
+                self.assertIn("建築物", bldg[0])
+                self.assertEqual(
+                    conn.execute("SELECT lemma FROM inflections WHERE form='building'").fetchone(),
+                    ("build",),
+                )
+            finally:
+                conn.close()
+
+    def test_issue19_omw_chinese_wordnet_fills_missing_pos_and_updates_licenses(self) -> None:
+        """#19: OMW Chinese Wordnet fills only missing-Chinese POS in clean TW Traditional and appears in licenses."""
+        kaikki_records = [
+            # 'thinking' noun has NO Chinese in Kaikki -> OMW fills '思想；思考'
+            {
+                "lang_code": "en",
+                "word": "thinking",
+                "pos": "noun",
+                "sounds": [{"ipa": "/ˈθɪŋkɪŋ/"}],
+                "senses": [{"glosses": ["The action or process of using one's mind."]}],
+            },
+            # 'critical' adj already has clean Chinese '關鍵的', noun lacks Chinese -> OMW fills ONLY noun, never overwrites adj
+            {
+                "lang_code": "en",
+                "word": "critical",
+                "pos": "adj",
+                "sounds": [{"ipa": "/ˈkrɪtɪkəl/"}],
+                "senses": [
+                    {
+                        "glosses": ["Extremely important."],
+                        "translations": [{"lang_code": "cmn", "word": "關鍵的"}],
+                    }
+                ],
+            },
+            {
+                "lang_code": "en",
+                "word": "critical",
+                "pos": "noun",
+                "senses": [{"glosses": ["A critical value."]}],
+            },
+            # 'give up' has sense[0]='surrender' (投案) and sense[4]='abandon' (放棄) -> OMW top sense promotes '放棄'
+            {
+                "lang_code": "en",
+                "word": "give up",
+                "pos": "verb",
+                "senses": [
+                    {"glosses": ["To surrender someone."], "translations": [{"lang_code": "cmn", "word": "投案"}]},
+                    {"glosses": ["To abandon someone or something."], "translations": [{"lang_code": "cmn", "word": "放棄 /放弃"}]},
+                ],
+            },
+            *_make_synthetic_kaikki_records(),
+        ]
+        # Synthetic OMW-cmn map (including raw '+的' style or pre-cleaned terms)
+        from build_dict import clean_omw_cmn_lemmas, make_opencc_converter
+
+        convert_zh = make_opencc_converter()
+        cleaned_adj = clean_omw_cmn_lemmas(["批判+的", "批评+的", "批判+的", "bad/noise", "侵占者;"], convert_zh)
+        self.assertEqual(cleaned_adj, ["批判的", "批評的", "侵佔者"])
+
+        omw_map = {
+            ("thinking", "名"): clean_omw_cmn_lemmas(["思想", "思考", "考虑"], convert_zh),
+            ("critical", "形"): clean_omw_cmn_lemmas(["批判+的", "批评+的"], convert_zh),
+            ("critical", "名"): clean_omw_cmn_lemmas(["临界值", "关键值"], convert_zh),
+            ("give up", "動"): clean_omw_cmn_lemmas(["抛弃", "放弃"], convert_zh),
+        }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            jsonl_gz = tmp_dir / "kaikki.jsonl.gz"
+            with gzip.open(jsonl_gz, "wt", encoding="utf-8") as f:
+                for rec in kaikki_records:
+                    f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+            db_path = tmp_dir / "issue19.sqlite"
+            build_full_dictionary(
+                output_path=db_path,
+                kaikki_jsonl=jsonl_gz,
+                max_entries=100,
+                min_freq=0.0,
+                omw_cmn_by_pos=omw_map,
+            )
+            ok, errors, _ = verify_database(db_path)
+            self.assertTrue(ok, f"verify_database failed: {errors}")
+
+            conn = sqlite3.connect(str(db_path))
+            try:
+                thinking_zh = conn.execute("SELECT zh_brief FROM entries WHERE lemma='thinking'").fetchone()[0]
+                self.assertIn("思想", thinking_zh)
+                self.assertIn("思考", thinking_zh)
+
+                crit_defs = {
+                    d["pos"]: d
+                    for d in json.loads(
+                        conn.execute("SELECT definitions_json FROM entries WHERE lemma='critical'").fetchone()[0]
+                    )
+                }
+                # Existing clean adj Chinese is NOT overwritten by OMW
+                self.assertEqual(crit_defs["形"]["zh"], "關鍵的")
+                # Missing noun Chinese IS filled by OMW in TW Traditional
+                self.assertIn("臨界值", crit_defs["名"]["zh"])
+
+                # 'give up' promotes common sense '放棄' aligned with 'To abandon...'
+                gu_defs = json.loads(
+                    conn.execute("SELECT definitions_json FROM entries WHERE lemma='give up'").fetchone()[0]
+                )
+                self.assertIn("放棄", gu_defs[0]["zh"])
+                self.assertIn("abandon", gu_defs[0]["en"].lower())
+
+                # Licenses include Chinese Open Wordnet / Open Multilingual Wordnet
+                licenses = json.loads(
+                    conn.execute("SELECT value FROM metadata WHERE key='licenses'").fetchone()[0]
+                )
+                self.assertTrue(
+                    any("Wordnet" in lic["name"] and ("Chinese" in lic["name"] or "Multilingual" in lic["name"]) for lic in licenses),
+                    f"Missing OMW Chinese Wordnet license in: {licenses}",
+                )
+            finally:
+                conn.close()
 
 
 if __name__ == "__main__":

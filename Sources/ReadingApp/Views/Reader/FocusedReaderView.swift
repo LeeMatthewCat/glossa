@@ -29,8 +29,9 @@ struct FocusedReaderView: View {
     @State private var canExpandLeft: Bool = false
     @State private var canExpandRight: Bool = false
     @State private var lastLookupItemByUnit: [Int: LookupItem] = [:]
-    @State private var wordFallbackRequest: OfflineTranslationRequest? = nil
+    @State private var wordFallbackRequest: OfflineBatchTranslationRequest? = nil
     @State private var isLoadingFallback: Bool = false
+    @State private var fallbackTranslationNotice: String? = nil
 
     @State private var unitTokens: [Int: [TextToken]] = [:]
     @State private var unitClusters: [Int: [TokenCluster]] = [:]
@@ -84,6 +85,7 @@ struct FocusedReaderView: View {
                                         activeLookupResult: isFocused ? activeLookupResult : nil,
                                         lookupHistory: isFocused ? lookupHistory : LookupHistory(),
                                         isFallbackLoading: isFocused && isLoadingFallback,
+                                        fallbackNotice: isFocused ? fallbackTranslationNotice : nil,
                                         phraseToggleTitle: isFocused ? currentPhraseToggleTitle : nil,
                                         canExpandLeft: isFocused && canExpandLeft,
                                         canExpandRight: isFocused && canExpandRight,
@@ -145,7 +147,7 @@ struct FocusedReaderView: View {
         .offlineTranslationTask(request: $translationRequest) { req, result in
             handleTranslationCompletion(request: req, result: result)
         }
-        .offlineTranslationTask(request: $wordFallbackRequest) { req, result in
+        .offlineBatchTranslationTask(request: $wordFallbackRequest) { req, result in
             handleWordFallbackTranslationCompletion(request: req, result: result)
         }
         .onAppear {
@@ -554,41 +556,61 @@ struct FocusedReaderView: View {
     }
 
     /// Runs offline reference + cache + synchronous macOS system dictionary lookup,
-    /// then schedules silent Apple offline translation if Traditional Chinese is still absent.
+    /// then schedules per-POS Apple offline translation for any POS still missing Traditional Chinese (#16, #18).
     private func lookupWithSilentFallback(surfaceForm: String, preferProperNoun: Bool?) throws -> WordLookupResult {
         isLoadingFallback = false
+        fallbackTranslationNotice = nil
         let result = try appState.service.trySystemDictionaryFallback(
             for: surfaceForm,
             preferProperNoun: preferProperNoun
         )
-        let hasChinese = result.dictionaryEntry?.hasChineseGloss ?? false
-        if !hasChinese && result.needsFallbackLookup && AppleTranslationSupport.isAvailable {
+        let targets = appState.service.pendingOfflineTranslationTargets(for: result)
+        if !targets.isEmpty {
             let term = result.lemma.isEmpty ? result.surfaceForm : result.lemma
-            if !term.isEmpty {
+            if AppleTranslationSupport.isAvailable {
                 isLoadingFallback = true
-                wordFallbackRequest = OfflineTranslationRequest(focusIndex: -1, text: term)
+                wordFallbackRequest = OfflineBatchTranslationRequest(
+                    lemma: term,
+                    displayForm: result.surfaceForm,
+                    items: targets.map { OfflineTranslationBatchItem(key: $0.pos, sourceText: $0.sourceText) }
+                )
+            } else {
+                let hasEnglish = result.dictionaryEntry?.definitions.contains(where: { !$0.en.isEmpty }) == true
+                fallbackTranslationNotice = hasEnglish
+                    ? "目前系統版本不支援蘋果內建離線翻譯，已為您保留英文釋義。"
+                    : "目前系統版本不支援蘋果內建離線翻譯。"
             }
         }
         return result
     }
 
     private func handleWordFallbackTranslationCompletion(
-        request: OfflineTranslationRequest,
-        result: Result<String, Error>
+        request: OfflineBatchTranslationRequest,
+        result: Result<[(String, String)], Error>
     ) {
-        if wordFallbackRequest?.id == request.id {
+        let isCurrent = wordFallbackRequest?.id == request.id
+        if isCurrent {
             isLoadingFallback = false
         }
-        guard case .success(let rawZh) = result else { return }
-
-        let matchingActive = activeLookupResult?.lemma == request.text.lowercased() ? activeLookupResult : nil
-        _ = try? appState.service.saveOfflineTranslationFallback(
-            lemma: request.text,
-            displayForm: matchingActive?.surfaceForm ?? request.text,
-            translatedZh: rawZh
-        )
-        if let active = matchingActive {
-            refreshActiveLookup(preferProperNoun: active.showingProperNoun)
+        switch result {
+        case .success(let pairs):
+            let translatedByPos = pairs.map { (pos: $0.0, zh: $0.1) }
+            _ = try? appState.service.saveOfflineTranslationFallbacks(
+                lemma: request.lemma,
+                displayForm: request.displayForm,
+                translatedByPos: translatedByPos
+            )
+            if let active = activeLookupResult, active.lemma == request.lemma.lowercased() {
+                fallbackTranslationNotice = nil
+                refreshActiveLookup(preferProperNoun: active.showingProperNoun)
+            }
+        case .failure:
+            if isCurrent {
+                let hasEnglish = activeLookupResult?.dictionaryEntry?.definitions.contains(where: { !$0.en.isEmpty }) == true
+                fallbackTranslationNotice = hasEnglish
+                    ? "系統離線翻譯尚未就緒（請在系統設定確認已下載繁體中文語言包），目前保留英文釋義。"
+                    : "系統離線翻譯尚未就緒（請在系統設定確認已下載繁體中文語言包）。"
+            }
         }
     }
 
@@ -654,6 +676,7 @@ struct FocusedReaderView: View {
         canExpandLeft = false
         canExpandRight = false
         isLoadingFallback = false
+        fallbackTranslationNotice = nil
         if !lookupHistory.isEmpty {
             lookupHistory.clear()
         }
@@ -756,6 +779,7 @@ private struct FocusUnitRowView: View, Equatable {
     let activeLookupResult: WordLookupResult?
     let lookupHistory: LookupHistory
     let isFallbackLoading: Bool
+    let fallbackNotice: String?
     let phraseToggleTitle: String?
     let canExpandLeft: Bool
     let canExpandRight: Bool
@@ -792,6 +816,7 @@ private struct FocusUnitRowView: View, Equatable {
         lhs.activeLookupResult == rhs.activeLookupResult &&
         lhs.lookupHistory == rhs.lookupHistory &&
         lhs.isFallbackLoading == rhs.isFallbackLoading &&
+        lhs.fallbackNotice == rhs.fallbackNotice &&
         lhs.phraseToggleTitle == rhs.phraseToggleTitle &&
         lhs.canExpandLeft == rhs.canExpandLeft &&
         lhs.canExpandRight == rhs.canExpandRight &&
@@ -889,6 +914,7 @@ private struct FocusUnitRowView: View, Equatable {
                     result: lookupResult,
                     history: lookupHistory,
                     isFallbackLoading: isFallbackLoading,
+                    fallbackNotice: fallbackNotice,
                     phraseToggleTitle: phraseToggleTitle,
                     canExpandLeft: canExpandLeft,
                     canExpandRight: canExpandRight,

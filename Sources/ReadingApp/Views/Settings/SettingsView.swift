@@ -49,6 +49,12 @@ struct SettingsView: View {
             note: "衍生詞性詞族與精選同義字關聯。"
         ),
         LicenseAttribution(
+            name: "Chinese Open Wordnet (Open Multilingual Wordnet / omw-cmn)",
+            license: "Princeton WordNet License",
+            url: "https://bond-lab.github.io/cow/",
+            note: "開源中文詞網（透過 OEWN 跨語言同義詞集補齊台灣繁體中文釋義）。"
+        ),
+        LicenseAttribution(
             name: "lemminflect",
             license: "MIT",
             url: "https://github.com/bjascob/lemminflect",

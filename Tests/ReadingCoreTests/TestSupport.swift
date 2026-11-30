@@ -277,6 +277,40 @@ enum TestFixtureBuilder {
                 examples: [],
                 inflections: [],
                 freq: 5.7
+            ),
+            SeedEntry(
+                lemma: "build", ipa: "/bɪld/", pos: "動", zh: "建造；建立",
+                defs: [["pos": "動", "zh": "建造；建立", "en": "construct something by putting parts together"]],
+                examples: [],
+                inflections: [["label": "過去式", "form": "built"], ["label": "現在分詞", "form": "building"]],
+                freq: 5.6
+            ),
+            SeedEntry(
+                lemma: "building", ipa: "/ˈbɪld.ɪŋ/", pos: "名", zh: "建築物；建設",
+                defs: [["pos": "名", "zh": "建築物；建設", "en": "a structure with a roof and walls"]],
+                examples: [],
+                inflections: [["label": "複數", "form": "buildings"]],
+                freq: 5.5
+            ),
+            SeedEntry(
+                lemma: "critical", ipa: "/ˈkrɪt.ɪ.kəl/", pos: "形", zh: "關鍵的",
+                defs: [
+                    ["pos": "形", "zh": "關鍵的", "en": "extremely important"],
+                    ["pos": "名", "zh": "", "en": "a critical value or factor"]
+                ],
+                examples: [],
+                inflections: [],
+                freq: 5.4
+            ),
+            SeedEntry(
+                lemma: "present", ipa: "/ˈprez.ənt/", pos: "名", zh: "",
+                defs: [
+                    ["pos": "名", "zh": "", "en": "something given as a gift"],
+                    ["pos": "動", "zh": "", "en": "to introduce or show formally to an audience"]
+                ],
+                examples: [],
+                inflections: [],
+                freq: 5.3
             )
         ]
 
@@ -311,7 +345,10 @@ enum TestFixtureBuilder {
             ("languages", "language", "複數"),
             ("gave", "give", "過去式"),
             ("given", "give", "過去分詞"),
-            ("giving", "give", "現在分詞")
+            ("giving", "give", "現在分詞"),
+            ("built", "build", "過去式"),
+            ("building", "build", "現在分詞"),
+            ("buildings", "building", "複數")
         ]
         for (form, lemma, label) in inflectionRows {
             try db.execute(

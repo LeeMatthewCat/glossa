@@ -594,6 +594,10 @@ public final class ReadingService: @unchecked Sendable {
             ? decomposeHyphenatedCompound(trimmed)
             : []
 
+        let inflectionBaseLinks: [InflectionBaseLink] = (inflectionLabel == nil && rawRefEntry != nil)
+            ? (referenceDictionary?.baseLemmaLinks(forSurfaceForm: trimmed, excludingLemma: lemma) ?? [])
+            : []
+
         return WordLookupResult(
             surfaceForm: trimmed,
             lemma: lemma,
@@ -605,7 +609,8 @@ public final class ReadingService: @unchecked Sendable {
             extendedSourceLemma: extendedSourceLemma,
             counterpartInfo: counterpartInfo,
             showingProperNoun: showingProperNoun,
-            compoundComponents: compoundComponents
+            compoundComponents: compoundComponents,
+            inflectionBaseLinks: inflectionBaseLinks
         )
     }
 
@@ -619,6 +624,7 @@ public final class ReadingService: @unchecked Sendable {
         primaryPos: String = "",
         zhBrief: String,
         definitions: [DictionaryDefinition],
+        examples: [DictionaryExample] = [],
         source: DictionarySource,
         now: Date = Date()
     ) throws -> FallbackDictionaryRecord {
@@ -632,13 +638,87 @@ public final class ReadingService: @unchecked Sendable {
             primaryPos: primaryPos,
             zhBrief: zhBrief.trimmingCharacters(in: .whitespacesAndNewlines),
             definitions: definitions,
+            examples: examples,
             source: source,
             updatedAt: now
         )
         return try userDB.upsertFallbackEntry(record)
     }
 
-    /// Persists an Apple offline translation fallback result using consistent brief truncation and existing English gloss retention.
+    /// Returns per-POS offline translation targets for any definitions still lacking Chinese (#18).
+    /// Prefers translating each POS's English gloss rather than the bare headword so multi-POS entries
+    /// receive accurate, POS-consistent translations.
+    public func pendingOfflineTranslationTargets(for result: WordLookupResult) -> [FallbackTranslationTarget] {
+        let queryTerm = (result.lemma.isEmpty ? result.surfaceForm : result.lemma)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !queryTerm.isEmpty else { return [] }
+
+        guard let dict = result.dictionaryEntry else {
+            let defaultPos = queryTerm.contains(" ") ? "片" : ""
+            return [FallbackTranslationTarget(pos: defaultPos, sourceText: queryTerm, isEnglishGloss: false)]
+        }
+        guard dict.hasMissingChineseDefinition else { return [] }
+
+        if dict.definitions.isEmpty {
+            return [FallbackTranslationTarget(pos: dict.primaryPos, sourceText: queryTerm, isEnglishGloss: false)]
+        }
+
+        return dict.missingChineseDefinitions.map { def in
+            let en = def.en.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !en.isEmpty {
+                return FallbackTranslationTarget(pos: def.pos, sourceText: en, isEnglishGloss: true)
+            }
+            return FallbackTranslationTarget(pos: def.pos, sourceText: queryTerm, isEnglishGloss: false)
+        }
+    }
+
+    /// Persists one or more POS-aligned Apple offline translation fallback results (#18),
+    /// preserving existing cached POS entries and examples from earlier layers.
+    @discardableResult
+    public func saveOfflineTranslationFallbacks(
+        lemma: String,
+        displayForm: String? = nil,
+        translatedByPos: [(pos: String, zh: String)],
+        now: Date = Date()
+    ) throws -> FallbackDictionaryRecord? {
+        let normalized = WordTokenizer.normalizeSurfaceWord(lemma)
+        guard !normalized.isEmpty else { return nil }
+
+        let existingRef = referenceDictionary?.entry(forLemma: normalized)
+        let existingCached = try userDB.fetchFallbackEntry(lemma: normalized)
+
+        let incoming: [DictionaryDefinition] = translatedByPos.compactMap { item in
+            let cleanedZh = SystemDictionaryParser.convertToTaiwanTraditional(
+                item.zh.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+            guard !cleanedZh.isEmpty else { return nil }
+            let pos = item.pos.isEmpty ? (existingRef?.primaryPos ?? existingCached?.primaryPos ?? "") : item.pos
+            let existingEn = existingRef?.definitions.first(where: { $0.pos == pos && !$0.en.isEmpty })?.en
+                ?? existingCached?.definitions.first(where: { $0.pos == pos && !$0.en.isEmpty })?.en
+                ?? ""
+            return DictionaryDefinition(pos: pos, zh: cleanedZh, en: existingEn)
+        }
+        guard !incoming.isEmpty else { return nil }
+
+        let mergedDefs = mergeFallbackDefinitions(existing: existingCached?.definitions ?? [], incoming: incoming)
+        let primaryPos = existingRef?.primaryPos.isEmpty == false
+            ? existingRef!.primaryPos
+            : (mergedDefs.first?.pos ?? existingCached?.primaryPos ?? "")
+        let firstZh = mergedDefs.first(where: { !$0.zh.isEmpty })?.zh ?? incoming[0].zh
+
+        return try saveFallbackLookup(
+            lemma: normalized,
+            displayForm: displayForm ?? existingCached?.displayForm ?? normalized,
+            primaryPos: primaryPos,
+            zhBrief: Self.makeConciseBrief(firstZh),
+            definitions: mergedDefs,
+            examples: existingCached?.examples ?? [],
+            source: .appleOfflineTranslation,
+            now: now
+        )
+    }
+
+    /// Persists a single Apple offline translation fallback result using consistent brief truncation and existing English gloss retention.
     @discardableResult
     public func saveOfflineTranslationFallback(
         lemma: String,
@@ -646,31 +726,19 @@ public final class ReadingService: @unchecked Sendable {
         translatedZh: String,
         now: Date = Date()
     ) throws -> FallbackDictionaryRecord? {
-        let trimmedZh = translatedZh.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedZh.isEmpty else { return nil }
         let normalized = WordTokenizer.normalizeSurfaceWord(lemma)
-        guard !normalized.isEmpty else { return nil }
-
         let existingRef = referenceDictionary?.entry(forLemma: normalized)
-        let existingCached = try userDB.fetchFallbackEntry(lemma: normalized)
-        let existingEn = existingRef?.definitions.first(where: { !$0.en.isEmpty })?.en
-            ?? existingCached?.definitions.first(where: { !$0.en.isEmpty })?.en
-            ?? ""
-        let pos = existingRef?.primaryPos ?? existingCached?.primaryPos ?? ""
-        let def = DictionaryDefinition(pos: pos, zh: trimmedZh, en: existingEn)
-
-        return try saveFallbackLookup(
-            lemma: normalized,
-            displayForm: displayForm ?? existingCached?.displayForm ?? normalized,
-            primaryPos: pos,
-            zhBrief: Self.makeConciseBrief(trimmedZh),
-            definitions: [def],
-            source: .appleOfflineTranslation,
+        let pos = existingRef?.missingChineseDefinitions.first?.pos ?? existingRef?.primaryPos ?? ""
+        return try saveOfflineTranslationFallbacks(
+            lemma: lemma,
+            displayForm: displayForm,
+            translatedByPos: [(pos: pos, zh: translatedZh)],
             now: now
         )
     }
 
-    /// Synchronously attempts silent lookup via macOS built-in system dictionary (when configured) and caches hits.
+    /// Synchronously attempts silent lookup via macOS built-in system dictionary (when configured),
+    /// parses POS-structured Traditional Chinese definitions & examples, and merges only missing POS slots (#16).
     @discardableResult
     public func trySystemDictionaryFallback(
         for surfaceForm: String,
@@ -683,8 +751,9 @@ public final class ReadingService: @unchecked Sendable {
         }
 
         let queryTerm = initial.lemma.isEmpty ? initial.surfaceForm : initial.lemma
-        // Do not re-query macOS system dictionary if a fallback cache record already exists.
-        if (try userDB.fetchFallbackEntry(lemma: queryTerm)) != nil {
+        let existingCached = try userDB.fetchFallbackEntry(lemma: queryTerm)
+        // Skip re-querying system dictionary if a fallback record already exists for this lemma
+        if existingCached != nil {
             return initial
         }
 
@@ -694,32 +763,57 @@ public final class ReadingService: @unchecked Sendable {
             return initial
         }
 
-        let containsCJK = Self.containsChineseCharacters(rawDef)
-        // If offline reference already has an English definition, only cache system dict when it adds Chinese.
-        if initial.dictionaryEntry != nil && !containsCJK {
+        guard let parsed = SystemDictionaryParser.parse(raw: rawDef, headword: queryTerm) else {
             return initial
         }
 
-        let zhBrief = containsCJK ? Self.makeConciseBrief(rawDef) : ""
-        let def = DictionaryDefinition(
-            pos: initial.dictionaryEntry?.primaryPos ?? "",
-            zh: containsCJK ? rawDef : "",
-            en: containsCJK ? "" : rawDef
-        )
+        let definitionsToSave: [DictionaryDefinition]
+        if let refEntry = referenceDictionary?.entry(forLemma: queryTerm) {
+            let missingPosList = refEntry.missingChineseDefinitions.map(\.pos)
+            let isPhrase = queryTerm.contains(" ")
+            var matched: [DictionaryDefinition] = []
+            for missingPos in missingPosList {
+                if let exact = parsed.definitions.first(where: { $0.pos == missingPos && !$0.zh.isEmpty }) {
+                    matched.append(exact)
+                } else if isPhrase && missingPos == "動",
+                          let phraseDef = parsed.definitions.first(where: { ($0.pos == "片" || $0.pos.isEmpty) && !$0.zh.isEmpty }) {
+                    matched.append(DictionaryDefinition(pos: missingPos, zh: phraseDef.zh, en: phraseDef.en))
+                } else if refEntry.definitions.count == 1,
+                          let plain = parsed.definitions.first(where: { $0.pos.isEmpty && !$0.zh.isEmpty }) {
+                    matched.append(DictionaryDefinition(pos: missingPos, zh: plain.zh, en: plain.en))
+                }
+            }
+            guard !matched.isEmpty else {
+                // System dictionary did not have the missing POS -> hand off cleanly to Layer 3
+                return initial
+            }
+            definitionsToSave = mergeFallbackDefinitions(existing: existingCached?.definitions ?? [], incoming: matched)
+        } else {
+            definitionsToSave = mergeFallbackDefinitions(existing: existingCached?.definitions ?? [], incoming: parsed.definitions)
+        }
+
+        let firstZh = definitionsToSave.first(where: { !$0.zh.isEmpty })?.zh ?? ""
+        let zhBrief = Self.makeConciseBrief(firstZh)
+        let primaryPos = initial.dictionaryEntry?.primaryPos.isEmpty == false
+            ? initial.dictionaryEntry!.primaryPos
+            : (definitionsToSave.first?.pos ?? "")
+        let mergedExamples = parsed.examples.isEmpty ? (existingCached?.examples ?? []) : parsed.examples
 
         try saveFallbackLookup(
             lemma: queryTerm,
             displayForm: initial.surfaceForm,
-            primaryPos: initial.dictionaryEntry?.primaryPos ?? "",
+            primaryPos: primaryPos,
             zhBrief: zhBrief,
-            definitions: [def],
+            definitions: definitionsToSave,
+            examples: mergedExamples,
             source: .appleSystemDictionary,
             now: now
         )
         return try lookupWord(surfaceForm: surfaceForm, preferProperNoun: preferProperNoun)
     }
 
-    /// Runs silent offline fallback chain: cache -> system dictionary -> offline translation, persisting hits.
+    /// Runs silent offline fallback chain: cache -> system dictionary -> per-POS offline translation, persisting hits (#16, #18).
+    /// Gracefully preserves English glosses if offline translation is unavailable or fails.
     @discardableResult
     public func resolveFallbackLookup(
         for surfaceForm: String,
@@ -731,27 +825,59 @@ public final class ReadingService: @unchecked Sendable {
             preferProperNoun: preferProperNoun,
             now: now
         )
-        if let dict = afterSys.dictionaryEntry, dict.hasChineseGloss {
-            return afterSys
-        }
-
-        guard let translator else {
+        let targets = pendingOfflineTranslationTargets(for: afterSys)
+        guard !targets.isEmpty, let translator else {
             return afterSys
         }
 
         let queryTerm = afterSys.lemma.isEmpty ? afterSys.surfaceForm : afterSys.lemma
         guard !queryTerm.isEmpty else { return afterSys }
 
-        let translated = try await translator.translateToTraditionalChinese(queryTerm)
-        guard (try saveOfflineTranslationFallback(
-            lemma: queryTerm,
-            displayForm: afterSys.surfaceForm,
-            translatedZh: translated,
-            now: now
-        )) != nil else {
+        var translatedByPos: [(pos: String, zh: String)] = []
+        for target in targets {
+            do {
+                let translated = try await translator.translateToTraditionalChinese(target.sourceText)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !translated.isEmpty {
+                    translatedByPos.append((pos: target.pos, zh: translated))
+                }
+            } catch {
+                // Gracefully retain English gloss when offline translation is unavailable or missing language pack
+                continue
+            }
+        }
+
+        guard !translatedByPos.isEmpty,
+              (try saveOfflineTranslationFallbacks(
+                  lemma: queryTerm,
+                  displayForm: afterSys.surfaceForm,
+                  translatedByPos: translatedByPos,
+                  now: now
+              )) != nil else {
             return afterSys
         }
         return try lookupWord(surfaceForm: surfaceForm, preferProperNoun: preferProperNoun)
+    }
+
+    private func mergeFallbackDefinitions(
+        existing: [DictionaryDefinition],
+        incoming: [DictionaryDefinition]
+    ) -> [DictionaryDefinition] {
+        var result = existing
+        for def in incoming {
+            if let idx = result.firstIndex(where: { $0.pos == def.pos }) {
+                if !def.zh.isEmpty {
+                    result[idx] = DictionaryDefinition(
+                        pos: def.pos,
+                        zh: def.zh,
+                        en: def.en.isEmpty ? result[idx].en : def.en
+                    )
+                }
+            } else {
+                result.append(def)
+            }
+        }
+        return result
     }
 
     private func mergeDictionaryEntry(
@@ -766,51 +892,74 @@ public final class ReadingService: @unchecked Sendable {
                 primaryPos: fallback.primaryPos,
                 zhBrief: fallback.zhBrief,
                 definitions: fallback.definitions,
-                examples: [],
+                examples: fallback.examples,
                 inflections: [],
                 wordFreq: 0,
                 relatedGroups: RelatedWordGroups(),
                 source: fallback.source
             )
         }
-        if reference.hasChineseGloss {
+        if !reference.hasMissingChineseDefinition {
             return reference
         }
-        // Supplement English-only reference entry with cached Traditional Chinese fallback
+
+        // Per-POS merge: fill only POS rows that lack Chinese without overwriting already-clean POS rows (#16)
+        var didSupplement = false
         var mergedDefs: [DictionaryDefinition] = []
-        if !fallback.zhBrief.isEmpty {
-            let firstRef = reference.definitions.first
-            mergedDefs.append(
-                DictionaryDefinition(
-                    pos: firstRef?.pos.isEmpty == false ? firstRef!.pos : fallback.primaryPos,
-                    zh: fallback.definitions.first?.zh.isEmpty == false ? fallback.definitions.first!.zh : fallback.zhBrief,
-                    en: firstRef?.en ?? fallback.definitions.first?.en ?? ""
-                )
-            )
-            if reference.definitions.count > 1 {
-                mergedDefs.append(contentsOf: reference.definitions.dropFirst())
+        for refDef in reference.definitions {
+            if !refDef.zh.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                mergedDefs.append(refDef)
+                continue
             }
-        } else {
-            mergedDefs = fallback.definitions + reference.definitions
+            let matchedFb = fallback.definitions.first(where: {
+                $0.pos == refDef.pos && !$0.zh.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }) ?? (
+                reference.definitions.count == 1
+                    ? fallback.definitions.first(where: { !$0.zh.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+                    : nil
+            )
+            if let matchedFb {
+                didSupplement = true
+                mergedDefs.append(
+                    DictionaryDefinition(
+                        pos: refDef.pos.isEmpty ? matchedFb.pos : refDef.pos,
+                        zh: matchedFb.zh,
+                        en: refDef.en.isEmpty ? matchedFb.en : refDef.en
+                    )
+                )
+            } else {
+                mergedDefs.append(refDef)
+            }
         }
+
+        if reference.definitions.isEmpty, !fallback.definitions.isEmpty {
+            didSupplement = true
+            mergedDefs = fallback.definitions
+        }
+
+        let resolvedBrief: String
+        if !reference.zhBrief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            resolvedBrief = reference.zhBrief
+        } else if let firstFilledZh = mergedDefs.first(where: { !$0.zh.isEmpty })?.zh {
+            resolvedBrief = Self.makeConciseBrief(firstFilledZh)
+        } else {
+            resolvedBrief = fallback.zhBrief
+        }
+
+        let mergedExamples = reference.examples.isEmpty ? fallback.examples : reference.examples
+
         return DictionaryEntry(
             lemma: reference.lemma,
             ipa: reference.ipa,
             primaryPos: reference.primaryPos,
-            zhBrief: fallback.zhBrief.isEmpty ? reference.zhBrief : fallback.zhBrief,
+            zhBrief: resolvedBrief,
             definitions: mergedDefs,
-            examples: reference.examples,
+            examples: mergedExamples,
             inflections: reference.inflections,
             wordFreq: reference.wordFreq,
             relatedGroups: reference.relatedGroups,
-            source: fallback.source
+            source: didSupplement ? fallback.source : reference.source
         )
-    }
-
-    private static func containsChineseCharacters(_ text: String) -> Bool {
-        text.unicodeScalars.contains { scalar in
-            (0x4E00...0x9FFF).contains(scalar.value) || (0x3400...0x4DBF).contains(scalar.value)
-        }
     }
 
     private static func makeConciseBrief(_ text: String, maxLength: Int = 40) -> String {

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -151,13 +152,25 @@ def verify_database(db_path: Path) -> tuple[bool, list[str], dict[str, Any]]:
                             bad_entries.append(f"{lemma}: empty definitions_json")
                             entry_ok = False
                         else:
+                            seen_pos: set[str] = set()
                             for d in parsed:
                                 if not isinstance(d, dict) or not d.get("pos") or not (d.get("zh") or d.get("en")):
                                     bad_entries.append(f"{lemma}: definition missing pos or missing both zh and en")
                                     entry_ok = False
                                     break
-                                if d.get("zh"):
+                                d_pos = d["pos"]
+                                if meta.get("build_mode") == "full" and d_pos in seen_pos:
+                                    bad_entries.append(f"{lemma}: duplicate POS {d_pos!r} in definitions_json")
+                                    entry_ok = False
+                                    break
+                                seen_pos.add(d_pos)
+                                d_zh = str(d.get("zh") or "")
+                                if d_zh:
                                     has_zh = True
+                                    if re.search(r"([^\s/／；;]+)\s*[/／]\s*\1(?=$|[\s/／；;])", d_zh):
+                                        bad_entries.append(f"{lemma}: duplicate slash gloss {d_zh!r}")
+                                        entry_ok = False
+                                        break
                                 if d.get("en"):
                                     has_en = True
                 except json.JSONDecodeError:

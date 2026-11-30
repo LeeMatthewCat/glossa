@@ -22,40 +22,10 @@ public final class SystemDictionaryService: SystemDictionaryLookingUp, Sendable 
         )?.takeRetainedValue() as String? else {
             return nil
         }
-        return Self.cleanSystemDefinition(raw, headword: cleaned)
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
         #else
         return nil
         #endif
-    }
-
-    private static func cleanSystemDefinition(_ raw: String, headword: String) -> String? {
-        let normalized = raw
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !normalized.isEmpty else { return nil }
-
-        // Collapse whitespace and trim leading headword/IPA prefix if present
-        let compact = normalized
-            .components(separatedBy: .whitespacesAndNewlines)
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-
-        var body = compact
-        if body.lowercased().hasPrefix(headword.lowercased() + " ") {
-            body = String(body.dropFirst(headword.count)).trimmingCharacters(in: .whitespaces)
-        }
-        // Strip leading phonetic bars like "| ... |"
-        if body.hasPrefix("|"), let closingBar = body.dropFirst().firstIndex(of: "|") {
-            let after = body[body.index(after: closingBar)...].trimmingCharacters(in: .whitespaces)
-            if !after.isEmpty {
-                body = after
-            }
-        }
-        guard !body.isEmpty else { return nil }
-        if body.count > 220 {
-            return String(body.prefix(220)).trimmingCharacters(in: .whitespacesAndNewlines) + "…"
-        }
-        return body
     }
 }

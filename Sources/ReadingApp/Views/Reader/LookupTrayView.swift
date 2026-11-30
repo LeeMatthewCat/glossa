@@ -6,6 +6,7 @@ struct LookupTrayView: View {
     let result: WordLookupResult
     let history: LookupHistory
     var isFallbackLoading: Bool = false
+    var fallbackNotice: String? = nil
     var phraseToggleTitle: String? = nil
     var canExpandLeft: Bool = false
     var canExpandRight: Bool = false
@@ -323,6 +324,43 @@ struct LookupTrayView: View {
                             .background(palette.bgSidebar, in: Capsule())
                     }
                 }
+
+                if !result.showingProperNoun && !result.inflectionBaseLinks.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(result.inflectionBaseLinks) { link in
+                            Button {
+                                onLookupChained(
+                                    LookupItem(
+                                        surfaceForm: link.lemma,
+                                        lemma: link.lemma,
+                                        preferProperNoun: false
+                                    )
+                                )
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text("查看原型 \(link.lemma)")
+                                        .font(.system(size: 12, weight: .semibold))
+                                    if !link.formLabel.isEmpty {
+                                        Text("（\(link.formLabel)）")
+                                            .font(.system(size: 11.5))
+                                    }
+                                    if !link.zhBrief.isEmpty {
+                                        Text("· \(link.zhBrief)")
+                                            .font(.system(size: 11.5))
+                                            .lineLimit(1)
+                                    }
+                                    Image(systemName: "arrow.right")
+                                        .font(.system(size: 10, weight: .semibold))
+                                }
+                                .foregroundStyle(palette.accent)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(palette.accentSoft, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
             }
 
             Spacer(minLength: 8)
@@ -522,6 +560,15 @@ struct LookupTrayView: View {
                     ProgressView()
                         .controlSize(.mini)
                     Text("正在透過系統離線翻譯補齊中文…")
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.inkMuted)
+                }
+            } else if let notice = fallbackNotice, !notice.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(palette.inkMuted)
+                    Text(notice)
                         .font(.system(size: 12))
                         .foregroundStyle(palette.inkMuted)
                 }

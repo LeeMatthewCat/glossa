@@ -91,6 +91,7 @@ public final class UserDatabase: @unchecked Sendable {
                 primary_pos TEXT NOT NULL DEFAULT '',
                 zh_brief TEXT NOT NULL DEFAULT '',
                 definitions_json TEXT NOT NULL,
+                examples_json TEXT NOT NULL DEFAULT '[]',
                 source TEXT NOT NULL,
                 updated_at REAL NOT NULL,
                 deleted_at REAL,
@@ -98,6 +99,10 @@ public final class UserDatabase: @unchecked Sendable {
             );
             """
         )
+        let fallbackCols = try db.query("PRAGMA table_info(fallback_dictionary_cache);").map { $0.text(1) }
+        if !fallbackCols.contains("examples_json") {
+            try db.execute("ALTER TABLE fallback_dictionary_cache ADD COLUMN examples_json TEXT NOT NULL DEFAULT '[]';")
+        }
     }
 
     public func inTransaction<T>(_ body: () throws -> T) throws -> T {
@@ -459,7 +464,7 @@ public final class UserDatabase: @unchecked Sendable {
         let key = lemma.lowercased()
         let rows = try db.query(
             """
-            SELECT lemma, display_form, primary_pos, zh_brief, definitions_json, source, updated_at
+            SELECT lemma, display_form, primary_pos, zh_brief, definitions_json, examples_json, source, updated_at
             FROM fallback_dictionary_cache
             WHERE lemma = ? AND deleted_at IS NULL
             LIMIT 1;
@@ -469,15 +474,18 @@ public final class UserDatabase: @unchecked Sendable {
         guard let row = rows.first else { return nil }
         let defsData = row.text(4).data(using: .utf8) ?? Data()
         let definitions = (try? decoder.decode([DictionaryDefinition].self, from: defsData)) ?? []
-        let source = DictionarySource(rawValue: row.text(5)) ?? .appleOfflineTranslation
+        let examplesData = row.text(5).data(using: .utf8) ?? Data()
+        let examples = (try? decoder.decode([DictionaryExample].self, from: examplesData)) ?? []
+        let source = DictionarySource(rawValue: row.text(6)) ?? .appleOfflineTranslation
         return FallbackDictionaryRecord(
             lemma: row.text(0),
             displayForm: row.text(1),
             primaryPos: row.text(2),
             zhBrief: row.text(3),
             definitions: definitions,
+            examples: examples,
             source: source,
-            updatedAt: Date(timeIntervalSince1970: row.double(6))
+            updatedAt: Date(timeIntervalSince1970: row.double(7))
         )
     }
 
@@ -485,16 +493,19 @@ public final class UserDatabase: @unchecked Sendable {
     public func upsertFallbackEntry(_ record: FallbackDictionaryRecord) throws -> FallbackDictionaryRecord {
         let defsData = try encoder.encode(record.definitions)
         let defsJSON = String(data: defsData, encoding: .utf8) ?? "[]"
+        let examplesData = try encoder.encode(record.examples)
+        let examplesJSON = String(data: examplesData, encoding: .utf8) ?? "[]"
         try db.execute(
             """
             INSERT INTO fallback_dictionary_cache (
-                id, lemma, display_form, primary_pos, zh_brief, definitions_json, source, updated_at, deleted_at, lang
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 'en')
+                id, lemma, display_form, primary_pos, zh_brief, definitions_json, examples_json, source, updated_at, deleted_at, lang
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'en')
             ON CONFLICT(lemma) DO UPDATE SET
                 display_form = excluded.display_form,
                 primary_pos = excluded.primary_pos,
                 zh_brief = excluded.zh_brief,
                 definitions_json = excluded.definitions_json,
+                examples_json = excluded.examples_json,
                 source = excluded.source,
                 updated_at = excluded.updated_at,
                 deleted_at = NULL;
@@ -506,6 +517,7 @@ public final class UserDatabase: @unchecked Sendable {
                 .text(record.primaryPos),
                 .text(record.zhBrief),
                 .text(defsJSON),
+                .text(examplesJSON),
                 .text(record.source.rawValue),
                 .real(record.updatedAt.timeIntervalSince1970)
             ]

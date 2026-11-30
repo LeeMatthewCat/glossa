@@ -207,7 +207,7 @@ final class ReadingCoreTests: XCTestCase {
         ])
         let translator = MockTranslator { term in
             switch term.lowercased() {
-            case "quiddity": return "本質；實質"
+            case "quiddity", "the inherent nature or essence of someone or something": return "本質；實質"
             case "ephemerality": return "短暫性"
             default: return ""
             }
@@ -748,5 +748,172 @@ final class ReadingCoreTests: XCTestCase {
         let licenses = service.dictionaryLicenses()
         XCTAssertFalse(licenses.isEmpty)
         XCTAssertTrue(licenses.allSatisfy { !$0.name.isEmpty && !$0.license.isEmpty })
+    }
+
+    // MARK: - 9. Inflection Base Links for Independent-Meaning Inflections (#17)
+
+    func testIndependentMeaningInflectionProvidesBaseLemmaLink() throws {
+        let service = try TestFixtureBuilder.makeInMemoryService()
+
+        // Pure grammatical inflection ("built") maps directly to base lemma ("build")
+        let built = try service.lookupWord(surfaceForm: "built")
+        XCTAssertEqual(built.lemma, "build")
+        XCTAssertEqual(built.inflectionLabel, "過去式")
+        XCTAssertTrue(built.inflectionBaseLinks.isEmpty)
+
+        // Independent-meaning inflection ("building") shows its own noun entry AND links back to verb lemma "build"
+        let building = try service.lookupWord(surfaceForm: "building")
+        XCTAssertEqual(building.lemma, "building")
+        XCTAssertEqual(building.dictionaryEntry?.zhBrief, "建築物；建設")
+        XCTAssertEqual(building.inflectionBaseLinks.count, 1)
+        XCTAssertEqual(building.inflectionBaseLinks.first?.lemma, "build")
+        XCTAssertEqual(building.inflectionBaseLinks.first?.formLabel, "現在分詞")
+        XCTAssertEqual(building.inflectionBaseLinks.first?.zhBrief, "建造；建立")
+        XCTAssertEqual(building.inflectionBaseLinks.first?.primaryPos, "動")
+    }
+
+    // MARK: - 10. Mac System Dictionary Structured Parsing & Per-POS Merge (#16)
+
+    func testSystemDictionaryParserFormatsAndSafeFallback() throws {
+        // 1. Real macOS Traditional Chinese (Yahoo! / 譯典通) format with IPA, brackets, examples, and thesaurus tail
+        let twRaw = """
+        thinking | 美 ˈθɪŋkɪŋ | | 英 ˈθiŋkiŋ | a. 思想的；有理性的；好思考的 ▸ Any thinking person would not have accepted such a condition.任何一個有思想的人都不會接受這個條件。 n. ［不可數名詞。通常不與a/an/one連用, 無複數］1 思想，思考 ▸ I have to do some thinking before making a decision.我得先思考一下，然後才好作決定。 2 意見，想法 think的動詞現在分詞、動名詞 (→ think) 片語 to sb.'s thinking 據某人的看法 同義a. 合理的rational 反義a. unthinking 同義參見sentiment, thought2
+        """
+        let parsedTW = try XCTUnwrap(SystemDictionaryParser.parse(raw: twRaw, headword: "thinking"))
+        XCTAssertEqual(parsedTW.definitions.map(\.pos), ["形", "名"])
+        XCTAssertFalse(parsedTW.definitions[0].zh.contains("ˈθɪŋkɪŋ"))
+        XCTAssertFalse(parsedTW.definitions[0].zh.contains("Any thinking person"))
+        XCTAssertFalse(parsedTW.definitions[0].zh.contains("同義參見"))
+        XCTAssertTrue(parsedTW.definitions[0].zh.contains("思想的"))
+        XCTAssertFalse(parsedTW.definitions[1].zh.contains("不可數名詞"))
+        XCTAssertFalse(parsedTW.definitions[1].zh.contains("→ think"))
+        XCTAssertTrue(parsedTW.definitions[1].zh.contains("思想"))
+        XCTAssertGreaterThanOrEqual(parsedTW.examples.count, 2)
+        XCTAssertTrue(parsedTW.examples[0].en.contains("Any thinking person"))
+        XCTAssertTrue(parsedTW.examples[0].zh.contains("任何一個有思想的人"))
+
+        // 2. macOS Phrase entry without explicit POS (`take in`)
+        let phraseRaw = """
+        take in 1 讓……進入；接受 ▸ The club took in a new member last week.俱樂部上星期又吸收了一名新會員。 2 改小；改短 ▸ The dress needs to be taken in a bit.這洋裝需要稍微改小一點。 同義參見compass, encircle
+        """
+        let parsedPhrase = try XCTUnwrap(SystemDictionaryParser.parse(raw: phraseRaw, headword: "take in"))
+        XCTAssertEqual(parsedPhrase.definitions.count, 1)
+        XCTAssertEqual(parsedPhrase.definitions[0].pos, "片")
+        XCTAssertTrue(parsedPhrase.definitions[0].zh.contains("接受"))
+        XCTAssertTrue(parsedPhrase.definitions[0].zh.contains("改小"))
+        XCTAssertFalse(parsedPhrase.definitions[0].zh.contains("同義參見"))
+        XCTAssertEqual(parsedPhrase.examples.count, 2)
+
+        // 3. Simplified Chinese Oxford Bilingual format -> auto converted to Taiwan Traditional Chinese
+        let scRaw = """
+        software /ˈsɒftweə(r)/ noun 1 软件；程序 ▸ Modern software runs on mobile networks. 现代软件运行在移动网络上。 adjective 1 默认的；基于信息的 DERIVATIVES softwarized
+        """
+        let parsedSC = try XCTUnwrap(SystemDictionaryParser.parse(raw: scRaw, headword: "software"))
+        XCTAssertEqual(parsedSC.definitions.map(\.pos), ["名", "形"])
+        XCTAssertTrue(parsedSC.definitions[0].zh.contains("軟體"))
+        XCTAssertTrue(parsedSC.definitions[0].zh.contains("程式"))
+        XCTAssertTrue(parsedSC.definitions[1].zh.contains("預設"))
+        XCTAssertTrue(parsedSC.definitions[1].zh.contains("資訊"))
+        XCTAssertEqual(parsedSC.examples.count, 1)
+        XCTAssertTrue(parsedSC.examples[0].zh.contains("軟體"))
+
+        // 4. Pure English / unrecognized format -> safely returns nil so Layer 3 can take over
+        let enOnlyRaw = "critical | ˈkrɪtɪk(ə)l | adjective 1 expressing adverse or disapproving comments or judgements."
+        XCTAssertNil(SystemDictionaryParser.parse(raw: enOnlyRaw, headword: "critical"))
+
+        // 5. Combining-mark UTF-16 safety & numbers/POS-words inside examples must NOT truncate or create bogus senses
+        let edgeRaw = "item | 美 ˈaɪtəm\u{0323} | n. 1. 項目；條目 ▸ There are 2 verb items on this noun list.這份清單上有 2 個項目。"
+        let parsedEdge = try XCTUnwrap(SystemDictionaryParser.parse(raw: edgeRaw, headword: "item"))
+        XCTAssertEqual(parsedEdge.definitions.map(\.pos), ["名"])
+        XCTAssertEqual(parsedEdge.definitions[0].zh, "項目；條目")
+        XCTAssertEqual(parsedEdge.examples.count, 1)
+        XCTAssertTrue(parsedEdge.examples[0].en.contains("2 verb items"))
+        XCTAssertTrue(parsedEdge.examples[0].zh.contains("2 個項目。"))
+    }
+
+    func testPerPOSMissingChineseDetectionAndSystemDictionaryMerge() throws {
+        let sysDict = MockSystemDictionary(entries: [
+            "critical": "critical | 美 ˈkrɪtɪkḷ | | 英 ˈkritikǝl | a. 1 批評的，挑剔的 n. 1 臨界值；關鍵因素 ▸ This threshold is a critical in the model.這個門檻是模型中的關鍵因素。 同義參見crucial"
+        ])
+        let service = try TestFixtureBuilder.makeInMemoryService(systemDictionary: sysDict)
+
+        // Before fallback: `critical` has adj="關鍵的" and noun="" -> still needs fallback!
+        let before = try service.lookupWord(surfaceForm: "critical")
+        XCTAssertTrue(before.needsFallbackLookup)
+        XCTAssertEqual(before.dictionaryEntry?.missingChineseDefinitions.map(\.pos), ["名"])
+
+        // After Layer 2 system dictionary fallback: ONLY noun is filled; adj stays "關鍵的"!
+        let after = try service.trySystemDictionaryFallback(for: "critical")
+        XCTAssertFalse(after.needsFallbackLookup)
+        let defs = try XCTUnwrap(after.dictionaryEntry?.definitions)
+        XCTAssertEqual(defs.count, 2)
+        XCTAssertEqual(defs[0].pos, "形")
+        XCTAssertEqual(defs[0].zh, "關鍵的") // Untouched!
+        XCTAssertEqual(defs[1].pos, "名")
+        XCTAssertTrue(defs[1].zh.contains("臨界值"))
+        XCTAssertEqual(defs[1].en, "a critical value or factor") // Original English kept!
+        XCTAssertEqual(after.dictionaryEntry?.examples.count, 1)
+    }
+
+    // MARK: - 11. Per-POS Apple Offline Translation Final Fallback (#18)
+
+    func testPerPOSOfflineTranslationHandoffAndGracefulDegradation() async throws {
+        // 1. System dictionary misses the missing noun POS of `critical` (only has adj) -> Layer 3 translates ONLY the noun's English gloss
+        let partialSysDict = MockSystemDictionary(entries: [
+            "critical": "critical | 美 ˈkrɪtɪkḷ | a. 1 批評的"
+        ])
+        let translator = MockTranslator { text in
+            switch text {
+            case "a critical value or factor": return "臨界值或關鍵因素"
+            case "something given as a gift": return "作為禮物送出的東西"
+            case "to introduce or show formally to an audience": return "正式介紹或呈現給觀眾"
+            case "brand new phrase": return "全新片語"
+            default: return ""
+            }
+        }
+        let service = try TestFixtureBuilder.makeInMemoryService(
+            translator: translator,
+            systemDictionary: partialSysDict
+        )
+
+        let criticalAfter = try await service.resolveFallbackLookup(for: "critical")
+        XCTAssertEqual(criticalAfter.dictionaryEntry?.source, .appleOfflineTranslation)
+        XCTAssertFalse(criticalAfter.needsFallbackLookup)
+        let critDefs = try XCTUnwrap(criticalAfter.dictionaryEntry?.definitions)
+        XCTAssertEqual(critDefs[0].pos, "形")
+        XCTAssertEqual(critDefs[0].zh, "關鍵的") // Existing clean Chinese untouched
+        XCTAssertEqual(critDefs[1].pos, "名")
+        XCTAssertEqual(critDefs[1].zh, "臨界值或關鍵因素")
+        XCTAssertEqual(translator.receivedTexts, ["a critical value or factor"]) // Translated EN gloss, NOT bare word "critical"!
+
+        // 2. Multi-POS word (`present`: noun + verb both missing Chinese) translates each POS's own English gloss independently
+        let presentAfter = try await service.resolveFallbackLookup(for: "present")
+        let presDefs = try XCTUnwrap(presentAfter.dictionaryEntry?.definitions)
+        XCTAssertEqual(presDefs.count, 2)
+        XCTAssertEqual(presDefs[0].pos, "名")
+        XCTAssertEqual(presDefs[0].zh, "作為禮物送出的東西")
+        XCTAssertEqual(presDefs[1].pos, "動")
+        XCTAssertEqual(presDefs[1].zh, "正式介紹或呈現給觀眾")
+        XCTAssertNotEqual(presDefs[0].zh, presDefs[1].zh)
+
+        // 3. Unlisted new phrase (no English gloss) falls back to translating the phrase itself
+        let phraseAfter = try await service.resolveFallbackLookup(for: "brand new phrase")
+        XCTAssertEqual(phraseAfter.dictionaryEntry?.source, .appleOfflineTranslation)
+        XCTAssertEqual(phraseAfter.dictionaryEntry?.zhBrief, "全新片語")
+
+        // 4. Graceful degradation when offline translator throws (e.g. language pack not downloaded) or is unavailable
+        final class FailingTranslator: SentenceTranslating, @unchecked Sendable {
+            func translateToTraditionalChinese(_ text: String) async throws -> String {
+                throw NSError(domain: "OfflineTranslationUnavailable", code: 1)
+            }
+        }
+        let degradedService = try TestFixtureBuilder.makeInMemoryService(
+            translator: FailingTranslator(),
+            systemDictionary: MockSystemDictionary(entries: [:])
+        )
+        let degraded = try await degradedService.resolveFallbackLookup(for: "quiddity")
+        XCTAssertNotNil(degraded.dictionaryEntry)
+        XCTAssertEqual(degraded.dictionaryEntry?.definitions.first?.en, "the inherent nature or essence of someone or something")
+        XCTAssertTrue(degraded.needsFallbackLookup)
     }
 }

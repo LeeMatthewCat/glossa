@@ -41,6 +41,41 @@ PHRASE_LEMMA_RE = re.compile(r"^[a-z](?:[a-z'-]*[a-z])?(?: [a-z](?:[a-z'-]*[a-z]
 LEMMA_RE = SINGLE_LEMMA_RE
 CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 _ZH_FORM_OF_RE = re.compile(r"的(複數|复数|過去式|过去式|過去分詞|过去分词|現在分詞|现在分词|第三人稱單數|第三人称单数|比較級|比较级|最高級|最高级|變體|变体|縮寫|缩写|拼寫|拼写)")
+_MANDARIN_LANG_CODES = {"zh", "cmn", "zh-hant", "zh-tw", "zh-cn", "zh-hans"}
+_DIALECT_OR_ARCHAIC_TAGS = {
+    "cantonese", "hokkien", "min-nan", "min-dong", "min-bei", "hakka", "wu",
+    "gan", "xiang", "jin", "teochew", "shanghainese", "taishanese", "dungan",
+    "literary", "classical", "archaic", "obsolete", "dialectal",
+}
+_NON_MANDARIN_LANG_SUBSTRS = (
+    "cantonese", "min", "hakka", "wu", "hokkien", "dungan",
+    "gan", "xiang", "jin", "literary", "classical",
+)
+_CANTONESE_EXCLUSIVE_RE = re.compile(r"[攞喺咗嘅啲唔冇佢嚟睇嘢㗎咁咩噃嗰]")
+_RARE_EXT_CJK_RE = re.compile(r"[\U00020000-\U0002FA1F]")
+_NON_STANDARD_FORM_TAGS = {
+    "obsolete", "archaic", "dated", "rare", "dialectal", "nonstandard",
+    "misspelling", "proscribed", "eye-dialect", "humorous", "informal",
+    "colloquial", "scotland", "northern-england", "error",
+}
+_SECONDARY_SENSE_TAGS = {
+    "archaic", "obsolete", "rare", "dated", "historical",
+    "dialectal", "slang", "vulgar", "offensive", "nonstandard", "humorous",
+}
+_ARCHAIC_EXAMPLE_RE = re.compile(
+    r"\b(?:thou|thee|thy|thine|hath|doth|wilt|shalt|taketh|putteth|goeth|"
+    r"runneth|giveth|cometh|maketh|sayeth|knoweth|seeth|heareth|speaketh|"
+    r"liveth|loveth|walketh|worketh|wherefore|forsooth|thenceforth|heretofore)\b",
+    re.IGNORECASE,
+)
+_EN_STOPWORDS = {
+    "a", "an", "the", "to", "of", "in", "on", "at", "for", "by", "with", "from",
+    "or", "and", "as", "be", "is", "are", "into", "one", "ones", "someone", "something",
+}
+_PURE_INFLECTION_LABELS = {
+    "過去式", "過去分詞", "現在分詞", "第三人稱單數",
+    "第一人稱單數", "複數／第二人稱", "過去式複數", "複數",
+}
 
 KAIKKI_POS_MAP = {
     "verb": "動",
@@ -98,6 +133,12 @@ LICENSES_METADATA = [
         "license": "CC BY 4.0",
         "url": "https://en-word.net/",
         "note": "同詞族衍生詞與語意相近字",
+    },
+    {
+        "name": "Chinese Open Wordnet (Open Multilingual Wordnet / omw-cmn)",
+        "license": "Princeton WordNet License",
+        "url": "https://bond-lab.github.io/cow/",
+        "note": "開源中文詞網（透過 OEWN 跨語言同義詞集補齊台灣繁體中文釋義）",
     },
     {
         "name": "lemminflect",
@@ -748,14 +789,41 @@ def _normalize_candidate_word(raw_word: str, pos_raw: str, sense_tags: set[str])
     return None
 
 
+def _clean_zh_terms(raw: str, convert_zh: Callable[[str], str]) -> list[str]:
+    """Split slash-separated Traditional/Simplified pairs, convert to TW Traditional, filter dialects, and deduplicate."""
+    if not raw or not CJK_RE.search(raw):
+        return []
+    out: list[str] = []
+    for piece in re.split(r"\s*[/／]\s*", raw.strip()):
+        cleaned = piece.replace("+", "").strip(" \t\r\n;；,，。.:：()（）[]【】")
+        if not cleaned or not CJK_RE.search(cleaned):
+            continue
+        if _CANTONESE_EXCLUSIVE_RE.search(cleaned) or _RARE_EXT_CJK_RE.search(cleaned):
+            continue
+        if _ZH_FORM_OF_RE.search(cleaned):
+            continue
+        converted = convert_zh(cleaned).strip(" \t\r\n;；,，。.:：")
+        if not converted or not CJK_RE.search(converted):
+            continue
+        if _CANTONESE_EXCLUSIVE_RE.search(converted) or _RARE_EXT_CJK_RE.search(converted):
+            continue
+        if converted not in out:
+            out.append(converted)
+    return out
+
+
 def _clean_zh_gloss(raw: str, convert_zh: Callable[[str], str]) -> str:
     """Clean a Chinese Wiktionary gloss into a concise Traditional Chinese meaning."""
     text = raw.strip()
     if not text or not CJK_RE.search(text):
         return ""
-    if _ZH_FORM_OF_RE.search(text):
+    if _ZH_FORM_OF_RE.search(text) or _CANTONESE_EXCLUSIVE_RE.search(text) or _RARE_EXT_CJK_RE.search(text):
         return ""
-    text = convert_zh(text)
+    if "/" in text or "／" in text:
+        terms = _clean_zh_terms(text, convert_zh)
+        text = "；".join(terms[:3])
+    else:
+        text = convert_zh(text)
     # Trim overly long parenthetical explanations while keeping the core meaning
     text = re.sub(r"（[^（）]{18,}）", "", text).strip()
     text = re.sub(r"\([^()]{18,}\)", "", text).strip()
@@ -767,7 +835,13 @@ def _clean_zh_gloss(raw: str, convert_zh: Callable[[str], str]) -> str:
                 break
         if len(text) > 36:
             text = text[:36].rstrip("；;，,")
-    return text if CJK_RE.search(text) else ""
+    # Deduplicate semicolon/comma-separated segments after TW conversion
+    segs: list[str] = []
+    for seg in re.split(r"\s*[；;]\s*", text):
+        s = seg.strip()
+        if s and CJK_RE.search(s) and not _CANTONESE_EXCLUSIVE_RE.search(s) and s not in segs:
+            segs.append(s)
+    return "；".join(segs) if segs else ""
 
 
 def parse_zh_wiktionary_jsonl(
@@ -815,7 +889,7 @@ def parse_zh_wiktionary_jsonl(
             if not isinstance(sense, dict):
                 continue
             tags = {str(t).lower() for t in (sense.get("tags") or [])}
-            if tags & {"form-of", "alt-of", "obsolete", "archaic"} or sense.get("form_of"):
+            if tags & ({"form-of", "alt-of"} | _DIALECT_OR_ARCHAIC_TAGS) or sense.get("form_of"):
                 continue
             for g in sense.get("glosses") or []:
                 cleaned = _clean_zh_gloss(str(g), convert_zh)
@@ -830,48 +904,69 @@ def parse_zh_wiktionary_jsonl(
     return zh_by_lemma, zh_by_lemma_pos
 
 
-def _extract_zh_translations(
-    obj: dict[str, Any],
+def _is_standard_mandarin_item(item: dict[str, Any]) -> bool:
+    """Return True only for Standard Mandarin Chinese translations (excluding Cantonese/Min/Hakka/Dungan/etc.)."""
+    code = str(item.get("lang_code") or item.get("code") or "").lower().strip()
+    lang = str(item.get("lang") or "").lower().strip()
+    tags = {str(t).lower() for t in (item.get("tags") or [])}
+    if tags & _DIALECT_OR_ARCHAIC_TAGS:
+        return False
+    if any(bad in lang for bad in _NON_MANDARIN_LANG_SUBSTRS):
+        return False
+    if code:
+        return code in _MANDARIN_LANG_CODES
+    return "mandarin" in lang or lang == "chinese"
+
+
+def _extract_mandarin_zh_from_items(
+    items: list[Any],
     convert_zh: Callable[[str], str],
 ) -> list[str]:
-    """Extract and convert Chinese translations from a Kaikki JSONL record."""
-    raw_items: list[dict[str, Any]] = []
-    if isinstance(obj.get("translations"), list):
-        raw_items.extend(obj["translations"])
-    for sense in obj.get("senses") or []:
-        if isinstance(sense, dict) and isinstance(sense.get("translations"), list):
-            raw_items.extend(sense["translations"])
-
+    """Extract, clean, and deduplicate Standard Mandarin Traditional Chinese terms from translation items."""
     preferred: list[str] = []
     secondary: list[str] = []
-    for item in raw_items:
-        if not isinstance(item, dict):
+    for item in items:
+        if not isinstance(item, dict) or not _is_standard_mandarin_item(item):
+            continue
+        raw_word = str(item.get("word") or "").strip()
+        terms = _clean_zh_terms(raw_word, convert_zh)
+        if not terms:
             continue
         code = str(item.get("lang_code") or item.get("code") or "").lower()
-        lang = str(item.get("lang") or "").lower()
-        if not (
-            code in {"zh", "cmn", "zh-hant", "zh-tw", "zh-cn", "zh-hans"}
-            or "chinese" in lang
-            or "mandarin" in lang
-        ):
-            continue
-        word = str(item.get("word") or "").strip()
-        if not word or not CJK_RE.search(word):
-            continue
-        converted = convert_zh(word)
         tags = {str(t).lower() for t in (item.get("tags") or [])}
-        if code in {"zh-hant", "zh-tw"} or "traditional-chinese" in tags or "taiwan" in tags:
-            if converted not in preferred:
-                preferred.append(converted)
-        else:
-            if converted not in secondary:
-                secondary.append(converted)
-
+        bucket = (
+            preferred
+            if (code in {"zh-hant", "zh-tw"} or "traditional-chinese" in tags or "taiwan" in tags)
+            else secondary
+        )
+        for t in terms:
+            if t not in bucket:
+                bucket.append(t)
     merged: list[str] = []
     for w in preferred + secondary:
         if w not in merged:
             merged.append(w)
     return merged
+
+
+def _content_tokens(text: str) -> set[str]:
+    return {
+        tok
+        for tok in re.findall(r"[a-z]{3,}", text.lower())
+        if tok not in _EN_STOPWORDS
+    }
+
+
+def _is_clean_modern_example(ex: dict[str, Any]) -> bool:
+    text = str(ex.get("text") or "").strip()
+    if not text or len(text) > 180 or "ſ" in text:
+        return False
+    if _ARCHAIC_EXAMPLE_RE.search(text):
+        return False
+    ref = str(ex.get("ref") or "")
+    if ref and re.search(r"\b1[4-8]\d{2}\b", ref):
+        return False
+    return True
 
 
 def _extract_ipa(obj: dict[str, Any]) -> str:
@@ -895,8 +990,8 @@ def parse_kaikki_jsonl(
     jsonl_path: Path,
     convert_zh: Callable[[str], str],
     zh_glossary: dict[str, str] | None = None,
-    zh_wikt_by_lemma: dict[str, list[str]] | None = None,
     zh_wikt_by_pos: dict[tuple[str, str], list[str]] | None = None,
+    omw_cmn_by_pos: dict[tuple[str, str], list[str]] | None = None,
 ) -> tuple[
     dict[str, EntryRecord],
     dict[str, list[tuple[str, str]]],
@@ -912,8 +1007,8 @@ def parse_kaikki_jsonl(
       - kaikki_derived: lemma -> list[derived_word]
     """
     zh_glossary = zh_glossary or {}
-    zh_wikt_by_lemma = zh_wikt_by_lemma or {}
     zh_wikt_by_pos = zh_wikt_by_pos or {}
+    omw_cmn_by_pos = omw_cmn_by_pos or {}
     buckets: dict[str, dict[str, Any]] = {}
     form_of_reverse: dict[str, list[tuple[str, str]]] = defaultdict(list)
     kaikki_synonyms: dict[str, list[str]] = defaultdict(list)
@@ -953,12 +1048,13 @@ def parse_kaikki_jsonl(
             tag_set = {t.lower() for t in tags}
             all_sense_tags.update(tag_set)
             if "form-of" in tag_set or sense.get("form_of"):
-                label = _extract_kaikki_form_label(tags)
-                w_low = raw_word.lower()
-                for fref in sense.get("form_of") or []:
-                    base = str(fref.get("word") or "").strip().lower() if isinstance(fref, dict) else ""
-                    if base and SINGLE_LEMMA_RE.match(base) and SINGLE_LEMMA_RE.match(w_low) and base != w_low and label:
-                        form_of_reverse[base].append((label, w_low))
+                if not (tag_set & _NON_STANDARD_FORM_TAGS):
+                    label = _extract_kaikki_form_label(tags)
+                    w_low = raw_word.lower()
+                    for fref in sense.get("form_of") or []:
+                        base = str(fref.get("word") or "").strip().lower() if isinstance(fref, dict) else ""
+                        if base and SINGLE_LEMMA_RE.match(base) and SINGLE_LEMMA_RE.match(w_low) and base != w_low and label:
+                            form_of_reverse[base].append((label, w_low))
                 continue
             if "alt-of" in tag_set or "obsolete" in tag_set or "archaic" in tag_set:
                 continue
@@ -979,66 +1075,137 @@ def parse_kaikki_jsonl(
             {
                 "ipa": "",
                 "pos_order": [],
-                "definitions": [],
+                "defs_by_pos": {},
                 "examples": [],
+                "quote_examples": [],
                 "inflections": [],
-                "zh_terms": [],
             },
         )
         if not bucket["ipa"]:
             bucket["ipa"] = _extract_ipa(obj)
 
-        zh_terms = _extract_zh_translations(obj, convert_zh)
-        if not zh_terms:
-            zh_terms = list(zh_wikt_by_pos.get((word, effective_pos)) or zh_wikt_by_lemma.get(word) or [])
-        for z in zh_terms:
-            if z not in bucket["zh_terms"]:
-                bucket["zh_terms"].append(z)
+        # Separate primary (modern, non-slang) senses from secondary senses
+        primary_senses = [
+            s for s in non_form_senses
+            if not ({str(t).lower() for t in (s.get("tags") or [])} & _SECONDARY_SENSE_TAGS)
+        ] or non_form_senses
 
-        # Build definitions for this POS
-        en_glosses: list[str] = []
-        for sense in non_form_senses[:2]:
+        # Partition top-level obj.translations by their optional `sense` label
+        unsensed_top_items: list[dict[str, Any]] = []
+        sensed_top_groups: list[tuple[set[str], list[str]]] = []
+        top_by_sense: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for item in obj.get("translations") or []:
+            if not isinstance(item, dict) or not _is_standard_mandarin_item(item):
+                continue
+            s_hint = str(item.get("sense") or "").strip()
+            if s_hint:
+                top_by_sense[s_hint].append(item)
+            else:
+                unsensed_top_items.append(item)
+        unsensed_top_zh = _extract_mandarin_zh_from_items(unsensed_top_items, convert_zh)
+        for s_hint, items in top_by_sense.items():
+            zh_list = _extract_mandarin_zh_from_items(items, convert_zh)
+            if zh_list:
+                sensed_top_groups.append((_content_tokens(s_hint), zh_list))
+
+        # Build aligned (en_gloss, zh_terms) per sense so EN and ZH always describe the SAME sense
+        sense_pairs: list[tuple[str, list[str]]] = []
+        for idx, sense in enumerate(primary_senses[:8]):
             glosses = sense.get("glosses") or []
-            if glosses:
-                g = str(glosses[0]).strip()
-                if g and g not in en_glosses:
-                    en_glosses.append(g)
-            for ex in sense.get("examples") or []:
-                if len(bucket["examples"]) >= 3:
-                    break
-                if isinstance(ex, dict) and ex.get("text"):
+            en_g = str(glosses[0]).strip() if glosses else ""
+            zh_list = _extract_mandarin_zh_from_items(sense.get("translations") or [], convert_zh)
+            if en_g and sensed_top_groups:
+                en_toks = _content_tokens(en_g)
+                if en_toks:
+                    for hint_toks, hint_zh in sensed_top_groups:
+                        if hint_toks and (en_toks & hint_toks):
+                            for z in hint_zh:
+                                if z not in zh_list:
+                                    zh_list.append(z)
+            if idx == 0 and unsensed_top_zh:
+                for z in unsensed_top_zh:
+                    if z not in zh_list:
+                        zh_list.append(z)
+            if en_g or zh_list:
+                sense_pairs.append((en_g, zh_list))
+
+            if idx < 3:
+                for ex in sense.get("examples") or []:
+                    if not isinstance(ex, dict) or not _is_clean_modern_example(ex):
+                        continue
                     ex_en = str(ex["text"]).strip()
-                    ex_zh = convert_zh(str(ex.get("translation") or "").strip())
-                    if ex_en and not any(e["en"] == ex_en for e in bucket["examples"]):
-                        bucket["examples"].append({"en": ex_en, "zh": ex_zh})
-            for syn in sense.get("synonyms") or []:
-                sw = str(syn.get("word") or "").strip().lower() if isinstance(syn, dict) else ""
-                if SINGLE_LEMMA_RE.match(sw) and sw != word:
-                    kaikki_synonyms[word].append(sw)
+                    ex_zh = _clean_zh_gloss(str(ex.get("translation") or "").strip(), convert_zh) if ex.get("translation") else ""
+                    target_list = bucket["quote_examples"] if ex.get("type") == "quote" else bucket["examples"]
+                    if len(target_list) < 3 and not any(e["en"] == ex_en for e in target_list):
+                        target_list.append({"en": ex_en, "zh": ex_zh})
+                for syn in sense.get("synonyms") or []:
+                    sw = str(syn.get("word") or "").strip().lower() if isinstance(syn, dict) else ""
+                    if SINGLE_LEMMA_RE.match(sw) and sw != word:
+                        kaikki_synonyms[word].append(sw)
 
-        if effective_pos not in bucket["pos_order"]:
-            bucket["pos_order"].append(effective_pos)
+        # Pick the best aligned (en_gloss, zh_terms) for this POS:
+        # 1) If OMW Chinese Wordnet (frequency-ranked) matches a sense in top 8, promote that aligned sense.
+        # 2) Otherwise pick the first sense in top 3 that has Kaikki Mandarin zh (avoiding late obscure senses).
+        # 3) Otherwise keep sense[0]'s English gloss and fill zh ONLY from POS-matched zh-Wiktionary / OMW-cmn.
+        chosen_en = sense_pairs[0][0] if sense_pairs else ""
+        chosen_zh: list[str] = []
+        omw_pos_zh = list(omw_cmn_by_pos.get((word, effective_pos)) or [])
+        omw_top_set = set(omw_pos_zh[:4])
 
-        zh_for_pos = "；".join(zh_terms[:3]) if zh_terms else convert_zh(zh_glossary.get(word, ""))
-        en_gloss = en_glosses[0] if en_glosses else ""
-        if (zh_for_pos or en_gloss) and len(bucket["definitions"]) < 4:
-            bucket["definitions"].append(
-                {
-                    "pos": effective_pos,
-                    "zh": zh_for_pos,
-                    "en": en_gloss,
-                }
-            )
+        if omw_top_set:
+            for en_g, zh_list in sense_pairs[:8]:
+                if zh_list and any(z in omw_top_set for z in zh_list):
+                    chosen_en = en_g
+                    chosen_zh = list(zh_list)
+                    break
 
-        # Extract forms table from Kaikki entry
+        if not chosen_zh:
+            for en_g, zh_list in sense_pairs[:3]:
+                if zh_list:
+                    chosen_en = en_g
+                    chosen_zh = list(zh_list)
+                    break
+
+        if not chosen_zh:
+            wikt_pos = zh_wikt_by_pos.get((word, effective_pos)) or []
+            if wikt_pos:
+                chosen_zh = list(wikt_pos)
+            elif omw_pos_zh:
+                chosen_zh = list(omw_pos_zh)
+            elif word in zh_glossary:
+                chosen_zh = _clean_zh_terms(zh_glossary[word], convert_zh)
+
+        if chosen_zh or chosen_en:
+            existing_def = bucket["defs_by_pos"].get(effective_pos)
+            if existing_def is None:
+                if len(bucket["defs_by_pos"]) < 4:
+                    bucket["pos_order"].append(effective_pos)
+                    bucket["defs_by_pos"][effective_pos] = {
+                        "pos": effective_pos,
+                        "zh_terms": chosen_zh[:3],
+                        "en": chosen_en,
+                    }
+            else:
+                # Merge duplicate POS (e.g. multiple etymologies) without mixing a later etymology's zh onto an already-aligned en gloss
+                if not existing_def["zh_terms"] and chosen_zh:
+                    existing_def["zh_terms"] = chosen_zh[:3]
+                    if chosen_en:
+                        existing_def["en"] = chosen_en
+                elif not existing_def["en"] and chosen_en:
+                    existing_def["en"] = chosen_en
+
+        # Extract modern standard forms table from Kaikki entry (excluding archaic/obsolete spellings)
         if " " not in word:
             for form_obj in obj.get("forms") or []:
                 if not isinstance(form_obj, dict):
                     continue
+                f_tags = [str(t) for t in (form_obj.get("tags") or [])]
+                if {t.lower() for t in f_tags} & _NON_STANDARD_FORM_TAGS:
+                    continue
                 f_text = str(form_obj.get("form") or "").strip().lower()
                 if not SINGLE_LEMMA_RE.match(f_text) or f_text == word:
                     continue
-                label = _extract_kaikki_form_label([str(t) for t in (form_obj.get("tags") or [])])
+                label = _extract_kaikki_form_label(f_tags)
                 if label:
                     pair = {"label": label, "form": f_text}
                     if pair not in bucket["inflections"]:
@@ -1060,20 +1227,24 @@ def parse_kaikki_jsonl(
     for word, b in buckets.items():
         if not b["pos_order"]:
             continue
-        zh_terms = list(b["zh_terms"])
-        if not zh_terms and word in zh_wikt_by_lemma:
-            zh_terms = list(zh_wikt_by_lemma[word])
-        if not zh_terms and word in zh_glossary:
-            zh_terms = [convert_zh(zh_glossary[word])]
+        defs: list[dict[str, str]] = []
+        brief_terms: list[str] = []
+        for pos_tag in b["pos_order"]:
+            d = b["defs_by_pos"][pos_tag]
+            zh_str = "；".join(d["zh_terms"][:3])
+            en_str = d["en"]
+            if not (zh_str or en_str):
+                continue
+            defs.append({"pos": pos_tag, "zh": zh_str, "en": en_str})
+            if not brief_terms and d["zh_terms"]:
+                brief_terms = list(d["zh_terms"][:2])
 
-        primary_pos = b["pos_order"][0]
-        zh_brief = "；".join(zh_terms[:2]) if zh_terms else ""
-        defs = b["definitions"]
-        if not defs and zh_brief:
-            defs = [{"pos": primary_pos, "zh": zh_brief, "en": ""}]
-        # Must have at least a Chinese gloss OR an English gloss
-        if not defs or not any(d.get("zh") or d.get("en") for d in defs):
+        if not defs:
             continue
+
+        primary_pos = defs[0]["pos"]
+        zh_brief = "；".join(brief_terms) if brief_terms else ""
+        examples = (b["examples"] + b["quote_examples"])[:3]
 
         raw_entries[word] = EntryRecord(
             lemma=word,
@@ -1081,7 +1252,7 @@ def parse_kaikki_jsonl(
             primary_pos=primary_pos,
             zh_brief=zh_brief,
             definitions=defs,
-            examples=b["examples"][:3],
+            examples=examples,
             inflections=b["inflections"],
             word_freq=0.0,
         )
@@ -1145,6 +1316,106 @@ def enrich_inflections_with_lemminflect(
     return _normalize_inflection_rows(entries, extra_reverse=extra_reverse)
 
 
+_WN_POS_MAP = {
+    "n": "名",
+    "v": "動",
+    "a": "形",
+    "s": "形",
+    "r": "副",
+}
+_OMW_NOISE_RE = re.compile(r"[A-Za-z/／|]")
+
+
+def clean_omw_cmn_lemmas(
+    lemmas: Iterable[str],
+    convert_zh: Callable[[str], str],
+) -> list[str]:
+    """Clean Open Multilingual Wordnet Chinese lemmas into deduplicated TW Traditional Chinese."""
+    out: list[str] = []
+    for raw in lemmas:
+        s = str(raw or "").strip()
+        if not s or _OMW_NOISE_RE.search(s):
+            continue
+        cleaned = s.replace("+", "").strip(" \t\r\n;；,，。.:：()（）[]【】")
+        if not cleaned or not CJK_RE.search(cleaned) or len(cleaned) > 20:
+            continue
+        if _CANTONESE_EXCLUSIVE_RE.search(cleaned) or _RARE_EXT_CJK_RE.search(cleaned):
+            continue
+        converted = convert_zh(cleaned).strip(" \t\r\n;；,，。.:：")
+        if not converted or not CJK_RE.search(converted):
+            continue
+        if _CANTONESE_EXCLUSIVE_RE.search(converted) or _RARE_EXT_CJK_RE.search(converted):
+            continue
+        if converted not in out:
+            out.append(converted)
+    return out
+
+
+def _load_omw_cmn_glosses(
+    convert_zh: Callable[[str], str],
+    auto_download: bool = False,
+) -> dict[tuple[str, str], list[str]]:
+    """Map (english_lemma, pos_zh) -> clean TW Traditional glosses via OEWN + OMW Chinese Wordnet (omw-cmn)."""
+    result: dict[tuple[str, str], list[str]] = defaultdict(list)
+    try:
+        import wn  # type: ignore[import-not-found]
+
+        installed = wn.lexicons()
+        ewn_specs = [lx.specifier() for lx in installed if "oewn" in lx.id.lower() or "ewn" in lx.id.lower()]
+        cmn_specs = [lx.specifier() for lx in installed if "cmn" in lx.id.lower()]
+        if not cmn_specs and auto_download:
+            wn.download("omw-cmn:2.0")
+            installed = wn.lexicons()
+            cmn_specs = [lx.specifier() for lx in installed if "cmn" in lx.id.lower()]
+        if not ewn_specs or not cmn_specs:
+            return result
+
+        ewn = wn.Wordnet(ewn_specs[0], expand="")
+        cmn = wn.Wordnet(cmn_specs[0], expand="")
+    except Exception:
+        return result
+
+    ili_to_cmn: dict[str, list[str]] = {}
+    for ss in cmn.synsets():
+        ili = ss.ili
+        if not ili:
+            continue
+        cleaned = clean_omw_cmn_lemmas(ss.lemmas(), convert_zh)
+        if not cleaned:
+            continue
+        bucket = ili_to_cmn.setdefault(ili, [])
+        for term in cleaned:
+            if term not in bucket and len(bucket) < 4:
+                bucket.append(term)
+
+    for word_obj in ewn.words():
+        pos_zh = _WN_POS_MAP.get(word_obj.pos)
+        if not pos_zh:
+            continue
+        lemma = word_obj.lemma().strip().lower().replace("_", " ")
+        if not lemma:
+            continue
+        key = (lemma, pos_zh)
+        bucket = result[key]
+        if len(bucket) >= 4:
+            continue
+        for ss in word_obj.synsets():
+            ili = ss.ili
+            if not ili:
+                continue
+            for term in ili_to_cmn.get(ili, ()):
+                if term not in bucket:
+                    bucket.append(term)
+                    if len(bucket) >= 4:
+                        break
+            if len(bucket) >= 4:
+                break
+        if not bucket:
+            del result[key]
+
+    return result
+
+
 def _load_oewn_relations(
     entries: dict[str, EntryRecord],
 ) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
@@ -1157,7 +1428,7 @@ def _load_oewn_relations(
         lexicons = [lx.specifier() for lx in wn.lexicons() if "oewn" in lx.id.lower() or "ewn" in lx.id.lower()]
         if not lexicons:
             return pos_family, synonyms
-        ewn = wn.Wordnet(lexicons[0])
+        ewn = wn.Wordnet(lexicons[0], expand="")
     except Exception:
         return pos_family, synonyms
 
@@ -1194,6 +1465,86 @@ def _share_derivational_stem(a: str, b: str) -> bool:
     return len(prefix) >= 4 and longer.startswith(prefix)
 
 
+def _prune_pure_inflection_entries(
+    raw_entries: dict[str, EntryRecord],
+    form_of_reverse: dict[str, list[tuple[str, str]]],
+) -> int:
+    """Drop Chinese-less standalone entries that are grammatical inflections of a base lemma (#17).
+
+    Keeps inflected words that have independent Chinese meanings (e.g. `building`, `thinking`)
+    while preserving all reverse mappings in `form_of_reverse`.
+    """
+    form_to_bases: dict[str, list[tuple[str, str]]] = defaultdict(list)
+
+    for base, pairs in form_of_reverse.items():
+        if base not in raw_entries:
+            continue
+        for label, form in pairs:
+            if label in _PURE_INFLECTION_LABELS and form != base:
+                form_to_bases[form].append((base, label))
+
+    for base, entry in raw_entries.items():
+        if not base.isalpha():
+            continue
+        for infl in entry.inflections:
+            label, form = infl["label"], infl["form"]
+            if label in _PURE_INFLECTION_LABELS and form != base:
+                form_to_bases[form].append((base, label))
+        for label, form in _FALLBACK_IRREGULARS.get(base, []):
+            if label in _PURE_INFLECTION_LABELS and form != base:
+                form_to_bases[form].append((base, label))
+
+    try:
+        from lemminflect import getLemma  # type: ignore[import-not-found]
+    except Exception:
+        getLemma = None
+
+    dropped: list[str] = []
+    for word, entry in raw_entries.items():
+        if entry.zh_brief or " " in word or not word.isalpha():
+            continue
+        cands = [
+            (base, label)
+            for base, label in form_to_bases.get(word, [])
+            if base != word
+            and base in raw_entries
+            and (
+                bool(raw_entries[base].zh_brief)
+                or raw_entries[base].word_freq >= entry.word_freq
+            )
+        ]
+        if not cands and getLemma is not None:
+            for upos, fallback_label in (("VERB", "動詞變化"), ("NOUN", "複數")):
+                for cand_base in getLemma(word, upos=upos):
+                    b = str(cand_base).strip().lower()
+                    if b != word and b in raw_entries and raw_entries[b].zh_brief:
+                        if raw_entries[b].word_freq >= entry.word_freq - 1.5:
+                            lbl = (
+                                "現在分詞" if upos == "VERB" and word.endswith("ing")
+                                else "過去式" if upos == "VERB" and word.endswith("ed")
+                                else "第三人稱單數" if upos == "VERB" and word.endswith("s")
+                                else fallback_label
+                            )
+                            cands.append((b, lbl))
+        if not cands:
+            continue
+        best_base, best_label = max(
+            cands,
+            key=lambda bl: (1 if raw_entries[bl[0]].zh_brief else 0, raw_entries[bl[0]].word_freq),
+        )
+        # Do not drop if the best base is itself a Chinese-less inflection with lower frequency
+        if not raw_entries[best_base].zh_brief and raw_entries[best_base].word_freq <= entry.word_freq:
+            continue
+        pair = (best_label, word)
+        if pair not in form_of_reverse[best_base]:
+            form_of_reverse[best_base].append(pair)
+        dropped.append(word)
+
+    for word in dropped:
+        del raw_entries[word]
+    return len(dropped)
+
+
 def build_full_dictionary(
     output_path: Path,
     kaikki_jsonl: Path | None,
@@ -1201,6 +1552,7 @@ def build_full_dictionary(
     min_freq: float = 2.0,
     zh_glossary_path: Path | None = None,
     zh_kaikki_jsonl: Path | None = None,
+    omw_cmn_by_pos: dict[tuple[str, str], list[str]] | None = None,
 ) -> dict[str, int]:
     """Build the full open-source offline reference SQLite database."""
     cache_dir = _SCRIPT_DIR / ".cache"
@@ -1225,22 +1577,27 @@ def build_full_dictionary(
     convert_zh = make_opencc_converter()
     freq_fn = make_wordfreq_fn()
 
-    zh_wikt_by_lemma: dict[str, list[str]] = {}
     zh_wikt_by_pos: dict[tuple[str, str], list[str]] = {}
     if zh_kaikki_jsonl is not None:
         if not zh_kaikki_jsonl.exists():
             raise FileNotFoundError(f"Chinese Wiktionary JSONL not found: {zh_kaikki_jsonl}")
-        zh_wikt_by_lemma, zh_wikt_by_pos = parse_zh_wiktionary_jsonl(
+        _, zh_wikt_by_pos = parse_zh_wiktionary_jsonl(
             jsonl_path=zh_kaikki_jsonl,
             convert_zh=convert_zh,
         )
+
+    resolved_omw = (
+        omw_cmn_by_pos
+        if omw_cmn_by_pos is not None
+        else _load_omw_cmn_glosses(convert_zh=convert_zh, auto_download=(kaikki_jsonl is None))
+    )
 
     raw_entries, form_of_reverse, kaikki_syns, kaikki_derived = parse_kaikki_jsonl(
         jsonl_path=kaikki_jsonl,
         convert_zh=convert_zh,
         zh_glossary=zh_glossary,
-        zh_wikt_by_lemma=zh_wikt_by_lemma,
         zh_wikt_by_pos=zh_wikt_by_pos,
+        omw_cmn_by_pos=resolved_omw,
     )
 
     # Score frequency and select top `max_entries` core lemmas.
@@ -1248,6 +1605,8 @@ def build_full_dictionary(
     # neither starve core single words nor get squeezed out by single-word frequency differences.
     for lemma, entry in raw_entries.items():
         entry.word_freq = freq_fn(lemma)
+
+    _prune_pure_inflection_entries(raw_entries, form_of_reverse)
 
     single_lemmas = sorted(
         (w for w in raw_entries if " " not in w),

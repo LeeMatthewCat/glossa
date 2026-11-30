@@ -158,6 +158,34 @@ public final class ReferenceDictionary: @unchecked Sendable {
         return loaded.contains(key)
     }
 
+    /// Returns base-lemma links for an independent-meaning inflected form (e.g. "building" -> "build").
+    public func baseLemmaLinks(forSurfaceForm surfaceForm: String, excludingLemma: String) -> [InflectionBaseLink] {
+        let form = WordTokenizer.normalizeSurfaceWord(surfaceForm)
+        let excluded = excludingLemma.lowercased()
+        guard !form.isEmpty, !form.contains(" "), form == excluded else { return [] }
+        guard let rows = try? db.query(
+            """
+            SELECT i.lemma, i.form_label, e.primary_pos, e.zh_brief
+            FROM inflections i
+            JOIN entries e ON e.lemma = i.lemma
+            WHERE i.form = ? AND i.lemma != ?
+            ORDER BY e.word_freq DESC, i.lemma ASC
+            LIMIT 1;
+            """,
+            bindings: [.text(form), .text(excluded)]
+        ) else {
+            return []
+        }
+        return rows.map { row in
+            InflectionBaseLink(
+                lemma: row.text(0),
+                formLabel: row.text(1),
+                primaryPos: row.text(2),
+                zhBrief: row.text(3)
+            )
+        }
+    }
+
     /// Lightweight summary lookup for a lemma (`zhBrief` and `primaryPos`).
     public func briefSummary(forLemma lemma: String) -> (zhBrief: String, primaryPos: String)? {
         let key = lemma.lowercased()
