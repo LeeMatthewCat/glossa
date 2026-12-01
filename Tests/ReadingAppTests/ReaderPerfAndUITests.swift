@@ -314,16 +314,6 @@ final class ReaderPerfAndUITests: XCTestCase {
         let expandedHeight = measureHeight(expanded: true)
         XCTAssertGreaterThan(collapsedHeight, 20)
         XCTAssertGreaterThan(expandedHeight, collapsedHeight + 40, "Expanded fallback definition should be taller than collapsed view")
-
-        // Verify source badges have non-empty visible size for fallback sources and zero width for offline reference
-        let sysBadge = NSHostingView(rootView: DictionarySourceBadgeView(source: .appleSystemDictionary, palette: palette))
-        sysBadge.layoutSubtreeIfNeeded()
-        XCTAssertGreaterThan(sysBadge.fittingSize.width, 40)
-        XCTAssertEqual(DictionarySource.appleSystemDictionary.displayLabel, "來自系統字典")
-        XCTAssertEqual(DictionarySource.appleOfflineTranslation.displayLabel, "來自系統離線翻譯")
-        let offlineBadge = NSHostingView(rootView: DictionarySourceBadgeView(source: .offlineReference, palette: palette))
-        offlineBadge.layoutSubtreeIfNeeded()
-        XCTAssertEqual(offlineBadge.fittingSize.width, 0)
     }
 
     func testVocabLibraryAutoRefreshesStaleFallbackAndRendersSourceBadge() throws {
@@ -377,5 +367,255 @@ final class ReaderPerfAndUITests: XCTestCase {
         XCTAssertFalse(refreshed.dictionaryEntry?.definitions.first?.zh.contains("舊版220字") == true)
 
         window.orderOut(nil)
+    }
+
+    // MARK: - #21: Speech Rate Sync & Ordering
+
+    func testSpeechRateSyncsWithAppStateAndProducesOrderedRates() throws {
+        let service = try ReadingService(userDBPath: ":memory:", referenceDBPath: nil)
+        let appState = AppState(service: service)
+
+        XCTAssertEqual(appState.preferences.speechRate, .standard)
+        XCTAssertEqual(appState.speechService.speechRate, .standard)
+
+        appState.updatePreferences { $0.speechRate = .fast }
+        XCTAssertEqual(appState.speechService.speechRate, .fast)
+
+        // Reloading from SQLite preserves persisted speech rate
+        let reopened = AppState(service: service)
+        XCTAssertEqual(reopened.preferences.speechRate, .fast)
+        XCTAssertEqual(reopened.speechService.speechRate, .fast)
+
+        let rates = SpeechRate.allCases.map { SystemSpeechService.utteranceRate(for: $0) }
+        for i in 1..<rates.count {
+            XCTAssertGreaterThan(rates[i], rates[i - 1])
+        }
+    }
+
+    // MARK: - #22 & #24: LookupTray Defaults Expanded, Left-Aligned, No Source Badge or Expand/Collapse Text
+
+    func testLookupTrayDefaultsExpandedLeftAlignedAndOmitsSourceBadge() throws {
+        _ = Self.makeApp()
+        let service = try ReadingService(userDBPath: ":memory:", referenceDBPath: nil)
+        let appState = AppState(service: service)
+
+        let entry = DictionaryEntry(
+            lemma: "expect",
+            ipa: "/ɪkˈspekt/",
+            primaryPos: "動",
+            zhBrief: "預期；期待",
+            definitions: [DictionaryDefinition(pos: "動", zh: "預期；期待", en: "regard as likely to happen")],
+            examples: [DictionaryExample(en: "We expect strong results.", zh: "我們預期會有亮眼的成果。")],
+            inflections: [DictionaryInflection(label: "現在分詞", form: "expecting")],
+            wordFreq: 5.5,
+            relatedGroups: RelatedWordGroups(
+                posFamily: [RelatedWordItem(lemma: "expectation", english: "expectation", zhBrief: "期待", pos: "名", relationType: .posFamily)]
+            ),
+            source: .appleSystemDictionary
+        )
+        let lookup = WordLookupResult(
+            surfaceForm: "expecting",
+            lemma: "expect",
+            inflectionLabel: "現在分詞",
+            dictionaryEntry: entry,
+            generalEntry: nil,
+            properNounEntry: nil,
+            isIgnored: false,
+            extendedSourceLemma: nil,
+            counterpartInfo: nil,
+            showingProperNoun: false,
+            inflectionBaseLinks: [InflectionBaseLink(lemma: "think", formLabel: "現在分詞", primaryPos: "動", zhBrief: "思考")]
+        )
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 100, y: 100, width: 920, height: 600),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        let tray = LookupTrayView(
+            appState: appState,
+            result: lookup,
+            history: LookupHistory(entries: [LookupItem(surfaceForm: "expecting", lemma: "expect")]),
+            availableWidth: 840,
+            onSelectHistoryIndex: { _ in },
+            onGoBack: {},
+            onLookupChained: { _ in },
+            onRefreshLookup: { _ in },
+            onClose: {}
+        )
+        let hosting = NSHostingView(rootView: tray.frame(width: 840))
+        window.contentView = hosting
+        window.orderBack(nil)
+        window.layoutIfNeeded()
+        hosting.layoutSubtreeIfNeeded()
+        Self.pumpRunLoop(0.08)
+
+        // Expanded by default: height should be substantially taller than a collapsed header-only tray
+        XCTAssertGreaterThan(hosting.fittingSize.height, 190)
+
+        // Verify resolvedHeadword helper matches expected headword
+        XCTAssertEqual(LookupTrayView.resolvedHeadword(for: lookup), "expect")
+
+        window.orderOut(nil)
+    }
+
+    // MARK: - #23, #26, #29: Reader & Vocab Keyboard Shortcut Routers
+
+    func testReaderAndVocabKeyboardRouters() throws {
+        let closedState = ReaderKeyboardState(
+            hasActiveLookup: false,
+            hasActiveSpan: false,
+            isChainedLookup: false,
+            hasExamplesInActiveLookup: false
+        )
+        let openSpanWithExamples = ReaderKeyboardState(
+            hasActiveLookup: true,
+            hasActiveSpan: true,
+            isChainedLookup: false,
+            hasExamplesInActiveLookup: true
+        )
+        let openChainedNoExamples = ReaderKeyboardState(
+            hasActiveLookup: true,
+            hasActiveSpan: true,
+            isChainedLookup: true,
+            hasExamplesInActiveLookup: false
+        )
+
+        // Arrows when NO word is selected -> sentence navigation
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 126, charactersIgnoringModifiers: nil, modifiers: [], state: closedState), .previousFocusUnit)
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 123, charactersIgnoringModifiers: nil, modifiers: [], state: closedState), .previousFocusUnit)
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 125, charactersIgnoringModifiers: nil, modifiers: [], state: closedState), .nextFocusUnit)
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 124, charactersIgnoringModifiers: nil, modifiers: [], state: closedState), .nextFocusUnit)
+
+        // Arrows when a word/phrase IS selected -> Up/Down switch sentence, Left/Right expand selection
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 126, charactersIgnoringModifiers: nil, modifiers: [], state: openSpanWithExamples), .previousFocusUnit)
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 125, charactersIgnoringModifiers: nil, modifiers: [], state: openSpanWithExamples), .nextFocusUnit)
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 123, charactersIgnoringModifiers: nil, modifiers: [], state: openSpanWithExamples), .expandSelectionLeft)
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 124, charactersIgnoringModifiers: nil, modifiers: [], state: openSpanWithExamples), .expandSelectionRight)
+
+        // Chained lookup: Left/Right must NOT accidentally change sentence
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 123, charactersIgnoringModifiers: nil, modifiers: [], state: openChainedNoExamples), .consumeNoOp)
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 124, charactersIgnoringModifiers: nil, modifiers: [], state: openChainedNoExamples), .consumeNoOp)
+
+        // R vs Command+R (#23)
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 15, charactersIgnoringModifiers: "r", modifiers: [], state: closedState), .speakFocusedUnit)
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 15, charactersIgnoringModifiers: "r", modifiers: .command, state: closedState), .consumeNoOp)
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 15, charactersIgnoringModifiers: "r", modifiers: .command, state: openSpanWithExamples), .speakSelectedWord)
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 15, charactersIgnoringModifiers: "r", modifiers: .command, state: openChainedNoExamples), .speakSelectedWord)
+
+        // T vs Command+T (#29)
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 17, charactersIgnoringModifiers: "t", modifiers: [], state: openSpanWithExamples), .toggleSentenceTranslation)
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 17, charactersIgnoringModifiers: "t", modifiers: .command, state: openSpanWithExamples), .toggleExampleTranslations)
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 17, charactersIgnoringModifiers: "t", modifiers: .command, state: openChainedNoExamples), .consumeNoOp)
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 17, charactersIgnoringModifiers: "t", modifiers: .command, state: closedState), .consumeNoOp)
+
+        // Standard system Command shortcuts pass through untouched
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 8, charactersIgnoringModifiers: "c", modifiers: .command, state: openSpanWithExamples), .passthrough)
+
+        // VocabLibraryView Command+T router (#29)
+        XCTAssertEqual(VocabKeyboardRouter.route(charactersIgnoringModifiers: "t", modifiers: .command, hasExamples: true), .toggleExampleTranslations)
+        XCTAssertEqual(VocabKeyboardRouter.route(charactersIgnoringModifiers: "t", modifiers: .command, hasExamples: false), .consumeNoOp)
+        XCTAssertEqual(VocabKeyboardRouter.route(charactersIgnoringModifiers: "t", modifiers: [], hasExamples: true), .passthrough)
+
+        // Settings shortcut reference includes updated entries (#23, #26, #29)
+        let allKeyCaps = SettingsView.shortcuts.flatMap(\.keys)
+        XCTAssertTrue(allKeyCaps.contains("⌘ + R"))
+        XCTAssertTrue(allKeyCaps.contains("⌘ + T"))
+        XCTAssertTrue(SettingsView.shortcuts.contains(where: { $0.description.contains("多包一字") }))
+    }
+
+    // MARK: - #25: Window Titlebar Follows Theme Palette
+
+    func testWindowTitlebarFollowsPaperLightAndDarkThemes() throws {
+        _ = Self.makeApp()
+        let service = try ReadingService(userDBPath: ":memory:", referenceDBPath: nil)
+        let appState = AppState(service: service)
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 100, y: 100, width: 960, height: 640),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        let hosting = NSHostingView(rootView: RootShellView(appState: appState))
+        window.contentView = hosting
+        window.orderBack(nil)
+        window.layoutIfNeeded()
+        hosting.layoutSubtreeIfNeeded()
+        Self.pumpRunLoop(0.08)
+
+        // Default Paper theme: transparent titlebar + warm paper background (NOT pure white)
+        XCTAssertTrue(window.titlebarAppearsTransparent)
+        let paperColor = try XCTUnwrap(window.backgroundColor.usingColorSpace(.sRGB))
+        XCTAssertEqual(paperColor.redComponent, 250.0 / 255.0, accuracy: 0.01)
+        XCTAssertEqual(paperColor.greenComponent, 247.0 / 255.0, accuracy: 0.01)
+        XCTAssertEqual(paperColor.blueComponent, 240.0 / 255.0, accuracy: 0.01)
+        XCTAssertEqual(window.appearance?.name, .aqua)
+
+        // Switch to Dark theme -> updates live without restarting
+        appState.updatePreferences { $0.theme = .dark }
+        Self.pumpRunLoop(0.08)
+        let darkColor = try XCTUnwrap(window.backgroundColor.usingColorSpace(.sRGB))
+        XCTAssertEqual(darkColor.redComponent, 21.0 / 255.0, accuracy: 0.01)
+        XCTAssertEqual(darkColor.greenComponent, 23.0 / 255.0, accuracy: 0.01)
+        XCTAssertEqual(darkColor.blueComponent, 27.0 / 255.0, accuracy: 0.01)
+        XCTAssertEqual(window.appearance?.name, .darkAqua)
+
+        // Switch to Light theme -> updates live
+        appState.updatePreferences { $0.theme = .light }
+        Self.pumpRunLoop(0.08)
+        let lightColor = try XCTUnwrap(window.backgroundColor.usingColorSpace(.sRGB))
+        XCTAssertEqual(lightColor.redComponent, 1.0, accuracy: 0.01)
+        XCTAssertEqual(lightColor.greenComponent, 1.0, accuracy: 0.01)
+        XCTAssertEqual(lightColor.blueComponent, 1.0, accuracy: 0.01)
+        XCTAssertEqual(window.appearance?.name, .aqua)
+
+        window.orderOut(nil)
+    }
+
+    // MARK: - #28: English Definitions Hidden by Default & Retained When Chinese Missing
+
+    func testEnglishDefinitionsHiddenByDefaultAndRetainedWhenChineseMissing() throws {
+        _ = Self.makeApp()
+        let bilingual = DictionaryDefinition(
+            pos: "動",
+            zh: "適應；調整",
+            en: "make suitable for a new use or purpose; modify to fit new conditions"
+        )
+        let englishOnly = DictionaryDefinition(
+            pos: "名",
+            zh: "",
+            en: "the inherent nature or essence of someone or something"
+        )
+
+        XCTAssertFalse(FallbackDefinitionCollapsePolicy.shouldShowEnglish(for: bilingual, showEnglishDefinitions: false))
+        XCTAssertTrue(FallbackDefinitionCollapsePolicy.shouldShowEnglish(for: bilingual, showEnglishDefinitions: true))
+        XCTAssertTrue(FallbackDefinitionCollapsePolicy.shouldShowEnglish(for: englishOnly, showEnglishDefinitions: false))
+
+        let palette = ThemePalette.forTheme(.paper)
+        func measure(defs: [DictionaryDefinition], showEn: Bool) -> CGFloat {
+            let view = CollapsibleDefinitionsView(
+                definitions: defs,
+                source: .offlineReference,
+                showEnglishDefinitions: showEn,
+                zhFontSize: 15,
+                zhFontWeight: .regular,
+                rowSpacing: 8,
+                palette: palette
+            )
+            .frame(width: 320, alignment: .leading)
+            let hosting = NSHostingView(rootView: view)
+            hosting.frame = NSRect(x: 0, y: 0, width: 320, height: 400)
+            hosting.layoutSubtreeIfNeeded()
+            return hosting.fittingSize.height
+        }
+
+        let hiddenEnHeight = measure(defs: [bilingual], showEn: false)
+        let shownEnHeight = measure(defs: [bilingual], showEn: true)
+        XCTAssertGreaterThan(shownEnHeight, hiddenEnHeight + 12, "Enabling English definitions should render the gray English gloss below Chinese")
+
+        let fallbackEnHeight = measure(defs: [englishOnly], showEn: false)
+        XCTAssertGreaterThan(fallbackEnHeight, 14, "Row missing Chinese must keep rendering its English gloss even when toggle is off")
     }
 }

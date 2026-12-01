@@ -60,6 +60,7 @@ public final class AppState {
         }
 
         self.preferences = (try? service.getPreferences()) ?? AppPreferences()
+        self.speechService.speechRate = self.preferences.speechRate
         self.reloadAll()
     }
 
@@ -72,6 +73,7 @@ public final class AppState {
         self.speechService = speechService
         self.systemDictionarySheetPresenter = systemDictionarySheetPresenter
         self.preferences = (try? service.getPreferences()) ?? AppPreferences()
+        self.speechService.speechRate = self.preferences.speechRate
         self.reloadAll()
     }
 
@@ -79,6 +81,7 @@ public final class AppState {
         if let fetchedPrefs = try? service.getPreferences() {
             preferences = fetchedPrefs
         }
+        speechService.speechRate = preferences.speechRate
         articles = (try? service.listArticles()) ?? []
         vocabCounts = (try? service.vocabCounts()) ?? .init()
         dataRevision += 1
@@ -94,6 +97,7 @@ public final class AppState {
         var updated = preferences
         mutate(&updated)
         preferences = updated
+        speechService.speechRate = updated.speechRate
         try? service.savePreferences(updated)
         dataRevision += 1
     }

@@ -38,6 +38,7 @@ public struct RootShellView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: appState.toastMessage)
+        .background(WindowThemeAccessor(palette: palette))
         .preferredColorScheme(palette.colorScheme)
     }
 

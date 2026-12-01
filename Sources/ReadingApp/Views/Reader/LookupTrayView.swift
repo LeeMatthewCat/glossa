@@ -10,6 +10,7 @@ struct LookupTrayView: View {
     var phraseToggleTitle: String? = nil
     var canExpandLeft: Bool = false
     var canExpandRight: Bool = false
+    var exampleTranslation: ExampleTranslationPresentation = .hidden
     let availableWidth: CGFloat
     let onSelectHistoryIndex: (Int) -> Void
     let onGoBack: () -> Void
@@ -20,17 +21,21 @@ struct LookupTrayView: View {
     let onClose: () -> Void
 
     @State private var properNoteDraft: String = ""
-    @State private var showInflections: Bool = false
-    @State private var showRelatedWords: Bool = false
+    @State private var showInflections: Bool = true
+    @State private var showRelatedWords: Bool = true
     @State private var noteSavedFeedback: Bool = false
 
     private var palette: ThemePalette { appState.palette }
 
-    private var headwordText: String {
+    static func resolvedHeadword(for result: WordLookupResult) -> String {
         if result.showingProperNoun {
             return result.properNounEntry?.displayForm ?? result.surfaceForm
         }
         return result.dictionaryEntry?.lemma ?? result.lemma
+    }
+
+    private var headwordText: String {
+        Self.resolvedHeadword(for: result)
     }
 
     private var isTwoColumn: Bool {
@@ -116,8 +121,8 @@ struct LookupTrayView: View {
         properNoteDraft = result.properNounEntry?.properNote ?? ""
         noteSavedFeedback = false
         if resetDisclosures {
-            showInflections = false
-            showRelatedWords = false
+            showInflections = true
+            showRelatedWords = true
         }
     }
 
@@ -303,10 +308,6 @@ struct LookupTrayView: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2.5)
                         .background(palette.hlExtendedDot.opacity(0.10), in: Capsule())
-                    }
-
-                    if let source = result.dictionaryEntry?.source {
-                        DictionarySourceBadgeView(source: source, palette: palette)
                     }
 
                     if result.isIgnored {
@@ -498,6 +499,7 @@ struct LookupTrayView: View {
                 CollapsibleDefinitionsView(
                     definitions: dict.definitions,
                     source: dict.source,
+                    showEnglishDefinitions: appState.preferences.showEnglishDefinitions,
                     zhFontSize: 14.5,
                     zhFontWeight: .medium,
                     rowSpacing: 7,
@@ -644,11 +646,11 @@ struct LookupTrayView: View {
                                 }
                             )
 
-                            if !example.zh.isEmpty {
-                                Text(example.zh)
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(palette.inkMuted)
-                            }
+                            ExampleTranslationSubtextView(
+                                example: example,
+                                presentation: exampleTranslation,
+                                palette: palette
+                            )
                         }
                         .padding(.leading, 11)
                         .overlay(alignment: .leading) {
@@ -657,6 +659,11 @@ struct LookupTrayView: View {
                                 .frame(width: 2)
                         }
                     }
+
+                    ExampleTranslationErrorBanner(
+                        presentation: exampleTranslation,
+                        palette: palette
+                    )
                 }
                 .padding(.top, 2)
             }
@@ -700,6 +707,7 @@ struct LookupTrayView: View {
                             )
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 6)
                 }
             }
@@ -724,10 +732,12 @@ struct LookupTrayView: View {
                             relatedGroupBlock(title: "形似字", items: groups.confusables)
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 6)
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var properNounNoteBox: some View {
@@ -835,8 +845,9 @@ struct LookupTrayView: View {
     ) -> some View {
         DisclosureGroup(isExpanded: isExpanded) {
             content()
+                .frame(maxWidth: .infinity, alignment: .leading)
         } label: {
-            HStack {
+            HStack(spacing: 6) {
                 Text(title)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(palette.inkSecondary)
@@ -844,13 +855,11 @@ struct LookupTrayView: View {
                     .font(.system(size: 12))
                     .foregroundStyle(palette.inkMuted)
                     .monospacedDigit()
-                Spacer()
-                Text(isExpanded.wrappedValue ? "收合" : "展開")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(palette.inkMuted)
+                Spacer(minLength: 0)
             }
             .contentShape(Rectangle())
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .tint(palette.inkMuted)
         .padding(.vertical, 4)
     }
@@ -899,7 +908,9 @@ struct LookupTrayView: View {
                     .buttonStyle(.plain)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - Actions

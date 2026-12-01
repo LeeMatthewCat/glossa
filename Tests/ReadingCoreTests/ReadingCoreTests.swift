@@ -1097,4 +1097,122 @@ final class ReadingCoreTests: XCTestCase {
         XCTAssertFalse(refreshedInflectedDetail.hasStaleFallbackCache)
         XCTAssertEqual(refreshedInflectedDetail.dictionaryEntry?.definitions.first?.zh, "改編的；適應的")
     }
+
+    // MARK: - 13. Speech Rate & Show English Definitions Preferences (#21, #28)
+
+    func testPreferencesSpeechRateAndShowEnglishDefinitionsPersistence() throws {
+        let service = try TestFixtureBuilder.makeInMemoryService()
+
+        // Default preferences: standard speech rate, English definitions hidden by default
+        let defaults = try service.getPreferences()
+        XCTAssertEqual(defaults.speechRate, .standard)
+        XCTAssertFalse(defaults.showEnglishDefinitions)
+
+        // Update and persist
+        var updated = defaults
+        updated.speechRate = .slightlyFast
+        updated.showEnglishDefinitions = true
+        try service.savePreferences(updated)
+
+        let reloaded = try service.getPreferences()
+        XCTAssertEqual(reloaded.speechRate, .slightlyFast)
+        XCTAssertTrue(reloaded.showEnglishDefinitions)
+
+        // Verify all 5 speech rate tiers have monotonically increasing multipliers
+        let rates = SpeechRate.allCases.map(\.rateMultiplier)
+        XCTAssertEqual(SpeechRate.allCases.count, 5)
+        for idx in 1..<rates.count {
+            XCTAssertGreaterThan(rates[idx], rates[idx - 1])
+        }
+    }
+
+    // MARK: - 14. Uncollected Dictionary Search in Vocab Library (#27)
+
+    func testSearchUncollectedDictionarySupportsLemmatizationPrefixAndUnlistedTerms() throws {
+        let service = try TestFixtureBuilder.makeInMemoryService()
+
+        // 1. Empty vocab library still returns dictionary candidates (prefix + exact)
+        let adaptHits = try service.searchUncollectedDictionary(query: "adap")
+        XCTAssertTrue(adaptHits.contains(where: { $0.lemma == "adapt" && $0.isInReferenceDictionary }))
+        XCTAssertTrue(adaptHits.contains(where: { $0.lemma == "adaptation" && $0.isInReferenceDictionary }))
+
+        // 2. Inflection query resolves to base lemma as top result
+        let wentHits = try service.searchUncollectedDictionary(query: "went")
+        XCTAssertEqual(wentHits.first?.lemma, "go")
+        XCTAssertEqual(wentHits.first?.matchedFromSurface, "went")
+        XCTAssertEqual(wentHits.first?.inflectionLabel, "過去式")
+        XCTAssertTrue(wentHits.first?.isInReferenceDictionary == true)
+
+        // 3. Inflected multi-word phrase resolves to base phrase
+        let phraseHits = try service.searchUncollectedDictionary(query: "gave up")
+        XCTAssertEqual(phraseHits.first?.lemma, "give up")
+        XCTAssertEqual(phraseHits.first?.matchedFromSurface, "gave up")
+        XCTAssertTrue(phraseHits.first?.isInReferenceDictionary == true)
+
+        // 4. Collecting a word excludes it (and its auto-imported extended words) from uncollected results
+        _ = try service.collectActiveWord(lemma: "adapt")
+        let afterCollect = try service.searchUncollectedDictionary(query: "adapt")
+        XCTAssertFalse(afterCollect.contains(where: { $0.lemma == "adapt" }))
+        XCTAssertFalse(afterCollect.contains(where: { $0.lemma == "adaptation" }))
+
+        // 5. Ignored words are excluded from "uncollected" dictionary search results
+        _ = try service.markAsIgnored(lemma: "reshape")
+        let afterIgnore = try service.searchUncollectedDictionary(query: "reshape")
+        XCTAssertFalse(afterIgnore.contains(where: { $0.lemma == "reshape" }))
+
+        // 6. Unlisted English word or multi-word phrase returns a direct lookup/collect candidate
+        let unlisted = try service.searchUncollectedDictionary(query: "Large Language Model")
+        XCTAssertEqual(unlisted.count, 1)
+        XCTAssertEqual(unlisted[0].lemma, "large language model")
+        XCTAssertEqual(unlisted[0].displayForm, "Large Language Model")
+        XCTAssertFalse(unlisted[0].isInReferenceDictionary)
+
+        // 7. Chinese-only query returns empty uncollected candidates (handled by normal vocab search)
+        XCTAssertTrue(try service.searchUncollectedDictionary(query: "適應").isEmpty)
+        XCTAssertTrue(try service.searchUncollectedDictionary(query: "   ").isEmpty)
+    }
+
+    // MARK: - 15. Dictionary Example Sentence Translation Cache & Resolution (#29)
+
+    func testExampleTranslationCachingAndResolution() async throws {
+        let translator = MockTranslator { text in
+            switch text {
+            case "New habits form slowly over time.":
+                return "新习惯会随时间慢慢养成。" // Simplified to test Taiwan Traditional conversion
+            case "Reading daily expands your mind.":
+                return "每天閱讀能拓展你的視野。"
+            default:
+                return "繁中：\(text)"
+            }
+        }
+        let service = try TestFixtureBuilder.makeInMemoryService(translator: translator)
+
+        let examples = [
+            DictionaryExample(en: "Species adapt quickly to climate shifts.", zh: "物種會迅速適應氣候變化。"),
+            DictionaryExample(en: "New habits form slowly over time.", zh: ""),
+            DictionaryExample(en: "Reading daily expands your mind.", zh: "")
+        ]
+
+        // Only examples without built-in Chinese are pending
+        let pendingBefore = try service.pendingExampleTranslationTargets(for: examples)
+        XCTAssertEqual(pendingBefore, [
+            "New habits form slowly over time.",
+            "Reading daily expands your mind."
+        ])
+
+        // Resolve translates only the 2 missing sentences and caches them
+        let firstPass = try await service.resolveExampleTranslations(for: examples)
+        XCTAssertEqual(firstPass["Species adapt quickly to climate shifts."], "物種會迅速適應氣候變化。")
+        XCTAssertEqual(firstPass["New habits form slowly over time."], "新習慣會隨時間慢慢養成。")
+        XCTAssertEqual(firstPass["Reading daily expands your mind."], "每天閱讀能拓展你的視野。")
+        XCTAssertEqual(translator.callCount, 2)
+
+        // Second pass hits SQLite cache with zero extra translator calls
+        let pendingAfter = try service.pendingExampleTranslationTargets(for: examples)
+        XCTAssertTrue(pendingAfter.isEmpty)
+
+        let secondPass = try await service.resolveExampleTranslations(for: examples)
+        XCTAssertEqual(secondPass, firstPass)
+        XCTAssertEqual(translator.callCount, 2)
+    }
 }

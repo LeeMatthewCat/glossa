@@ -98,6 +98,16 @@ public final class UserDatabase: @unchecked Sendable {
                 deleted_at REAL,
                 lang TEXT NOT NULL DEFAULT 'en'
             );
+
+            CREATE TABLE IF NOT EXISTS example_translations (
+                id TEXT PRIMARY KEY,
+                source_text TEXT NOT NULL UNIQUE,
+                translated_zh TEXT NOT NULL,
+                provider TEXT NOT NULL DEFAULT 'apple_offline',
+                updated_at REAL NOT NULL,
+                deleted_at REAL,
+                lang TEXT NOT NULL DEFAULT 'en'
+            );
             """
         )
         let fallbackCols = try db.query("PRAGMA table_info(fallback_dictionary_cache);").map { $0.text(1) }
@@ -532,6 +542,58 @@ public final class UserDatabase: @unchecked Sendable {
         return record
     }
 
+    // MARK: - Example Sentence Translations (#29)
+
+    public func fetchExampleTranslations(for sentences: [String]) throws -> [String: String] {
+        let normalized = Array(Set(sentences.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }))
+        guard !normalized.isEmpty else { return [:] }
+        var result: [String: String] = [:]
+        for sentence in normalized {
+            let rows = try db.query(
+                """
+                SELECT translated_zh
+                FROM example_translations
+                WHERE source_text = ? AND deleted_at IS NULL
+                LIMIT 1;
+                """,
+                bindings: [.text(sentence)]
+            )
+            if let zh = rows.first?.text(0), !zh.isEmpty {
+                result[sentence] = zh
+            }
+        }
+        return result
+    }
+
+    public func upsertExampleTranslation(
+        sourceText: String,
+        translatedZh: String,
+        provider: String = "apple_offline",
+        now: Date = Date()
+    ) throws {
+        let key = sourceText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let zh = translatedZh.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, !zh.isEmpty else { return }
+        try db.execute(
+            """
+            INSERT INTO example_translations (id, source_text, translated_zh, provider, updated_at, deleted_at, lang)
+            VALUES (?, ?, ?, ?, ?, NULL, 'en')
+            ON CONFLICT(source_text) DO UPDATE SET
+                translated_zh = excluded.translated_zh,
+                provider = excluded.provider,
+                updated_at = excluded.updated_at,
+                deleted_at = NULL;
+            """,
+            bindings: [
+                .text(UUID().uuidString),
+                .text(key),
+                .text(zh),
+                .text(provider),
+                .real(now.timeIntervalSince1970)
+            ]
+        )
+    }
+
     // MARK: - Preferences
 
     public func fetchPreferences() throws -> AppPreferences {
@@ -543,7 +605,9 @@ public final class UserDatabase: @unchecked Sendable {
         return AppPreferences(
             theme: map["theme"].flatMap(AppTheme.init(rawValue:)) ?? .paper,
             fontSize: map["readerFontSize"].flatMap(ReaderFontSize.init(rawValue:)) ?? .standard,
-            showExtendedHighlights: map["showExtendedHighlights"].map { $0 != "false" } ?? true
+            showExtendedHighlights: map["showExtendedHighlights"].map { $0 != "false" } ?? true,
+            speechRate: map["speechRate"].flatMap(SpeechRate.init(rawValue:)) ?? .standard,
+            showEnglishDefinitions: map["showEnglishDefinitions"].map { $0 == "true" } ?? false
         )
     }
 
@@ -552,7 +616,9 @@ public final class UserDatabase: @unchecked Sendable {
         let pairs: [(String, String)] = [
             ("theme", prefs.theme.rawValue),
             ("readerFontSize", prefs.fontSize.rawValue),
-            ("showExtendedHighlights", prefs.showExtendedHighlights ? "true" : "false")
+            ("showExtendedHighlights", prefs.showExtendedHighlights ? "true" : "false"),
+            ("speechRate", prefs.speechRate.rawValue),
+            ("showEnglishDefinitions", prefs.showEnglishDefinitions ? "true" : "false")
         ]
         try db.inTransaction {
             for (key, value) in pairs {

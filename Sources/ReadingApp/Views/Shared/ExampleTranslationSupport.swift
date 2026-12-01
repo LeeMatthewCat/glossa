@@ -1,0 +1,140 @@
+import SwiftUI
+import ReadingCore
+
+/// Bundled presentation state for Cmd+T example-sentence Chinese translations (#29),
+/// shared across LookupTrayView and VocabLibraryView.
+struct ExampleTranslationPresentation: Equatable {
+    var isExpanded: Bool = false
+    var translations: [String: String] = [:]
+    var isLoading: Bool = false
+    var errorMessage: String? = nil
+
+    static let hidden = ExampleTranslationPresentation()
+
+    static let unsupportedSystemNotice = "目前系統版本不支援蘋果內建離線翻譯，無法翻譯例句。"
+    static let missingLanguagePackNotice = "無法完成例句離線翻譯，請確認 macOS「系統設定 → 一般 → 語言與地區 → 翻譯語言」已下載英文與繁體中文離線語言包。"
+
+    mutating func reset() {
+        isExpanded = false
+        translations = [:]
+        isLoading = false
+        errorMessage = nil
+    }
+
+    /// Toggles expansion for the given examples and returns an offline batch translation request if any examples lack Chinese.
+    mutating func toggle(
+        lemma: String,
+        displayForm: String,
+        examples: [DictionaryExample],
+        service: ReadingService
+    ) -> OfflineBatchTranslationRequest? {
+        guard !examples.isEmpty else { return nil }
+
+        if isExpanded {
+            isExpanded = false
+            isLoading = false
+            errorMessage = nil
+            return nil
+        }
+
+        isExpanded = true
+        errorMessage = nil
+
+        let sentences = examples.map { $0.en.trimmingCharacters(in: .whitespacesAndNewlines) }
+        translations = (try? service.cachedExampleTranslations(for: sentences)) ?? [:]
+
+        let pending = (try? service.pendingExampleTranslationTargets(for: examples)) ?? []
+        guard !pending.isEmpty else { return nil }
+
+        if AppleTranslationSupport.isAvailable {
+            isLoading = true
+            return OfflineBatchTranslationRequest(
+                lemma: lemma,
+                displayForm: displayForm,
+                items: pending.map { OfflineTranslationBatchItem(key: $0, sourceText: $0) }
+            )
+        } else {
+            errorMessage = Self.unsupportedSystemNotice
+            return nil
+        }
+    }
+
+    mutating func applyCompletion(
+        request: OfflineBatchTranslationRequest,
+        isCurrentRequest: Bool,
+        currentLemma: String?,
+        currentExamples: [DictionaryExample],
+        result: Result<[(String, String)], Error>,
+        service: ReadingService
+    ) {
+        if isCurrentRequest {
+            isLoading = false
+        }
+        switch result {
+        case .success(let pairs):
+            try? service.saveExampleTranslations(
+                pairs.map { (sourceText: $0.0, translatedZh: $0.1) }
+            )
+            if currentLemma?.lowercased() == request.lemma.lowercased() {
+                let sentences = currentExamples.map { $0.en.trimmingCharacters(in: .whitespacesAndNewlines) }
+                translations = (try? service.cachedExampleTranslations(for: sentences)) ?? translations
+                errorMessage = nil
+            }
+        case .failure(let error):
+            if error is CancellationError { return }
+            if isCurrentRequest {
+                errorMessage = Self.missingLanguagePackNotice
+            }
+        }
+    }
+}
+
+struct ExampleTranslationSubtextView: View {
+    let example: DictionaryExample
+    let presentation: ExampleTranslationPresentation
+    let palette: ThemePalette
+
+    var body: some View {
+        if presentation.isExpanded {
+            let trimmedEn = example.en.trimmingCharacters(in: .whitespacesAndNewlines)
+            let builtInZh = example.zh.trimmingCharacters(in: .whitespacesAndNewlines)
+            let resolvedZh = !builtInZh.isEmpty ? builtInZh : presentation.translations[trimmedEn]
+            if let resolvedZh, !resolvedZh.isEmpty {
+                Text(resolvedZh)
+                    .font(.system(size: 13))
+                    .foregroundStyle(palette.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if presentation.isLoading {
+                HStack(spacing: 6) {
+                    ProgressView()
+                        .controlSize(.mini)
+                    Text("正在翻譯例句…")
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.inkMuted)
+                }
+            }
+        }
+    }
+}
+
+struct ExampleTranslationErrorBanner: View {
+    let presentation: ExampleTranslationPresentation
+    let palette: ThemePalette
+
+    var body: some View {
+        if presentation.isExpanded,
+           let errorMsg = presentation.errorMessage,
+           !errorMsg.isEmpty {
+            HStack(spacing: 6) {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(palette.inkMuted)
+                Text(errorMsg)
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.top, 2)
+        }
+    }
+}

@@ -1,8 +1,10 @@
+import AppKit
 import SwiftUI
 import ReadingCore
 
 public struct ThemePalette: Sendable {
     public let colorScheme: ColorScheme
+    public let windowTitlebarHex: UInt32
     public let bgCanvas: Color
     public let bgSidebar: Color
     public let bgSurface: Color
@@ -38,6 +40,7 @@ public struct ThemePalette: Sendable {
         case .paper:
             return ThemePalette(
                 colorScheme: .light,
+                windowTitlebarHex: 0xFAF7F0,
                 bgCanvas: Color(hex: 0xFAF7F0),
                 bgSidebar: Color(hex: 0xF2ECE0),
                 bgSurface: Color(hex: 0xFFFFFF),
@@ -71,6 +74,7 @@ public struct ThemePalette: Sendable {
         case .light:
             return ThemePalette(
                 colorScheme: .light,
+                windowTitlebarHex: 0xFFFFFF,
                 bgCanvas: Color(hex: 0xFFFFFF),
                 bgSidebar: Color(hex: 0xF5F5F7),
                 bgSurface: Color(hex: 0xFFFFFF),
@@ -104,6 +108,7 @@ public struct ThemePalette: Sendable {
         case .dark:
             return ThemePalette(
                 colorScheme: .dark,
+                windowTitlebarHex: 0x15171B,
                 bgCanvas: Color(hex: 0x15171B),
                 bgSidebar: Color(hex: 0x1C1F25),
                 bgSurface: Color(hex: 0x1F2229),
@@ -135,6 +140,57 @@ public struct ThemePalette: Sendable {
                 cardShadow: Color(r: 0, g: 0, b: 0, a: 0.28)
             )
         }
+    }
+
+    public var windowTitlebarNSColor: NSColor {
+        let r = CGFloat((windowTitlebarHex >> 16) & 0xFF) / 255.0
+        let g = CGFloat((windowTitlebarHex >> 8) & 0xFF) / 255.0
+        let b = CGFloat(windowTitlebarHex & 0xFF) / 255.0
+        return NSColor(srgbRed: r, green: g, blue: b, alpha: 1.0)
+    }
+
+    public var windowAppearanceName: NSAppearance.Name {
+        colorScheme == .dark ? .darkAqua : .aqua
+    }
+}
+
+@MainActor
+enum WindowThemeConfigurator {
+    static func apply(palette: ThemePalette, to window: NSWindow) {
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .line
+        window.backgroundColor = palette.windowTitlebarNSColor
+        window.appearance = NSAppearance(named: palette.windowAppearanceName)
+    }
+}
+
+struct WindowThemeAccessor: NSViewRepresentable {
+    let palette: ThemePalette
+
+    final class ObserverView: NSView {
+        var palette: ThemePalette?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            applyIfAttached()
+        }
+
+        @MainActor
+        func applyIfAttached() {
+            guard let window, let palette else { return }
+            WindowThemeConfigurator.apply(palette: palette, to: window)
+        }
+    }
+
+    func makeNSView(context: Context) -> ObserverView {
+        let view = ObserverView(frame: .zero)
+        view.palette = palette
+        return view
+    }
+
+    func updateNSView(_ nsView: ObserverView, context: Context) {
+        nsView.palette = palette
+        nsView.applyIfAttached()
     }
 }
 

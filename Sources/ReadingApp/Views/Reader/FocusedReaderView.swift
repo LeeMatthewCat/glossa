@@ -28,10 +28,19 @@ struct FocusedReaderView: View {
     @State private var autoPhraseSpan: TokenSpan? = nil
     @State private var canExpandLeft: Bool = false
     @State private var canExpandRight: Bool = false
+    private struct SavedUnitSpan {
+        let active: TokenSpan
+        let single: TokenSpan
+        let autoPhrase: TokenSpan?
+    }
+
     @State private var lastLookupItemByUnit: [Int: LookupItem] = [:]
+    @State private var lastSpanByUnit: [Int: SavedUnitSpan] = [:]
     @State private var wordFallbackRequest: OfflineBatchTranslationRequest? = nil
     @State private var isLoadingFallback: Bool = false
     @State private var fallbackTranslationNotice: String? = nil
+    @State private var exampleTranslation = ExampleTranslationPresentation()
+    @State private var exampleTranslationRequest: OfflineBatchTranslationRequest? = nil
 
     @State private var unitTokens: [Int: [TextToken]] = [:]
     @State private var unitClusters: [Int: [TokenCluster]] = [:]
@@ -59,6 +68,7 @@ struct FocusedReaderView: View {
                     let baseBodySize = appState.preferences.fontSize.bodyFontSize
                     let baseTitleSize = appState.preferences.fontSize.titleFontSize
                     let theme = appState.preferences.theme
+                    let showEnglishDefinitions = appState.preferences.showEnglishDefinitions
 
                     ScrollViewReader { scrollProxy in
                         ScrollView {
@@ -89,6 +99,8 @@ struct FocusedReaderView: View {
                                         phraseToggleTitle: isFocused ? currentPhraseToggleTitle : nil,
                                         canExpandLeft: isFocused && canExpandLeft,
                                         canExpandRight: isFocused && canExpandRight,
+                                        showEnglishDefinitions: showEnglishDefinitions,
+                                        exampleTranslation: isFocused ? exampleTranslation : .hidden,
                                         baseBodySize: baseBodySize,
                                         baseTitleSize: baseTitleSize,
                                         lookupColumnWidth: isFocused && activeLookupResult != nil ? columnWidth : 0,
@@ -149,6 +161,9 @@ struct FocusedReaderView: View {
         }
         .offlineBatchTranslationTask(request: $wordFallbackRequest) { req, result in
             handleWordFallbackTranslationCompletion(request: req, result: result)
+        }
+        .offlineBatchTranslationTask(request: $exampleTranslationRequest) { req, result in
+            handleExampleTranslationCompletion(request: req, result: result)
         }
         .onAppear {
             loadArticle()
@@ -446,6 +461,11 @@ struct FocusedReaderView: View {
             canExpandLeft = resolution.canExpandLeft
             canExpandRight = resolution.canExpandRight
             selectedTokenIds = Set(resolution.selectedSpan.wordTokenIds)
+            lastSpanByUnit[unit.index] = SavedUnitSpan(
+                active: resolution.selectedSpan,
+                single: resolution.singleWordSpan,
+                autoPhrase: resolution.autoPhraseSpan
+            )
             openFreshLookup(surfaceForm: resolution.selectedSpan.surfaceText, preferProperNoun: nil, unitIndex: unit.index)
         } else {
             activeSpan = nil
@@ -480,6 +500,7 @@ struct FocusedReaderView: View {
         selectedTokenIds = Set(targetSpan.wordTokenIds)
         canExpandLeft = bounds.left
         canExpandRight = bounds.right
+        lastSpanByUnit[focusedIndex] = SavedUnitSpan(active: targetSpan, single: single, autoPhrase: autoPhraseSpan)
         openFreshLookup(surfaceForm: targetSpan.surfaceText, preferProperNoun: nil, unitIndex: focusedIndex)
     }
 
@@ -497,10 +518,14 @@ struct FocusedReaderView: View {
         selectedTokenIds = Set(expanded.span.wordTokenIds)
         canExpandLeft = expanded.canExpandLeft
         canExpandRight = expanded.canExpandRight
+        if let single = originSingleSpan {
+            lastSpanByUnit[focusedIndex] = SavedUnitSpan(active: expanded.span, single: single, autoPhrase: autoPhraseSpan)
+        }
         openFreshLookup(surfaceForm: expanded.span.surfaceText, preferProperNoun: nil, unitIndex: focusedIndex)
     }
 
     private func openFreshLookup(surfaceForm: String, preferProperNoun: Bool?, unitIndex: Int) {
+        resetExampleTranslationsState()
         do {
             let result = try lookupWithSilentFallback(surfaceForm: surfaceForm, preferProperNoun: preferProperNoun)
             let item = LookupItem(
@@ -517,6 +542,7 @@ struct FocusedReaderView: View {
     }
 
     private func pushChainedLookup(_ item: LookupItem) {
+        resetExampleTranslationsState()
         do {
             let result = try lookupWithSilentFallback(
                 surfaceForm: item.surfaceForm,
@@ -546,6 +572,7 @@ struct FocusedReaderView: View {
     }
 
     private func loadLookupItem(_ item: LookupItem) {
+        resetExampleTranslationsState()
         if let result = try? lookupWithSilentFallback(
             surfaceForm: item.surfaceForm,
             preferProperNoun: item.preferProperNoun
@@ -649,6 +676,25 @@ struct FocusedReaderView: View {
         let unit = focusUnits[focusedIndex]
 
         if let lastItem = lastLookupItemByUnit[focusedIndex] {
+            if let savedSpan = lastSpanByUnit[focusedIndex],
+               savedSpan.active.matchedLemma == lastItem.lemma ||
+               savedSpan.active.surfaceText.lowercased() == lastItem.surfaceForm.lowercased() {
+                let tokens = unitTokens[unit.index] ?? appState.service.tokenize(unit.text)
+                let bounds = appState.service.canExpandSpan(tokens: tokens, currentSpan: savedSpan.active)
+                activeSpan = savedSpan.active
+                originSingleSpan = savedSpan.single
+                autoPhraseSpan = savedSpan.autoPhrase
+                selectedTokenIds = Set(savedSpan.active.wordTokenIds)
+                canExpandLeft = bounds.left
+                canExpandRight = bounds.right
+            } else {
+                activeSpan = nil
+                originSingleSpan = nil
+                autoPhraseSpan = nil
+                selectedTokenIds = []
+                canExpandLeft = false
+                canExpandRight = false
+            }
             openFreshLookup(
                 surfaceForm: lastItem.surfaceForm,
                 preferProperNoun: lastItem.preferProperNoun,
@@ -670,16 +716,56 @@ struct FocusedReaderView: View {
         if !selectedTokenIds.isEmpty {
             selectedTokenIds.removeAll()
         }
-        activeSpan = nil
-        originSingleSpan = nil
-        autoPhraseSpan = nil
-        canExpandLeft = false
-        canExpandRight = false
-        isLoadingFallback = false
-        fallbackTranslationNotice = nil
+        if activeSpan != nil { activeSpan = nil }
+        if originSingleSpan != nil { originSingleSpan = nil }
+        if autoPhraseSpan != nil { autoPhraseSpan = nil }
+        if canExpandLeft { canExpandLeft = false }
+        if canExpandRight { canExpandRight = false }
+        if isLoadingFallback { isLoadingFallback = false }
+        if fallbackTranslationNotice != nil { fallbackTranslationNotice = nil }
+        resetExampleTranslationsState()
         if !lookupHistory.isEmpty {
             lookupHistory.clear()
         }
+    }
+
+    private func resetExampleTranslationsState() {
+        if exampleTranslation != .hidden {
+            exampleTranslation.reset()
+        }
+        if exampleTranslationRequest != nil {
+            exampleTranslationRequest = nil
+        }
+    }
+
+    private func toggleExampleTranslations() {
+        guard let lookup = activeLookupResult,
+              let examples = lookup.dictionaryEntry?.examples,
+              !examples.isEmpty else {
+            return
+        }
+        if let req = exampleTranslation.toggle(
+            lemma: lookup.lemma,
+            displayForm: lookup.surfaceForm,
+            examples: examples,
+            service: appState.service
+        ) {
+            exampleTranslationRequest = req
+        }
+    }
+
+    private func handleExampleTranslationCompletion(
+        request: OfflineBatchTranslationRequest,
+        result: Result<[(String, String)], Error>
+    ) {
+        exampleTranslation.applyCompletion(
+            request: request,
+            isCurrentRequest: exampleTranslationRequest?.id == request.id,
+            currentLemma: activeLookupResult?.lemma,
+            currentExamples: activeLookupResult?.dictionaryEntry?.examples ?? [],
+            result: result,
+            service: appState.service
+        )
     }
 
     private func handleEscapeCloseAll() {
@@ -693,11 +779,6 @@ struct FocusedReaderView: View {
     private func installKeyboardMonitor() {
         removeKeyboardMonitor()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            let blockedModifiers: NSEvent.ModifierFlags = [.command, .control, .option]
-            if !event.modifierFlags.intersection(blockedModifiers).isEmpty {
-                return event
-            }
-
             if let keyWindow = NSApp.keyWindow {
                 if !keyWindow.sheets.isEmpty {
                     return event
@@ -712,38 +793,64 @@ struct FocusedReaderView: View {
                 return event
             }
 
-            switch event.keyCode {
-            case 126, 123: // Up / Left
+            let state = ReaderKeyboardState(
+                hasActiveLookup: activeLookupResult != nil,
+                hasActiveSpan: activeSpan != nil,
+                isChainedLookup: lookupHistory.entries.count > 1,
+                hasExamplesInActiveLookup: !(activeLookupResult?.dictionaryEntry?.examples.isEmpty ?? true)
+            )
+            let action = ReaderKeyboardRouter.route(
+                keyCode: event.keyCode,
+                charactersIgnoringModifiers: event.charactersIgnoringModifiers,
+                modifiers: event.modifierFlags,
+                state: state
+            )
+
+            switch action {
+            case .previousFocusUnit:
                 moveFocus(to: focusedIndex - 1)
                 return nil
-            case 125, 124: // Down / Right
+            case .nextFocusUnit:
                 moveFocus(to: focusedIndex + 1)
                 return nil
-            case 49: // Space
+            case .expandSelectionLeft:
+                expandActiveSpan(.left)
+                return nil
+            case .expandSelectionRight:
+                expandActiveSpan(.right)
+                return nil
+            case .toggleSentenceTranslation:
+                if let unit = currentFocusedUnit {
+                    toggleTranslation(for: unit)
+                }
+                return nil
+            case .toggleExampleTranslations:
+                toggleExampleTranslations()
+                return nil
+            case .speakFocusedUnit:
+                if let unit = currentFocusedUnit {
+                    appState.toggleSpeak(unit.text)
+                }
+                return nil
+            case .speakSelectedWord:
+                if let lookup = activeLookupResult {
+                    let headword = LookupTrayView.resolvedHeadword(for: lookup)
+                    if !headword.isEmpty {
+                        appState.toggleSpeak(headword)
+                    }
+                }
+                return nil
+            case .toggleLookupTray:
                 toggleLookupForFocusedUnit()
                 return nil
-            case 53: // Esc
+            case .escapeCloseAll:
                 handleEscapeCloseAll()
                 return nil
-            default:
-                break
+            case .consumeNoOp:
+                return nil
+            case .passthrough:
+                return event
             }
-
-            if let chars = event.charactersIgnoringModifiers?.lowercased() {
-                if chars == "t" {
-                    if let unit = currentFocusedUnit {
-                        toggleTranslation(for: unit)
-                    }
-                    return nil
-                } else if chars == "r" {
-                    if let unit = currentFocusedUnit {
-                        appState.toggleSpeak(unit.text)
-                    }
-                    return nil
-                }
-            }
-
-            return event
         }
     }
 
@@ -756,6 +863,95 @@ struct FocusedReaderView: View {
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil
+        }
+    }
+}
+
+// MARK: - Keyboard Shortcut Routing (#23, #26, #29)
+
+enum ReaderKeyAction: Equatable {
+    case previousFocusUnit
+    case nextFocusUnit
+    case expandSelectionLeft
+    case expandSelectionRight
+    case toggleSentenceTranslation
+    case toggleExampleTranslations
+    case speakFocusedUnit
+    case speakSelectedWord
+    case toggleLookupTray
+    case escapeCloseAll
+    case consumeNoOp
+    case passthrough
+}
+
+struct ReaderKeyboardState: Equatable {
+    let hasActiveLookup: Bool
+    let hasActiveSpan: Bool
+    let isChainedLookup: Bool
+    let hasExamplesInActiveLookup: Bool
+}
+
+enum ReaderKeyboardRouter {
+    static func route(
+        keyCode: UInt16,
+        charactersIgnoringModifiers: String?,
+        modifiers: NSEvent.ModifierFlags,
+        state: ReaderKeyboardState
+    ) -> ReaderKeyAction {
+        let relevant = modifiers.intersection([.command, .control, .option, .shift])
+
+        if relevant == .command {
+            switch charactersIgnoringModifiers?.lowercased() {
+            case "r":
+                return state.hasActiveLookup ? .speakSelectedWord : .consumeNoOp
+            case "t":
+                if state.hasActiveLookup && state.hasExamplesInActiveLookup {
+                    return .toggleExampleTranslations
+                }
+                return .consumeNoOp
+            default:
+                return .passthrough
+            }
+        }
+
+        if !relevant.intersection([.command, .control, .option]).isEmpty {
+            return .passthrough
+        }
+
+        switch keyCode {
+        case 126: // Up
+            return .previousFocusUnit
+        case 125: // Down
+            return .nextFocusUnit
+        case 123: // Left
+            if state.hasActiveLookup {
+                return (state.hasActiveSpan && !state.isChainedLookup)
+                    ? .expandSelectionLeft
+                    : .consumeNoOp
+            }
+            return .previousFocusUnit
+        case 124: // Right
+            if state.hasActiveLookup {
+                return (state.hasActiveSpan && !state.isChainedLookup)
+                    ? .expandSelectionRight
+                    : .consumeNoOp
+            }
+            return .nextFocusUnit
+        case 49: // Space
+            return .toggleLookupTray
+        case 53: // Esc
+            return .escapeCloseAll
+        default:
+            break
+        }
+
+        switch charactersIgnoringModifiers?.lowercased() {
+        case "t":
+            return .toggleSentenceTranslation
+        case "r":
+            return .speakFocusedUnit
+        default:
+            return .passthrough
         }
     }
 }
@@ -783,6 +979,8 @@ private struct FocusUnitRowView: View, Equatable {
     let phraseToggleTitle: String?
     let canExpandLeft: Bool
     let canExpandRight: Bool
+    let showEnglishDefinitions: Bool
+    let exampleTranslation: ExampleTranslationPresentation
     let baseBodySize: CGFloat
     let baseTitleSize: CGFloat
     let lookupColumnWidth: CGFloat
@@ -820,6 +1018,8 @@ private struct FocusUnitRowView: View, Equatable {
         lhs.phraseToggleTitle == rhs.phraseToggleTitle &&
         lhs.canExpandLeft == rhs.canExpandLeft &&
         lhs.canExpandRight == rhs.canExpandRight &&
+        lhs.showEnglishDefinitions == rhs.showEnglishDefinitions &&
+        lhs.exampleTranslation == rhs.exampleTranslation &&
         lhs.baseBodySize == rhs.baseBodySize &&
         lhs.baseTitleSize == rhs.baseTitleSize &&
         lhs.lookupColumnWidth == rhs.lookupColumnWidth &&
@@ -918,6 +1118,7 @@ private struct FocusUnitRowView: View, Equatable {
                     phraseToggleTitle: phraseToggleTitle,
                     canExpandLeft: canExpandLeft,
                     canExpandRight: canExpandRight,
+                    exampleTranslation: exampleTranslation,
                     availableWidth: max(300, lookupColumnWidth - 48),
                     onSelectHistoryIndex: onSelectHistoryIndex,
                     onGoBack: onGoBackLookup,

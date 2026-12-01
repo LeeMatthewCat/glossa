@@ -7,7 +7,21 @@ enum FallbackDefinitionCollapsePolicy {
     static let multiRowZhCharThreshold = 55
     static let enCharThreshold = 110
 
-    static func shouldCollapse(definitions: [DictionaryDefinition], source: DictionarySource) -> Bool {
+    static func shouldShowEnglish(
+        for definition: DictionaryDefinition,
+        showEnglishDefinitions: Bool
+    ) -> Bool {
+        let en = definition.en.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !en.isEmpty else { return false }
+        let zh = definition.zh.trimmingCharacters(in: .whitespacesAndNewlines)
+        return showEnglishDefinitions || zh.isEmpty
+    }
+
+    static func shouldCollapse(
+        definitions: [DictionaryDefinition],
+        source: DictionarySource,
+        showEnglishDefinitions: Bool = false
+    ) -> Bool {
         guard source != .offlineReference, !definitions.isEmpty else { return false }
         if definitions.count > maxCollapsedRows { return true }
 
@@ -15,11 +29,16 @@ enum FallbackDefinitionCollapsePolicy {
         let zhCharThreshold = definitions.count == 1 ? singleRowZhCharThreshold : multiRowZhCharThreshold
         for def in definitions {
             let zh = def.zh.trimmingCharacters(in: .whitespacesAndNewlines)
-            let en = def.en.trimmingCharacters(in: .whitespacesAndNewlines)
             let zhLines = zh.isEmpty ? 0 : zh.split(separator: "\n", omittingEmptySubsequences: false).count
-            let enLines = en.isEmpty ? 0 : en.split(separator: "\n", omittingEmptySubsequences: false).count
-            if zh.count >= zhCharThreshold || zhLines > zhLimit || en.count >= enCharThreshold || enLines > 2 {
+            if zh.count >= zhCharThreshold || zhLines > zhLimit {
                 return true
+            }
+            if shouldShowEnglish(for: def, showEnglishDefinitions: showEnglishDefinitions) {
+                let en = def.en.trimmingCharacters(in: .whitespacesAndNewlines)
+                let enLines = en.isEmpty ? 0 : en.split(separator: "\n", omittingEmptySubsequences: false).count
+                if en.count >= enCharThreshold || enLines > 2 {
+                    return true
+                }
             }
         }
         return false
@@ -28,9 +47,14 @@ enum FallbackDefinitionCollapsePolicy {
     static func visibleDefinitions(
         from definitions: [DictionaryDefinition],
         source: DictionarySource,
-        isExpanded: Bool
+        isExpanded: Bool,
+        showEnglishDefinitions: Bool = false
     ) -> [DictionaryDefinition] {
-        guard !isExpanded, shouldCollapse(definitions: definitions, source: source) else {
+        guard !isExpanded, shouldCollapse(
+            definitions: definitions,
+            source: source,
+            showEnglishDefinitions: showEnglishDefinitions
+        ) else {
             return definitions
         }
         return Array(definitions.prefix(maxCollapsedRows))
@@ -54,25 +78,10 @@ enum FallbackDefinitionCollapsePolicy {
     }
 }
 
-struct DictionarySourceBadgeView: View {
-    let source: DictionarySource
-    let palette: ThemePalette
-
-    var body: some View {
-        if !source.displayLabel.isEmpty {
-            Text(source.displayLabel)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(palette.accent)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 2.5)
-                .background(palette.accentSoft, in: Capsule())
-        }
-    }
-}
-
 struct CollapsibleDefinitionsView: View {
     let definitions: [DictionaryDefinition]
     let source: DictionarySource
+    let showEnglishDefinitions: Bool
     let zhFontSize: CGFloat
     let zhFontWeight: Font.Weight
     let rowSpacing: CGFloat
@@ -83,6 +92,7 @@ struct CollapsibleDefinitionsView: View {
     init(
         definitions: [DictionaryDefinition],
         source: DictionarySource,
+        showEnglishDefinitions: Bool = false,
         zhFontSize: CGFloat,
         zhFontWeight: Font.Weight,
         rowSpacing: CGFloat,
@@ -91,6 +101,7 @@ struct CollapsibleDefinitionsView: View {
     ) {
         self.definitions = definitions
         self.source = source
+        self.showEnglishDefinitions = showEnglishDefinitions
         self.zhFontSize = zhFontSize
         self.zhFontWeight = zhFontWeight
         self.rowSpacing = rowSpacing
@@ -99,14 +110,19 @@ struct CollapsibleDefinitionsView: View {
     }
 
     private var isCollapsible: Bool {
-        FallbackDefinitionCollapsePolicy.shouldCollapse(definitions: definitions, source: source)
+        FallbackDefinitionCollapsePolicy.shouldCollapse(
+            definitions: definitions,
+            source: source,
+            showEnglishDefinitions: showEnglishDefinitions
+        )
     }
 
     private var displayedDefinitions: [DictionaryDefinition] {
         FallbackDefinitionCollapsePolicy.visibleDefinitions(
             from: definitions,
             source: source,
-            isExpanded: isExpanded
+            isExpanded: isExpanded,
+            showEnglishDefinitions: showEnglishDefinitions
         )
     }
 
@@ -139,7 +155,10 @@ struct CollapsibleDefinitionsView: View {
                                 .lineLimit(zhLimit)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        if !def.en.isEmpty {
+                        if FallbackDefinitionCollapsePolicy.shouldShowEnglish(
+                            for: def,
+                            showEnglishDefinitions: showEnglishDefinitions
+                        ) {
                             Text(def.en)
                                 .font(.system(size: 13))
                                 .foregroundStyle(palette.inkMuted)

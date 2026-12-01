@@ -19,12 +19,16 @@ struct SettingsView: View {
     }
 
     private static let themeOrder: [AppTheme] = [.light, .paper, .dark]
+    static let speechPreviewSentence = "Deep reading rewards patience, one clear sentence at a time."
 
-    private static let shortcuts: [(description: String, keys: [String])] = [
-        ("上一句聚焦句（最頂可回到文章標題）", ["↑", "←"]),
-        ("下一句聚焦句", ["↓", "→"]),
+    static let shortcuts: [(description: String, keys: [String])] = [
+        ("上一句聚焦句（未選字時亦可用 ←）", ["↑", "←"]),
+        ("下一句聚焦句（未選字時亦可用 →）", ["↓", "→"]),
+        ("選字查詞時，向左／向右多包一字", ["←", "→"]),
         ("展開／收合目前聚焦句（或標題）的整句中文翻譯", ["T"]),
+        ("展開／收合查詞區與單字庫例句的中文翻譯", ["⌘ + T"]),
         ("朗讀／停止目前聚焦句（或標題）", ["R"]),
+        ("朗讀／停止目前查詞區所選單字或片語", ["⌘ + R"]),
         ("開關目前聚焦句的句下查詞區", ["Space"]),
         ("一次關閉查詞區、收合翻譯、停止朗讀與關閉彈窗", ["Esc"])
     ]
@@ -94,6 +98,11 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity)
         }
         .background(palette.bgCanvas)
+        .onDisappear {
+            if appState.isSpeaking && appState.speakingText == Self.speechPreviewSentence {
+                appState.stopSpeaking()
+            }
+        }
         .alert("確定要匯入並覆蓋目前資料？", isPresented: $showImportConfirmation) {
             Button("取消", role: .cancel) {
                 pendingImportURL = nil
@@ -169,7 +178,20 @@ struct SettingsView: View {
 
                 rowDivider
 
-                // 3. Extended highlights toggle
+                // 3. Speech rate selector + live preview (#21)
+                settingsRow(
+                    title: "朗讀速度",
+                    subtitle: "套用於文章整句、查詞單字與單字庫例句朗讀（目前為「\(appState.preferences.speechRate.displayTitle)」）"
+                ) {
+                    HStack(spacing: 8) {
+                        speechRateSelector
+                        speechPreviewButton
+                    }
+                }
+
+                rowDivider
+
+                // 4. Extended highlights toggle
                 settingsRow(
                     title: "文章中顯示延伸單字標記",
                     subtitle: "以柔和淡紫虛線底線提示系統自動連結的親戚詞條"
@@ -180,6 +202,27 @@ struct SettingsView: View {
                             get: { appState.preferences.showExtendedHighlights },
                             set: { newValue in
                                 appState.updatePreferences { $0.showExtendedHighlights = newValue }
+                            }
+                        )
+                    )
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(palette.accent)
+                }
+
+                rowDivider
+
+                // 5. English definitions toggle (#28)
+                settingsRow(
+                    title: "顯示單字英文釋義",
+                    subtitle: "在查詞區與單字庫的中文釋義下方顯示英文釋義；若該詞性無中文仍會自動保留英文"
+                ) {
+                    Toggle(
+                        "顯示單字英文釋義",
+                        isOn: Binding(
+                            get: { appState.preferences.showEnglishDefinitions },
+                            set: { newValue in
+                                appState.updatePreferences { $0.showEnglishDefinitions = newValue }
                             }
                         )
                     )
@@ -259,6 +302,64 @@ struct SettingsView: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
+    }
+
+    private var speechRateSelector: some View {
+        HStack(spacing: 2) {
+            ForEach(SpeechRate.allCases, id: \.self) { rate in
+                let isSelected = appState.preferences.speechRate == rate
+                Button {
+                    appState.updatePreferences { $0.speechRate = rate }
+                    appState.speak(Self.speechPreviewSentence)
+                } label: {
+                    Text(rate.displayTitle)
+                        .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? palette.inkPrimary : palette.inkSecondary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(isSelected ? palette.bgSurface : Color.clear)
+                                .shadow(color: isSelected ? Color.black.opacity(0.06) : .clear, radius: 2, y: 1)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
+    }
+
+    private var speechPreviewButton: some View {
+        let isPreviewing = appState.isSpeaking && appState.speakingText == Self.speechPreviewSentence
+        return Button {
+            appState.toggleSpeak(Self.speechPreviewSentence)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: isPreviewing ? "stop.fill" : "speaker.wave.2")
+                    .font(.system(size: 11.5, weight: .semibold))
+                Text(isPreviewing ? "停止" : "試聽")
+                    .font(.system(size: 12.5, weight: .medium))
+            }
+            .foregroundStyle(isPreviewing ? palette.accent : palette.inkPrimary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(
+                isPreviewing ? palette.accentSoft : palette.bgSurfaceSoft,
+                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .stroke(isPreviewing ? palette.accent : palette.borderStrong, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .help(isPreviewing ? "停止試聽" : "以目前語速試聽英文例句")
     }
 
     // MARK: - Keyboard Shortcuts Section

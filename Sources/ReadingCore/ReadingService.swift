@@ -234,6 +234,100 @@ public final class ReadingService: @unchecked Sendable {
         return try userDB.fetchTranslation(articleId: articleId, focusIndex: focusIndex) ?? saved
     }
 
+    // MARK: - Dictionary Example Sentence Translations (#29)
+
+    public func cachedExampleTranslations(for sentences: [String]) throws -> [String: String] {
+        try userDB.fetchExampleTranslations(for: sentences)
+    }
+
+    public func pendingExampleTranslationTargets(for examples: [DictionaryExample]) throws -> [String] {
+        let withoutBuiltIn = examples
+            .filter { $0.zh.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .map { $0.en.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !withoutBuiltIn.isEmpty else { return [] }
+        let cached = try userDB.fetchExampleTranslations(for: withoutBuiltIn)
+        var seen: Set<String> = []
+        var pending: [String] = []
+        for sentence in withoutBuiltIn where cached[sentence] == nil {
+            if seen.insert(sentence).inserted {
+                pending.append(sentence)
+            }
+        }
+        return pending
+    }
+
+    public func saveExampleTranslations(
+        _ pairs: [(sourceText: String, translatedZh: String)],
+        provider: String = "apple_offline",
+        now: Date = Date()
+    ) throws {
+        try userDB.inTransaction {
+            for (source, rawZh) in pairs {
+                let cleaned = SystemDictionaryParser.convertToTaiwanTraditional(
+                    rawZh.trimmingCharacters(in: .whitespacesAndNewlines)
+                )
+                guard !cleaned.isEmpty else { continue }
+                try userDB.upsertExampleTranslation(
+                    sourceText: source,
+                    translatedZh: cleaned,
+                    provider: provider,
+                    now: now
+                )
+            }
+        }
+    }
+
+    public func resolveExampleTranslations(
+        for examples: [DictionaryExample],
+        providerName: String = "apple_offline",
+        now: Date = Date()
+    ) async throws -> [String: String] {
+        var resolved: [String: String] = [:]
+        var missing: [String] = []
+        var seenMissing: Set<String> = []
+
+        for example in examples {
+            let en = example.en.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !en.isEmpty else { continue }
+            let zh = example.zh.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !zh.isEmpty {
+                resolved[en] = zh
+            } else if seenMissing.insert(en).inserted {
+                missing.append(en)
+            }
+        }
+
+        if !missing.isEmpty {
+            let cached = try userDB.fetchExampleTranslations(for: missing)
+            for (k, v) in cached {
+                resolved[k] = v
+            }
+            let toTranslate = missing.filter { resolved[$0] == nil }
+            if !toTranslate.isEmpty {
+                guard let translator else {
+                    throw ReadingCoreError.translationUnavailable
+                }
+                var newlyTranslated: [(sourceText: String, translatedZh: String)] = []
+                for sentence in toTranslate {
+                    let raw = try await translator.translateToTraditionalChinese(sentence)
+                    let cleaned = SystemDictionaryParser.convertToTaiwanTraditional(
+                        raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                    )
+                    if !cleaned.isEmpty {
+                        resolved[sentence] = cleaned
+                        newlyTranslated.append((sourceText: sentence, translatedZh: cleaned))
+                    }
+                }
+                if !newlyTranslated.isEmpty {
+                    try saveExampleTranslations(newlyTranslated, provider: providerName, now: now)
+                }
+            }
+        }
+
+        return resolved
+    }
+
     public func speak(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -1572,6 +1666,106 @@ public final class ReadingService: @unchecked Sendable {
         }
 
         return items
+    }
+
+    public func searchUncollectedDictionary(query: String, limit: Int = 8) throws -> [DictionarySearchCandidate] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, limit > 0 else { return [] }
+
+        // Only query the English dictionary when the input looks like an English word/phrase (ASCII letters, no CJK).
+        let hasASCIILetter = trimmed.unicodeScalars.contains { ($0.value >= 65 && $0.value <= 90) || ($0.value >= 97 && $0.value <= 122) }
+        let hasCJK = trimmed.unicodeScalars.contains { ($0.value >= 0x4E00 && $0.value <= 0x9FFF) || ($0.value >= 0x3400 && $0.value <= 0x4DBF) }
+        guard hasASCIILetter && !hasCJK else { return [] }
+
+        let normalizedQuery = trimmed
+            .split(whereSeparator: \.isWhitespace)
+            .map { WordTokenizer.normalizeSurfaceWord(String($0)) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        guard !normalizedQuery.isEmpty else { return [] }
+
+        let savedEntries = try userDB.fetchAllVocabEntries(includeIgnored: true)
+        let collectedGeneralLemmas = Set(savedEntries.filter { !$0.isProperNoun }.map(\.lemma))
+
+        var results: [DictionarySearchCandidate] = []
+        var seen: Set<String> = []
+
+        // 1. Exact or lemmatized hit (supports inflected forms like "went" -> "go" or "gave up" -> "give up")
+        let (resolvedLemma, inflectionLabel) = resolveLemma(for: trimmed)
+        let effectiveLemma = resolvedLemma.isEmpty ? normalizedQuery : resolvedLemma
+
+        if !collectedGeneralLemmas.contains(effectiveLemma) {
+            if let refSummary = referenceDictionary?.briefSummary(forLemma: effectiveLemma) {
+                let fallback = try userDB.fetchFallbackEntry(lemma: effectiveLemma)
+                let zh = !refSummary.zhBrief.isEmpty ? refSummary.zhBrief : (fallback?.zhBrief ?? "")
+                let pos = !refSummary.primaryPos.isEmpty ? refSummary.primaryPos : (fallback?.primaryPos ?? "")
+                let matchedSurface = (effectiveLemma != normalizedQuery) ? trimmed : nil
+                results.append(
+                    DictionarySearchCandidate(
+                        lemma: effectiveLemma,
+                        displayForm: effectiveLemma,
+                        zhBrief: zh,
+                        primaryPos: pos,
+                        matchedFromSurface: matchedSurface,
+                        inflectionLabel: matchedSurface != nil ? inflectionLabel : nil,
+                        isInReferenceDictionary: true
+                    )
+                )
+                seen.insert(effectiveLemma)
+            } else if let fallback = try userDB.fetchFallbackEntry(lemma: effectiveLemma) {
+                results.append(
+                    DictionarySearchCandidate(
+                        lemma: effectiveLemma,
+                        displayForm: fallback.displayForm.isEmpty ? effectiveLemma : fallback.displayForm,
+                        zhBrief: fallback.zhBrief,
+                        primaryPos: fallback.primaryPos,
+                        matchedFromSurface: (effectiveLemma != normalizedQuery) ? trimmed : nil,
+                        inflectionLabel: (effectiveLemma != normalizedQuery) ? inflectionLabel : nil,
+                        isInReferenceDictionary: false
+                    )
+                )
+                seen.insert(effectiveLemma)
+            }
+        }
+
+        // 2. Prefix matches from offline reference dictionary (over-fetch slightly to account for collected exclusions)
+        if let referenceDictionary, results.count < limit {
+            let prefixMatches = referenceDictionary.searchEntries(prefix: normalizedQuery, limit: limit + collectedGeneralLemmas.count + 4)
+            for match in prefixMatches {
+                guard results.count < limit else { break }
+                guard !collectedGeneralLemmas.contains(match.lemma), seen.insert(match.lemma).inserted else {
+                    continue
+                }
+                results.append(
+                    DictionarySearchCandidate(
+                        lemma: match.lemma,
+                        displayForm: match.lemma,
+                        zhBrief: match.zhBrief,
+                        primaryPos: match.primaryPos,
+                        isInReferenceDictionary: true
+                    )
+                )
+            }
+        }
+
+        // 3. Direct lookup/collect candidate when exact English term is neither collected nor matched directly in dictionary
+        let exactCovered = collectedGeneralLemmas.contains(normalizedQuery)
+            || collectedGeneralLemmas.contains(effectiveLemma)
+            || seen.contains(normalizedQuery)
+            || seen.contains(effectiveLemma)
+        if !exactCovered && (results.isEmpty || (normalizedQuery.count >= 2 && results.count < limit)) {
+            results.append(
+                DictionarySearchCandidate(
+                    lemma: normalizedQuery,
+                    displayForm: trimmed,
+                    zhBrief: "",
+                    primaryPos: "",
+                    isInReferenceDictionary: false
+                )
+            )
+        }
+
+        return results
     }
 
     public func vocabDetail(lemma: String, isProperNoun: Bool = false) throws -> VocabDetail {

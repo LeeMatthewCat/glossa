@@ -1,15 +1,22 @@
 import AVFoundation
 import Foundation
 import Observation
+import ReadingCore
 
 @MainActor @Observable
 public final class SystemSpeechService {
     public private(set) var isSpeaking: Bool = false
     public private(set) var currentText: String? = nil
+    public var speechRate: SpeechRate = .standard
 
     private let synthesizer = AVSpeechSynthesizer()
     private let delegateProxy: SpeechDelegateProxy
     private var activeUtteranceID: ObjectIdentifier? = nil
+
+    public static func utteranceRate(for speed: SpeechRate) -> Float {
+        let raw = AVSpeechUtteranceDefaultSpeechRate * speed.rateMultiplier
+        return min(AVSpeechUtteranceMaximumSpeechRate, max(AVSpeechUtteranceMinimumSpeechRate, raw))
+    }
 
     public init() {
         let proxy = SpeechDelegateProxy()
@@ -31,7 +38,7 @@ public final class SystemSpeechService {
 
         let utterance = AVSpeechUtterance(string: trimmed)
         utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 0.96
+        utterance.rate = Self.utteranceRate(for: speechRate)
 
         activeUtteranceID = ObjectIdentifier(utterance)
         currentText = trimmed

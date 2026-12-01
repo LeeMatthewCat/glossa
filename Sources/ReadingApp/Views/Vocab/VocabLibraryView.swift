@@ -1,5 +1,27 @@
+import AppKit
 import SwiftUI
 import ReadingCore
+
+enum VocabKeyAction: Equatable {
+    case toggleExampleTranslations
+    case consumeNoOp
+    case passthrough
+}
+
+enum VocabKeyboardRouter {
+    static func route(
+        charactersIgnoringModifiers: String?,
+        modifiers: NSEvent.ModifierFlags,
+        hasExamples: Bool
+    ) -> VocabKeyAction {
+        let relevant = modifiers.intersection([.command, .control, .option, .shift])
+        guard relevant == .command,
+              charactersIgnoringModifiers?.lowercased() == "t" else {
+            return .passthrough
+        }
+        return hasExamples ? .toggleExampleTranslations : .consumeNoOp
+    }
+}
 
 struct VocabLibraryView: View {
     let appState: AppState
@@ -12,6 +34,8 @@ struct VocabLibraryView: View {
     @State private var selectedFilter: VocabFilter = .all
     @State private var searchQuery: String = ""
     @State private var items: [VocabSummaryItem] = []
+    @State private var dictionaryCandidates: [DictionarySearchCandidate] = []
+    @State private var displayFormHints: [String: String] = [:]
     @State private var selectedTarget: VocabTarget? = nil
     @State private var detail: VocabDetail? = nil
     @State private var navStack: [VocabTarget] = []
@@ -26,8 +50,13 @@ struct VocabLibraryView: View {
     @State private var hoveredSourceId: String? = nil
     @State private var fallbackTranslationRequest: OfflineBatchTranslationRequest? = nil
     @State private var isRefreshingFallback: Bool = false
+    @State private var fallbackNotice: String? = nil
     @State private var inFlightFallbackLemma: String? = nil
     @State private var attemptedRefreshLemmas: Set<String> = []
+
+    @State private var exampleTranslation = ExampleTranslationPresentation()
+    @State private var exampleTranslationRequest: OfflineBatchTranslationRequest? = nil
+    @State private var keyMonitor: Any? = nil
 
     private enum NoteSaveState: Equatable {
         case idle
@@ -61,6 +90,7 @@ struct VocabLibraryView: View {
         .onAppear {
             refreshList(resetSelectionIfMissing: true)
             refreshDetail()
+            installKeyboardMonitor()
         }
         .onChange(of: selectedFilter) { _, _ in
             navStack.removeAll()
@@ -77,13 +107,18 @@ struct VocabLibraryView: View {
             refreshDetail()
         }
         .onChange(of: selectedTarget) { _, _ in
+            resetExampleTranslationsState()
             refreshDetail()
         }
         .onDisappear {
             flushPendingProperNoteSave()
+            removeKeyboardMonitor()
         }
         .offlineBatchTranslationTask(request: $fallbackTranslationRequest) { req, result in
             handleFallbackRefreshCompletion(request: req, result: result)
+        }
+        .offlineBatchTranslationTask(request: $exampleTranslationRequest) { req, result in
+            handleExampleTranslationCompletion(request: req, result: result)
         }
     }
 
@@ -114,13 +149,33 @@ struct VocabLibraryView: View {
                     .frame(height: 1)
             }
 
-            if items.isEmpty {
+            if items.isEmpty && dictionaryCandidates.isEmpty {
                 emptyListView
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 2) {
+                    LazyVStack(alignment: .leading, spacing: 2) {
                         ForEach(items) { item in
                             vocabRow(item)
+                        }
+
+                        if !dictionaryCandidates.isEmpty {
+                            if !items.isEmpty {
+                                Divider()
+                                    .overlay(palette.borderHairline)
+                                    .padding(.vertical, 8)
+                                    .padding(.horizontal, 6)
+                            }
+
+                            Text("詞典查詢結果（尚未收錄）")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(palette.inkMuted)
+                                .padding(.horizontal, 11)
+                                .padding(.top, items.isEmpty ? 4 : 2)
+                                .padding(.bottom, 4)
+
+                            ForEach(dictionaryCandidates) { candidate in
+                                dictionaryCandidateRow(candidate)
+                            }
                         }
                     }
                     .padding(.horizontal, 10)
@@ -137,10 +192,15 @@ struct VocabLibraryView: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(palette.inkMuted)
 
-            TextField("搜尋英文或中文釋義…", text: $searchQuery)
+            TextField("搜尋單字庫或查新單字／片語…", text: $searchQuery)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13.5))
                 .foregroundStyle(palette.inkPrimary)
+                .onSubmit {
+                    if items.isEmpty, let firstCandidate = dictionaryCandidates.first {
+                        selectDictionaryCandidate(firstCandidate)
+                    }
+                }
 
             if !searchQuery.isEmpty {
                 Button {
@@ -205,6 +265,7 @@ struct VocabLibraryView: View {
         }()
 
         return Button {
+            NSApp.keyWindow?.makeFirstResponder(nil)
             navStack.removeAll()
             selectedTarget = target
         } label: {
@@ -255,6 +316,91 @@ struct VocabLibraryView: View {
         }
     }
 
+    private func dictionaryCandidateRow(_ candidate: DictionarySearchCandidate) -> some View {
+        let target = VocabTarget(lemma: candidate.lemma, isProperNoun: false)
+        let rowId = "dict_\(candidate.lemma)"
+        let isSelected = selectedTarget == target
+        let isHovered = hoveredRowId == rowId
+
+        let subtitle: String = {
+            if !candidate.zhBrief.isEmpty {
+                return candidate.zhBrief
+            }
+            return candidate.isInReferenceDictionary
+                ? "點選查看完整詞條與離線翻譯"
+                : "點選查看系統字典／離線翻譯或直接加入單字庫"
+        }()
+
+        return Button {
+            selectDictionaryCandidate(candidate)
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "plus.circle")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(isSelected ? palette.accent : palette.inkMuted)
+                    .frame(width: 10, height: 10)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(candidate.displayForm)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(palette.inkPrimary)
+                            .lineLimit(1)
+
+                        if !candidate.primaryPos.isEmpty {
+                            Text(candidate.primaryPos)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(palette.accent)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .fill(palette.accentSoft)
+                                )
+                        }
+
+                        if let surface = candidate.matchedFromSurface {
+                            let labelSuffix = candidate.inflectionLabel.map { " · \($0)" } ?? ""
+                            Text("來自 \(surface)\(labelSuffix)")
+                                .font(.system(size: 11))
+                                .foregroundStyle(palette.inkMuted)
+                                .lineLimit(1)
+                        }
+                    }
+
+                    Text(subtitle)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(palette.inkMuted)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(isSelected ? palette.bgActive : (isHovered ? palette.bgHover : Color.clear))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            hoveredRowId = hovering ? rowId : (hoveredRowId == rowId ? nil : hoveredRowId)
+        }
+    }
+
+    private func selectDictionaryCandidate(_ candidate: DictionarySearchCandidate) {
+        NSApp.keyWindow?.makeFirstResponder(nil)
+        navStack.removeAll()
+        if !candidate.isInReferenceDictionary {
+            displayFormHints[candidate.lemma] = candidate.displayForm
+        }
+        selectedTarget = VocabTarget(lemma: candidate.lemma, isProperNoun: false)
+    }
+
     @ViewBuilder
     private func statusDot(entryKind: VocabEntryKind, familiarity: Familiarity?) -> some View {
         switch entryKind {
@@ -287,11 +433,11 @@ struct VocabLibraryView: View {
     private var emptyListView: some View {
         VStack(spacing: 10) {
             Spacer()
-            if appState.vocabCounts.all == 0 {
+            if appState.vocabCounts.all == 0 && searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Image(systemName: "character.book.closed")
                     .font(.system(size: 28, weight: .light))
                     .foregroundStyle(palette.inkMuted.opacity(0.75))
-                Text("單字庫還是空的，去文章點字加入吧")
+                Text("單字庫還是空的，去文章點字加入，或在上方搜尋英文單字直接新增")
                     .font(.system(size: 13.5, weight: .medium))
                     .foregroundStyle(palette.inkSecondary)
                     .multilineTextAlignment(.center)
@@ -354,9 +500,11 @@ struct VocabLibraryView: View {
                     Image(systemName: "text.book.closed")
                         .font(.system(size: 32, weight: .ultraLight))
                         .foregroundStyle(palette.inkMuted.opacity(0.65))
-                    Text(appState.vocabCounts.all == 0
-                         ? "單字庫還是空的，去文章點字加入吧"
-                         : "點選左側任一詞條以檢視完整釋義、關聯字與出處句子。")
+                    Text(!dictionaryCandidates.isEmpty
+                         ? "點選左側的詞典查詢結果即可檢視完整釋義並加入單字庫。"
+                         : (appState.vocabCounts.all == 0
+                            ? "單字庫還是空的，去文章點字加入，或在左側搜尋英文單字直接新增"
+                            : "點選左側任一詞條以檢視完整釋義、關聯字與出處句子。"))
                         .font(.system(size: 14))
                         .foregroundStyle(palette.inkMuted)
                         .multilineTextAlignment(.center)
@@ -425,10 +573,6 @@ struct VocabLibraryView: View {
                     .padding(.vertical, 4)
                     .background(palette.hlProperSurface, in: Capsule())
                     .overlay(Capsule().stroke(palette.hlProperBorder, lineWidth: 1))
-                }
-
-                if let source = detail.dictionaryEntry?.source {
-                    DictionarySourceBadgeView(source: source, palette: palette)
                 }
 
                 Spacer(minLength: 8)
@@ -748,23 +892,41 @@ struct VocabLibraryView: View {
                 CollapsibleDefinitionsView(
                     definitions: dict.definitions,
                     source: dict.source,
+                    showEnglishDefinitions: appState.preferences.showEnglishDefinitions,
                     zhFontSize: 15,
                     zhFontWeight: .regular,
                     rowSpacing: 8,
                     palette: palette
                 )
                 .id(detail.lemma)
+            } else if isRefreshingFallback {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("正在透過系統字典／離線翻譯查詢…")
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(palette.inkMuted)
+                }
             } else {
-                Text("離線詞典中尚無此詞條的詳細釋義。")
+                Text("離線詞典與系統備援皆尚未收錄此詞條，仍可點擊上方加入單字庫或標記為專有名詞。")
                     .font(.system(size: 13.5))
                     .foregroundStyle(palette.inkMuted)
             }
 
-            if isRefreshingFallback {
+            if isRefreshingFallback && detail.dictionaryEntry != nil {
                 HStack(spacing: 6) {
                     ProgressView()
                         .controlSize(.mini)
-                    Text("正在背景更新新版離線釋義…")
+                    Text("正在透過系統離線翻譯補齊中文…")
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.inkMuted)
+                }
+            } else if let notice = fallbackNotice, !notice.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(palette.inkMuted)
+                    Text(notice)
                         .font(.system(size: 12))
                         .foregroundStyle(palette.inkMuted)
                 }
@@ -826,12 +988,11 @@ struct VocabLibraryView: View {
                                     .textSelection(.enabled)
                                     .fixedSize(horizontal: false, vertical: true)
 
-                                if !example.zh.isEmpty {
-                                    Text(example.zh)
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(palette.inkMuted)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
+                                ExampleTranslationSubtextView(
+                                    example: example,
+                                    presentation: exampleTranslation,
+                                    palette: palette
+                                )
                             }
 
                             Spacer(minLength: 4)
@@ -850,6 +1011,11 @@ struct VocabLibraryView: View {
                             .help("朗讀例句")
                         }
                     }
+
+                    ExampleTranslationErrorBanner(
+                        presentation: exampleTranslation,
+                        palette: palette
+                    )
                 }
             } else {
                 Text("此詞條目前無收錄例句。")
@@ -1067,11 +1233,14 @@ struct VocabLibraryView: View {
 
     private func refreshList(resetSelectionIfMissing: Bool) {
         let fetched = (try? appState.service.listVocab(filter: selectedFilter, searchQuery: searchQuery)) ?? []
+        let candidates = (try? appState.service.searchUncollectedDictionary(query: searchQuery)) ?? []
         items = fetched
+        dictionaryCandidates = candidates
 
         if let current = selectedTarget {
-            let existsInList = fetched.contains { $0.lemma == current.lemma && $0.isProperNoun == current.isProperNoun }
-            if !existsInList && resetSelectionIfMissing {
+            let existsInSaved = fetched.contains { $0.lemma == current.lemma && $0.isProperNoun == current.isProperNoun }
+            let existsInCandidates = !current.isProperNoun && candidates.contains { $0.lemma == current.lemma }
+            if !existsInSaved && !existsInCandidates && resetSelectionIfMissing {
                 selectedTarget = fetched.first.map { VocabTarget(lemma: $0.lemma, isProperNoun: $0.isProperNoun) }
             }
         } else {
@@ -1091,6 +1260,7 @@ struct VocabLibraryView: View {
             lastSavedNote = ""
             noteSaveState = .idle
             isRefreshingFallback = false
+            fallbackNotice = nil
             return
         }
 
@@ -1101,13 +1271,14 @@ struct VocabLibraryView: View {
                 inFlightFallbackLemma = nil
             }
             isRefreshingFallback = false
+            fallbackNotice = nil
         }
 
-        var loaded = try? appState.service.vocabDetail(lemma: target.lemma, isProperNoun: target.isProperNoun)
+        var loaded = loadVocabDetailWithDisplayHint(for: target)
         if let current = loaded,
-           current.hasStaleFallbackCache,
+           needsFallbackLookup(for: current),
            !attemptedRefreshLemmas.contains(current.lemma) {
-            loaded = triggerStaleFallbackRefresh(for: target, current: current)
+            loaded = triggerFallbackRefresh(for: target, current: current)
         }
         detail = loaded
 
@@ -1123,7 +1294,33 @@ struct VocabLibraryView: View {
         }
     }
 
-    private func triggerStaleFallbackRefresh(for target: VocabTarget, current: VocabDetail) -> VocabDetail {
+    private func loadVocabDetailWithDisplayHint(for target: VocabTarget) -> VocabDetail? {
+        guard let loaded = try? appState.service.vocabDetail(lemma: target.lemma, isProperNoun: target.isProperNoun) else {
+            return nil
+        }
+        if loaded.entry == nil && loaded.dictionaryEntry?.source != .offlineReference,
+           let hint = displayFormHints[target.lemma], !hint.isEmpty {
+            return VocabDetail(
+                lemma: loaded.lemma,
+                displayForm: hint,
+                isProperNoun: loaded.isProperNoun,
+                entry: loaded.entry,
+                dictionaryEntry: loaded.dictionaryEntry,
+                sourceSentences: loaded.sourceSentences,
+                relatedGroups: loaded.relatedGroups,
+                hasStaleFallbackCache: loaded.hasStaleFallbackCache
+            )
+        }
+        return loaded
+    }
+
+    private func needsFallbackLookup(for detail: VocabDetail) -> Bool {
+        if detail.hasStaleFallbackCache { return true }
+        guard let dict = detail.dictionaryEntry else { return true }
+        return dict.hasMissingChineseDefinition
+    }
+
+    private func triggerFallbackRefresh(for target: VocabTarget, current: VocabDetail) -> VocabDetail {
         attemptedRefreshLemmas.insert(current.lemma)
         var latestDetail = current
 
@@ -1132,25 +1329,32 @@ struct VocabLibraryView: View {
             preferProperNoun: target.isProperNoun,
             bypassLemmatization: true
         ) {
-            if !afterSys.hasStaleFallbackCache {
-                if let refreshed = try? appState.service.vocabDetail(lemma: target.lemma, isProperNoun: target.isProperNoun) {
-                    latestDetail = refreshed
-                }
-                items = (try? appState.service.listVocab(filter: selectedFilter, searchQuery: searchQuery)) ?? items
+            if let refreshed = loadVocabDetailWithDisplayHint(for: target) {
+                latestDetail = refreshed
             }
+            items = (try? appState.service.listVocab(filter: selectedFilter, searchQuery: searchQuery)) ?? items
+            dictionaryCandidates = (try? appState.service.searchUncollectedDictionary(query: searchQuery)) ?? dictionaryCandidates
 
             let targets = appState.service.pendingOfflineTranslationTargets(for: afterSys)
-            if !targets.isEmpty && AppleTranslationSupport.isAvailable {
-                if let previous = inFlightFallbackLemma, previous != current.lemma {
-                    attemptedRefreshLemmas.remove(previous)
+            if !targets.isEmpty {
+                if AppleTranslationSupport.isAvailable {
+                    if let previous = inFlightFallbackLemma, previous != current.lemma {
+                        attemptedRefreshLemmas.remove(previous)
+                    }
+                    isRefreshingFallback = true
+                    fallbackNotice = nil
+                    inFlightFallbackLemma = current.lemma
+                    fallbackTranslationRequest = OfflineBatchTranslationRequest(
+                        lemma: current.lemma,
+                        displayForm: latestDetail.displayForm,
+                        items: targets.map { OfflineTranslationBatchItem(key: $0.pos, sourceText: $0.sourceText) }
+                    )
+                } else {
+                    let hasEnglish = latestDetail.dictionaryEntry?.definitions.contains(where: { !$0.en.isEmpty }) == true
+                    fallbackNotice = hasEnglish
+                        ? "目前系統版本不支援蘋果內建離線翻譯，已為您保留英文釋義。"
+                        : "目前系統版本不支援蘋果內建離線翻譯。"
                 }
-                isRefreshingFallback = true
-                inFlightFallbackLemma = current.lemma
-                fallbackTranslationRequest = OfflineBatchTranslationRequest(
-                    lemma: current.lemma,
-                    displayForm: latestDetail.displayForm,
-                    items: targets.map { OfflineTranslationBatchItem(key: $0.pos, sourceText: $0.sourceText) }
-                )
             }
         }
         return latestDetail
@@ -1164,19 +1368,109 @@ struct VocabLibraryView: View {
         if inFlightFallbackLemma == reqLemma {
             inFlightFallbackLemma = nil
         }
-        if fallbackTranslationRequest?.id == request.id {
+        let isCurrent = fallbackTranslationRequest?.id == request.id
+        if isCurrent {
             isRefreshingFallback = false
         }
-        if case .success(let pairs) = result {
+        switch result {
+        case .success(let pairs):
             _ = try? appState.service.saveOfflineTranslationFallbacks(
                 lemma: request.lemma,
                 displayForm: request.displayForm,
                 translatedByPos: pairs.map { (pos: $0.0, zh: $0.1) }
             )
             items = (try? appState.service.listVocab(filter: selectedFilter, searchQuery: searchQuery)) ?? items
+            dictionaryCandidates = (try? appState.service.searchUncollectedDictionary(query: searchQuery)) ?? dictionaryCandidates
             if let target = selectedTarget, target.lemma == reqLemma {
-                detail = try? appState.service.vocabDetail(lemma: target.lemma, isProperNoun: target.isProperNoun)
+                fallbackNotice = nil
+                detail = loadVocabDetailWithDisplayHint(for: target)
             }
+        case .failure:
+            if isCurrent, let target = selectedTarget, target.lemma == reqLemma {
+                let hasEnglish = detail?.dictionaryEntry?.definitions.contains(where: { !$0.en.isEmpty }) == true
+                fallbackNotice = hasEnglish
+                    ? "系統離線翻譯尚未就緒（請在系統設定確認已下載繁體中文語言包），目前保留英文釋義。"
+                    : "系統離線翻譯尚未就緒（請在系統設定確認已下載繁體中文語言包）。"
+            }
+        }
+    }
+
+    // MARK: - Example Sentence Translations & Keyboard Shortcut (#29)
+
+    private func resetExampleTranslationsState() {
+        exampleTranslation.reset()
+        exampleTranslationRequest = nil
+    }
+
+    private func toggleExampleTranslations() {
+        guard let currentDetail = detail,
+              let examples = currentDetail.dictionaryEntry?.examples,
+              !examples.isEmpty else {
+            return
+        }
+        if let req = exampleTranslation.toggle(
+            lemma: currentDetail.lemma,
+            displayForm: currentDetail.displayForm,
+            examples: examples,
+            service: appState.service
+        ) {
+            exampleTranslationRequest = req
+        }
+    }
+
+    private func handleExampleTranslationCompletion(
+        request: OfflineBatchTranslationRequest,
+        result: Result<[(String, String)], Error>
+    ) {
+        exampleTranslation.applyCompletion(
+            request: request,
+            isCurrentRequest: exampleTranslationRequest?.id == request.id,
+            currentLemma: detail?.lemma,
+            currentExamples: detail?.dictionaryEntry?.examples ?? [],
+            result: result,
+            service: appState.service
+        )
+    }
+
+    private func installKeyboardMonitor() {
+        removeKeyboardMonitor()
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if let keyWindow = NSApp.keyWindow {
+                if !keyWindow.sheets.isEmpty {
+                    return event
+                }
+                if let responder = keyWindow.firstResponder,
+                   responder is NSTextView || responder is NSTextField {
+                    return event
+                }
+            }
+
+            guard appState.destination == .vocab else {
+                return event
+            }
+
+            let hasExamples = !(detail?.dictionaryEntry?.examples.isEmpty ?? true)
+            let action = VocabKeyboardRouter.route(
+                charactersIgnoringModifiers: event.charactersIgnoringModifiers,
+                modifiers: event.modifierFlags,
+                hasExamples: hasExamples
+            )
+            switch action {
+            case .toggleExampleTranslations:
+                toggleExampleTranslations()
+                return nil
+            case .consumeNoOp:
+                return nil
+            case .passthrough:
+                return event
+            }
+        }
+    }
+
+    private func removeKeyboardMonitor() {
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+            self.keyMonitor = nil
         }
     }
 

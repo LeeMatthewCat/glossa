@@ -198,6 +198,49 @@ public final class ReferenceDictionary: @unchecked Sendable {
         return (row.text(0), row.text(1))
     }
 
+    /// Prefix search over offline reference entries ordered by exact match first, then word frequency (#27).
+    public func searchEntries(prefix: String, limit: Int = 8) -> [(lemma: String, zhBrief: String, primaryPos: String)] {
+        let normalized = prefix.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty, limit > 0 else { return [] }
+
+        let rows: [SQLiteRow]?
+        if let upperBound = Self.prefixUpperBound(normalized) {
+            rows = try? db.query(
+                """
+                SELECT lemma, zh_brief, primary_pos
+                FROM entries
+                WHERE lemma >= ? AND lemma < ?
+                ORDER BY CASE WHEN lemma = ? THEN 0 ELSE 1 END, word_freq DESC, lemma ASC
+                LIMIT ?;
+                """,
+                bindings: [.text(normalized), .text(upperBound), .text(normalized), .int(limit)]
+            )
+        } else {
+            rows = try? db.query(
+                """
+                SELECT lemma, zh_brief, primary_pos
+                FROM entries
+                WHERE lemma LIKE ?
+                ORDER BY CASE WHEN lemma = ? THEN 0 ELSE 1 END, word_freq DESC, lemma ASC
+                LIMIT ?;
+                """,
+                bindings: [.text("\(normalized)%"), .text(normalized), .int(limit)]
+            )
+        }
+        return (rows ?? []).map { ($0.text(0), $0.text(1), $0.text(2)) }
+    }
+
+    private static func prefixUpperBound(_ prefix: String) -> String? {
+        var scalars = Array(prefix.unicodeScalars)
+        while let last = scalars.popLast() {
+            if let next = UnicodeScalar(last.value + 1) {
+                scalars.append(next)
+                return String(String.UnicodeScalarView(scalars))
+            }
+        }
+        return nil
+    }
+
     /// Returns grouped related words for a lemma directly from the reference database.
     public func relatedGroups(forLemma lemma: String) -> RelatedWordGroups {
         let key = lemma.lowercased()

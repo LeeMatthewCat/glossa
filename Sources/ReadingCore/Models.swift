@@ -770,6 +770,35 @@ public struct VocabSummaryItem: Identifiable, Hashable, Sendable {
     }
 }
 
+public struct DictionarySearchCandidate: Identifiable, Hashable, Sendable {
+    public var id: String { lemma }
+    public let lemma: String
+    public let displayForm: String
+    public let zhBrief: String
+    public let primaryPos: String
+    public let matchedFromSurface: String?
+    public let inflectionLabel: String?
+    public let isInReferenceDictionary: Bool
+
+    public init(
+        lemma: String,
+        displayForm: String,
+        zhBrief: String,
+        primaryPos: String,
+        matchedFromSurface: String? = nil,
+        inflectionLabel: String? = nil,
+        isInReferenceDictionary: Bool
+    ) {
+        self.lemma = lemma
+        self.displayForm = displayForm
+        self.zhBrief = zhBrief
+        self.primaryPos = primaryPos
+        self.matchedFromSurface = matchedFromSurface
+        self.inflectionLabel = inflectionLabel
+        self.isInReferenceDictionary = isInReferenceDictionary
+    }
+}
+
 public struct SourceSentenceMatch: Identifiable, Hashable, Sendable {
     public var id: String { "\(articleId)#\(focusIndex)" }
     public let articleId: String
@@ -859,18 +888,53 @@ public enum ReaderFontSize: String, Codable, CaseIterable, Hashable, Sendable {
     }
 }
 
+public enum SpeechRate: String, Codable, CaseIterable, Hashable, Sendable {
+    case slow
+    case slightlySlow = "slightly_slow"
+    case standard
+    case slightlyFast = "slightly_fast"
+    case fast
+
+    public var displayTitle: String {
+        switch self {
+        case .slow: return "慢速"
+        case .slightlySlow: return "稍慢"
+        case .standard: return "標準"
+        case .slightlyFast: return "稍快"
+        case .fast: return "快速"
+        }
+    }
+
+    /// Multiplier relative to AVSpeechUtteranceDefaultSpeechRate (standard preserves existing 0.96 baseline).
+    public var rateMultiplier: Float {
+        switch self {
+        case .slow: return 0.72
+        case .slightlySlow: return 0.84
+        case .standard: return 0.96
+        case .slightlyFast: return 1.08
+        case .fast: return 1.22
+        }
+    }
+}
+
 public struct AppPreferences: Codable, Hashable, Sendable {
     public var theme: AppTheme
     public var fontSize: ReaderFontSize
     public var showExtendedHighlights: Bool
+    public var speechRate: SpeechRate
+    public var showEnglishDefinitions: Bool
 
     public init(
         theme: AppTheme = .paper,
         fontSize: ReaderFontSize = .standard,
-        showExtendedHighlights: Bool = true
+        showExtendedHighlights: Bool = true,
+        speechRate: SpeechRate = .standard,
+        showEnglishDefinitions: Bool = false
     ) {
         self.theme = theme
         self.fontSize = fontSize
         self.showExtendedHighlights = showExtendedHighlights
+        self.speechRate = speechRate
+        self.showEnglishDefinitions = showEnglishDefinitions
     }
 }
