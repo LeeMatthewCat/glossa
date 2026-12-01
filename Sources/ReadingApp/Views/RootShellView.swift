@@ -39,6 +39,9 @@ public struct RootShellView: View {
         }
         .animation(.easeOut(duration: 0.2), value: appState.toastMessage)
         .background(WindowThemeAccessor(palette: palette))
+        .toolbarBackground(palette.windowTitlebarColor, for: .windowToolbar)
+        .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
+        .toolbarColorScheme(palette.colorScheme, for: .windowToolbar)
         .preferredColorScheme(palette.colorScheme)
     }
 

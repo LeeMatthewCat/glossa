@@ -545,33 +545,47 @@ final class ReaderPerfAndUITests: XCTestCase {
         hosting.layoutSubtreeIfNeeded()
         Self.pumpRunLoop(0.08)
 
-        // Default Paper theme: transparent titlebar + warm paper background (NOT pure white)
+        // Default Paper theme: transparent titlebar + sidebar warm paper background (NOT pure white)
         XCTAssertTrue(window.titlebarAppearsTransparent)
         let paperColor = try XCTUnwrap(window.backgroundColor.usingColorSpace(.sRGB))
-        XCTAssertEqual(paperColor.redComponent, 250.0 / 255.0, accuracy: 0.01)
-        XCTAssertEqual(paperColor.greenComponent, 247.0 / 255.0, accuracy: 0.01)
-        XCTAssertEqual(paperColor.blueComponent, 240.0 / 255.0, accuracy: 0.01)
+        XCTAssertEqual(paperColor.redComponent, 242.0 / 255.0, accuracy: 0.01)
+        XCTAssertEqual(paperColor.greenComponent, 236.0 / 255.0, accuracy: 0.01)
+        XCTAssertEqual(paperColor.blueComponent, 224.0 / 255.0, accuracy: 0.01)
         XCTAssertEqual(window.appearance?.name, .aqua)
 
         // Switch to Dark theme -> updates live without restarting
         appState.updatePreferences { $0.theme = .dark }
         Self.pumpRunLoop(0.08)
         let darkColor = try XCTUnwrap(window.backgroundColor.usingColorSpace(.sRGB))
-        XCTAssertEqual(darkColor.redComponent, 21.0 / 255.0, accuracy: 0.01)
-        XCTAssertEqual(darkColor.greenComponent, 23.0 / 255.0, accuracy: 0.01)
-        XCTAssertEqual(darkColor.blueComponent, 27.0 / 255.0, accuracy: 0.01)
+        XCTAssertEqual(darkColor.redComponent, 28.0 / 255.0, accuracy: 0.01)
+        XCTAssertEqual(darkColor.greenComponent, 31.0 / 255.0, accuracy: 0.01)
+        XCTAssertEqual(darkColor.blueComponent, 37.0 / 255.0, accuracy: 0.01)
         XCTAssertEqual(window.appearance?.name, .darkAqua)
 
         // Switch to Light theme -> updates live
         appState.updatePreferences { $0.theme = .light }
         Self.pumpRunLoop(0.08)
         let lightColor = try XCTUnwrap(window.backgroundColor.usingColorSpace(.sRGB))
-        XCTAssertEqual(lightColor.redComponent, 1.0, accuracy: 0.01)
-        XCTAssertEqual(lightColor.greenComponent, 1.0, accuracy: 0.01)
-        XCTAssertEqual(lightColor.blueComponent, 1.0, accuracy: 0.01)
+        XCTAssertEqual(lightColor.redComponent, 245.0 / 255.0, accuracy: 0.01)
+        XCTAssertEqual(lightColor.greenComponent, 245.0 / 255.0, accuracy: 0.01)
+        XCTAssertEqual(lightColor.blueComponent, 247.0 / 255.0, accuracy: 0.01)
         XCTAssertEqual(window.appearance?.name, .aqua)
 
         window.orderOut(nil)
+    }
+
+    func testRootShellViewConfiguresWindowToolbarAppearance() throws {
+        _ = Self.makeApp()
+        let service = try ReadingService(userDBPath: ":memory:", referenceDBPath: nil)
+        let appState = AppState(service: service)
+
+        // WindowGroup's BarAppearanceBridge overrides NSWindow.titlebarAppearsTransparent back to false
+        // unless RootShellView declares SwiftUI toolbar background/visibility modifiers for .windowToolbar.
+        let bodyTypeName = String(reflecting: type(of: RootShellView(appState: appState).body))
+        XCTAssertTrue(
+            bodyTypeName.contains("ToolbarAppearanceModifier"),
+            "RootShellView must configure SwiftUI windowToolbar appearance so WindowGroup does not revert titlebarAppearsTransparent to false; got: \(bodyTypeName)"
+        )
     }
 
     // MARK: - #28: English Definitions Hidden by Default & Retained When Chinese Missing

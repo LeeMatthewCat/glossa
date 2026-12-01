@@ -40,7 +40,7 @@ public struct ThemePalette: Sendable {
         case .paper:
             return ThemePalette(
                 colorScheme: .light,
-                windowTitlebarHex: 0xFAF7F0,
+                windowTitlebarHex: 0xF2ECE0,
                 bgCanvas: Color(hex: 0xFAF7F0),
                 bgSidebar: Color(hex: 0xF2ECE0),
                 bgSurface: Color(hex: 0xFFFFFF),
@@ -74,7 +74,7 @@ public struct ThemePalette: Sendable {
         case .light:
             return ThemePalette(
                 colorScheme: .light,
-                windowTitlebarHex: 0xFFFFFF,
+                windowTitlebarHex: 0xF5F5F7,
                 bgCanvas: Color(hex: 0xFFFFFF),
                 bgSidebar: Color(hex: 0xF5F5F7),
                 bgSurface: Color(hex: 0xFFFFFF),
@@ -108,7 +108,7 @@ public struct ThemePalette: Sendable {
         case .dark:
             return ThemePalette(
                 colorScheme: .dark,
-                windowTitlebarHex: 0x15171B,
+                windowTitlebarHex: 0x1C1F25,
                 bgCanvas: Color(hex: 0x15171B),
                 bgSidebar: Color(hex: 0x1C1F25),
                 bgSurface: Color(hex: 0x1F2229),
@@ -140,6 +140,10 @@ public struct ThemePalette: Sendable {
                 cardShadow: Color(r: 0, g: 0, b: 0, a: 0.28)
             )
         }
+    }
+
+    public var windowTitlebarColor: Color {
+        Color(hex: windowTitlebarHex)
     }
 
     public var windowTitlebarNSColor: NSColor {
