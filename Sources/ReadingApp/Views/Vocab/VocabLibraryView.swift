@@ -24,6 +24,10 @@ struct VocabLibraryView: View {
 
     @State private var hoveredRowId: String? = nil
     @State private var hoveredSourceId: String? = nil
+    @State private var fallbackTranslationRequest: OfflineBatchTranslationRequest? = nil
+    @State private var isRefreshingFallback: Bool = false
+    @State private var inFlightFallbackLemma: String? = nil
+    @State private var attemptedRefreshLemmas: Set<String> = []
 
     private enum NoteSaveState: Equatable {
         case idle
@@ -77,6 +81,9 @@ struct VocabLibraryView: View {
         }
         .onDisappear {
             flushPendingProperNoteSave()
+        }
+        .offlineBatchTranslationTask(request: $fallbackTranslationRequest) { req, result in
+            handleFallbackRefreshCompletion(request: req, result: result)
         }
     }
 
@@ -420,6 +427,10 @@ struct VocabLibraryView: View {
                     .overlay(Capsule().stroke(palette.hlProperBorder, lineWidth: 1))
                 }
 
+                if let source = detail.dictionaryEntry?.source {
+                    DictionarySourceBadgeView(source: source, palette: palette)
+                }
+
                 Spacer(minLength: 8)
 
                 headerMoreMenu(detail)
@@ -733,37 +744,30 @@ struct VocabLibraryView: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(palette.inkSecondary)
 
-            if let defs = detail.dictionaryEntry?.definitions, !defs.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(defs.enumerated()), id: \.offset) { _, def in
-                        HStack(alignment: .firstTextBaseline, spacing: 9) {
-                            if !def.pos.isEmpty {
-                                Text(def.pos)
-                                    .font(.system(size: 12.5, weight: .semibold))
-                                    .foregroundStyle(palette.accent)
-                                    .frame(minWidth: 24, alignment: .leading)
-                            }
-                            VStack(alignment: .leading, spacing: 2) {
-                                if !def.zh.isEmpty {
-                                    Text(def.zh)
-                                        .font(.system(size: 15))
-                                        .foregroundStyle(palette.inkPrimary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                if !def.en.isEmpty {
-                                    Text(def.en)
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(palette.inkMuted)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                        }
-                    }
-                }
+            if let dict = detail.dictionaryEntry, !dict.definitions.isEmpty {
+                CollapsibleDefinitionsView(
+                    definitions: dict.definitions,
+                    source: dict.source,
+                    zhFontSize: 15,
+                    zhFontWeight: .regular,
+                    rowSpacing: 8,
+                    palette: palette
+                )
+                .id(detail.lemma)
             } else {
                 Text("離線詞典中尚無此詞條的詳細釋義。")
                     .font(.system(size: 13.5))
                     .foregroundStyle(palette.inkMuted)
+            }
+
+            if isRefreshingFallback {
+                HStack(spacing: 6) {
+                    ProgressView()
+                        .controlSize(.mini)
+                    Text("正在背景更新新版離線釋義…")
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.inkMuted)
+                }
             }
 
             if let inflections = detail.dictionaryEntry?.inflections, !inflections.isEmpty {
@@ -1086,10 +1090,25 @@ struct VocabLibraryView: View {
             properNoteDraft = ""
             lastSavedNote = ""
             noteSaveState = .idle
+            isRefreshingFallback = false
             return
         }
 
-        let loaded = try? appState.service.vocabDetail(lemma: target.lemma, isProperNoun: target.isProperNoun)
+        if loadedNoteTarget != target {
+            if let inFlight = inFlightFallbackLemma, inFlight != target.lemma {
+                // Allow retry if navigating away interrupts an in-flight offline translation
+                attemptedRefreshLemmas.remove(inFlight)
+                inFlightFallbackLemma = nil
+            }
+            isRefreshingFallback = false
+        }
+
+        var loaded = try? appState.service.vocabDetail(lemma: target.lemma, isProperNoun: target.isProperNoun)
+        if let current = loaded,
+           current.hasStaleFallbackCache,
+           !attemptedRefreshLemmas.contains(current.lemma) {
+            loaded = triggerStaleFallbackRefresh(for: target, current: current)
+        }
         detail = loaded
 
         let incomingNote = loaded?.entry?.properNote ?? ""
@@ -1101,6 +1120,63 @@ struct VocabLibraryView: View {
         } else if incomingNote != lastSavedNote && noteSaveState != .saving {
             properNoteDraft = incomingNote
             lastSavedNote = incomingNote
+        }
+    }
+
+    private func triggerStaleFallbackRefresh(for target: VocabTarget, current: VocabDetail) -> VocabDetail {
+        attemptedRefreshLemmas.insert(current.lemma)
+        var latestDetail = current
+
+        if let afterSys = try? appState.service.trySystemDictionaryFallback(
+            for: current.lemma,
+            preferProperNoun: target.isProperNoun,
+            bypassLemmatization: true
+        ) {
+            if !afterSys.hasStaleFallbackCache {
+                if let refreshed = try? appState.service.vocabDetail(lemma: target.lemma, isProperNoun: target.isProperNoun) {
+                    latestDetail = refreshed
+                }
+                items = (try? appState.service.listVocab(filter: selectedFilter, searchQuery: searchQuery)) ?? items
+            }
+
+            let targets = appState.service.pendingOfflineTranslationTargets(for: afterSys)
+            if !targets.isEmpty && AppleTranslationSupport.isAvailable {
+                if let previous = inFlightFallbackLemma, previous != current.lemma {
+                    attemptedRefreshLemmas.remove(previous)
+                }
+                isRefreshingFallback = true
+                inFlightFallbackLemma = current.lemma
+                fallbackTranslationRequest = OfflineBatchTranslationRequest(
+                    lemma: current.lemma,
+                    displayForm: latestDetail.displayForm,
+                    items: targets.map { OfflineTranslationBatchItem(key: $0.pos, sourceText: $0.sourceText) }
+                )
+            }
+        }
+        return latestDetail
+    }
+
+    private func handleFallbackRefreshCompletion(
+        request: OfflineBatchTranslationRequest,
+        result: Result<[(String, String)], Error>
+    ) {
+        let reqLemma = request.lemma.lowercased()
+        if inFlightFallbackLemma == reqLemma {
+            inFlightFallbackLemma = nil
+        }
+        if fallbackTranslationRequest?.id == request.id {
+            isRefreshingFallback = false
+        }
+        if case .success(let pairs) = result {
+            _ = try? appState.service.saveOfflineTranslationFallbacks(
+                lemma: request.lemma,
+                displayForm: request.displayForm,
+                translatedByPos: pairs.map { (pos: $0.0, zh: $0.1) }
+            )
+            items = (try? appState.service.listVocab(filter: selectedFilter, searchQuery: searchQuery)) ?? items
+            if let target = selectedTarget, target.lemma == reqLemma {
+                detail = try? appState.service.vocabDetail(lemma: target.lemma, isProperNoun: target.isProperNoun)
+            }
         }
     }
 

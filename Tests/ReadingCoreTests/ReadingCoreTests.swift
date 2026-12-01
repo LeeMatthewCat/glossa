@@ -916,4 +916,185 @@ final class ReadingCoreTests: XCTestCase {
         XCTAssertEqual(degraded.dictionaryEntry?.definitions.first?.en, "the inherent nature or essence of someone or something")
         XCTAssertTrue(degraded.needsFallbackLookup)
     }
+
+    // MARK: - 12. Fallback Cache Format Version Upgrade & Auto-Refresh (#20)
+
+    func testFallbackCacheVersionUpgradeAndAutoRefresh() async throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ReadingCoreCacheUpgrade-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let userDBPath = tmpDir.appendingPathComponent("legacy_user.sqlite").path
+
+        // 1. Seed a legacy SQLite DB (pre-#20 schema: NO format_version column) with old 220-char messy fallback rows
+        do {
+            let legacyDB = try SQLiteDatabase(path: userDBPath, readOnly: false)
+            try legacyDB.execute(
+                """
+                CREATE TABLE fallback_dictionary_cache (
+                    id TEXT NOT NULL DEFAULT '',
+                    lemma TEXT PRIMARY KEY,
+                    display_form TEXT NOT NULL,
+                    primary_pos TEXT NOT NULL DEFAULT '',
+                    zh_brief TEXT NOT NULL DEFAULT '',
+                    definitions_json TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    updated_at REAL NOT NULL,
+                    deleted_at REAL,
+                    lang TEXT NOT NULL DEFAULT 'en'
+                );
+                """
+            )
+            let legacyMessyThinking = #"[{"pos":"","zh":"thinking | 美 ˈθɪŋkɪŋ | a. 思想的；有理性的 ▸ Any thinking person would not have accepted...（舊版220字截斷亂字）","en":""}]"#
+            let legacyMessyCritical = #"[{"pos":"名","zh":"critical | 美 ˈkrɪtɪkḷ | 舊版截斷亂字…","en":""}]"#
+            let legacyMessyQuiddity = #"[{"pos":"名","zh":"舊版單一字翻譯亂字","en":""}]"#
+            let now = Date().timeIntervalSince1970
+            try legacyDB.execute(
+                """
+                INSERT INTO fallback_dictionary_cache (id, lemma, display_form, primary_pos, zh_brief, definitions_json, source, updated_at)
+                VALUES
+                    ('old-1', 'thinking', 'thinking', '', 'thinking | 美 ˈθɪŋkɪŋ | 舊版截斷…', ?, 'apple_system_dictionary', ?),
+                    ('old-2', 'critical', 'critical', '名', 'critical | 美 舊版截斷…', ?, 'apple_system_dictionary', ?),
+                    ('old-3', 'quiddity', 'quiddity', '名', '舊版單一字翻譯亂字', ?, 'apple_offline_translation', ?);
+                """,
+                bindings: [
+                    .text(legacyMessyThinking), .real(now),
+                    .text(legacyMessyCritical), .real(now),
+                    .text(legacyMessyQuiddity), .real(now)
+                ]
+            )
+        }
+
+        // 2. Reopen with current ReadingService -> schema migrates and marks pre-#20 rows as stale (format_version = 1)
+        let ref = try TestFixtureBuilder.makeSampleReferenceDictionary()
+        let sysDict = MockSystemDictionary(entries: [
+            "thinking": "thinking | 美 ˈθɪŋkɪŋ | a. 1 思想的；有理性的 ▸ Any thinking person knows this.任何有思想的人都知道這點。 n. 1 思考；想法 同義參見thought",
+            "critical": "critical | 美 ˈkrɪtɪkḷ | a. 1 批評的 n. 1 臨界值；關鍵因素"
+        ])
+        let translator = MockTranslator { text in
+            if text == "the inherent nature or essence of someone or something" {
+                return "事物固有的本質或實質"
+            }
+            return "繁中：\(text)"
+        }
+        let userDB = try UserDatabase(path: userDBPath)
+        let service = ReadingService(
+            userDB: userDB,
+            referenceDictionary: ref,
+            translator: translator,
+            systemDictionary: sysDict
+        )
+
+        // Collect into vocab library so we can also verify VocabDetail detects stale cache
+        _ = try service.collectActiveWord(lemma: "thinking")
+        _ = try service.collectActiveWord(lemma: "quiddity")
+
+        let staleLookup = try service.lookupWord(surfaceForm: "thinking")
+        XCTAssertTrue(staleLookup.hasStaleFallbackCache)
+        XCTAssertTrue(staleLookup.needsFallbackLookup)
+
+        let staleDetail = try service.vocabDetail(lemma: "thinking")
+        XCTAssertTrue(staleDetail.hasStaleFallbackCache)
+
+        // 3. Auto-refresh unlisted word (`thinking`) via system dictionary -> replaces messy v1 cache with clean v2
+        let refreshedThinking = try service.trySystemDictionaryFallback(for: "thinking")
+        XCTAssertFalse(refreshedThinking.hasStaleFallbackCache)
+        XCTAssertFalse(refreshedThinking.needsFallbackLookup)
+        XCTAssertEqual(refreshedThinking.dictionaryEntry?.source, .appleSystemDictionary)
+        XCTAssertEqual(refreshedThinking.dictionaryEntry?.definitions.map(\.pos), ["形", "名"])
+        XCTAssertFalse(refreshedThinking.dictionaryEntry?.definitions[0].zh.contains("舊版220字") ?? true)
+        XCTAssertFalse(refreshedThinking.dictionaryEntry?.definitions[0].zh.contains("ˈθɪŋkɪŋ") ?? true)
+        XCTAssertEqual(refreshedThinking.dictionaryEntry?.examples.count, 1)
+
+        // VocabDetail now sees clean v2 cache and no longer reports stale
+        let refreshedDetail = try service.vocabDetail(lemma: "thinking")
+        XCTAssertFalse(refreshedDetail.hasStaleFallbackCache)
+        XCTAssertEqual(refreshedDetail.dictionaryEntry?.source, .appleSystemDictionary)
+        XCTAssertEqual(refreshedDetail.dictionaryEntry?.definitions.map(\.pos), ["形", "名"])
+
+        // Subsequent lookup hits v2 cache without re-querying system dictionary
+        let queryCountAfterFirst = sysDict.queriedTerms.filter { $0 == "thinking" }.count
+        XCTAssertEqual(queryCountAfterFirst, 1)
+        _ = try service.trySystemDictionaryFallback(for: "thinking")
+        XCTAssertEqual(sysDict.queriedTerms.filter { $0 == "thinking" }.count, 1)
+
+        // 4. Auto-refresh partial reference word (`critical`) -> replaces stale noun fallback while preserving clean ref adj
+        let refreshedCritical = try service.trySystemDictionaryFallback(for: "critical")
+        XCTAssertFalse(refreshedCritical.hasStaleFallbackCache)
+        let critDefs = try XCTUnwrap(refreshedCritical.dictionaryEntry?.definitions)
+        XCTAssertEqual(critDefs[0].zh, "關鍵的")
+        XCTAssertEqual(critDefs[1].pos, "名")
+        XCTAssertTrue(critDefs[1].zh.contains("臨界值"))
+        XCTAssertFalse(critDefs[1].zh.contains("舊版截斷"))
+
+        // 5. Auto-refresh stale offline-translation word (`quiddity`) where system dictionary has no entry -> Layer 3 refreshes using EN gloss
+        let staleQuiddityDetail = try service.vocabDetail(lemma: "quiddity")
+        XCTAssertTrue(staleQuiddityDetail.hasStaleFallbackCache)
+        let refreshedQuiddity = try await service.resolveFallbackLookup(for: "quiddity")
+        XCTAssertFalse(refreshedQuiddity.hasStaleFallbackCache)
+        XCTAssertEqual(refreshedQuiddity.dictionaryEntry?.source, .appleOfflineTranslation)
+        XCTAssertEqual(refreshedQuiddity.dictionaryEntry?.definitions.first?.zh, "事物固有的本質或實質")
+        XCTAssertEqual(translator.receivedTexts, ["the inherent nature or essence of someone or something"])
+        let refreshedQuiddityDetail = try service.vocabDetail(lemma: "quiddity")
+        XCTAssertFalse(refreshedQuiddityDetail.hasStaleFallbackCache)
+        XCTAssertEqual(refreshedQuiddityDetail.dictionaryEntry?.definitions.first?.zh, "事物固有的本質或實質")
+
+        // 6. Stale cache for a word whose offline reference entry now has complete Chinese (`adapt`) is ignored without unnecessary refresh
+        _ = try service.saveFallbackLookup(
+            lemma: "adapt",
+            zhBrief: "舊亂字",
+            definitions: [DictionaryDefinition(pos: "", zh: "舊亂字", en: "")],
+            source: .appleSystemDictionary,
+            formatVersion: 1
+        )
+        let adaptLookup = try service.lookupWord(surfaceForm: "adapt")
+        XCTAssertFalse(adaptLookup.hasStaleFallbackCache)
+        XCTAssertEqual(adaptLookup.dictionaryEntry?.source, .offlineReference)
+        XCTAssertEqual(adaptLookup.dictionaryEntry?.zhBrief, "適應；調整")
+
+        // 7. If stale refresh fails (both system dict miss & translator unavailable), existing cached gloss is preserved instead of wiped
+        _ = try service.saveFallbackLookup(
+            lemma: "ephemera",
+            zhBrief: "舊版保留釋義",
+            definitions: [DictionaryDefinition(pos: "", zh: "舊版保留釋義", en: "")],
+            source: .appleSystemDictionary,
+            formatVersion: 1
+        )
+        let offlineOnlyService = ReadingService(
+            userDB: userDB,
+            referenceDictionary: ref,
+            translator: nil,
+            systemDictionary: MockSystemDictionary(entries: [:])
+        )
+        let stillKept = try await offlineOnlyService.resolveFallbackLookup(for: "ephemera")
+        XCTAssertEqual(stillKept.dictionaryEntry?.definitions.first?.zh, "舊版保留釋義")
+        XCTAssertTrue(stillKept.hasStaleFallbackCache)
+
+        // 8. Legacy inflected vocab entry (`adapted`, which resolves to `adapt`) still refreshes its exact fallback row when bypassLemmatization = true
+        let inflectedSysDict = MockSystemDictionary(entries: [
+            "adapted": "adapted | 美 əˈdæptɪd | a. 1 改編的；適應的"
+        ])
+        let inflectedService = ReadingService(
+            userDB: userDB,
+            referenceDictionary: ref,
+            systemDictionary: inflectedSysDict
+        )
+        _ = try inflectedService.saveFallbackLookup(
+            lemma: "adapted",
+            zhBrief: "舊版變形亂字",
+            definitions: [DictionaryDefinition(pos: "", zh: "舊版變形亂字", en: "")],
+            source: .appleSystemDictionary,
+            formatVersion: 1
+        )
+        _ = try inflectedService.collectActiveWord(lemma: "adapted")
+        XCTAssertTrue(try inflectedService.vocabDetail(lemma: "adapted").hasStaleFallbackCache)
+        let refreshedInflected = try inflectedService.trySystemDictionaryFallback(
+            for: "adapted",
+            bypassLemmatization: true
+        )
+        XCTAssertFalse(refreshedInflected.hasStaleFallbackCache)
+        let refreshedInflectedDetail = try inflectedService.vocabDetail(lemma: "adapted")
+        XCTAssertFalse(refreshedInflectedDetail.hasStaleFallbackCache)
+        XCTAssertEqual(refreshedInflectedDetail.dictionaryEntry?.definitions.first?.zh, "改編的；適應的")
+    }
 }

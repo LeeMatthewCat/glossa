@@ -93,6 +93,7 @@ public final class UserDatabase: @unchecked Sendable {
                 definitions_json TEXT NOT NULL,
                 examples_json TEXT NOT NULL DEFAULT '[]',
                 source TEXT NOT NULL,
+                format_version INTEGER NOT NULL DEFAULT 1,
                 updated_at REAL NOT NULL,
                 deleted_at REAL,
                 lang TEXT NOT NULL DEFAULT 'en'
@@ -102,6 +103,9 @@ public final class UserDatabase: @unchecked Sendable {
         let fallbackCols = try db.query("PRAGMA table_info(fallback_dictionary_cache);").map { $0.text(1) }
         if !fallbackCols.contains("examples_json") {
             try db.execute("ALTER TABLE fallback_dictionary_cache ADD COLUMN examples_json TEXT NOT NULL DEFAULT '[]';")
+        }
+        if !fallbackCols.contains("format_version") {
+            try db.execute("ALTER TABLE fallback_dictionary_cache ADD COLUMN format_version INTEGER NOT NULL DEFAULT 1;")
         }
     }
 
@@ -464,7 +468,7 @@ public final class UserDatabase: @unchecked Sendable {
         let key = lemma.lowercased()
         let rows = try db.query(
             """
-            SELECT lemma, display_form, primary_pos, zh_brief, definitions_json, examples_json, source, updated_at
+            SELECT lemma, display_form, primary_pos, zh_brief, definitions_json, examples_json, source, updated_at, format_version
             FROM fallback_dictionary_cache
             WHERE lemma = ? AND deleted_at IS NULL
             LIMIT 1;
@@ -485,6 +489,7 @@ public final class UserDatabase: @unchecked Sendable {
             definitions: definitions,
             examples: examples,
             source: source,
+            formatVersion: row.int(8),
             updatedAt: Date(timeIntervalSince1970: row.double(7))
         )
     }
@@ -498,8 +503,8 @@ public final class UserDatabase: @unchecked Sendable {
         try db.execute(
             """
             INSERT INTO fallback_dictionary_cache (
-                id, lemma, display_form, primary_pos, zh_brief, definitions_json, examples_json, source, updated_at, deleted_at, lang
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'en')
+                id, lemma, display_form, primary_pos, zh_brief, definitions_json, examples_json, source, format_version, updated_at, deleted_at, lang
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'en')
             ON CONFLICT(lemma) DO UPDATE SET
                 display_form = excluded.display_form,
                 primary_pos = excluded.primary_pos,
@@ -507,6 +512,7 @@ public final class UserDatabase: @unchecked Sendable {
                 definitions_json = excluded.definitions_json,
                 examples_json = excluded.examples_json,
                 source = excluded.source,
+                format_version = excluded.format_version,
                 updated_at = excluded.updated_at,
                 deleted_at = NULL;
             """,
@@ -519,6 +525,7 @@ public final class UserDatabase: @unchecked Sendable {
                 .text(defsJSON),
                 .text(examplesJSON),
                 .text(record.source.rawValue),
+                .int(record.formatVersion),
                 .real(record.updatedAt.timeIntervalSince1970)
             ]
         )

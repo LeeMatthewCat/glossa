@@ -297,6 +297,8 @@ public struct FallbackTranslationTarget: Hashable, Sendable {
 }
 
 public struct FallbackDictionaryRecord: Hashable, Sendable {
+    public static let currentFormatVersion = 2
+
     public let lemma: String
     public let displayForm: String
     public let primaryPos: String
@@ -304,7 +306,12 @@ public struct FallbackDictionaryRecord: Hashable, Sendable {
     public let definitions: [DictionaryDefinition]
     public let examples: [DictionaryExample]
     public let source: DictionarySource
+    public let formatVersion: Int
     public let updatedAt: Date
+
+    public var isStaleFormat: Bool {
+        formatVersion < Self.currentFormatVersion
+    }
 
     public init(
         lemma: String,
@@ -314,6 +321,7 @@ public struct FallbackDictionaryRecord: Hashable, Sendable {
         definitions: [DictionaryDefinition],
         examples: [DictionaryExample] = [],
         source: DictionarySource,
+        formatVersion: Int = Self.currentFormatVersion,
         updatedAt: Date = Date()
     ) {
         self.lemma = lemma
@@ -323,6 +331,7 @@ public struct FallbackDictionaryRecord: Hashable, Sendable {
         self.definitions = definitions
         self.examples = examples
         self.source = source
+        self.formatVersion = formatVersion
         self.updatedAt = updatedAt
     }
 }
@@ -622,6 +631,7 @@ public struct WordLookupResult: Hashable, Sendable {
     public let showingProperNoun: Bool
     public let compoundComponents: [CompoundComponent]
     public let inflectionBaseLinks: [InflectionBaseLink]
+    public let hasStaleFallbackCache: Bool
 
     public init(
         surfaceForm: String,
@@ -635,7 +645,8 @@ public struct WordLookupResult: Hashable, Sendable {
         counterpartInfo: RelatedWordItem?,
         showingProperNoun: Bool,
         compoundComponents: [CompoundComponent] = [],
-        inflectionBaseLinks: [InflectionBaseLink] = []
+        inflectionBaseLinks: [InflectionBaseLink] = [],
+        hasStaleFallbackCache: Bool = false
     ) {
         self.surfaceForm = surfaceForm
         self.lemma = lemma
@@ -649,10 +660,13 @@ public struct WordLookupResult: Hashable, Sendable {
         self.showingProperNoun = showingProperNoun
         self.compoundComponents = compoundComponents
         self.inflectionBaseLinks = inflectionBaseLinks
+        self.hasStaleFallbackCache = hasStaleFallbackCache
     }
 
-    /// True when the entry is absent from the offline reference dictionary or any POS definition still lacks Traditional Chinese.
+    /// True when the entry is absent from the offline reference dictionary, any POS definition still lacks Traditional Chinese,
+    /// or its persisted fallback cache uses an older format version (#20).
     public var needsFallbackLookup: Bool {
+        if hasStaleFallbackCache { return true }
         guard let dict = dictionaryEntry else { return true }
         return dict.hasMissingChineseDefinition
     }
@@ -790,6 +804,7 @@ public struct VocabDetail: Hashable, Sendable {
     public let dictionaryEntry: DictionaryEntry?
     public let sourceSentences: [SourceSentenceMatch]
     public let relatedGroups: RelatedWordGroups
+    public let hasStaleFallbackCache: Bool
 
     public init(
         lemma: String,
@@ -798,7 +813,8 @@ public struct VocabDetail: Hashable, Sendable {
         entry: VocabEntry?,
         dictionaryEntry: DictionaryEntry?,
         sourceSentences: [SourceSentenceMatch],
-        relatedGroups: RelatedWordGroups
+        relatedGroups: RelatedWordGroups,
+        hasStaleFallbackCache: Bool = false
     ) {
         self.lemma = lemma
         self.displayForm = displayForm
@@ -807,6 +823,7 @@ public struct VocabDetail: Hashable, Sendable {
         self.dictionaryEntry = dictionaryEntry
         self.sourceSentences = sourceSentences
         self.relatedGroups = relatedGroups
+        self.hasStaleFallbackCache = hasStaleFallbackCache
     }
 }
 

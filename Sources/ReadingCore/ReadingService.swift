@@ -534,9 +534,15 @@ public final class ReadingService: @unchecked Sendable {
         return tokens[startPos...endPos].map(\.text).joined()
     }
 
-    public func lookupWord(surfaceForm: String, preferProperNoun: Bool? = nil) throws -> WordLookupResult {
+    public func lookupWord(
+        surfaceForm: String,
+        preferProperNoun: Bool? = nil,
+        bypassLemmatization: Bool = false
+    ) throws -> WordLookupResult {
         let trimmed = surfaceForm.trimmingCharacters(in: .whitespacesAndNewlines)
-        let (lemma, inflectionLabel) = resolveLemma(for: trimmed)
+        let (lemma, inflectionLabel): (String, String?) = bypassLemmatization
+            ? (WordTokenizer.normalizeSurfaceWord(trimmed), nil)
+            : resolveLemma(for: trimmed)
 
         let rawRefEntry = referenceDictionary?.entry(forLemma: lemma)
         let cachedFallback = try userDB.fetchFallbackEntry(lemma: lemma)
@@ -610,7 +616,8 @@ public final class ReadingService: @unchecked Sendable {
             counterpartInfo: counterpartInfo,
             showingProperNoun: showingProperNoun,
             compoundComponents: compoundComponents,
-            inflectionBaseLinks: inflectionBaseLinks
+            inflectionBaseLinks: inflectionBaseLinks,
+            hasStaleFallbackCache: isFallbackStale(reference: rawRefEntry, fallback: cachedFallback)
         )
     }
 
@@ -626,6 +633,7 @@ public final class ReadingService: @unchecked Sendable {
         definitions: [DictionaryDefinition],
         examples: [DictionaryExample] = [],
         source: DictionarySource,
+        formatVersion: Int = FallbackDictionaryRecord.currentFormatVersion,
         now: Date = Date()
     ) throws -> FallbackDictionaryRecord {
         let normalized = WordTokenizer.normalizeSurfaceWord(lemma)
@@ -640,12 +648,14 @@ public final class ReadingService: @unchecked Sendable {
             definitions: definitions,
             examples: examples,
             source: source,
+            formatVersion: formatVersion,
             updatedAt: now
         )
         return try userDB.upsertFallbackEntry(record)
     }
 
-    /// Returns per-POS offline translation targets for any definitions still lacking Chinese (#18).
+    /// Returns per-POS offline translation targets for any definitions still lacking Chinese (#18),
+    /// or targets required to refresh a stale pre-#20 fallback cache (#20).
     /// Prefers translating each POS's English gloss rather than the bare headword so multi-POS entries
     /// receive accurate, POS-consistent translations.
     public func pendingOfflineTranslationTargets(for result: WordLookupResult) -> [FallbackTranslationTarget] {
@@ -653,7 +663,12 @@ public final class ReadingService: @unchecked Sendable {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !queryTerm.isEmpty else { return [] }
 
-        guard let dict = result.dictionaryEntry else {
+        // Ignore stale cached fallback glosses when determining which POS rows need fresh translation (#20)
+        let dict = result.hasStaleFallbackCache
+            ? referenceDictionary?.entry(forLemma: queryTerm)
+            : result.dictionaryEntry
+
+        guard let dict else {
             let defaultPos = queryTerm.contains(" ") ? "片" : ""
             return [FallbackTranslationTarget(pos: defaultPos, sourceText: queryTerm, isEnglishGloss: false)]
         }
@@ -673,7 +688,7 @@ public final class ReadingService: @unchecked Sendable {
     }
 
     /// Persists one or more POS-aligned Apple offline translation fallback results (#18),
-    /// preserving existing cached POS entries and examples from earlier layers.
+    /// preserving existing current-version cached POS entries and examples while replacing stale v1 entries (#20).
     @discardableResult
     public func saveOfflineTranslationFallbacks(
         lemma: String,
@@ -685,7 +700,8 @@ public final class ReadingService: @unchecked Sendable {
         guard !normalized.isEmpty else { return nil }
 
         let existingRef = referenceDictionary?.entry(forLemma: normalized)
-        let existingCached = try userDB.fetchFallbackEntry(lemma: normalized)
+        let rawCached = try userDB.fetchFallbackEntry(lemma: normalized)
+        let existingCached = (rawCached?.isStaleFormat == true) ? nil : rawCached
 
         let incoming: [DictionaryDefinition] = translatedByPos.compactMap { item in
             let cleanedZh = SystemDictionaryParser.convertToTaiwanTraditional(
@@ -708,7 +724,7 @@ public final class ReadingService: @unchecked Sendable {
 
         return try saveFallbackLookup(
             lemma: normalized,
-            displayForm: displayForm ?? existingCached?.displayForm ?? normalized,
+            displayForm: displayForm ?? rawCached?.displayForm ?? normalized,
             primaryPos: primaryPos,
             zhBrief: Self.makeConciseBrief(firstZh),
             definitions: mergedDefs,
@@ -743,17 +759,22 @@ public final class ReadingService: @unchecked Sendable {
     public func trySystemDictionaryFallback(
         for surfaceForm: String,
         preferProperNoun: Bool? = nil,
+        bypassLemmatization: Bool = false,
         now: Date = Date()
     ) throws -> WordLookupResult {
-        let initial = try lookupWord(surfaceForm: surfaceForm, preferProperNoun: preferProperNoun)
+        let initial = try lookupWord(
+            surfaceForm: surfaceForm,
+            preferProperNoun: preferProperNoun,
+            bypassLemmatization: bypassLemmatization
+        )
         guard initial.needsFallbackLookup, let sysDict = systemDictionary else {
             return initial
         }
 
         let queryTerm = initial.lemma.isEmpty ? initial.surfaceForm : initial.lemma
         let existingCached = try userDB.fetchFallbackEntry(lemma: queryTerm)
-        // Skip re-querying system dictionary if a fallback record already exists for this lemma
-        if existingCached != nil {
+        // Skip re-querying system dictionary only when a current-version fallback record already exists (#20)
+        if let existingCached, !existingCached.isStaleFormat {
             return initial
         }
 
@@ -767,8 +788,9 @@ public final class ReadingService: @unchecked Sendable {
             return initial
         }
 
+        let refEntry = referenceDictionary?.entry(forLemma: queryTerm)
         let definitionsToSave: [DictionaryDefinition]
-        if let refEntry = referenceDictionary?.entry(forLemma: queryTerm) {
+        if let refEntry {
             let missingPosList = refEntry.missingChineseDefinitions.map(\.pos)
             let isPhrase = queryTerm.contains(" ")
             var matched: [DictionaryDefinition] = []
@@ -787,17 +809,17 @@ public final class ReadingService: @unchecked Sendable {
                 // System dictionary did not have the missing POS -> hand off cleanly to Layer 3
                 return initial
             }
-            definitionsToSave = mergeFallbackDefinitions(existing: existingCached?.definitions ?? [], incoming: matched)
+            definitionsToSave = matched
         } else {
-            definitionsToSave = mergeFallbackDefinitions(existing: existingCached?.definitions ?? [], incoming: parsed.definitions)
+            definitionsToSave = parsed.definitions
         }
 
         let firstZh = definitionsToSave.first(where: { !$0.zh.isEmpty })?.zh ?? ""
         let zhBrief = Self.makeConciseBrief(firstZh)
-        let primaryPos = initial.dictionaryEntry?.primaryPos.isEmpty == false
-            ? initial.dictionaryEntry!.primaryPos
-            : (definitionsToSave.first?.pos ?? "")
-        let mergedExamples = parsed.examples.isEmpty ? (existingCached?.examples ?? []) : parsed.examples
+        let refPrimaryPos = refEntry?.primaryPos
+        let primaryPos = (refPrimaryPos?.isEmpty == false ? refPrimaryPos : nil)
+            ?? definitionsToSave.first?.pos
+            ?? ""
 
         try saveFallbackLookup(
             lemma: queryTerm,
@@ -805,11 +827,15 @@ public final class ReadingService: @unchecked Sendable {
             primaryPos: primaryPos,
             zhBrief: zhBrief,
             definitions: definitionsToSave,
-            examples: mergedExamples,
+            examples: parsed.examples,
             source: .appleSystemDictionary,
             now: now
         )
-        return try lookupWord(surfaceForm: surfaceForm, preferProperNoun: preferProperNoun)
+        return try lookupWord(
+            surfaceForm: surfaceForm,
+            preferProperNoun: preferProperNoun,
+            bypassLemmatization: bypassLemmatization
+        )
     }
 
     /// Runs silent offline fallback chain: cache -> system dictionary -> per-POS offline translation, persisting hits (#16, #18).
@@ -857,6 +883,15 @@ public final class ReadingService: @unchecked Sendable {
             return afterSys
         }
         return try lookupWord(surfaceForm: surfaceForm, preferProperNoun: preferProperNoun)
+    }
+
+    private func isFallbackStale(
+        reference: DictionaryEntry?,
+        fallback: FallbackDictionaryRecord?
+    ) -> Bool {
+        guard let fallback, fallback.isStaleFormat else { return false }
+        guard let reference else { return true }
+        return reference.hasMissingChineseDefinition
     }
 
     private func mergeFallbackDefinitions(
@@ -1549,9 +1584,11 @@ public final class ReadingService: @unchecked Sendable {
             ? entry
             : try userDB.fetchVocabEntry(lemma: normalized, isProperNoun: true)
 
+        let refEntry = referenceDictionary?.entry(forLemma: normalized)
+        let cachedFallback = try userDB.fetchFallbackEntry(lemma: normalized)
         let rawDict = mergeDictionaryEntry(
-            reference: referenceDictionary?.entry(forLemma: normalized),
-            fallback: try userDB.fetchFallbackEntry(lemma: normalized)
+            reference: refEntry,
+            fallback: cachedFallback
         )
         let baseGroups = rawDict?.relatedGroups ?? RelatedWordGroups()
 
@@ -1591,7 +1628,8 @@ public final class ReadingService: @unchecked Sendable {
             entry: entry,
             dictionaryEntry: enrichedDict,
             sourceSentences: sourceSentences,
-            relatedGroups: mergedGroups
+            relatedGroups: mergedGroups,
+            hasStaleFallbackCache: isFallbackStale(reference: refEntry, fallback: cachedFallback)
         )
     }
 

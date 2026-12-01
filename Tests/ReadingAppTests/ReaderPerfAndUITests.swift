@@ -241,4 +241,141 @@ final class ReaderPerfAndUITests: XCTestCase {
 
         window.orderOut(nil)
     }
+
+    // MARK: - #20: Long Fallback Definition Collapse, Source Badge & VocabLibrary Auto-Refresh
+
+    func testFallbackDefinitionCollapsePolicyAndLayoutHeights() throws {
+        _ = Self.makeApp()
+
+        let longZh = String(repeating: "這是一段偏長的備援釋義說明文字，用來驗證摺疊與展開行為正常且不撐爆版面。", count: 5)
+        let shortDefs = [DictionaryDefinition(pos: "名", zh: "意外發現的幸運", en: "")]
+        let longSingleDef = [DictionaryDefinition(pos: "名", zh: longZh, en: "")]
+        let manyDefs = [
+            DictionaryDefinition(pos: "名", zh: "意義一", en: ""),
+            DictionaryDefinition(pos: "動", zh: "意義二", en: ""),
+            DictionaryDefinition(pos: "形", zh: "意義三", en: ""),
+            DictionaryDefinition(pos: "副", zh: "意義四", en: "")
+        ]
+
+        let shortTwoLine = [DictionaryDefinition(pos: "名", zh: "第一行\n第二行", en: "")]
+        let shortBilingualThreeRows = [
+            DictionaryDefinition(pos: "名", zh: "簡短中文一", en: "a short english gloss one"),
+            DictionaryDefinition(pos: "動", zh: "簡短中文二", en: "a short english gloss two"),
+            DictionaryDefinition(pos: "形", zh: "簡短中文三", en: "a short english gloss three")
+        ]
+
+        // Offline reference entries never collapse; short fallback entries (including non-truncated 2-line / 3 short rows) do not collapse
+        XCTAssertFalse(FallbackDefinitionCollapsePolicy.shouldCollapse(definitions: longSingleDef, source: .offlineReference))
+        XCTAssertFalse(FallbackDefinitionCollapsePolicy.shouldCollapse(definitions: manyDefs, source: .offlineReference))
+        XCTAssertFalse(FallbackDefinitionCollapsePolicy.shouldCollapse(definitions: shortDefs, source: .appleSystemDictionary))
+        XCTAssertFalse(FallbackDefinitionCollapsePolicy.shouldCollapse(definitions: shortTwoLine, source: .appleSystemDictionary))
+        XCTAssertFalse(FallbackDefinitionCollapsePolicy.shouldCollapse(definitions: shortBilingualThreeRows, source: .appleSystemDictionary))
+
+        // Long single fallback definition and >3 POS fallback definitions collapse by default
+        XCTAssertTrue(FallbackDefinitionCollapsePolicy.shouldCollapse(definitions: longSingleDef, source: .appleSystemDictionary))
+        XCTAssertTrue(FallbackDefinitionCollapsePolicy.shouldCollapse(definitions: manyDefs, source: .appleOfflineTranslation))
+
+        XCTAssertEqual(
+            FallbackDefinitionCollapsePolicy.visibleDefinitions(from: manyDefs, source: .appleSystemDictionary, isExpanded: false).count,
+            3
+        )
+        XCTAssertEqual(
+            FallbackDefinitionCollapsePolicy.visibleDefinitions(from: manyDefs, source: .appleSystemDictionary, isExpanded: true).count,
+            4
+        )
+        XCTAssertEqual(
+            FallbackDefinitionCollapsePolicy.zhLineLimit(definitionCount: 1, isExpanded: false, isCollapsible: true),
+            3
+        )
+        XCTAssertNil(
+            FallbackDefinitionCollapsePolicy.zhLineLimit(definitionCount: 1, isExpanded: true, isCollapsible: true)
+        )
+
+        // Render CollapsibleDefinitionsView collapsed vs expanded in NSHostingView and verify expanded height > collapsed height
+        let palette = ThemePalette.forTheme(.paper)
+        func measureHeight(expanded: Bool) -> CGFloat {
+            let view = CollapsibleDefinitionsView(
+                definitions: longSingleDef,
+                source: .appleSystemDictionary,
+                zhFontSize: 14.5,
+                zhFontWeight: .medium,
+                rowSpacing: 7,
+                palette: palette,
+                initialExpanded: expanded
+            )
+            .frame(width: 340, alignment: .leading)
+            let hosting = NSHostingView(rootView: view)
+            hosting.frame = NSRect(x: 0, y: 0, width: 340, height: 600)
+            hosting.layoutSubtreeIfNeeded()
+            return hosting.fittingSize.height
+        }
+
+        let collapsedHeight = measureHeight(expanded: false)
+        let expandedHeight = measureHeight(expanded: true)
+        XCTAssertGreaterThan(collapsedHeight, 20)
+        XCTAssertGreaterThan(expandedHeight, collapsedHeight + 40, "Expanded fallback definition should be taller than collapsed view")
+
+        // Verify source badges have non-empty visible size for fallback sources and zero width for offline reference
+        let sysBadge = NSHostingView(rootView: DictionarySourceBadgeView(source: .appleSystemDictionary, palette: palette))
+        sysBadge.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThan(sysBadge.fittingSize.width, 40)
+        XCTAssertEqual(DictionarySource.appleSystemDictionary.displayLabel, "來自系統字典")
+        XCTAssertEqual(DictionarySource.appleOfflineTranslation.displayLabel, "來自系統離線翻譯")
+        let offlineBadge = NSHostingView(rootView: DictionarySourceBadgeView(source: .offlineReference, palette: palette))
+        offlineBadge.layoutSubtreeIfNeeded()
+        XCTAssertEqual(offlineBadge.fittingSize.width, 0)
+    }
+
+    func testVocabLibraryAutoRefreshesStaleFallbackAndRendersSourceBadge() throws {
+        _ = Self.makeApp()
+
+        final class StubSystemDictionary: SystemDictionaryLookingUp, @unchecked Sendable {
+            func lookupDefinition(for term: String) -> String? {
+                guard term.lowercased() == "serendipity" else { return nil }
+                return "serendipity | 美 ˌsɛrənˈdɪpəti | n. 1 意外發現珍奇事物的運氣；機緣湊巧 ▸ Finding this book was pure serendipity.找到這本書純屬機緣湊巧。"
+            }
+        }
+
+        let service = try ReadingService(
+            userDBPath: ":memory:",
+            referenceDBPath: nil,
+            systemDictionary: StubSystemDictionary()
+        )
+        _ = try service.saveFallbackLookup(
+            lemma: "serendipity",
+            displayForm: "serendipity",
+            primaryPos: "",
+            zhBrief: "舊版220字亂字…",
+            definitions: [DictionaryDefinition(pos: "", zh: "serendipity | 美 舊版220字亂字截斷…", en: "")],
+            source: .appleSystemDictionary,
+            formatVersion: 1
+        )
+        _ = try service.collectActiveWord(lemma: "serendipity")
+        XCTAssertTrue(try service.vocabDetail(lemma: "serendipity").hasStaleFallbackCache)
+
+        let appState = AppState(service: service)
+        let window = NSWindow(
+            contentRect: NSRect(x: 100, y: 100, width: 1040, height: 700),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        let hostingView = NSHostingView(rootView: VocabLibraryView(appState: appState))
+        window.contentView = hostingView
+        window.orderBack(nil)
+        window.layoutIfNeeded()
+        hostingView.layoutSubtreeIfNeeded()
+        hostingView.displayIfNeeded()
+        Self.pumpRunLoop(0.1)
+
+        // Viewing the word in VocabLibraryView automatically upgraded the stale v1 cache to clean v2
+        let refreshed = try service.vocabDetail(lemma: "serendipity")
+        XCTAssertFalse(refreshed.hasStaleFallbackCache)
+        XCTAssertEqual(refreshed.dictionaryEntry?.source, .appleSystemDictionary)
+        XCTAssertEqual(refreshed.dictionaryEntry?.definitions.first?.pos, "名")
+        XCTAssertTrue(refreshed.dictionaryEntry?.definitions.first?.zh.contains("機緣湊巧") == true)
+        XCTAssertFalse(refreshed.dictionaryEntry?.definitions.first?.zh.contains("舊版220字") == true)
+
+        window.orderOut(nil)
+    }
 }

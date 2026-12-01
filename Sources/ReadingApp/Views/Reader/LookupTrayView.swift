@@ -305,14 +305,8 @@ struct LookupTrayView: View {
                         .background(palette.hlExtendedDot.opacity(0.10), in: Capsule())
                     }
 
-                    if let source = result.dictionaryEntry?.source,
-                       !source.displayLabel.isEmpty {
-                        Text(source.displayLabel)
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(palette.accent)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2.5)
-                            .background(palette.accentSoft, in: Capsule())
+                    if let source = result.dictionaryEntry?.source {
+                        DictionarySourceBadgeView(source: source, palette: palette)
                     }
 
                     if result.isIgnored {
@@ -501,31 +495,15 @@ struct LookupTrayView: View {
     private var leftColumn: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let dict = result.dictionaryEntry, !dict.definitions.isEmpty {
-                VStack(alignment: .leading, spacing: 7) {
-                    ForEach(Array(dict.definitions.enumerated()), id: \.offset) { _, def in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            if !def.pos.isEmpty {
-                                Text(def.pos)
-                                    .font(.system(size: 12.5, weight: .semibold))
-                                    .foregroundStyle(palette.accent)
-                                    .frame(minWidth: 24, alignment: .leading)
-                            }
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                if !def.zh.isEmpty {
-                                    Text(def.zh)
-                                        .font(.system(size: 14.5, weight: .medium))
-                                        .foregroundStyle(palette.inkPrimary)
-                                }
-                                if !def.en.isEmpty {
-                                    Text(def.en)
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(palette.inkMuted)
-                                }
-                            }
-                        }
-                    }
-                }
+                CollapsibleDefinitionsView(
+                    definitions: dict.definitions,
+                    source: dict.source,
+                    zhFontSize: 14.5,
+                    zhFontWeight: .medium,
+                    rowSpacing: 7,
+                    palette: palette
+                )
+                .id(result.lemma)
             } else if isFallbackLoading {
                 HStack(spacing: 8) {
                     ProgressView()
