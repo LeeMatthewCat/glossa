@@ -39,12 +39,32 @@ public struct FocusUnit: Identifiable, Hashable, Sendable {
     public let text: String
     public let isTitle: Bool
     public let paragraphIndex: Int?
+    /// Rich-text metadata (heading level, list/quote role, inline styling).
+    public let kind: FocusUnitKind
+    public let runs: [InlineRun]
+    public let listMarker: String?
 
-    public init(index: Int, text: String, isTitle: Bool, paragraphIndex: Int?) {
+    public init(
+        index: Int,
+        text: String,
+        isTitle: Bool,
+        paragraphIndex: Int?,
+        kind: FocusUnitKind? = nil,
+        runs: [InlineRun]? = nil,
+        listMarker: String? = nil
+    ) {
         self.index = index
         self.text = text
         self.isTitle = isTitle
         self.paragraphIndex = paragraphIndex
+        self.kind = kind ?? (isTitle ? .title : .paragraph)
+        self.runs = runs ?? [InlineRun(text: text)]
+        self.listMarker = listMarker
+    }
+
+    /// Character ranges of inline code, math and links that must not trigger word lookup.
+    public var lookupExemptRanges: [Range<Int>] {
+        InlineParser.lookupExemptRanges(runs)
     }
 }
 
@@ -59,6 +79,9 @@ public struct Article: Identifiable, Hashable, Sendable {
     public let createdAt: Date
     public let updatedAt: Date
     public let lang: String
+    /// Unified structured blocks (ADR 0006). Legacy articles derive them from `paragraphs`.
+    public let blocks: [ArticleBlock]
+    public let sourceURL: String?
 
     public init(
         id: String,
@@ -70,8 +93,12 @@ public struct Article: Identifiable, Hashable, Sendable {
         lastFocusIndex: Int,
         createdAt: Date,
         updatedAt: Date,
-        lang: String = "en"
+        lang: String = "en",
+        blocks: [ArticleBlock]? = nil,
+        sourceURL: String? = nil
     ) {
+        self.blocks = blocks ?? ArticleBlocks.fromParagraphs(paragraphs)
+        self.sourceURL = sourceURL
         self.id = id
         self.title = title
         self.rawBody = rawBody
@@ -104,24 +131,7 @@ public struct Article: Identifiable, Hashable, Sendable {
 
     /// Ordered focus units where index 0 is always the article title.
     public var focusUnits: [FocusUnit] {
-        var units: [FocusUnit] = [
-            FocusUnit(index: 0, text: title, isTitle: true, paragraphIndex: nil)
-        ]
-        var nextIndex = 1
-        for (pIdx, sentences) in paragraphs.enumerated() {
-            for sentence in sentences {
-                units.append(
-                    FocusUnit(
-                        index: nextIndex,
-                        text: sentence,
-                        isTitle: false,
-                        paragraphIndex: pIdx
-                    )
-                )
-                nextIndex += 1
-            }
-        }
-        return units
+        ArticleBlocks.focusUnits(title: title, blocks: blocks)
     }
 }
 

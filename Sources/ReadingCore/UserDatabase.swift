@@ -111,6 +111,13 @@ public final class UserDatabase: @unchecked Sendable {
             """
         )
         let fallbackCols = try db.query("PRAGMA table_info(fallback_dictionary_cache);").map { $0.text(1) }
+        let articleCols = try db.query("PRAGMA table_info(articles);").map { $0.text(1) }
+        if !articleCols.contains("blocks_json") {
+            try db.execute("ALTER TABLE articles ADD COLUMN blocks_json TEXT;")
+        }
+        if !articleCols.contains("source_url") {
+            try db.execute("ALTER TABLE articles ADD COLUMN source_url TEXT;")
+        }
         if !fallbackCols.contains("examples_json") {
             try db.execute("ALTER TABLE fallback_dictionary_cache ADD COLUMN examples_json TEXT NOT NULL DEFAULT '[]';")
         }
@@ -128,12 +135,14 @@ public final class UserDatabase: @unchecked Sendable {
     public func insertArticle(_ article: Article) throws {
         let paragraphsData = try encoder.encode(article.paragraphs)
         let paragraphsJSON = String(data: paragraphsData, encoding: .utf8) ?? "[]"
+        let blocksJSON = String(data: try encoder.encode(article.blocks), encoding: .utf8) ?? "[]"
         try db.execute(
             """
             INSERT INTO articles (
                 id, title, raw_body, paragraphs_json, sentence_count,
-                farthest_focus_index, last_focus_index, created_at, updated_at, deleted_at, lang
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?);
+                farthest_focus_index, last_focus_index, created_at, updated_at, deleted_at, lang,
+                blocks_json, source_url
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?);
             """,
             bindings: [
                 .text(article.id),
@@ -145,7 +154,9 @@ public final class UserDatabase: @unchecked Sendable {
                 .int(article.lastFocusIndex),
                 .real(article.createdAt.timeIntervalSince1970),
                 .real(article.updatedAt.timeIntervalSince1970),
-                .text(article.lang)
+                .text(article.lang),
+                .text(blocksJSON),
+                article.sourceURL.map { .text($0) } ?? .null
             ]
         )
     }
@@ -154,7 +165,8 @@ public final class UserDatabase: @unchecked Sendable {
         let rows = try db.query(
             """
             SELECT id, title, raw_body, paragraphs_json, sentence_count,
-                   farthest_focus_index, last_focus_index, created_at, updated_at, lang
+                   farthest_focus_index, last_focus_index, created_at, updated_at, lang,
+                   blocks_json, source_url
             FROM articles
             WHERE deleted_at IS NULL
             ORDER BY created_at DESC;
@@ -167,7 +179,8 @@ public final class UserDatabase: @unchecked Sendable {
         let rows = try db.query(
             """
             SELECT id, title, raw_body, paragraphs_json, sentence_count,
-                   farthest_focus_index, last_focus_index, created_at, updated_at, lang
+                   farthest_focus_index, last_focus_index, created_at, updated_at, lang,
+                   blocks_json, source_url
             FROM articles
             WHERE id = ? AND deleted_at IS NULL
             LIMIT 1;
@@ -220,7 +233,10 @@ public final class UserDatabase: @unchecked Sendable {
             lastFocusIndex: row.int(6),
             createdAt: row.date(7),
             updatedAt: row.date(8),
-            lang: row.text(9)
+            lang: row.text(9),
+            blocks: row.optionalText(10).flatMap { $0.data(using: .utf8) }
+                .flatMap { try? decoder.decode([ArticleBlock].self, from: $0) },
+            sourceURL: row.optionalText(11)
         )
     }
 

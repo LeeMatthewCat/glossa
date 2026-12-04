@@ -84,7 +84,7 @@ public final class ReadingService: @unchecked Sendable {
     }
 
     public func countSentences(rawBody: String) -> Int {
-        ArticleSplitter.countSentences(rawBody: rawBody)
+        ArticleBlocks.sentenceCount(blocks: ArticlePreparer.blocks(fromPasted: rawBody))
     }
 
     @discardableResult
@@ -94,25 +94,12 @@ public final class ReadingService: @unchecked Sendable {
             throw ReadingCoreError.invalidInput("Article body cannot be empty.")
         }
 
-        let paragraphs = ArticleSplitter.splitArticle(rawBody: trimmedBody)
-        let sentenceCount = paragraphs.reduce(0) { $0 + $1.count }
-        let trimmedTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let resolvedTitle = trimmedTitle.isEmpty
-            ? ArticleSplitter.extractTitle(from: trimmedBody, paragraphs: paragraphs)
-            : trimmedTitle
-
-        let article = Article(
-            id: UUID().uuidString,
-            title: resolvedTitle,
+        let prepared = ArticlePreparer.prepare(
+            title: title,
             rawBody: trimmedBody,
-            paragraphs: paragraphs,
-            sentenceCount: sentenceCount,
-            farthestFocusIndex: 0,
-            lastFocusIndex: 0,
-            createdAt: now,
-            updatedAt: now,
-            lang: "en"
+            blocks: ArticlePreparer.blocks(fromPasted: trimmedBody)
         )
+        let article = makeArticle(from: prepared, id: UUID().uuidString, now: now)
         try userDB.insertArticle(article)
         return article
     }
@@ -150,7 +137,9 @@ public final class ReadingService: @unchecked Sendable {
             lastFocusIndex: clamped,
             createdAt: existing.createdAt,
             updatedAt: now,
-            lang: existing.lang
+            lang: existing.lang,
+            blocks: existing.blocks,
+            sourceURL: existing.sourceURL
         )
     }
 
@@ -343,6 +332,10 @@ public final class ReadingService: @unchecked Sendable {
     }
 
     // MARK: - Word Tokenization & Lookup (#5)
+
+    public func tokenize(unit: FocusUnit) -> [TextToken] {
+        WordTokenizer.tokenize(unit.text, lookupExempt: unit.lookupExemptRanges)
+    }
 
     public func tokenize(_ text: String) -> [TextToken] {
         WordTokenizer.tokenize(text)

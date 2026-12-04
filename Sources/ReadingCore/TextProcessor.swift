@@ -73,7 +73,7 @@ public enum ArticleSplitter {
         return prefix + "…"
     }
 
-    private static func splitParagraphIntoSentences(_ paragraph: String) -> [String] {
+    static func splitParagraphIntoSentences(_ paragraph: String) -> [String] {
         let chars = Array(paragraph)
         let count = chars.count
         var sentences: [String] = []
@@ -216,6 +216,26 @@ public enum WordTokenizer {
         }
 
         return tokens
+    }
+
+    /// Tokenizes text, demoting words inside `lookupExempt` character ranges (inline code, math, links) to plain text.
+    public static func tokenize(_ text: String, lookupExempt: [Range<Int>]) -> [TextToken] {
+        let base = tokenize(text)
+        guard !lookupExempt.isEmpty else { return base }
+        var offset = 0
+        var result: [TextToken] = []
+        result.reserveCapacity(base.count)
+        for token in base {
+            let length = token.text.count
+            let range = offset..<(offset + length)
+            offset += length
+            if token.isWord, lookupExempt.contains(where: { $0.overlaps(range) }) {
+                result.append(TextToken(id: token.id, text: token.text, isWord: false, normalizedWord: nil))
+            } else {
+                result.append(token)
+            }
+        }
+        return result
     }
 
     public static func normalizeSurfaceWord(_ surface: String) -> String {
