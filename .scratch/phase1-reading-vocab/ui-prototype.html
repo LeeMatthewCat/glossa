@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Lexis Reader · 第一階段 UI 定案原型（溫潤書房・句下展開）</title>
+  <title>英文閱讀 · 第一階段 UI 定案原型（溫潤書房・句下展開）</title>
   <!--
     PROTOTYPE (Finalized Design Reference — Warm Study + Below-Sentence Inline Lookup)
     All settled decisions encoded:
@@ -1816,8 +1816,8 @@
     <!-- Left Sidebar -->
     <aside class="sidebar" id="sidebar" aria-label="主導覽">
       <div class="sidebar-brand">
-        <div class="brand-mark">L</div>
-        <div class="brand-name">Lexis Reader</div>
+        <div class="brand-mark">R</div>
+        <div class="brand-name">英文閱讀</div>
         <button class="icon-btn sidebar-mobile-close" id="btn-close-mobile-sidebar" title="收合側欄">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
@@ -2561,6 +2561,8 @@
     const state = {
       theme: "paper",
       fontSizeStep: 1,
+      speechRateStep: 2,
+      showEnglishDefinitions: false,
       showExtendedHighlight: true,
       sidebarCollapsed: window.innerWidth <= 640,
       view: "reader",
@@ -2840,8 +2842,9 @@
       try {
         if ("speechSynthesis" in window) {
           const u = new SpeechSynthesisUtterance(text);
+          const rates = [0.72, 0.84, 0.96, 1.08, 1.22];
           u.lang = "en-US";
-          u.rate = 0.96;
+          u.rate = rates[state.speechRateStep] || 0.96;
           u.onend = () => {
             if (state.speakingKey === key) {
               state.speakingKey = null;
@@ -3505,6 +3508,7 @@
 
     function renderSettings(container) {
       const sizeLabels = ["小", "標準", "大", "特大"];
+      const rateLabels = ["慢速", "稍慢", "標準", "稍快", "快速"];
       container.innerHTML = `
         <div class="page-scroll is-settings-bg">
           <div class="settings-inner">
@@ -3533,6 +3537,27 @@
                   <div class="seg-control">
                     ${sizeLabels.map((lbl, idx) => `<button class="seg-opt ${state.fontSizeStep === idx ? "is-selected" : ""}" data-set-fontsize="${idx}">${lbl}</button>`).join("")}
                   </div>
+                </div>
+
+                <div class="settings-row">
+                  <div class="settings-row-text">
+                    <div class="settings-row-label">朗讀語速</div>
+                    <div class="settings-row-desc">目前為「${rateLabels[state.speechRateStep]}」</div>
+                  </div>
+                  <div class="seg-control">
+                    ${rateLabels.map((lbl, idx) => `<button class="seg-opt ${state.speechRateStep === idx ? "is-selected" : ""}" data-set-speechrate="${idx}">${lbl}</button>`).join("")}
+                  </div>
+                </div>
+
+                <div class="settings-row">
+                  <div class="settings-row-text">
+                    <div class="settings-row-label">查詞區顯示英英釋義</div>
+                    <div class="settings-row-desc">在中文釋義下方同時顯示英文原版釋義</div>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" id="toggle-en-def" ${state.showEnglishDefinitions ? "checked" : ""} />
+                    <span class="switch-track"></span>
+                  </label>
                 </div>
 
                 <div class="settings-row">
@@ -4069,6 +4094,12 @@
         renderAll();
         return;
       }
+      const rateBtn = target.closest("[data-set-speechrate]");
+      if (rateBtn) {
+        state.speechRateStep = Number(rateBtn.getAttribute("data-set-speechrate"));
+        renderAll();
+        return;
+      }
       if (target.closest("[data-export-db]")) {
         showToast("已匯出個人資料庫備份檔（原型模擬）");
         return;
@@ -4100,6 +4131,10 @@
     document.addEventListener("change", (e) => {
       if (e.target.id === "toggle-ext-hl") {
         state.showExtendedHighlight = e.target.checked;
+        renderAll();
+      }
+      if (e.target.id === "toggle-en-def") {
+        state.showEnglishDefinitions = e.target.checked;
         renderAll();
       }
     });
