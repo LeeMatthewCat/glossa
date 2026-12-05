@@ -635,10 +635,15 @@ public struct QuizView: View {
             )
     }
 
-    // MARK: - Checkpoint & Done Placeholders (expanded in #37)
+    // MARK: - Checkpoint & Done Stages (#37)
 
     private var quizCheckpointStage: some View {
-        VStack(spacing: 14) {
+        let nextPlan = appState.previewNextQuizRoundPlan()
+        let freshCount = nextPlan.freshDueLemmas.count
+        let carryCount = nextPlan.carryOverLemmas.count
+        let totalWrongAccum = appState.quizAccumulatedWrongLemmas.count
+
+        return VStack(spacing: 14) {
             HStack {
                 Button {
                     appState.returnToQuizHome()
@@ -685,21 +690,53 @@ public struct QuizView: View {
                 .padding(.vertical, 11)
                 .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-                Button {
-                    appState.returnToQuizHome()
-                } label: {
-                    Text("回到測驗首頁")
+                Text(
+                    nextPlan.totalCount > 0
+                        ? "繼續下一輪會抽取下 \(freshCount) 個新到期單字\(carryCount > 0 ? "，並穿插 \(carryCount) 個上一輪「不會」的單字" : "")。"
+                        : "目前已經沒有更多新到期單字可以續輪。"
+                )
+                .font(.system(size: 14))
+                .foregroundStyle(palette.inkSecondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 420)
+
+                VStack(spacing: 10) {
+                    if nextPlan.totalCount > 0 {
+                        Button {
+                            appState.continueNextQuizRound()
+                        } label: {
+                            Text("繼續下一輪（\(nextPlan.totalCount) 題）")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(palette.accentInk)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(palette.accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    Button {
+                        appState.stopAndWrapupQuiz()
+                    } label: {
+                        Text(
+                            totalWrongAccum > 0
+                                ? "先到這邊，進入錯題收尾（重考 \(totalWrongAccum) 個不會單字）"
+                                : "先到這邊，結束今天測驗"
+                        )
                         .font(.system(size: 14.5, weight: .medium))
                         .foregroundStyle(palette.inkPrimary)
-                        .frame(maxWidth: 320)
+                        .frame(maxWidth: .infinity)
                         .padding(.vertical, 11)
                         .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 .stroke(palette.borderStrong, lineWidth: 1)
                         )
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
+                .frame(maxWidth: 360)
+                .padding(.top, 4)
             }
             .padding(.horizontal, 40)
             .padding(.vertical, 44)
@@ -715,16 +752,32 @@ public struct QuizView: View {
     }
 
     private var quizDoneStage: some View {
-        VStack(spacing: 18) {
+        let hasMoreDue = appState.quizHomeSummary.nextRoundCount > 0
+
+        return VStack(spacing: 18) {
             Text("今天辛苦了！")
                 .font(.custom("Georgia", size: 30).weight(.semibold))
                 .foregroundStyle(palette.inkPrimary)
 
-            Text("本次共完成 \(appState.quizTotalReviewed) 次複習。")
+            Text("本次共完成 \(appState.quizTotalReviewed) 次複習（共 \(appState.quizRoundNumber) 輪），所有待鞏固的錯題也已收尾完成。")
                 .font(.system(size: 15))
                 .foregroundStyle(palette.inkSecondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 440)
 
             HStack(spacing: 10) {
+                Button {
+                    appState.restartQuizFromDone()
+                } label: {
+                    Text(hasMoreDue ? "再次測驗（開新一輪）" : "再次測驗（提前複習）")
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(palette.accentInk)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 10)
+                        .background(palette.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+                .buttonStyle(.plain)
+
                 Button {
                     appState.returnToQuizHome()
                 } label: {
@@ -758,6 +811,7 @@ public struct QuizView: View {
                 }
                 .buttonStyle(.plain)
             }
+            .padding(.top, 6)
         }
         .padding(.horizontal, 40)
         .padding(.vertical, 48)

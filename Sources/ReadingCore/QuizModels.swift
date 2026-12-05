@@ -121,3 +121,26 @@ public struct QuizRatingFeedback: Hashable, Sendable {
         self.intervalLabel = intervalLabel
     }
 }
+
+/// Plan produced for Round 2+ continuation (up to 5 carry-over wrong cards interleaved into fresh due cards).
+public struct QuizContinuationPlan: Hashable, Sendable {
+    public let cards: [QuizCardItem]
+    public let carryOverLemmas: [String]
+    public let freshDueLemmas: [String]
+    public let deferredWrongLemmas: [String]
+
+    public init(
+        cards: [QuizCardItem] = [],
+        carryOverLemmas: [String] = [],
+        freshDueLemmas: [String] = [],
+        deferredWrongLemmas: [String] = []
+    ) {
+        self.cards = cards
+        self.carryOverLemmas = carryOverLemmas
+        self.freshDueLemmas = freshDueLemmas
+        self.deferredWrongLemmas = deferredWrongLemmas
+    }
+
+    public var totalCount: Int { cards.count }
+}
+

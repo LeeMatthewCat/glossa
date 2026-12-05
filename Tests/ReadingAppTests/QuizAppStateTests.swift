@@ -255,5 +255,220 @@ final class QuizAppStateTests: XCTestCase {
         XCTAssertTrue(keys.contains("E"))
         XCTAssertTrue(keys.contains("1"))
         XCTAssertTrue(keys.contains("2"))
+
+        // Also render checkpoint & done stages without crashing
+        _ = appState.rateCurrentQuizCard(.good, now: baseNow)
+        XCTAssertEqual(appState.quizStage, .checkpoint)
+        hosting.layoutSubtreeIfNeeded()
+        appState.stopAndWrapupQuiz(now: baseNow)
+        XCTAssertEqual(appState.quizStage, .done)
+        hosting.layoutSubtreeIfNeeded()
+    }
+
+    // MARK: - #37 Infinite Continuation Rounds (20-card Checkpoint Loop)
+
+    func testInfiniteContinuationRoundsAcrossThreeRounds() throws {
+        let (appState, _, service) = try makeAppState(withSampleDict: false)
+
+        // Seed 45 due active words
+        for i in 1...45 {
+            _ = try service.collectActiveWord(lemma: String(format: "word%02d", i), now: baseNow)
+        }
+        appState.refreshQuizSummary(now: baseNow)
+        XCTAssertEqual(appState.dueActiveQuizCount, 45)
+
+        // Round 1: 20 cards (answer first 3 Again, remaining 17 Good)
+        appState.startQuiz(now: baseNow)
+        XCTAssertEqual(appState.quizStage, .card)
+        XCTAssertEqual(appState.quizRoundNumber, 1)
+        XCTAssertEqual(appState.quizQueue.count, 20)
+
+        for i in 0..<20 {
+            _ = appState.rateCurrentQuizCard(i < 3 ? .again : .good, now: baseNow)
+        }
+        XCTAssertEqual(appState.quizStage, .checkpoint)
+        XCTAssertEqual(appState.quizRoundAnswered, 20)
+        XCTAssertEqual(appState.quizRoundAgainCount, 3)
+        XCTAssertEqual(appState.quizRoundGoodCount, 17)
+        XCTAssertEqual(appState.quizAccumulatedWrongLemmas.count, 3)
+
+        // Round 2: continue -> 3 carry-over + 17 fresh = 20 cards; answer all 20 Good
+        appState.continueNextQuizRound(now: baseNow)
+        XCTAssertEqual(appState.quizStage, .card)
+        XCTAssertEqual(appState.quizRoundNumber, 2)
+        XCTAssertEqual(appState.quizQueue.count, 20)
+
+        for _ in 0..<20 {
+            _ = appState.rateCurrentQuizCard(.good, now: baseNow)
+        }
+        XCTAssertEqual(appState.quizStage, .checkpoint)
+        XCTAssertEqual(appState.quizAccumulatedWrongLemmas.count, 0)
+
+        // Round 3: continue -> remaining 45 - 17 - 17 - 3 = 8 fresh due cards
+        appState.continueNextQuizRound(now: baseNow)
+        XCTAssertEqual(appState.quizStage, .card)
+        XCTAssertEqual(appState.quizRoundNumber, 3)
+        XCTAssertEqual(appState.quizQueue.count, 8)
+
+        for _ in 0..<8 {
+            _ = appState.rateCurrentQuizCard(.good, now: baseNow)
+        }
+        XCTAssertEqual(appState.quizStage, .checkpoint)
+        XCTAssertEqual(appState.quizTotalReviewed, 48)
+
+        // Stop with 0 wrong -> straight to .done
+        appState.stopAndWrapupQuiz(now: baseNow)
+        XCTAssertEqual(appState.quizStage, .done)
+    }
+
+    // MARK: - #37 Wrapup Mode: Anchor Good Does NOT Extend FSRS; Anchor Again Becomes Wrong
+
+    func testWrapupModeAnchorGoodPreservesFSRSAndAnchorAgainJoinsWrongPool() throws {
+        let (appState, userDB, service) = try makeAppState(withSampleDict: false)
+        let reviewTime = baseNow.addingTimeInterval(120)
+
+        for lemma in ["alpha", "beta", "gamma", "delta"] {
+            _ = try service.collectActiveWord(lemma: lemma, now: baseNow)
+        }
+
+        // Round 1: alpha & beta -> Again (wrong), delta & gamma -> Good (familiar anchors)
+        appState.startQuiz(now: baseNow)
+        XCTAssertEqual(appState.quizQueue.map(\.lemma), ["alpha", "beta", "delta", "gamma"])
+        _ = appState.rateCurrentQuizCard(.again, now: baseNow) // alpha wrong
+        _ = appState.rateCurrentQuizCard(.again, now: baseNow) // beta wrong
+        _ = appState.rateCurrentQuizCard(.good, now: baseNow)  // delta anchor
+        _ = appState.rateCurrentQuizCard(.good, now: baseNow)  // gamma anchor
+        XCTAssertEqual(appState.quizStage, .checkpoint)
+
+        // Snapshot gamma's FSRS fields before wrapup (gamma was most recent good -> first anchor)
+        let anchorLemma = appState.quizSessionGoodLemmas[0]
+        XCTAssertEqual(anchorLemma, "gamma")
+        let gammaBeforeWrapup = try XCTUnwrap(try userDB.fetchVocabEntry(lemma: "gamma", isProperNoun: false))
+
+        // Enter wrapup: [W1, W2, gamma(anchor)]
+        appState.stopAndWrapupQuiz(now: reviewTime)
+        XCTAssertEqual(appState.quizStage, .wrapup)
+        XCTAssertEqual(appState.quizQueue.count, 3)
+        XCTAssertEqual(appState.quizQueue[2].lemma, "gamma")
+        XCTAssertTrue(appState.quizQueue[2].isAnchor)
+
+        // Wrong #1 rated Again -> re-enqueued at end of wrapup queue!
+        let firstWrongLemma = try XCTUnwrap(appState.currentQuizCard?.lemma)
+        _ = appState.rateCurrentQuizCard(.again, now: reviewTime)
+        XCTAssertEqual(appState.quizStage, .wrapup)
+        XCTAssertEqual(appState.quizQueue.last?.lemma, firstWrongLemma)
+        XCTAssertFalse(appState.quizQueue.last?.isAnchor ?? true)
+
+        // Wrong #2 rated Good -> cleared from accumulated wrong pool
+        let secondWrongLemma = try XCTUnwrap(appState.currentQuizCard?.lemma)
+        _ = appState.rateCurrentQuizCard(.good, now: reviewTime)
+        XCTAssertFalse(appState.quizAccumulatedWrongLemmas.contains(secondWrongLemma))
+
+        // Anchor "gamma" rated Good -> FSRS fields in SQLite MUST remain completely unchanged!
+        XCTAssertEqual(appState.currentQuizCard?.lemma, "gamma")
+        XCTAssertTrue(appState.currentQuizCard?.isAnchor ?? false)
+        let anchorFeedback = try XCTUnwrap(appState.rateCurrentQuizCard(.good, now: reviewTime))
+        XCTAssertTrue(anchorFeedback.wasAnchor)
+        XCTAssertNil(anchorFeedback.updatedEntry)
+        let gammaAfterWrapup = try XCTUnwrap(try userDB.fetchVocabEntry(lemma: "gamma", isProperNoun: false))
+        XCTAssertEqual(gammaAfterWrapup.fsrsDueAt, gammaBeforeWrapup.fsrsDueAt, "Anchor Good must NOT extend FSRS due date")
+        XCTAssertEqual(gammaAfterWrapup.fsrsStability, gammaBeforeWrapup.fsrsStability, accuracy: 1e-9)
+        XCTAssertEqual(gammaAfterWrapup.fsrsReps, gammaBeforeWrapup.fsrsReps)
+        XCTAssertEqual(gammaAfterWrapup.fsrsLastReviewAt, gammaBeforeWrapup.fsrsLastReviewAt)
+
+        // Pass re-enqueued firstWrongLemma -> wrapup ends -> .done!
+        XCTAssertEqual(appState.currentQuizCard?.lemma, firstWrongLemma)
+        _ = appState.rateCurrentQuizCard(.good, now: reviewTime)
+        XCTAssertEqual(appState.quizStage, .done)
+        XCTAssertTrue(appState.quizAccumulatedWrongLemmas.isEmpty)
+
+        // Scenario 2: Anchor rated Again in wrapup -> normal FSRS lapse + added to wrong pool + re-enqueued
+        let (appState2, userDB2, service2) = try makeAppState(withSampleDict: false)
+        for lemma in ["w1", "w2", "anchor1"] {
+            _ = try service2.collectActiveWord(lemma: lemma, now: baseNow)
+        }
+        appState2.startQuiz(now: baseNow)
+        // Queue order: anchor1, w1, w2 (alphabetical tie-break)
+        _ = appState2.rateCurrentQuizCard(.good, now: baseNow)  // anchor1 -> Good
+        _ = appState2.rateCurrentQuizCard(.again, now: baseNow) // w1 -> Again
+        _ = appState2.rateCurrentQuizCard(.again, now: baseNow) // w2 -> Again
+        let anchorBeforeFail = try XCTUnwrap(try userDB2.fetchVocabEntry(lemma: "anchor1", isProperNoun: false))
+
+        appState2.stopAndWrapupQuiz(now: reviewTime)
+        XCTAssertEqual(appState2.quizStage, .wrapup)
+        XCTAssertEqual(appState2.quizQueue.map(\.isAnchor), [false, false, true])
+
+        _ = appState2.rateCurrentQuizCard(.good, now: reviewTime) // w1 cleared
+        _ = appState2.rateCurrentQuizCard(.good, now: reviewTime) // w2 cleared
+        XCTAssertEqual(appState2.currentQuizCard?.lemma, "anchor1")
+        XCTAssertTrue(appState2.currentQuizCard?.isAnchor ?? false)
+
+        // Fail anchor1 -> must persist lapse to SQLite, add to wrong pool, and re-enqueue as non-anchor!
+        _ = appState2.rateCurrentQuizCard(.again, now: reviewTime)
+        XCTAssertEqual(appState2.quizStage, .wrapup)
+        XCTAssertTrue(appState2.quizAccumulatedWrongLemmas.contains("anchor1"))
+        XCTAssertEqual(appState2.currentQuizCard?.lemma, "anchor1")
+        XCTAssertFalse(appState2.currentQuizCard?.isAnchor ?? true)
+        let anchorAfterFail = try XCTUnwrap(try userDB2.fetchVocabEntry(lemma: "anchor1", isProperNoun: false))
+        XCTAssertEqual(anchorAfterFail.fsrsLapses, anchorBeforeFail.fsrsLapses + 1)
+        XCTAssertEqual(anchorAfterFail.familiarity, .unknown)
+
+        // Pass anchor1 -> now reaches .done
+        _ = appState2.rateCurrentQuizCard(.good, now: reviewTime)
+        XCTAssertEqual(appState2.quizStage, .done)
+    }
+
+    // MARK: - #37 Done Screen "再次測驗" & No-Breakpoint Rule
+
+    func testDoneScreenRestartAndNoBreakpointOnExitOrAppRestart() throws {
+        let (appState, _, service) = try makeAppState(withSampleDict: false)
+
+        // Seed 25 due words -> Round 1 finishes 20, 5 due still remain
+        for i in 1...25 {
+            _ = try service.collectActiveWord(lemma: String(format: "item%02d", i), now: baseNow)
+        }
+        appState.startQuiz(now: baseNow)
+        for _ in 0..<20 {
+            _ = appState.rateCurrentQuizCard(.good, now: baseNow)
+        }
+        appState.stopAndWrapupQuiz(now: baseNow)
+        XCTAssertEqual(appState.quizStage, .done)
+
+        // Case A: Due words still exist -> "再次測驗" starts a fresh due round (5 cards, NOT early practice)
+        appState.restartQuizFromDone(now: baseNow)
+        XCTAssertEqual(appState.quizStage, .card)
+        XCTAssertFalse(appState.quizIsEarlyPractice)
+        XCTAssertEqual(appState.quizQueue.count, 5)
+        for _ in 0..<5 {
+            _ = appState.rateCurrentQuizCard(.good, now: baseNow)
+        }
+        appState.stopAndWrapupQuiz(now: baseNow)
+        XCTAssertEqual(appState.quizStage, .done)
+        XCTAssertEqual(appState.dueActiveQuizCount, 0)
+
+        // Case B: 0 due words remain -> "再次測驗" immediately starts early practice (20 cards)
+        appState.restartQuizFromDone(now: baseNow)
+        XCTAssertEqual(appState.quizStage, .card)
+        XCTAssertTrue(appState.quizIsEarlyPractice)
+        XCTAssertEqual(appState.quizQueue.count, 20)
+
+        // Mid-round exit via returnToQuizHome -> clears session queue cleanly (no breakpoint saved)
+        appState.returnToQuizHome(now: baseNow)
+        XCTAssertEqual(appState.quizStage, .home)
+        XCTAssertTrue(appState.quizQueue.isEmpty)
+        XCTAssertEqual(appState.quizRoundAnswered, 0)
+
+        // Mid-round app restart simulation: rate 1 due card, then construct fresh AppState
+        _ = try service.collectActiveWord(lemma: "freshword1", now: baseNow)
+        _ = try service.collectActiveWord(lemma: "freshword2", now: baseNow)
+        appState.startQuiz(now: baseNow)
+        XCTAssertEqual(appState.quizQueue.count, 2)
+        _ = appState.rateCurrentQuizCard(.good, now: baseNow)
+
+        let relaunched = AppState(service: service)
+        relaunched.refreshQuizSummary(now: baseNow)
+        XCTAssertEqual(relaunched.quizStage, .home, "Reopening app must start cleanly at quiz home with no unfinished breakpoint")
+        XCTAssertTrue(relaunched.quizQueue.isEmpty)
+        XCTAssertEqual(relaunched.dueActiveQuizCount, 1, "Previously rated card was already persisted immediately to SQLite")
     }
 }

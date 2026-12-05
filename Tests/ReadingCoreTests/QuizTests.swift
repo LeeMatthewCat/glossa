@@ -384,4 +384,169 @@ final class QuizTests: XCTestCase {
         let persisted = try XCTUnwrap(try userDB.fetchVocabEntry(lemma: "go", isProperNoun: false))
         XCTAssertEqual(persisted.fsrsDueAt?.timeIntervalSince(fiveMinsLater) ?? 0, FSRSEngine.secondsPerDay, accuracy: 1.0)
     }
+
+    // MARK: - #37.1 Continuation Round Boundary: <5 Wrong Fills to 20
+
+    func testContinuationRoundBoundaryLessThanFiveWrongFillsToTwenty() throws {
+        let (service, userDB) = try makeService(withSampleDict: false)
+
+        for i in 1...2 {
+            _ = try insertVocab(
+                into: userDB,
+                lemma: String(format: "wrong%02d", i),
+                difficulty: 8.0 + Double(i),
+                dueAt: baseNow,
+                lastReviewAt: baseNow,
+                now: baseNow
+            )
+        }
+        for i in 1...22 {
+            _ = try insertVocab(
+                into: userDB,
+                lemma: String(format: "fresh%02d", i),
+                difficulty: 5.0,
+                dueAt: baseNow,
+                lastReviewAt: baseNow,
+                now: baseNow
+            )
+        }
+
+        let plan = try service.buildContinuationRound(
+            roundWrongLemmas: ["wrong01", "wrong02"],
+            accumulatedWrongLemmas: ["wrong01", "wrong02"],
+            sessionGoodLemmas: [],
+            now: baseNow
+        )
+
+        XCTAssertEqual(plan.totalCount, 20)
+        XCTAssertEqual(plan.carryOverLemmas, ["wrong02", "wrong01"], "Carry-overs sorted by FSRS difficulty D descending")
+        XCTAssertEqual(plan.freshDueLemmas.count, 18, "<5 wrong must fill remaining slots with fresh due words up to 20")
+        XCTAssertTrue(plan.deferredWrongLemmas.isEmpty)
+
+        // Verify even interleaving (not clumped at indices 0..1 or 18..19)
+        let carryIndices = plan.cards.enumerated().compactMap { idx, card in
+            plan.carryOverLemmas.contains(card.lemma) ? idx : nil
+        }
+        XCTAssertEqual(carryIndices.count, 2)
+        XCTAssertGreaterThan(carryIndices[1] - carryIndices[0], 3, "Carry-over cards should be evenly interleaved")
+    }
+
+    // MARK: - #37.2 Continuation Round Boundary: >5 Wrong Picks Top 5 by D & Defers Overflow
+
+    func testContinuationRoundBoundaryMoreThanFiveWrongTakesHighestDifficultyAndKeepsOverflow() throws {
+        let (service, userDB) = try makeService(withSampleDict: false)
+
+        // 8 wrong words with difficulties 2.0 ... 9.0
+        for i in 1...8 {
+            _ = try insertVocab(
+                into: userDB,
+                lemma: String(format: "w%02d", i),
+                difficulty: Double(i + 1),
+                dueAt: baseNow,
+                lastReviewAt: baseNow,
+                now: baseNow
+            )
+        }
+        for i in 1...20 {
+            _ = try insertVocab(
+                into: userDB,
+                lemma: String(format: "f%02d", i),
+                difficulty: 5.0,
+                dueAt: baseNow,
+                lastReviewAt: baseNow,
+                now: baseNow
+            )
+        }
+
+        let allWrong = (1...8).map { String(format: "w%02d", $0) }
+        let plan = try service.buildContinuationRound(
+            roundWrongLemmas: allWrong,
+            accumulatedWrongLemmas: allWrong,
+            sessionGoodLemmas: [],
+            now: baseNow
+        )
+
+        XCTAssertEqual(plan.totalCount, 20)
+        XCTAssertEqual(plan.carryOverLemmas, ["w08", "w07", "w06", "w05", "w04"], "Must pick top 5 highest-difficulty wrong cards")
+        XCTAssertEqual(plan.deferredWrongLemmas, ["w03", "w02", "w01"], "Remaining 3 wrong cards stay in accumulated wrong pool")
+        XCTAssertEqual(plan.freshDueLemmas.count, 15)
+        XCTAssertTrue(
+            Set(plan.freshDueLemmas).isDisjoint(with: Set(plan.deferredWrongLemmas)),
+            "Deferred overflow wrong cards must NOT leak into fresh due slots"
+        )
+    }
+
+    // MARK: - #37.3 Continuation Round Boundary: Insufficient Fresh Due Never Pulls Future Cards
+
+    func testContinuationRoundWhenFreshDueInsufficientDoesNotPullFutureCards() throws {
+        let (service, userDB) = try makeService(withSampleDict: false)
+        let day = FSRSEngine.secondsPerDay
+
+        for i in 1...3 {
+            _ = try insertVocab(into: userDB, lemma: "w\(i)", difficulty: 7.0, dueAt: baseNow, lastReviewAt: baseNow, now: baseNow)
+        }
+        for i in 1...4 {
+            _ = try insertVocab(into: userDB, lemma: "due\(i)", difficulty: 5.0, dueAt: baseNow, lastReviewAt: baseNow, now: baseNow)
+        }
+        for i in 1...10 {
+            _ = try insertVocab(
+                into: userDB,
+                lemma: "future\(i)",
+                familiarity: .learning,
+                difficulty: 5.0,
+                dueAt: baseNow.addingTimeInterval(Double(i) * day),
+                lastReviewAt: baseNow,
+                now: baseNow
+            )
+        }
+
+        let plan = try service.buildContinuationRound(
+            roundWrongLemmas: ["w1", "w2", "w3"],
+            accumulatedWrongLemmas: ["w1", "w2", "w3"],
+            sessionGoodLemmas: [],
+            now: baseNow
+        )
+
+        XCTAssertEqual(plan.totalCount, 7, "Should emit only 3 carry-over + 4 fresh due = 7")
+        XCTAssertEqual(plan.carryOverLemmas.count, 3)
+        XCTAssertEqual(plan.freshDueLemmas.count, 4)
+        XCTAssertFalse(plan.cards.contains { $0.lemma.hasPrefix("future") }, "Continuation must NEVER pull not-yet-due cards")
+    }
+
+    // MARK: - #37.4 Continuation Sibling Dispersion & Wrapup Interleaving
+
+    func testContinuationRespectsSiblingDispersionAndWrapupInterleavesAnchors() throws {
+        let (service, userDB) = try makeService()
+        _ = try service.collectActiveWord(lemma: "adapt", now: baseNow)
+        _ = try service.collectActiveWord(lemma: "go", now: baseNow)
+        _ = try service.collectActiveWord(lemma: "model", now: baseNow)
+
+        // Carry-over is "adapt" -> its extended siblings ("adaptation", "adopt") must be dispersed from fresh slice
+        let plan = try service.buildContinuationRound(
+            roundWrongLemmas: ["adapt"],
+            accumulatedWrongLemmas: ["adapt"],
+            sessionGoodLemmas: [],
+            scope: QuizScopeOptions(includePosFamily: true, includeRelated: true),
+            now: baseNow
+        )
+        let lemmas = Set(plan.cards.map(\.lemma))
+        XCTAssertTrue(lemmas.contains("adapt"))
+        XCTAssertFalse(lemmas.contains("adaptation"))
+        XCTAssertFalse(lemmas.contains("adopt"))
+
+        // Wrapup interleaving: 4 wrong + 2 anchors -> [W1, W2, A1, W3, W4, A2]
+        for i in 1...4 {
+            _ = try insertVocab(into: userDB, lemma: "err\(i)", difficulty: Double(10 - i), dueAt: baseNow, lastReviewAt: baseNow, now: baseNow)
+        }
+        for i in 1...2 {
+            _ = try insertVocab(into: userDB, lemma: "ok\(i)", familiarity: .mastered, dueAt: baseNow.addingTimeInterval(86400 * 5), lastReviewAt: baseNow, now: baseNow)
+        }
+
+        let wrapup = try service.buildWrapupQueue(
+            wrongLemmas: ["err1", "err2", "err3", "err4"],
+            anchorLemmas: ["ok1", "ok2", "err1"] // err1 must be excluded from anchors
+        )
+        XCTAssertEqual(wrapup.map(\.lemma), ["err1", "err2", "ok1", "err3", "err4", "ok2"])
+        XCTAssertEqual(wrapup.map(\.isAnchor), [false, false, true, false, false, true])
+    }
 }

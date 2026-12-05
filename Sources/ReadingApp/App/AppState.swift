@@ -334,6 +334,7 @@ public final class AppState {
                         if !quizAccumulatedWrongLemmas.contains(lemma) {
                             quizAccumulatedWrongLemmas.append(lemma)
                         }
+                        quizSessionGoodLemmas.removeAll { $0 == lemma }
                         if let refreshedCard = try? service.makeQuizCard(for: saved, isAnchor: false) {
                             quizQueue.append(refreshedCard)
                         }
@@ -400,6 +401,111 @@ public final class AppState {
         quizSessionGoodLemmas = []
         quizStage = .home
         refreshQuizSummary(now: now)
+    }
+
+    // MARK: - Round 2+ Continuation, Wrapup & Done Restart (#37)
+
+    /// Previews what the next continuation round will contain without mutating session state.
+    public func previewNextQuizRoundPlan(now: Date = Date()) -> QuizContinuationPlan {
+        (try? service.buildContinuationRound(
+            roundWrongLemmas: quizRoundWrongLemmas,
+            accumulatedWrongLemmas: quizAccumulatedWrongLemmas,
+            sessionGoodLemmas: Set(quizSessionGoodLemmas),
+            scope: quizScope,
+            now: now
+        )) ?? QuizContinuationPlan()
+    }
+
+    /// Starts the next 20-card round (infinite continuation): up to 5 highest-difficulty wrong cards
+    /// interleaved into fresh due cards. Transitions to `.done` if no due or wrong cards remain.
+    public func continueNextQuizRound(now: Date = Date()) {
+        stopSpeaking()
+        do {
+            let plan = try service.buildContinuationRound(
+                roundWrongLemmas: quizRoundWrongLemmas,
+                accumulatedWrongLemmas: quizAccumulatedWrongLemmas,
+                sessionGoodLemmas: Set(quizSessionGoodLemmas),
+                scope: quizScope,
+                now: now
+            )
+            guard !plan.cards.isEmpty else {
+                quizStage = .done
+                refreshQuizSummary(now: now)
+                return
+            }
+            quizRoundNumber += 1
+            quizRoundAnswered = 0
+            quizRoundAgainCount = 0
+            quizRoundGoodCount = 0
+            quizIsEarlyPractice = false
+            quizRoundWrongLemmas = []
+            quizQueue = plan.cards
+            quizFlipped = false
+            quizShowHint = false
+            quizStage = .card
+            showToast("進入第 \(quizRoundNumber) 輪：\(plan.freshDueLemmas.count) 題新到期＋\(plan.carryOverLemmas.count) 題上輪不會")
+        } catch {
+            showToast("載入下一輪失敗")
+        }
+    }
+
+    /// Triggered by "先到這邊" on the checkpoint screen:
+    /// - If no unresolved wrong words remain -> goes straight to `.done`.
+    /// - Otherwise enters `.wrapup` mode with familiar anchor cards interleaved every 2 wrong cards.
+    public func stopAndWrapupQuiz(now: Date = Date()) {
+        stopSpeaking()
+        guard !quizAccumulatedWrongLemmas.isEmpty else {
+            quizQueue = []
+            quizFlipped = false
+            quizShowHint = false
+            quizStage = .done
+            refreshQuizSummary(now: now)
+            return
+        }
+        do {
+            let wrapupQueue = try service.buildWrapupQueue(
+                wrongLemmas: quizAccumulatedWrongLemmas,
+                anchorLemmas: quizSessionGoodLemmas
+            )
+            guard !wrapupQueue.isEmpty else {
+                quizStage = .done
+                refreshQuizSummary(now: now)
+                return
+            }
+            let wrongCount = wrapupQueue.filter { !$0.isAnchor }.count
+            let anchorCount = wrapupQueue.filter(\.isAnchor).count
+            quizQueue = wrapupQueue
+            quizFlipped = false
+            quizShowHint = false
+            quizStage = .wrapup
+            showToast("進入錯題收尾模式：重考 \(wrongCount) 個不會單字（穿插 \(anchorCount) 個熟詞緩衝）")
+        } catch {
+            showToast("載入錯題收尾模式失敗")
+        }
+    }
+
+    /// Triggered by "再次測驗" on the `.done` screen:
+    /// Starts a fresh due round if due words exist; otherwise immediately starts early practice.
+    public func restartQuizFromDone(now: Date = Date()) {
+        stopSpeaking()
+        do {
+            let dueCards = try service.buildQuizRound(scope: quizScope, now: now)
+            if !dueCards.isEmpty {
+                resetSessionStateForNewStart(cards: dueCards, isEarlyPractice: false)
+                showToast("已再次開始測驗（本輪 \(dueCards.count) 題）")
+                return
+            }
+            let earlyCards = try service.buildEarlyPracticeRound(scope: quizScope, now: now)
+            if !earlyCards.isEmpty {
+                resetSessionStateForNewStart(cards: earlyCards, isEarlyPractice: true)
+                showToast("已再次開始測驗（提前複習 \(earlyCards.count) 題）")
+                return
+            }
+            returnToQuizHome(now: now)
+            showToast("目前單字庫還沒有可測驗的單字")
+        } catch {
+            showToast("重新開始測驗失敗")
+        }
     }
 
     private func resetSessionStateForNewStart(cards: [QuizCardItem], isEarlyPractice: Bool) {

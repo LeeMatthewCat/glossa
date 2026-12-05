@@ -155,6 +155,193 @@ extension ReadingService {
         return "\(days) 天後"
     }
 
+    // MARK: - Round 2+ Continuation & Wrong-Card Wrapup (#37)
+
+    public static let defaultQuizMaxCarryOverPerRound: Int = 5
+
+    /// Builds the next 20-card continuation round:
+    /// - Selects up to `maxCarryOver` (default 5) wrong words prioritized by highest FSRS difficulty `D`
+    ///   (drawing from the just-finished round's wrong words first, then any overflow wrong words still
+    ///   waiting in `accumulatedWrongLemmas`).
+    /// - Fills the remaining `roundLimit - carryOver.count` slots with fresh due words (excluding words
+    ///   already answered Good or already in the wrong pool, and enforcing sibling dispersion).
+    /// - Never pulls not-yet-due words if fresh due words are fewer than needed.
+    /// - Evenly interleaves carry-over cards into the fresh due list.
+    public func buildContinuationRound(
+        roundWrongLemmas: [String],
+        accumulatedWrongLemmas: [String] = [],
+        sessionGoodLemmas: Set<String> = [],
+        scope: QuizScopeOptions = QuizScopeOptions(),
+        roundLimit: Int = ReadingService.defaultQuizRoundLimit,
+        maxCarryOver: Int = ReadingService.defaultQuizMaxCarryOverPerRound,
+        maxExtendedPerRound: Int = ReadingService.defaultQuizMaxExtendedPerRound,
+        now: Date = Date()
+    ) throws -> QuizContinuationPlan {
+        guard roundLimit > 0 else { return QuizContinuationPlan() }
+
+        let allEntries = try userDB.fetchAllVocabEntries(includeIgnored: false)
+        var generalByLemma: [String: VocabEntry] = [:]
+        generalByLemma.reserveCapacity(allEntries.count)
+        for entry in allEntries where !entry.isProperNoun && entry.entryKind != .ignored {
+            generalByLemma[entry.lemma.lowercased()] = entry
+        }
+
+        let normalizedRoundWrong = orderedUniqueLowercased(roundWrongLemmas)
+        let roundWrongSet = Set(normalizedRoundWrong)
+        let normalizedOverflowWrong = orderedUniqueLowercased(accumulatedWrongLemmas).filter { !roundWrongSet.contains($0) }
+
+        let sortedRoundWrongEntries = normalizedRoundWrong
+            .compactMap { generalByLemma[$0] }
+            .sorted(by: Self.sortByDifficultyDescThenLemma)
+        let sortedOverflowEntries = normalizedOverflowWrong
+            .compactMap { generalByLemma[$0] }
+            .sorted(by: Self.sortByDifficultyDescThenLemma)
+
+        let carryCap = max(0, min(maxCarryOver, roundLimit))
+        var carryOverEntries: [VocabEntry] = []
+        var carryClusters: Set<String> = []
+        var carryBlockedLemmas: Set<String> = []
+        var carryLemmaSet: Set<String> = []
+
+        func trySelectCarryOver(_ entry: VocabEntry) -> Bool {
+            guard carryOverEntries.count < carryCap else { return false }
+            let lemma = entry.lemma.lowercased()
+            let cluster = parentClusterKey(for: entry)
+            guard !carryLemmaSet.contains(lemma),
+                  !carryBlockedLemmas.contains(lemma),
+                  !carryClusters.contains(cluster),
+                  !carryClusters.contains(lemma) else {
+                return false
+            }
+            let rels = (try? userDB.fetchRelatedEntries(forEntryId: entry.id)) ?? []
+            let relLemmas = Set(rels.filter { $0.relationType != .properCounterpart }.map { $0.entry.lemma.lowercased() })
+            guard relLemmas.isDisjoint(with: carryLemmaSet) else {
+                return false
+            }
+
+            carryOverEntries.append(entry)
+            carryLemmaSet.insert(lemma)
+            carryClusters.insert(cluster)
+            carryClusters.insert(lemma)
+            carryBlockedLemmas.formUnion(relLemmas)
+            return true
+        }
+
+        for entry in sortedRoundWrongEntries {
+            _ = trySelectCarryOver(entry)
+        }
+        for entry in sortedOverflowEntries {
+            _ = trySelectCarryOver(entry)
+        }
+
+        let allWrongOrdered = (sortedRoundWrongEntries + sortedOverflowEntries).map { $0.lemma.lowercased() }
+        let deferredWrongLemmas = allWrongOrdered.filter { !carryLemmaSet.contains($0) }
+
+        // Exclude session-good lemmas AND all wrong lemmas (both selected carry-overs and deferred overflow)
+        // from the fresh due pool so overflow wrong cards stay in the accumulated pool instead of leaking as fresh.
+        var freshExclusions = Set(sessionGoodLemmas.map { $0.lowercased() })
+        freshExclusions.formUnion(allWrongOrdered)
+
+        let needFresh = max(0, roundLimit - carryOverEntries.count)
+        let freshEntries = try selectQuizRoundEntries(
+            entries: allEntries,
+            scope: scope,
+            limit: needFresh,
+            maxExtendedPerRound: min(maxExtendedPerRound, needFresh),
+            excludingLemmas: freshExclusions,
+            blockedClusters: carryClusters,
+            blockedLemmas: carryBlockedLemmas,
+            earlyPractice: false,
+            now: now
+        )
+
+        let freshCards = try freshEntries.map { try makeQuizCard(for: $0, isAnchor: false) }
+        let carryCards = try carryOverEntries.map { try makeQuizCard(for: $0, isAnchor: false) }
+
+        let interleaved = Self.evenlyInterleave(carryCards, into: freshCards)
+
+        return QuizContinuationPlan(
+            cards: interleaved,
+            carryOverLemmas: carryOverEntries.map(\.lemma),
+            freshDueLemmas: freshEntries.map(\.lemma),
+            deferredWrongLemmas: deferredWrongLemmas
+        )
+    }
+
+    /// Builds the wrapup queue for unresolved wrong words, interleaving 1 familiar anchor card
+    /// after every 2 wrong cards (when familiar anchor words from earlier in the session exist).
+    public func buildWrapupQueue(
+        wrongLemmas: [String],
+        anchorLemmas: [String]
+    ) throws -> [QuizCardItem] {
+        let uniqueWrongs = orderedUniqueLowercased(wrongLemmas)
+        guard !uniqueWrongs.isEmpty else { return [] }
+
+        let allEntries = try userDB.fetchAllVocabEntries(includeIgnored: false)
+        var generalByLemma: [String: VocabEntry] = [:]
+        for entry in allEntries where !entry.isProperNoun && entry.entryKind != .ignored {
+            generalByLemma[entry.lemma.lowercased()] = entry
+        }
+
+        let wrongEntries = uniqueWrongs
+            .compactMap { generalByLemma[$0] }
+            .sorted(by: Self.sortByDifficultyDescThenLemma)
+        guard !wrongEntries.isEmpty else { return [] }
+
+        let wrongSet = Set(wrongEntries.map { $0.lemma.lowercased() })
+        let anchorEntries = orderedUniqueLowercased(anchorLemmas)
+            .filter { !wrongSet.contains($0) }
+            .compactMap { generalByLemma[$0] }
+
+        var queue: [QuizCardItem] = []
+        queue.reserveCapacity(wrongEntries.count + anchorEntries.count)
+        var anchorIdx = 0
+
+        for (idx, wrongEntry) in wrongEntries.enumerated() {
+            queue.append(try makeQuizCard(for: wrongEntry, isAnchor: false))
+            if (idx + 1) % 2 == 0, anchorIdx < anchorEntries.count {
+                queue.append(try makeQuizCard(for: anchorEntries[anchorIdx], isAnchor: true))
+                anchorIdx += 1
+            }
+        }
+
+        return queue
+    }
+
+    private static func sortByDifficultyDescThenLemma(_ lhs: VocabEntry, _ rhs: VocabEntry) -> Bool {
+        if abs(lhs.fsrsDifficulty - rhs.fsrsDifficulty) > 1e-6 {
+            return lhs.fsrsDifficulty > rhs.fsrsDifficulty
+        }
+        return lhs.lemma < rhs.lemma
+    }
+
+    private func orderedUniqueLowercased(_ items: [String]) -> [String] {
+        var seen: Set<String> = []
+        var result: [String] = []
+        for raw in items {
+            let norm = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !norm.isEmpty && seen.insert(norm).inserted {
+                result.append(norm)
+            }
+        }
+        return result
+    }
+
+    private static func evenlyInterleave(_ carry: [QuizCardItem], into base: [QuizCardItem]) -> [QuizCardItem] {
+        guard !carry.isEmpty else { return base }
+        guard !base.isEmpty else { return carry }
+
+        var result = base
+        let baseCount = base.count
+        let carryCount = carry.count
+        for (idx, item) in carry.enumerated() {
+            let rawPos = Int(floor(Double(idx + 1) * Double(baseCount) / Double(carryCount + 1))) + idx
+            let clampedPos = min(max(0, rawPos), result.count)
+            result.insert(item, at: clampedPos)
+        }
+        return result
+    }
+
     // MARK: - Internal Selection & Helpers
 
     func isActiveEntryDue(_ entry: VocabEntry, at now: Date) -> Bool {
