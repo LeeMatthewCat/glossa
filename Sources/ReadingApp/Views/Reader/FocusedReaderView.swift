@@ -9,6 +9,7 @@ struct FocusedReaderView: View {
     @State private var articleTitle: String = ""
     @State private var hasArticle: Bool = false
     @State private var focusUnits: [FocusUnit] = []
+    @State private var readerItems: [ReaderItem] = []
     @State private var paragraphGapIndices: Set<Int> = []
     @State private var totalFocusUnits: Int = 1
     @State private var farthestFocusIndex: Int = 0
@@ -43,7 +44,7 @@ struct FocusedReaderView: View {
     @State private var exampleTranslationRequest: OfflineBatchTranslationRequest? = nil
 
     @State private var unitTokens: [Int: [TextToken]] = [:]
-    @State private var unitClusters: [Int: [TokenCluster]] = [:]
+    @State private var unitClusters: [Int: [RichTokenCluster]] = [:]
     @State private var unitHighlights: [Int: [Int: HighlightStyle]] = [:]
     @State private var keyMonitor: Any? = nil
     @State private var persistFocusTask: Task<Void, Never>? = nil
@@ -73,54 +74,69 @@ struct FocusedReaderView: View {
                     ScrollViewReader { scrollProxy in
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 0) {
-                                ForEach(focusUnits) { unit in
-                                    let isFocused = unit.index == focusedIndex
-                                    let isTranslationOpen = expandedTranslations.contains(unit.index)
-                                    let isSpeakingUnit = isFocused && appState.isSpeaking && appState.speakingText == unit.text
+                                ForEach(readerItems) { item in
+                                    switch item {
+                                    case .unit(let unit):
+                                        let isFocused = unit.index == focusedIndex
+                                        let isTranslationOpen = expandedTranslations.contains(unit.index)
+                                        let isSpeakingUnit = isFocused && appState.isSpeaking && appState.speakingText == unit.text
 
-                                    FocusUnitRowView(
-                                        appState: appState,
-                                        unit: unit,
-                                        isFocused: isFocused,
-                                        needsParagraphGap: paragraphGapIndices.contains(unit.index),
-                                        tokens: unitTokens[unit.index] ?? [],
-                                        clusters: unitClusters[unit.index] ?? [],
-                                        highlightStyles: unitHighlights[unit.index] ?? [:],
-                                        selectedTokenIds: isFocused ? selectedTokenIds : [],
-                                        isTranslationOpen: isTranslationOpen,
-                                        isTranslationLoading: isTranslationOpen && loadingTranslations.contains(unit.index),
-                                        translationText: isTranslationOpen ? cachedTranslations[unit.index]?.translatedZh : nil,
-                                        translationError: isTranslationOpen ? translationErrors[unit.index] : nil,
-                                        isSpeakingUnit: isSpeakingUnit,
-                                        activeLookupResult: isFocused ? activeLookupResult : nil,
-                                        lookupHistory: isFocused ? lookupHistory : LookupHistory(),
-                                        isFallbackLoading: isFocused && isLoadingFallback,
-                                        fallbackNotice: isFocused ? fallbackTranslationNotice : nil,
-                                        phraseToggleTitle: isFocused ? currentPhraseToggleTitle : nil,
-                                        canExpandLeft: isFocused && canExpandLeft,
-                                        canExpandRight: isFocused && canExpandRight,
-                                        showEnglishDefinitions: showEnglishDefinitions,
-                                        exampleTranslation: isFocused ? exampleTranslation : .hidden,
-                                        baseBodySize: baseBodySize,
-                                        baseTitleSize: baseTitleSize,
-                                        lookupColumnWidth: isFocused && activeLookupResult != nil ? columnWidth : 0,
-                                        theme: theme,
-                                        palette: palette,
-                                        onFocus: { moveFocus(to: unit.index) },
-                                        onTapWord: { token in handleTapWord(token: token, in: unit) },
-                                        onToggleTranslation: { toggleTranslation(for: unit) },
-                                        onRetryTranslation: { requestOfflineTranslation(for: unit) },
-                                        onToggleSpeak: { appState.toggleSpeak(unit.text) },
-                                        onSelectHistoryIndex: { index in jumpLookupHistory(to: index) },
-                                        onGoBackLookup: { popLookupHistory() },
-                                        onLookupChained: { item in pushChainedLookup(item) },
-                                        onRefreshLookup: { preferProper in refreshActiveLookup(preferProperNoun: preferProper) },
-                                        onTogglePhraseDowngrade: { togglePhraseDowngrade() },
-                                        onExpandSelection: { dir in expandActiveSpan(dir) },
-                                        onCloseLookup: { closeLookupTray() }
-                                    )
-                                    .equatable()
-                                    .id(unit.index)
+                                        FocusUnitRowView(
+                                            appState: appState,
+                                            unit: unit,
+                                            isFocused: isFocused,
+                                            needsParagraphGap: paragraphGapIndices.contains(unit.index),
+                                            tokens: unitTokens[unit.index] ?? [],
+                                            clusters: unitClusters[unit.index] ?? [],
+                                            highlightStyles: unitHighlights[unit.index] ?? [:],
+                                            selectedTokenIds: isFocused ? selectedTokenIds : [],
+                                            isTranslationOpen: isTranslationOpen,
+                                            isTranslationLoading: isTranslationOpen && loadingTranslations.contains(unit.index),
+                                            translationText: isTranslationOpen ? cachedTranslations[unit.index]?.translatedZh : nil,
+                                            translationError: isTranslationOpen ? translationErrors[unit.index] : nil,
+                                            isSpeakingUnit: isSpeakingUnit,
+                                            activeLookupResult: isFocused ? activeLookupResult : nil,
+                                            lookupHistory: isFocused ? lookupHistory : LookupHistory(),
+                                            isFallbackLoading: isFocused && isLoadingFallback,
+                                            fallbackNotice: isFocused ? fallbackTranslationNotice : nil,
+                                            phraseToggleTitle: isFocused ? currentPhraseToggleTitle : nil,
+                                            canExpandLeft: isFocused && canExpandLeft,
+                                            canExpandRight: isFocused && canExpandRight,
+                                            showEnglishDefinitions: showEnglishDefinitions,
+                                            exampleTranslation: isFocused ? exampleTranslation : .hidden,
+                                            baseBodySize: baseBodySize,
+                                            baseTitleSize: baseTitleSize,
+                                            lookupColumnWidth: isFocused && activeLookupResult != nil ? columnWidth : 0,
+                                            theme: theme,
+                                            palette: palette,
+                                            onFocus: { moveFocus(to: unit.index) },
+                                            onTapWord: { token in handleTapWord(token: token, in: unit) },
+                                            onOpenURL: { url in ExternalLinkOpener.open(url) },
+                                            onToggleTranslation: { toggleTranslation(for: unit) },
+                                            onRetryTranslation: { requestOfflineTranslation(for: unit) },
+                                            onToggleSpeak: { appState.toggleSpeak(unit.text) },
+                                            onSelectHistoryIndex: { index in jumpLookupHistory(to: index) },
+                                            onGoBackLookup: { popLookupHistory() },
+                                            onLookupChained: { item in pushChainedLookup(item) },
+                                            onRefreshLookup: { preferProper in refreshActiveLookup(preferProperNoun: preferProper) },
+                                            onTogglePhraseDowngrade: { togglePhraseDowngrade() },
+                                            onExpandSelection: { dir in expandActiveSpan(dir) },
+                                            onCloseLookup: { closeLookupTray() }
+                                        )
+                                        .equatable()
+                                        .id(unit.index)
+                                    case .visual(_, let block):
+                                        RichVisualBlockView(
+                                            block: block,
+                                            articleId: articleId,
+                                            baseBodySize: baseBodySize,
+                                            theme: theme,
+                                            palette: palette,
+                                            imageFileURL: nil,
+                                            onOpenURL: { url in ExternalLinkOpener.open(url) }
+                                        )
+                                        .equatable()
+                                    }
                                 }
                             }
                             .frame(maxWidth: 1120, alignment: .leading)
@@ -267,27 +283,29 @@ struct FocusedReaderView: View {
             hasArticle = false
             articleTitle = ""
             focusUnits = []
+            readerItems = []
             return
         }
 
+        let items = fetched.readerItems
         let units = fetched.focusUnits
         var gaps = Set<Int>()
-        for idx in 1..<units.count {
-            let unit = units[idx]
-            let prev = units[idx - 1]
-            if !unit.isTitle && (prev.isTitle || prev.paragraphIndex != unit.paragraphIndex) {
-                gaps.insert(unit.index)
+        for idx in 1..<items.count {
+            if case .unit(let unit) = items[idx], case .unit(let prev) = items[idx - 1] {
+                if !unit.isTitle && (prev.isTitle || prev.paragraphIndex != unit.paragraphIndex) {
+                    gaps.insert(unit.index)
+                }
             }
         }
 
         var tokenMap: [Int: [TextToken]] = [:]
         tokenMap.reserveCapacity(units.count)
-        var clusterMap: [Int: [TokenCluster]] = [:]
+        var clusterMap: [Int: [RichTokenCluster]] = [:]
         clusterMap.reserveCapacity(units.count)
         for unit in units {
-            let tokens = appState.service.tokenize(unit.text)
+            let tokens = appState.service.tokenize(unit: unit)
             tokenMap[unit.index] = tokens
-            clusterMap[unit.index] = TokenCluster.build(from: tokens)
+            clusterMap[unit.index] = RichTokenCluster.build(from: unit.runs, tokens: tokens)
         }
 
         let initialFocus: Int
@@ -301,6 +319,7 @@ struct FocusedReaderView: View {
         hasArticle = true
         articleTitle = fetched.title
         focusUnits = units
+        readerItems = items
         paragraphGapIndices = gaps
         totalFocusUnits = fetched.totalFocusUnits
         farthestFocusIndex = max(fetched.farthestFocusIndex, initialFocus)
@@ -453,7 +472,7 @@ struct FocusedReaderView: View {
             return
         }
 
-        let tokens = unitTokens[unit.index] ?? appState.service.tokenize(unit.text)
+        let tokens = unitTokens[unit.index] ?? appState.service.tokenize(unit: unit)
         if let resolution = try? appState.service.resolveTapInSentence(tokens: tokens, tappedTokenId: token.id) {
             activeSpan = resolution.selectedSpan
             originSingleSpan = resolution.singleWordSpan
@@ -494,7 +513,7 @@ struct FocusedReaderView: View {
         }
 
         let unit = focusUnits[focusedIndex]
-        let tokens = unitTokens[unit.index] ?? appState.service.tokenize(unit.text)
+        let tokens = unitTokens[unit.index] ?? appState.service.tokenize(unit: unit)
         let bounds = appState.service.canExpandSpan(tokens: tokens, currentSpan: targetSpan)
         activeSpan = targetSpan
         selectedTokenIds = Set(targetSpan.wordTokenIds)
@@ -510,7 +529,7 @@ struct FocusedReaderView: View {
             return
         }
         let unit = focusUnits[focusedIndex]
-        let tokens = unitTokens[unit.index] ?? appState.service.tokenize(unit.text)
+        let tokens = unitTokens[unit.index] ?? appState.service.tokenize(unit: unit)
         guard let expanded = appState.service.expandSpan(tokens: tokens, currentSpan: current, direction: direction) else {
             return
         }
@@ -679,7 +698,7 @@ struct FocusedReaderView: View {
             if let savedSpan = lastSpanByUnit[focusedIndex],
                savedSpan.active.matchedLemma == lastItem.lemma ||
                savedSpan.active.surfaceText.lowercased() == lastItem.surfaceForm.lowercased() {
-                let tokens = unitTokens[unit.index] ?? appState.service.tokenize(unit.text)
+                let tokens = unitTokens[unit.index] ?? appState.service.tokenize(unit: unit)
                 let bounds = appState.service.canExpandSpan(tokens: tokens, currentSpan: savedSpan.active)
                 activeSpan = savedSpan.active
                 originSingleSpan = savedSpan.single
@@ -703,7 +722,7 @@ struct FocusedReaderView: View {
             return
         }
 
-        let tokens = unitTokens[unit.index] ?? appState.service.tokenize(unit.text)
+        let tokens = unitTokens[unit.index] ?? appState.service.tokenize(unit: unit)
         if let firstWord = tokens.first(where: { $0.isWord }) {
             handleTapWord(token: firstWord, in: unit)
         }
@@ -964,7 +983,7 @@ private struct FocusUnitRowView: View, Equatable {
     let isFocused: Bool
     let needsParagraphGap: Bool
     let tokens: [TextToken]
-    let clusters: [TokenCluster]
+    let clusters: [RichTokenCluster]
     let highlightStyles: [Int: HighlightStyle]
     let selectedTokenIds: Set<Int>
     let isTranslationOpen: Bool
@@ -989,6 +1008,7 @@ private struct FocusUnitRowView: View, Equatable {
 
     let onFocus: () -> Void
     let onTapWord: (TextToken) -> Void
+    let onOpenURL: (String) -> Void
     let onToggleTranslation: () -> Void
     let onRetryTranslation: () -> Void
     let onToggleSpeak: () -> Void
@@ -1027,10 +1047,24 @@ private struct FocusUnitRowView: View, Equatable {
     }
 
     private var fontSize: CGFloat {
-        if unit.isTitle {
-            return isFocused ? baseTitleSize * 1.08 : baseTitleSize * 0.90
-        } else {
-            return isFocused ? baseBodySize * 1.15 : baseBodySize * 0.92
+        RichFontMetrics.fontSize(for: unit.kind, baseBodySize: baseBodySize, isFocused: isFocused)
+    }
+
+    private var fontWeight: Font.Weight {
+        RichFontMetrics.fontWeight(for: unit.kind)
+    }
+
+    private var unfocusedOpacity: Double {
+        RichFontMetrics.unfocusedOpacity(for: unit.kind)
+    }
+
+    private var topSpacing: CGFloat {
+        if unit.isTitle { return 0 }
+        switch unit.kind {
+        case .heading(1): return needsParagraphGap ? 28 : 16
+        case .heading(2): return needsParagraphGap ? 26 : 14
+        case .heading: return needsParagraphGap ? 20 : 10
+        default: return needsParagraphGap ? 26 : 4
         }
     }
 
@@ -1041,19 +1075,10 @@ private struct FocusUnitRowView: View, Equatable {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 14) {
-                if isFocused {
-                    InteractiveSentenceTokensView(
-                        clusters: clusters,
-                        highlightStyles: highlightStyles,
-                        selectedTokenIds: selectedTokenIds,
-                        fontSize: fontSize,
-                        fontWeight: unit.isTitle ? .semibold : .regular,
-                        isSerif: true,
-                        palette: palette,
-                        onTapWord: onTapWord
-                    )
+                sentenceBodyView
                     .frame(maxWidth: .infinity, alignment: .leading)
 
+                if isFocused {
                     HStack(spacing: 4) {
                         Button(action: onToggleTranslation) {
                             HStack(spacing: 4) {
@@ -1092,14 +1117,6 @@ private struct FocusUnitRowView: View, Equatable {
                         .help("朗讀此句 (R)")
                     }
                     .padding(.top, unit.isTitle ? 6 : 3)
-                } else {
-                    Text(unfocusedAttributedText)
-                        .font(.system(size: fontSize, weight: unit.isTitle ? .semibold : .regular, design: .serif))
-                        .foregroundStyle(palette.inkPrimary)
-                        .lineSpacing(fontSize * 0.34)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .opacity(unit.isTitle ? 0.56 : 0.45)
                 }
             }
 
@@ -1148,7 +1165,7 @@ private struct FocusUnitRowView: View, Equatable {
             RoundedRectangle(cornerRadius: isFocused ? 14 : 10)
                 .stroke(isFocused ? palette.borderHairline : Color.clear, lineWidth: 1)
         )
-        .padding(.top, needsParagraphGap ? 26 : (unit.isTitle ? 0 : 4))
+        .padding(.top, topSpacing)
         .contentShape(Rectangle())
         .onTapGesture {
             if !isFocused {
@@ -1160,30 +1177,69 @@ private struct FocusUnitRowView: View, Equatable {
         .animation(.easeOut(duration: 0.18), value: isLookupOpen)
     }
 
-    private var unfocusedAttributedText: AttributedString {
-        guard !highlightStyles.isEmpty else {
-            return AttributedString(unit.text)
-        }
-        var attributed = AttributedString()
-        for token in tokens {
-            var segment = AttributedString(token.text)
-            if token.isWord, let style = highlightStyles[token.id] {
-                switch style {
-                case .unknown:
-                    segment.backgroundColor = palette.hlUnknownBg
-                case .learning:
-                    segment.backgroundColor = palette.hlLearningBg
-                case .properNoun:
-                    segment.backgroundColor = palette.hlProperBg
-                case .extended:
-                    segment.underlineStyle = Text.LineStyle(pattern: .dash, color: palette.hlExtendedLine)
-                case .mastered, .none:
-                    break
-                }
+    @ViewBuilder
+    private var sentenceBodyView: some View {
+        switch unit.kind {
+        case .listItem:
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(unit.listMarker ?? "")
+                    .font(.system(size: fontSize * 0.92, weight: .semibold, design: .serif))
+                    .foregroundStyle(palette.inkMuted)
+                    .opacity(isFocused ? 1.0 : unfocusedOpacity)
+                    .frame(minWidth: 22, alignment: .trailing)
+                sentenceContentView
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            attributed.append(segment)
+        case .quote:
+            sentenceContentView
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 14)
+                .overlay(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(theme.richQuoteBarColor)
+                        .frame(width: 3)
+                }
+        default:
+            sentenceContentView
         }
-        return attributed
+    }
+
+    @ViewBuilder
+    private var sentenceContentView: some View {
+        if isFocused {
+            RichInlineSentenceView(
+                clusters: clusters,
+                highlightStyles: highlightStyles,
+                selectedTokenIds: selectedTokenIds,
+                fontSize: fontSize,
+                fontWeight: fontWeight,
+                isSerif: true,
+                theme: theme,
+                palette: palette,
+                onTapWord: onTapWord,
+                onOpenURL: onOpenURL
+            )
+        } else {
+            Text(unfocusedAttributedText)
+                .font(.system(size: fontSize, weight: fontWeight, design: .serif))
+                .foregroundStyle(palette.inkPrimary)
+                .lineSpacing(fontSize * 0.34)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .opacity(unfocusedOpacity)
+        }
+    }
+
+    private var unfocusedAttributedText: AttributedString {
+        RichUnfocusedTextBuilder.build(
+            unit: unit,
+            tokens: tokens,
+            highlightStyles: highlightStyles,
+            fontSize: fontSize,
+            baseWeight: fontWeight,
+            theme: theme,
+            palette: palette
+        )
     }
 
     @ViewBuilder
