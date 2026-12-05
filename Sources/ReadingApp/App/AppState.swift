@@ -29,6 +29,10 @@ public final class AppState {
     public var dataRevision: Int = 0
     public var toastMessage: String? = nil
     public var pendingReaderFocusIndex: Int? = nil
+    public var webImportPreview: ArticleImportPreview? = nil
+    public var isFetchingWebPreview: Bool = false
+    public var isImportingWebArticle: Bool = false
+    public var webImportError: String? = nil
 
     public var palette: ThemePalette { ThemePalette.forTheme(preferences.theme) }
 
@@ -44,18 +48,21 @@ public final class AppState {
         self.systemDictionarySheetPresenter = systemDictionarySheetPresenter
 
         let sysDict = SystemDictionaryService()
+        let webFetcher = URLSessionWebFetcher()
         do {
             self.service = try ReadingService(
                 userDBPath: userDBPath,
                 referenceDBPath: refDBPath,
-                systemDictionary: sysDict
+                systemDictionary: sysDict,
+                webFetcher: webFetcher
             )
         } catch {
             // Fall back to in-memory DB if disk path fails unexpectedly.
             self.service = try! ReadingService(
                 userDBPath: ":memory:",
                 referenceDBPath: refDBPath,
-                systemDictionary: sysDict
+                systemDictionary: sysDict,
+                webFetcher: webFetcher
             )
         }
 
@@ -91,6 +98,49 @@ public final class AppState {
         stopSpeaking()
         pendingReaderFocusIndex = focusIndex
         destination = .reader(articleId: id)
+    }
+
+    // MARK: - Web URL Import Preview & Confirm (#33)
+
+    public func resetWebImportState() {
+        webImportPreview = nil
+        isFetchingWebPreview = false
+        isImportingWebArticle = false
+        webImportError = nil
+    }
+
+    @discardableResult
+    public func fetchWebPreview(urlString: String) async -> ArticleImportPreview? {
+        webImportError = nil
+        webImportPreview = nil
+        isFetchingWebPreview = true
+        defer { isFetchingWebPreview = false }
+        do {
+            let preview = try await service.previewWebArticle(urlString: urlString)
+            webImportPreview = preview
+            return preview
+        } catch {
+            webImportError = error.localizedDescription
+            return nil
+        }
+    }
+
+    @discardableResult
+    public func confirmWebImport(titleOverride: String? = nil) async -> Article? {
+        guard let preview = webImportPreview else { return nil }
+        webImportError = nil
+        isImportingWebArticle = true
+        defer { isImportingWebArticle = false }
+        do {
+            let article = try await service.importWebArticle(preview: preview, titleOverride: titleOverride)
+            reloadAll()
+            webImportPreview = nil
+            openArticle(id: article.id, focusIndex: 0)
+            return article
+        } catch {
+            webImportError = "無法匯入文章：\(error.localizedDescription)"
+            return nil
+        }
     }
 
     public func updatePreferences(_ mutate: (inout AppPreferences) -> Void) {

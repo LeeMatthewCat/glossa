@@ -783,12 +783,11 @@ struct RichVisualBlockView: View, Equatable {
                     Image(systemName: "photo")
                         .font(.system(size: 14))
                         .foregroundStyle(palette.inkMuted)
-                    Text(caption ?? source)
-                        .font(.system(size: 13))
+                    Text("圖片無法載入")
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(palette.inkMuted)
-                        .lineLimit(2)
                 }
-                .padding(.vertical, 10)
+                .padding(.vertical, 8)
             }
 
             if let caption, !caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

@@ -7,6 +7,7 @@ struct FocusedReaderView: View {
     let articleId: String
 
     @State private var articleTitle: String = ""
+    @State private var articleSourceURL: String? = nil
     @State private var hasArticle: Bool = false
     @State private var focusUnits: [FocusUnit] = []
     @State private var readerItems: [ReaderItem] = []
@@ -132,7 +133,7 @@ struct FocusedReaderView: View {
                                             baseBodySize: baseBodySize,
                                             theme: theme,
                                             palette: palette,
-                                            imageFileURL: nil,
+                                            imageFileURL: resolvedImageURL(for: block),
                                             onOpenURL: { url in ExternalLinkOpener.open(url) }
                                         )
                                         .equatable()
@@ -244,6 +245,29 @@ struct FocusedReaderView: View {
 
             Spacer(minLength: 16)
 
+            if let sourceURL = articleSourceURL, !sourceURL.isEmpty {
+                Button {
+                    ExternalLinkOpener.open(sourceURL)
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.up.right.square")
+                            .font(.system(size: 12.5, weight: .medium))
+                        Text("開啟原網頁")
+                            .font(.system(size: 12.5, weight: .medium))
+                    }
+                    .foregroundStyle(palette.inkSecondary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 7))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7)
+                            .stroke(palette.borderStrong, lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+                .help("在預設瀏覽器開啟原網頁")
+            }
+
             if hasArticle {
                 let pct = progressPercent
                 HStack(spacing: 10) {
@@ -278,10 +302,16 @@ struct FocusedReaderView: View {
 
     // MARK: - Data Loading & Focus Transitions
 
+    private func resolvedImageURL(for block: ArticleBlock) -> URL? {
+        guard case .image(_, let fileName?, _) = block else { return nil }
+        return appState.service.cachedImageURL(articleId: articleId, fileName: fileName)
+    }
+
     private func loadArticle() {
         guard let fetched = try? appState.service.getArticle(id: articleId) else {
             hasArticle = false
             articleTitle = ""
+            articleSourceURL = nil
             focusUnits = []
             readerItems = []
             return
@@ -318,6 +348,7 @@ struct FocusedReaderView: View {
 
         hasArticle = true
         articleTitle = fetched.title
+        articleSourceURL = fetched.sourceURL
         focusUnits = units
         readerItems = items
         paragraphGapIndices = gaps

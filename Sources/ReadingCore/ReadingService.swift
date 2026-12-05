@@ -4,17 +4,21 @@ import Foundation
 public final class ReadingService: @unchecked Sendable {
     private let userDB: UserDatabase
     private let referenceDictionary: ReferenceDictionary?
+    public let imageCache: ArticleImageCache
     private let adapterLock = NSLock()
     private var _translator: (any SentenceTranslating)?
     private var _speaker: (any SpeechSpeaking)?
     private var _systemDictionary: (any SystemDictionaryLookingUp)?
+    private var _webFetcher: (any WebContentFetching)?
 
     public init(
         userDBPath: String,
         referenceDBPath: String? = nil,
         translator: (any SentenceTranslating)? = nil,
         speaker: (any SpeechSpeaking)? = nil,
-        systemDictionary: (any SystemDictionaryLookingUp)? = nil
+        systemDictionary: (any SystemDictionaryLookingUp)? = nil,
+        webFetcher: (any WebContentFetching)? = nil,
+        imageCache: ArticleImageCache = ArticleImageCache()
     ) throws {
         self.userDB = try UserDatabase(path: userDBPath)
         if let referenceDBPath {
@@ -22,9 +26,11 @@ public final class ReadingService: @unchecked Sendable {
         } else {
             self.referenceDictionary = nil
         }
+        self.imageCache = imageCache
         self._translator = translator
         self._speaker = speaker
         self._systemDictionary = systemDictionary
+        self._webFetcher = webFetcher
     }
 
     public init(
@@ -32,13 +38,17 @@ public final class ReadingService: @unchecked Sendable {
         referenceDictionary: ReferenceDictionary? = nil,
         translator: (any SentenceTranslating)? = nil,
         speaker: (any SpeechSpeaking)? = nil,
-        systemDictionary: (any SystemDictionaryLookingUp)? = nil
+        systemDictionary: (any SystemDictionaryLookingUp)? = nil,
+        webFetcher: (any WebContentFetching)? = nil,
+        imageCache: ArticleImageCache = ArticleImageCache()
     ) {
         self.userDB = userDB
         self.referenceDictionary = referenceDictionary
+        self.imageCache = imageCache
         self._translator = translator
         self._speaker = speaker
         self._systemDictionary = systemDictionary
+        self._webFetcher = webFetcher
     }
 
     public func setTranslator(_ translator: (any SentenceTranslating)?) {
@@ -57,6 +67,22 @@ public final class ReadingService: @unchecked Sendable {
         adapterLock.lock()
         defer { adapterLock.unlock() }
         _systemDictionary = systemDictionary
+    }
+
+    public func setWebFetcher(_ webFetcher: (any WebContentFetching)?) {
+        adapterLock.lock()
+        defer { adapterLock.unlock() }
+        _webFetcher = webFetcher
+    }
+
+    var webFetcher: (any WebContentFetching)? {
+        adapterLock.lock()
+        defer { adapterLock.unlock() }
+        return _webFetcher
+    }
+
+    func insertPreparedArticle(_ article: Article) throws {
+        try userDB.insertArticle(article)
     }
 
     private var translator: (any SentenceTranslating)? {
@@ -145,6 +171,7 @@ public final class ReadingService: @unchecked Sendable {
 
     public func deleteArticle(id: String) throws {
         try userDB.deleteArticle(id: id)
+        try? imageCache.deleteImages(for: id)
     }
 
     // MARK: - Sentence Translation & Speech (#4)

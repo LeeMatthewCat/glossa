@@ -2,13 +2,21 @@ import SwiftUI
 import ReadingCore
 
 struct AddArticleSheet: View {
+    enum ImportTab: Hashable {
+        case paste
+        case url
+    }
+
     static let bodyPlaceholder = "貼上文章"
 
     @Bindable var appState: AppState
     @Environment(\.dismiss) private var dismiss
 
+    @State private var selectedTab: ImportTab = .paste
     @State private var titleText: String = ""
     @State private var bodyText: String = ""
+    @State private var urlText: String = ""
+    @State private var previewTitleText: String = ""
     @State private var errorMessage: String? = nil
 
     private var palette: ThemePalette { appState.palette }
@@ -19,8 +27,24 @@ struct AddArticleSheet: View {
         return appState.service.countSentences(rawBody: trimmed)
     }
 
-    private var canSubmit: Bool {
+    private var canSubmitPaste: Bool {
         !bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var canFetchURL: Bool {
+        !urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !appState.isFetchingWebPreview
+            && !appState.isImportingWebArticle
+    }
+
+    private var canSubmitURL: Bool {
+        appState.webImportPreview != nil
+            && !appState.isFetchingWebPreview
+            && !appState.isImportingWebArticle
+    }
+
+    private var canSubmit: Bool {
+        selectedTab == .paste ? canSubmitPaste : canSubmitURL
     }
 
     var body: some View {
@@ -43,97 +67,39 @@ struct AddArticleSheet: View {
                 .keyboardShortcut(.cancelAction)
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("文章標題（選填）")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(palette.inkSecondary)
+            importTabPicker
 
-                TextField("留空將自動擷取第一句作為標題", text: $titleText)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 14))
-                    .foregroundStyle(palette.inkPrimary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .stroke(palette.borderStrong, lineWidth: 1)
-                    )
+            if selectedTab == .paste {
+                pasteTabContent
+            } else {
+                urlTabContent
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("英文內容")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(palette.inkSecondary)
-                    Spacer()
-                    Text("偵測到 \(detectedSentenceCount) 句")
-                        .font(.system(size: 12, weight: .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(detectedSentenceCount > 0 ? palette.accent : palette.inkMuted)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3)
-                        .background(
-                            (detectedSentenceCount > 0 ? palette.accentSoft : palette.bgSurfaceSoft),
-                            in: Capsule()
-                        )
-                }
-
-                ZStack(alignment: .topLeading) {
-                    TextEditor(text: $bodyText)
-                        .font(.system(size: 14.5))
-                        .foregroundStyle(palette.inkPrimary)
-                        .scrollContentBackground(.hidden)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 10)
-                        .frame(minHeight: 210, maxHeight: 280)
-
-                    if bodyText.isEmpty {
-                        Text(Self.bodyPlaceholder)
-                            .font(.system(size: 14.5))
-                            .foregroundStyle(palette.inkMuted)
-                            .background(
-                                GeometryReader { geo in
-                                    Color.clear.preference(
-                                        key: BodyPlaceholderFrameKey.self,
-                                        value: geo.frame(in: .global)
-                                    )
-                                }
-                            )
-                            .padding(.leading, 13)
-                            .padding(.top, 10)
-                            .allowsHitTesting(false)
-                    }
-                }
-                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(palette.borderStrong, lineWidth: 1)
-                )
-            }
-
-            if let errorMessage {
-                Text(errorMessage)
+            if let displayedError = selectedTab == .paste ? errorMessage : appState.webImportError {
+                Text(displayedError)
                     .font(.system(size: 13))
                     .foregroundStyle(palette.hlUnknownDot)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             HStack(spacing: 10) {
-                Button("填入範例文章") {
-                    titleText = Self.sampleArticleTitle
-                    bodyText = Self.sampleArticleBody
-                    errorMessage = nil
+                if selectedTab == .paste {
+                    Button("填入範例文章") {
+                        titleText = Self.sampleArticleTitle
+                        bodyText = Self.sampleArticleBody
+                        errorMessage = nil
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(palette.inkSecondary)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 7)
+                    .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 7))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7)
+                            .stroke(palette.borderHairline, lineWidth: 1)
+                    )
                 }
-                .buttonStyle(.plain)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(palette.inkSecondary)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 7)
-                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 7))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 7)
-                        .stroke(palette.borderHairline, lineWidth: 1)
-                )
 
                 Spacer()
 
@@ -152,17 +118,27 @@ struct AddArticleSheet: View {
                 )
 
                 Button {
-                    submitArticle()
+                    if selectedTab == .paste {
+                        submitArticle()
+                    } else {
+                        submitWebArticle()
+                    }
                 } label: {
-                    Text("開始閱讀")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(palette.accentInk)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(
-                            canSubmit ? palette.accent : palette.accent.opacity(0.4),
-                            in: RoundedRectangle(cornerRadius: 8)
-                        )
+                    HStack(spacing: 6) {
+                        if selectedTab == .url && appState.isImportingWebArticle {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                        Text(selectedTab == .url && appState.isImportingWebArticle ? "匯入中…" : "開始閱讀")
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(palette.accentInk)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(
+                        canSubmit ? palette.accent : palette.accent.opacity(0.4),
+                        in: RoundedRectangle(cornerRadius: 8)
+                    )
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSubmit)
@@ -173,6 +149,296 @@ struct AddArticleSheet: View {
         .frame(width: 580)
         .background(palette.bgCanvas)
         .preferredColorScheme(palette.colorScheme)
+        .onDisappear {
+            appState.resetWebImportState()
+        }
+    }
+
+    private var importTabPicker: some View {
+        HStack(spacing: 4) {
+            tabButton(title: "貼文字", icon: "doc.text", tab: .paste)
+            tabButton(title: "貼網址", icon: "globe", tab: .url)
+        }
+        .padding(3)
+        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 9))
+        .overlay(
+            RoundedRectangle(cornerRadius: 9)
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
+    }
+
+    private func tabButton(title: String, icon: String, tab: ImportTab) -> some View {
+        let isSelected = selectedTab == tab
+        return Button {
+            selectedTab = tab
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 12.5, weight: .medium))
+                Text(title)
+                    .font(.system(size: 13.5, weight: isSelected ? .semibold : .medium))
+            }
+            .foregroundStyle(isSelected ? palette.inkPrimary : palette.inkSecondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 7)
+            .background(
+                isSelected ? palette.bgSurface : Color.clear,
+                in: RoundedRectangle(cornerRadius: 7)
+            )
+            .shadow(
+                color: isSelected ? palette.cardShadow.opacity(0.5) : Color.clear,
+                radius: isSelected ? 4 : 0,
+                x: 0,
+                y: isSelected ? 1 : 0
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var pasteTabContent: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("文章標題（選填）")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(palette.inkSecondary)
+
+            TextField("留空將自動擷取第一句作為標題", text: $titleText)
+                .textFieldStyle(.plain)
+                .font(.system(size: 14))
+                .foregroundStyle(palette.inkPrimary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(palette.borderStrong, lineWidth: 1)
+                )
+        }
+
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("英文內容")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(palette.inkSecondary)
+                Spacer()
+                Text("偵測到 \(detectedSentenceCount) 句")
+                    .font(.system(size: 12, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(detectedSentenceCount > 0 ? palette.accent : palette.inkMuted)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3)
+                    .background(
+                        (detectedSentenceCount > 0 ? palette.accentSoft : palette.bgSurfaceSoft),
+                        in: Capsule()
+                    )
+            }
+
+            ZStack(alignment: .topLeading) {
+                TextEditor(text: $bodyText)
+                    .font(.system(size: 14.5))
+                    .foregroundStyle(palette.inkPrimary)
+                    .scrollContentBackground(.hidden)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: 210, maxHeight: 280)
+
+                if bodyText.isEmpty {
+                    Text(Self.bodyPlaceholder)
+                        .font(.system(size: 14.5))
+                        .foregroundStyle(palette.inkMuted)
+                        .background(
+                            GeometryReader { geo in
+                                Color.clear.preference(
+                                    key: BodyPlaceholderFrameKey.self,
+                                    value: geo.frame(in: .global)
+                                )
+                            }
+                        )
+                        .padding(.leading, 13)
+                        .padding(.top, 10)
+                        .allowsHitTesting(false)
+                }
+            }
+            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(palette.borderStrong, lineWidth: 1)
+            )
+        }
+    }
+
+    @ViewBuilder
+    private var urlTabContent: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("公開網頁網址")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(palette.inkSecondary)
+
+                HStack(spacing: 8) {
+                    TextField("https://example.com/article", text: $urlText)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 14))
+                        .foregroundStyle(palette.inkPrimary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .stroke(palette.borderStrong, lineWidth: 1)
+                        )
+                        .onSubmit {
+                            if canFetchURL { fetchWebPreview() }
+                        }
+
+                    Button {
+                        fetchWebPreview()
+                    } label: {
+                        HStack(spacing: 6) {
+                            if appState.isFetchingWebPreview {
+                                ProgressView()
+                                    .controlSize(.small)
+                            }
+                            Text(appState.isFetchingWebPreview ? "抓取中…" : "抓取內容")
+                        }
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(canFetchURL ? palette.accent : palette.inkMuted)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                        .background(
+                            canFetchURL ? palette.accentSoft : palette.bgSurfaceSoft,
+                            in: RoundedRectangle(cornerRadius: 8)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .stroke(canFetchURL ? palette.accent.opacity(0.35) : palette.borderHairline, lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canFetchURL)
+                }
+
+                Text("自動抽取文章正文、標題與圖片，去除側邊欄與廣告。確認預覽後才下載圖片並存庫。")
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.inkMuted)
+            }
+
+            if appState.isFetchingWebPreview {
+                HStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("正在抓取並解析公開網頁內容…")
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(palette.inkSecondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(palette.borderHairline, lineWidth: 1)
+                )
+            } else if let preview = appState.webImportPreview {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 8) {
+                        Text("匯入前預覽")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(palette.inkSecondary)
+                        Spacer()
+                        Text("偵測到 \(preview.sentenceCount) 句")
+                            .font(.system(size: 12, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(palette.accent)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3)
+                            .background(palette.accentSoft, in: Capsule())
+
+                        Text("\(preview.imageCount) 張圖片")
+                            .font(.system(size: 12, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(palette.inkSecondary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3)
+                            .background(palette.bgSurface, in: Capsule())
+                            .overlay(
+                                Capsule().stroke(palette.borderHairline, lineWidth: 1)
+                            )
+                    }
+
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("文章標題（可編輯）")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(palette.inkMuted)
+
+                        TextField("文章標題", text: $previewTitleText)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(palette.inkPrimary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 7))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 7)
+                                    .stroke(palette.borderStrong, lineWidth: 1)
+                            )
+                    }
+
+                    HStack(spacing: 6) {
+                        Image(systemName: "link")
+                            .font(.system(size: 11.5))
+                        Text(preview.sourceURL)
+                            .font(.system(size: 12))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    .foregroundStyle(palette.inkMuted)
+
+                    if preview.imageCount > 0 {
+                        Text("點擊「開始閱讀」後，會自動將 \(preview.imageCount) 張圖片下載至本機快取以支援離線閱讀。")
+                            .font(.system(size: 12))
+                            .foregroundStyle(palette.inkMuted)
+                    }
+                }
+                .padding(14)
+                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(palette.borderHairline, lineWidth: 1)
+                )
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("輸入英文新聞、技術部落格或文件文章的公開網址，點擊「抓取內容」預覽標題、句數與圖片數。")
+                        .font(.system(size: 13))
+                        .foregroundStyle(palette.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 110, alignment: .topLeading)
+                .padding(14)
+                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(palette.borderHairline, lineWidth: 1)
+                )
+            }
+        }
+    }
+
+    private func fetchWebPreview() {
+        let input = urlText
+        Task { @MainActor in
+            if let preview = await appState.fetchWebPreview(urlString: input) {
+                previewTitleText = preview.title
+            }
+        }
+    }
+
+    private func submitWebArticle() {
+        let editedTitle = previewTitleText.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task { @MainActor in
+            if await appState.confirmWebImport(titleOverride: editedTitle.isEmpty ? nil : editedTitle) != nil {
+                dismiss()
+            }
+        }
     }
 
     private func submitArticle() {
