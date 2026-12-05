@@ -6,6 +6,7 @@ public enum MainDestination: Equatable {
     case articles
     case reader(articleId: String)
     case vocab
+    case quiz
     case settings
 }
 
@@ -30,6 +31,29 @@ public final class AppState {
     public var dataRevision: Int = 0
     public var toastMessage: String? = nil
     public var pendingReaderFocusIndex: Int? = nil
+
+    // MARK: - Flashcard Quiz State (#36, #37)
+
+    public var dueActiveQuizCount: Int = 0
+    public var quizHomeSummary: QuizHomeSummary = .init()
+    public var quizStage: QuizStage = .home
+    public var quizScope: QuizScopeOptions = .init()
+    public var quizQueue: [QuizCardItem] = []
+    public var quizFlipped: Bool = false
+    public var quizShowHint: Bool = false
+    public var quizRoundNumber: Int = 1
+    public var quizRoundAnswered: Int = 0
+    public var quizRoundAgainCount: Int = 0
+    public var quizRoundGoodCount: Int = 0
+    public var quizTotalReviewed: Int = 0
+    public var quizIsEarlyPractice: Bool = false
+    public var quizRoundWrongLemmas: [String] = []
+    public var quizAccumulatedWrongLemmas: [String] = []
+    public var quizFailedTodayLemmas: Set<String> = []
+    public var quizSessionGoodLemmas: [String] = []
+
+    public var currentQuizCard: QuizCardItem? { quizQueue.first }
+    public var quizRoundTotal: Int { quizRoundAnswered + quizQueue.count }
 
     public var palette: ThemePalette { ThemePalette.forTheme(preferences.theme) }
 
@@ -85,6 +109,8 @@ public final class AppState {
         speechService.speechRate = preferences.speechRate
         articles = (try? service.listArticles()) ?? []
         vocabCounts = (try? service.vocabCounts()) ?? .init()
+        dueActiveQuizCount = (try? service.dueActiveQuizCount()) ?? 0
+        quizHomeSummary = (try? service.quizHomeSummary(scope: quizScope)) ?? .init()
         dataRevision += 1
     }
 
@@ -177,6 +203,219 @@ public final class AppState {
             showToast("移除失敗")
             return nil
         }
+    }
+
+    // MARK: - Flashcard Quiz Operations (#36)
+
+    public func refreshQuizSummary(now: Date = Date()) {
+        dueActiveQuizCount = (try? service.dueActiveQuizCount(now: now)) ?? 0
+        quizHomeSummary = (try? service.quizHomeSummary(scope: quizScope, now: now)) ?? .init()
+    }
+
+    public func setQuizIncludePosFamily(_ included: Bool, now: Date = Date()) {
+        quizScope.includePosFamily = included
+        refreshQuizSummary(now: now)
+    }
+
+    public func setQuizIncludeRelated(_ included: Bool, now: Date = Date()) {
+        quizScope.includeRelated = included
+        refreshQuizSummary(now: now)
+    }
+
+    public func startQuiz(now: Date = Date()) {
+        stopSpeaking()
+        do {
+            let cards = try service.buildQuizRound(scope: quizScope, now: now)
+            resetSessionStateForNewStart(cards: cards, isEarlyPractice: false)
+            if cards.isEmpty {
+                showToast("今日待複習已完成")
+                refreshQuizSummary(now: now)
+            }
+        } catch {
+            showToast("載入測驗題目失敗")
+        }
+    }
+
+    public func startEarlyPracticeQuiz(now: Date = Date()) {
+        stopSpeaking()
+        do {
+            let cards = try service.buildEarlyPracticeRound(scope: quizScope, now: now)
+            if cards.isEmpty {
+                showToast("目前單字庫還沒有可提前複習的單字")
+                refreshQuizSummary(now: now)
+                return
+            }
+            resetSessionStateForNewStart(cards: cards, isEarlyPractice: true)
+            showToast("已開啟提前複習（抽出最近快到期的 \(cards.count) 題）")
+        } catch {
+            showToast("載入提前複習題目失敗")
+        }
+    }
+
+    public func toggleQuizHint() {
+        guard (quizStage == .card || quizStage == .wrapup), currentQuizCard != nil, !quizFlipped else {
+            return
+        }
+        quizShowHint.toggle()
+    }
+
+    public func revealQuizAnswer() {
+        guard (quizStage == .card || quizStage == .wrapup), currentQuizCard != nil else {
+            return
+        }
+        quizFlipped = true
+    }
+
+    @discardableResult
+    public func rateCurrentQuizCard(_ rating: FSRSRating, now: Date = Date()) -> QuizRatingFeedback? {
+        guard (quizStage == .card || quizStage == .wrapup), let card = quizQueue.first else {
+            return nil
+        }
+        stopSpeaking()
+        quizQueue.removeFirst()
+
+        let wasExtended = card.entry.entryKind.isExtended
+        let lemma = card.lemma
+        let feedback: QuizRatingFeedback
+
+        if card.isAnchor && rating == .good {
+            quizTotalReviewed += 1
+            feedback = QuizRatingFeedback(
+                lemma: lemma,
+                rating: .good,
+                wasExtended: false,
+                wasAnchor: true,
+                updatedEntry: nil,
+                outcome: nil,
+                intervalLabel: "熟詞陪考（不變動排程）"
+            )
+            showToast("熟詞陪考通過（不重複延長 FSRS 間隔）")
+        } else {
+            let failedBeforeToday = quizFailedTodayLemmas.contains(lemma)
+            if rating == .again {
+                quizFailedTodayLemmas.insert(lemma)
+            }
+            do {
+                let (saved, outcome) = try service.recordQuizReview(
+                    lemma: lemma,
+                    rating: rating,
+                    failedToday: failedBeforeToday,
+                    now: now
+                )
+                quizTotalReviewed += 1
+                let intervalLabel: String
+                if rating == .again {
+                    intervalLabel = "留待重考"
+                } else if failedBeforeToday {
+                    intervalLabel = "1 天後驗證"
+                } else {
+                    let days = max(1, Int(outcome.intervalDays.rounded()))
+                    intervalLabel = "\(days) 天後"
+                }
+
+                if quizStage == .card {
+                    quizRoundAnswered += 1
+                    if rating == .again {
+                        quizRoundAgainCount += 1
+                        if !quizRoundWrongLemmas.contains(lemma) {
+                            quizRoundWrongLemmas.append(lemma)
+                        }
+                        if !quizAccumulatedWrongLemmas.contains(lemma) {
+                            quizAccumulatedWrongLemmas.append(lemma)
+                        }
+                    } else {
+                        quizRoundGoodCount += 1
+                        quizAccumulatedWrongLemmas.removeAll { $0 == lemma }
+                        quizSessionGoodLemmas.removeAll { $0 == lemma }
+                        quizSessionGoodLemmas.insert(lemma, at: 0)
+                    }
+                } else if quizStage == .wrapup {
+                    if rating == .again {
+                        if !quizAccumulatedWrongLemmas.contains(lemma) {
+                            quizAccumulatedWrongLemmas.append(lemma)
+                        }
+                        if let refreshedCard = try? service.makeQuizCard(for: saved, isAnchor: false) {
+                            quizQueue.append(refreshedCard)
+                        }
+                    } else {
+                        quizAccumulatedWrongLemmas.removeAll { $0 == lemma }
+                    }
+                }
+
+                feedback = QuizRatingFeedback(
+                    lemma: lemma,
+                    rating: rating,
+                    wasExtended: wasExtended,
+                    wasAnchor: card.isAnchor,
+                    updatedEntry: saved,
+                    outcome: outcome,
+                    intervalLabel: intervalLabel
+                )
+
+                reloadAll()
+                dueActiveQuizCount = (try? service.dueActiveQuizCount(now: now)) ?? 0
+                quizHomeSummary = (try? service.quizHomeSummary(scope: quizScope, now: now)) ?? .init()
+
+                let famTitle = outcome.familiarity.displayTitle
+                if wasExtended {
+                    showToast("「\(card.displayWord)」轉為主動單字（\(famTitle) · \(intervalLabel)）")
+                } else {
+                    let actionLabel = rating == .again ? "不會" : "會"
+                    showToast("已評「\(actionLabel)」→ 單字庫：\(famTitle)（\(intervalLabel)）")
+                }
+            } catch {
+                showToast("儲存測驗結果失敗")
+                return nil
+            }
+        }
+
+        // Always reset flip & hint state when moving to the next card.
+        quizFlipped = false
+        quizShowHint = false
+
+        if quizQueue.isEmpty {
+            if quizStage == .card {
+                quizStage = .checkpoint
+            } else if quizStage == .wrapup {
+                quizStage = .done
+            }
+        }
+
+        return feedback
+    }
+
+    public func returnToQuizHome(now: Date = Date()) {
+        stopSpeaking()
+        quizQueue = []
+        quizFlipped = false
+        quizShowHint = false
+        quizRoundNumber = 1
+        quizRoundAnswered = 0
+        quizRoundAgainCount = 0
+        quizRoundGoodCount = 0
+        quizTotalReviewed = 0
+        quizIsEarlyPractice = false
+        quizRoundWrongLemmas = []
+        quizAccumulatedWrongLemmas = []
+        quizSessionGoodLemmas = []
+        quizStage = .home
+        refreshQuizSummary(now: now)
+    }
+
+    private func resetSessionStateForNewStart(cards: [QuizCardItem], isEarlyPractice: Bool) {
+        quizRoundNumber = 1
+        quizRoundAnswered = 0
+        quizRoundAgainCount = 0
+        quizRoundGoodCount = 0
+        quizTotalReviewed = 0
+        quizIsEarlyPractice = isEarlyPractice
+        quizRoundWrongLemmas = []
+        quizAccumulatedWrongLemmas = []
+        quizSessionGoodLemmas = []
+        quizQueue = cards
+        quizFlipped = false
+        quizShowHint = false
+        quizStage = cards.isEmpty ? .home : .card
     }
 
     // MARK: - Path Resolution

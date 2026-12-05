@@ -1,0 +1,123 @@
+import Foundation
+
+/// Stage of the centered flashcard quiz flow.
+public enum QuizStage: String, Codable, Hashable, Sendable {
+    case home
+    case card
+    case checkpoint
+    case wrapup
+    case done
+}
+
+/// User-selected scope checkboxes on the quiz home screen.
+public struct QuizScopeOptions: Hashable, Sendable {
+    public var includePosFamily: Bool
+    public var includeRelated: Bool
+
+    public init(includePosFamily: Bool = false, includeRelated: Bool = false) {
+        self.includePosFamily = includePosFamily
+        self.includeRelated = includeRelated
+    }
+}
+
+/// Summary metrics shown on the quiz home screen and sidebar badge.
+public struct QuizHomeSummary: Hashable, Sendable {
+    public let dueActiveCount: Int
+    public let posFamilyAvailableCount: Int
+    public let relatedAvailableCount: Int
+    public let nextRoundCount: Int
+    public let earlyPracticeAvailableCount: Int
+
+    public init(
+        dueActiveCount: Int = 0,
+        posFamilyAvailableCount: Int = 0,
+        relatedAvailableCount: Int = 0,
+        nextRoundCount: Int = 0,
+        earlyPracticeAvailableCount: Int = 0
+    ) {
+        self.dueActiveCount = dueActiveCount
+        self.posFamilyAvailableCount = posFamilyAvailableCount
+        self.relatedAvailableCount = relatedAvailableCount
+        self.nextRoundCount = nextRoundCount
+        self.earlyPracticeAvailableCount = earlyPracticeAvailableCount
+    }
+}
+
+/// Contextual sentence hint shown when pressing `E` on the front of a flashcard.
+public struct QuizHintSentence: Hashable, Sendable {
+    public let sentence: String
+    public let sourceLabel: String
+    public let isFromArticle: Bool
+    public let matchedSurfaceForms: [String]
+    public let translationZh: String?
+
+    public init(
+        sentence: String,
+        sourceLabel: String,
+        isFromArticle: Bool,
+        matchedSurfaceForms: [String] = [],
+        translationZh: String? = nil
+    ) {
+        self.sentence = sentence
+        self.sourceLabel = sourceLabel
+        self.isFromArticle = isFromArticle
+        self.matchedSurfaceForms = matchedSurfaceForms
+        self.translationZh = translationZh
+    }
+}
+
+/// A single flashcard queued in a quiz round or wrapup session.
+public struct QuizCardItem: Identifiable, Hashable, Sendable {
+    public var id: String { "\(entry.lemma)#\(isAnchor ? "anchor" : "main")" }
+    public let entry: VocabEntry
+    public let dictionaryEntry: DictionaryEntry?
+    public let hintSentence: QuizHintSentence?
+    public let isAnchor: Bool
+
+    public init(
+        entry: VocabEntry,
+        dictionaryEntry: DictionaryEntry?,
+        hintSentence: QuizHintSentence?,
+        isAnchor: Bool = false
+    ) {
+        self.entry = entry
+        self.dictionaryEntry = dictionaryEntry
+        self.hintSentence = hintSentence
+        self.isAnchor = isAnchor
+    }
+
+    public var lemma: String { entry.lemma }
+    public var displayWord: String { entry.displayForm.isEmpty ? entry.lemma : entry.displayForm }
+    public var ipa: String { dictionaryEntry?.ipa ?? "" }
+    public var definitions: [DictionaryDefinition] { dictionaryEntry?.definitions ?? [] }
+    public var examples: [DictionaryExample] { dictionaryEntry?.examples ?? [] }
+}
+
+/// Result returned when rating a quiz card in a session.
+public struct QuizRatingFeedback: Hashable, Sendable {
+    public let lemma: String
+    public let rating: FSRSRating
+    public let wasExtended: Bool
+    public let wasAnchor: Bool
+    public let updatedEntry: VocabEntry?
+    public let outcome: FSRSReviewOutcome?
+    public let intervalLabel: String
+
+    public init(
+        lemma: String,
+        rating: FSRSRating,
+        wasExtended: Bool,
+        wasAnchor: Bool,
+        updatedEntry: VocabEntry?,
+        outcome: FSRSReviewOutcome?,
+        intervalLabel: String
+    ) {
+        self.lemma = lemma
+        self.rating = rating
+        self.wasExtended = wasExtended
+        self.wasAnchor = wasAnchor
+        self.updatedEntry = updatedEntry
+        self.outcome = outcome
+        self.intervalLabel = intervalLabel
+    }
+}

@@ -2,8 +2,8 @@ import Foundation
 
 /// Unified pure-Swift facade powering all Phase 1 reading, lookup, vocab, translation, speech, and backup flows.
 public final class ReadingService: @unchecked Sendable {
-    private let userDB: UserDatabase
-    private let referenceDictionary: ReferenceDictionary?
+    let userDB: UserDatabase
+    let referenceDictionary: ReferenceDictionary?
     private let adapterLock = NSLock()
     private var _translator: (any SentenceTranslating)?
     private var _speaker: (any SpeechSpeaking)?
@@ -1009,7 +1009,7 @@ public final class ReadingService: @unchecked Sendable {
         return result
     }
 
-    private func mergeDictionaryEntry(
+    func mergeDictionaryEntry(
         reference: DictionaryEntry?,
         fallback: FallbackDictionaryRecord?
     ) -> DictionaryEntry? {
@@ -2234,7 +2234,7 @@ public final class ReadingService: @unchecked Sendable {
         )
     }
 
-    private func findSourceSentences(forLemma targetLemma: String) throws -> [SourceSentenceMatch] {
+    func findSourceSentences(forLemma targetLemma: String) throws -> [SourceSentenceMatch] {
         let articles = try userDB.fetchArticles()
         var matches: [SourceSentenceMatch] = []
         var resolutionCache: [String: String] = [:]

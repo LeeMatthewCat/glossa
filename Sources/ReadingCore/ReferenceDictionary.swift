@@ -186,6 +186,45 @@ public final class ReferenceDictionary: @unchecked Sendable {
         }
     }
 
+    /// Lightweight word frequency lookup for a lemma (nil if absent from offline dictionary).
+    public func wordFreq(forLemma lemma: String) -> Double? {
+        let key = lemma.lowercased()
+        guard let rows = try? db.query(
+            "SELECT word_freq FROM entries WHERE lemma = ? LIMIT 1;",
+            bindings: [.text(key)]
+        ), let row = rows.first else {
+            return nil
+        }
+        return row.double(0)
+    }
+
+    /// Batch word frequency lookup for a set of lemmas (missing lemmas are omitted).
+    public func wordFreqs(forLemmas lemmas: [String]) -> [String: Double] {
+        let unique = Array(Set(lemmas.map { $0.lowercased() }.filter { !$0.isEmpty }))
+        guard !unique.isEmpty else { return [:] }
+
+        var result: [String: Double] = [:]
+        result.reserveCapacity(unique.count)
+        let chunkSize = 200
+        var offset = 0
+        while offset < unique.count {
+            let end = min(offset + chunkSize, unique.count)
+            let chunk = Array(unique[offset..<end])
+            let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
+            let bindings: [SQLiteValue] = chunk.map { .text($0) }
+            if let rows = try? db.query(
+                "SELECT lemma, word_freq FROM entries WHERE lemma IN (\(placeholders));",
+                bindings: bindings
+            ) {
+                for row in rows {
+                    result[row.text(0).lowercased()] = row.double(1)
+                }
+            }
+            offset = end
+        }
+        return result
+    }
+
     /// Lightweight summary lookup for a lemma (`zhBrief` and `primaryPos`).
     public func briefSummary(forLemma lemma: String) -> (zhBrief: String, primaryPos: String)? {
         let key = lemma.lowercased()
