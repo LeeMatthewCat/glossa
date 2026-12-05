@@ -148,7 +148,7 @@ public struct QuizView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(
                         summary.nextRoundCount > 0
-                            ? "到期主動單字 \(summary.dueActiveCount) 題（延伸詞每輪最多混入 5 題）"
+                            ? "到期主動單字 \(summary.dueActiveCount) 題（其他詞性與關聯字每輪最多混入 5 題）"
                             : "今日待複習已完成"
                     )
                     .font(.system(size: 13))
@@ -408,7 +408,7 @@ public struct QuizView: View {
             case .properNoun:
                 return (palette.hlProperDot, "專有名詞")
             case .ignored:
-                return (palette.inkMuted, "已略過")
+                return (palette.inkMuted, "已忽略")
             }
         }()
 

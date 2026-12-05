@@ -250,7 +250,7 @@ public enum FSRSEngine {
                 stability: stability,
                 difficulty: difficulty,
                 dueAt: now.addingTimeInterval(1.0 * secondsPerDay),
-                reps: existingReps,
+                reps: max(existingReps, 1),
                 lapses: existingLapses,
                 lastReviewAt: now
             )
@@ -266,7 +266,7 @@ public enum FSRSEngine {
                 stability: stability,
                 difficulty: difficulty,
                 dueAt: now.addingTimeInterval(30.0 * secondsPerDay),
-                reps: existingReps,
+                reps: max(existingReps, 1),
                 lapses: existingLapses,
                 lastReviewAt: now
             )

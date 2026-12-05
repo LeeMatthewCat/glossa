@@ -270,9 +270,13 @@ public enum HTMLToMarkdown {
                     if child.tag == "img" {
                         flushInline()
                         out += imageLine(child)
-                    } else if child.tag == "span" || child.tag == "div", mathText(child) != nil {
-                        flushInline()
-                        out += mathText(child)!
+                    } else if child.tag == "span" || child.tag == "div", let math = mathText(child) {
+                        if math.hasPrefix("\n\n$$") {
+                            flushInline()
+                            out += math
+                        } else {
+                            inlineBuf += math
+                        }
                     } else {
                         inlineBuf += inline(child)
                     }

@@ -22,7 +22,7 @@ struct LookupTrayView: View {
 
     @State private var properNoteDraft: String = ""
     @State private var showInflections: Bool = true
-    @State private var showRelatedWords: Bool = true
+    @State private var showRelatedWords: Bool = false
     @State private var noteSavedFeedback: Bool = false
 
     private var palette: ThemePalette { appState.palette }

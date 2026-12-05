@@ -233,4 +233,22 @@ final class FSRSTests: XCTestCase {
 
         XCTAssertGreaterThan(relaxedOutcome.intervalDays, strictOutcome.intervalDays)
     }
+
+    func testManualMasteredCalibrationGrowsFrom30DaysOnNextGoodReview() {
+        let now = Date(timeIntervalSince1970: 1_750_000_000)
+        let mastered = FSRSEngine.calibrateManualFamiliarity(.mastered, current: nil, now: now)
+        XCTAssertGreaterThanOrEqual(mastered.reps, 1)
+        XCTAssertGreaterThanOrEqual(mastered.stability, 30.0)
+
+        let thirtyDaysLater = now.addingTimeInterval(30.0 * FSRSEngine.secondsPerDay)
+        let outcome = FSRSEngine.review(
+            card: mastered,
+            rating: .good,
+            desiredRetention: 0.85,
+            failedToday: false,
+            now: thirtyDaysLater
+        )
+        XCTAssertEqual(outcome.familiarity, .mastered)
+        XCTAssertGreaterThan(outcome.card.stability, 30.0, "Manually mastered card must grow from 30d stability, not reset to new-card initial stability")
+    }
 }

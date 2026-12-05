@@ -53,6 +53,8 @@ public struct OfflineWebRendererAssets: Sendable, Equatable {
             && !woff2FontURLs.isEmpty
     }
 
+    public static let sharedDefault: OfflineWebRendererAssets? = locateDefault()
+
     /// Resolves the `WebRenderer` directory safely for both packaged `.app` bundles and SPM `swift test` / `swift run`.
     public static func locateDefault(
         mainResourceURL: URL? = Bundle.main.resourceURL,
@@ -846,7 +848,7 @@ struct OfflineRichBlockWebView: View {
         baseBodySize: CGFloat,
         theme: AppTheme,
         palette: ThemePalette,
-        assets: OfflineWebRendererAssets? = OfflineWebRendererAssets.locateDefault()
+        assets: OfflineWebRendererAssets? = OfflineWebRendererAssets.sharedDefault
     ) {
         self.mode = mode
         self.title = title
@@ -942,7 +944,7 @@ struct OfflineInlineMathWebView: View {
         fontSize: CGFloat,
         theme: AppTheme,
         palette: ThemePalette,
-        assets: OfflineWebRendererAssets? = OfflineWebRendererAssets.locateDefault()
+        assets: OfflineWebRendererAssets? = OfflineWebRendererAssets.sharedDefault
     ) {
         self.latex = latex
         self.fontSize = fontSize

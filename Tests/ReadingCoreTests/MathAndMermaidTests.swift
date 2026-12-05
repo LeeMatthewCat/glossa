@@ -125,4 +125,19 @@ final class MathAndMermaidTests: XCTestCase {
         }
         XCTAssertEqual(layoutKinds, ["u0", "u1", "math", "u2", "math", "mermaid", "u3"])
     }
+
+    func testHTMLInlineKaTeXStaysInsideSentenceParagraph() {
+        let html = """
+        <p>The famous relation <span class="katex"><annotation encoding="application/x-tex">E = mc^2</annotation></span> links energy and mass.</p>
+        """
+        let blocks = ArticlePreparer.blocks(fromPasted: html)
+        XCTAssertEqual(blocks.count, 1)
+        guard case .paragraph(let sentences) = blocks[0] else {
+            return XCTFail("Expected a single paragraph containing inline math, got \(blocks)")
+        }
+        XCTAssertEqual(sentences.count, 1)
+        XCTAssertTrue(sentences[0].contains("$E = mc^2$"))
+        XCTAssertTrue(sentences[0].contains("The famous relation"))
+        XCTAssertTrue(sentences[0].contains("links energy and mass."))
+    }
 }

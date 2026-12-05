@@ -53,7 +53,13 @@ public final class AppState {
     public var quizIsEarlyPractice: Bool = false
     public var quizRoundWrongLemmas: [String] = []
     public var quizAccumulatedWrongLemmas: [String] = []
-    public var quizFailedTodayLemmas: Set<String> = []
+    private var quizFailedDates: [String: Date] = [:]
+    public var quizFailedTodayLemmas: Set<String> {
+        let now = Date()
+        return Set(quizFailedDates.compactMap { lemma, date in
+            Calendar.current.isDate(date, inSameDayAs: now) ? lemma : nil
+        })
+    }
     public var quizSessionGoodLemmas: [String] = []
 
     public var currentQuizCard: QuizCardItem? { quizQueue.first }
@@ -109,15 +115,15 @@ public final class AppState {
         self.reloadAll()
     }
 
-    public func reloadAll() {
+    public func reloadAll(now: Date = Date()) {
         if let fetchedPrefs = try? service.getPreferences() {
             preferences = fetchedPrefs
         }
         speechService.speechRate = preferences.speechRate
         articles = (try? service.listArticles()) ?? []
         vocabCounts = (try? service.vocabCounts()) ?? .init()
-        dueActiveQuizCount = (try? service.dueActiveQuizCount()) ?? 0
-        quizHomeSummary = (try? service.quizHomeSummary(scope: quizScope)) ?? .init()
+        dueActiveQuizCount = (try? service.dueActiveQuizCount(now: now)) ?? 0
+        quizHomeSummary = (try? service.quizHomeSummary(scope: quizScope, now: now)) ?? .init()
         dataRevision += 1
     }
 
@@ -341,9 +347,9 @@ public final class AppState {
             )
             showToast("熟詞陪考通過（不重複延長 FSRS 間隔）")
         } else {
-            let failedBeforeToday = quizFailedTodayLemmas.contains(lemma)
+            let failedBeforeToday = hasFailedSameDay(entry: card.entry, now: now)
             if rating == .again {
-                quizFailedTodayLemmas.insert(lemma)
+                quizFailedDates[lemma] = now
             }
             do {
                 let (saved, outcome) = try service.recordQuizReview(
@@ -403,9 +409,7 @@ public final class AppState {
                     intervalLabel: intervalLabel
                 )
 
-                reloadAll()
-                dueActiveQuizCount = (try? service.dueActiveQuizCount(now: now)) ?? 0
-                quizHomeSummary = (try? service.quizHomeSummary(scope: quizScope, now: now)) ?? .init()
+                reloadAll(now: now)
 
                 let famTitle = outcome.familiarity.displayTitle
                 if wasExtended {
@@ -451,6 +455,23 @@ public final class AppState {
         quizSessionGoodLemmas = []
         quizStage = .home
         refreshQuizSummary(now: now)
+    }
+
+    private func hasFailedSameDay(entry: VocabEntry, now: Date) -> Bool {
+        let cal = Calendar.current
+        if let failedAt = quizFailedDates[entry.lemma], cal.isDate(failedAt, inSameDayAs: now) {
+            return true
+        }
+        if entry.fsrsLapses > 0,
+           let lastReview = entry.fsrsLastReviewAt,
+           cal.isDate(lastReview, inSameDayAs: now),
+           let dueAt = entry.fsrsDueAt,
+           dueAt <= now,
+           entry.familiarity != .mastered
+        {
+            return true
+        }
+        return false
     }
 
     // MARK: - Round 2+ Continuation, Wrapup & Done Restart (#37)

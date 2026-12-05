@@ -471,4 +471,29 @@ final class QuizAppStateTests: XCTestCase {
         XCTAssertTrue(relaunched.quizQueue.isEmpty)
         XCTAssertEqual(relaunched.dueActiveQuizCount, 1, "Previously rated card was already persisted immediately to SQLite")
     }
+
+    func testSameDayRetryGuardPersistsAcrossRestartAndExpiresNextDay() throws {
+        let (appState, _, service) = try makeAppState(withSampleDict: false)
+        _ = try service.collectActiveWord(lemma: "persist", now: baseNow)
+        _ = try service.setFamiliarity(lemma: "persist", familiarity: .learning, now: baseNow)
+        // Make due immediately so we can test Again -> restart -> Good on same day
+        appState.startQuiz(now: baseNow.addingTimeInterval(2 * 86_400))
+        let day1 = baseNow.addingTimeInterval(2 * 86_400)
+        _ = appState.rateCurrentQuizCard(.again, now: day1)
+
+        // Simulate app restart 10 minutes later on the same calendar day
+        let sameDayLater = day1.addingTimeInterval(600)
+        let restarted = AppState(service: service)
+        restarted.startQuiz(now: sameDayLater)
+        let sameDayFeedback = try XCTUnwrap(restarted.rateCurrentQuizCard(.good, now: sameDayLater))
+        XCTAssertEqual(sameDayFeedback.updatedEntry?.familiarity, .learning)
+        XCTAssertEqual(sameDayFeedback.intervalLabel, "1 天後驗證")
+
+        // Next calendar day: same-day guard must NOT still cap it!
+        let nextDay = sameDayLater.addingTimeInterval(86_400 + 60)
+        restarted.startQuiz(now: nextDay)
+        let nextDayFeedback = try XCTUnwrap(restarted.rateCurrentQuizCard(.good, now: nextDay))
+        XCTAssertEqual(nextDayFeedback.updatedEntry?.familiarity, .mastered)
+        XCTAssertNotEqual(nextDayFeedback.intervalLabel, "1 天後驗證")
+    }
 }
