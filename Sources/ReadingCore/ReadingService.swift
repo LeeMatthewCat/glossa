@@ -1149,7 +1149,12 @@ public final class ReadingService: @unchecked Sendable {
     // MARK: - Vocab Collection, Familiarity, Proper Nouns & Ignored (#6, #7)
 
     @discardableResult
-    public func collectActiveWord(lemma: String, displayForm: String? = nil, now: Date = Date()) throws -> VocabEntry {
+    public func collectActiveWord(
+        lemma: String,
+        displayForm: String? = nil,
+        origin: VocabOrigin = .manual,
+        now: Date = Date()
+    ) throws -> VocabEntry {
         let normalized = lemma.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !normalized.isEmpty else {
             throw ReadingCoreError.invalidInput("Lemma cannot be empty.")
@@ -1174,6 +1179,26 @@ public final class ReadingService: @unchecked Sendable {
                 )
             }
 
+            let resolvedOrigin: VocabOrigin = {
+                if let existing, existing.entryKind == .active {
+                    return VocabOrigin(
+                        kind: existing.originKind,
+                        articleId: existing.originArticleId,
+                        focusIndex: existing.originFocusIndex,
+                        sourceLemma: existing.originSourceLemma
+                    )
+                }
+                if let existing, existing.entryKind.isExtended, origin.kind != .article {
+                    return VocabOrigin(
+                        kind: .extended,
+                        articleId: nil,
+                        focusIndex: nil,
+                        sourceLemma: existing.originSourceLemma ?? existing.extendedSourceLemma
+                    )
+                }
+                return origin
+            }()
+
             let candidate = VocabEntry(
                 id: existing?.id ?? UUID().uuidString,
                 lemma: normalized,
@@ -1189,6 +1214,10 @@ public final class ReadingService: @unchecked Sendable {
                 fsrsReps: fsrsState.reps,
                 fsrsLapses: fsrsState.lapses,
                 fsrsLastReviewAt: fsrsState.lastReviewAt,
+                originKind: resolvedOrigin.kind,
+                originArticleId: resolvedOrigin.articleId,
+                originFocusIndex: resolvedOrigin.focusIndex,
+                originSourceLemma: resolvedOrigin.sourceLemma,
                 createdAt: existing?.createdAt ?? now,
                 updatedAt: now
             )
@@ -1226,6 +1255,8 @@ public final class ReadingService: @unchecked Sendable {
                                 familiarity: nil,
                                 properNote: "",
                                 extendedSourceLemma: existingTarget.extendedSourceLemma ?? normalized,
+                                originKind: .extended,
+                                originSourceLemma: existingTarget.originSourceLemma ?? existingTarget.extendedSourceLemma ?? normalized,
                                 createdAt: existingTarget.createdAt,
                                 updatedAt: now
                             )
@@ -1243,6 +1274,8 @@ public final class ReadingService: @unchecked Sendable {
                             familiarity: nil,
                             properNote: "",
                             extendedSourceLemma: normalized,
+                            originKind: .extended,
+                            originSourceLemma: normalized,
                             createdAt: now,
                             updatedAt: now
                         )
@@ -1277,6 +1310,7 @@ public final class ReadingService: @unchecked Sendable {
         lemma: String,
         familiarity: Familiarity,
         displayForm: String? = nil,
+        origin: VocabOrigin = .manual,
         now: Date = Date()
     ) throws -> VocabEntry {
         let normalized = lemma.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -1291,7 +1325,7 @@ public final class ReadingService: @unchecked Sendable {
                 ?? normalized
             if existing == nil || existing?.entryKind != .active {
                 // Collect first so pos_family/related words and relations are created consistently, then apply requested familiarity.
-                let collected = try collectActiveWord(lemma: normalized, displayForm: resolvedDisplay, now: now)
+                let collected = try collectActiveWord(lemma: normalized, displayForm: resolvedDisplay, origin: origin, now: now)
                 if familiarity == .unknown {
                     return collected
                 }
@@ -1318,6 +1352,10 @@ public final class ReadingService: @unchecked Sendable {
                 fsrsReps: calibrated.reps,
                 fsrsLapses: calibrated.lapses,
                 fsrsLastReviewAt: calibrated.lastReviewAt,
+                originKind: current?.originKind ?? origin.kind,
+                originArticleId: current?.originArticleId ?? origin.articleId,
+                originFocusIndex: current?.originFocusIndex ?? origin.focusIndex,
+                originSourceLemma: current?.originSourceLemma ?? origin.sourceLemma,
                 createdAt: current?.createdAt ?? now,
                 updatedAt: now
             )
@@ -1375,6 +1413,10 @@ public final class ReadingService: @unchecked Sendable {
                 fsrsReps: outcome.card.reps,
                 fsrsLapses: outcome.card.lapses,
                 fsrsLastReviewAt: outcome.card.lastReviewAt,
+                originKind: current?.originKind ?? existing?.originKind ?? .manual,
+                originArticleId: current?.originArticleId ?? existing?.originArticleId,
+                originFocusIndex: current?.originFocusIndex ?? existing?.originFocusIndex,
+                originSourceLemma: current?.originSourceLemma ?? existing?.originSourceLemma ?? existing?.extendedSourceLemma,
                 createdAt: current?.createdAt ?? existing?.createdAt ?? now,
                 updatedAt: now
             )
@@ -1383,11 +1425,82 @@ public final class ReadingService: @unchecked Sendable {
         }
     }
 
+    /// Applies Phase 2.5 first-time 3-key rating (`1 不會` / `2 不熟` / `3 已掌握`) for an extended word (#41).
+    @discardableResult
+    public func recordExtendedQuizReview(
+        lemma: String,
+        rating: ExtendedInitialRating,
+        now: Date = Date()
+    ) throws -> (entry: VocabEntry, outcome: FSRSReviewOutcome) {
+        let normalized = lemma.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty else {
+            throw ReadingCoreError.invalidInput("Lemma cannot be empty.")
+        }
+
+        let desiredRetention = try userDB.fetchPreferences().desiredRetention
+
+        return try userDB.inTransaction {
+            let existing = try userDB.fetchVocabEntry(lemma: normalized, isProperNoun: false)
+            let outcome = FSRSEngine.reviewExtendedInitial(
+                rating: rating,
+                desiredRetention: desiredRetention,
+                now: now
+            )
+
+            if existing == nil || existing?.entryKind != .active {
+                _ = try collectActiveWord(lemma: normalized, displayForm: existing?.displayForm, now: now)
+            }
+            let current = try userDB.fetchVocabEntry(lemma: normalized, isProperNoun: false)
+
+            let updated = VocabEntry(
+                id: current?.id ?? existing?.id ?? UUID().uuidString,
+                lemma: normalized,
+                displayForm: current?.displayForm ?? existing?.displayForm ?? normalized,
+                isProperNoun: false,
+                entryKind: .active,
+                familiarity: outcome.familiarity,
+                properNote: "",
+                extendedSourceLemma: nil,
+                fsrsStability: outcome.card.stability,
+                fsrsDifficulty: outcome.card.difficulty,
+                fsrsDueAt: outcome.card.dueAt,
+                fsrsReps: outcome.card.reps,
+                fsrsLapses: outcome.card.lapses,
+                fsrsLastReviewAt: outcome.card.lastReviewAt,
+                originKind: current?.originKind ?? existing?.originKind ?? .manual,
+                originArticleId: current?.originArticleId ?? existing?.originArticleId,
+                originFocusIndex: current?.originFocusIndex ?? existing?.originFocusIndex,
+                originSourceLemma: current?.originSourceLemma ?? existing?.originSourceLemma ?? existing?.extendedSourceLemma,
+                createdAt: current?.createdAt ?? existing?.createdAt ?? now,
+                updatedAt: now
+            )
+            let saved = try userDB.upsertVocabEntry(updated)
+            return (saved, outcome)
+        }
+    }
+
+    /// Fetches a single persisted vocab entry (used for pre-answer snapshot capture in `#39`).
+    public func vocabEntry(lemma: String, isProperNoun: Bool = false) throws -> VocabEntry? {
+        try userDB.fetchVocabEntry(lemma: lemma.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), isProperNoun: isProperNoun)
+    }
+
+    /// Restores a vocab entry verbatim from its pre-answer snapshot during quiz rewind-and-revise (`#39`).
+    public func restoreVocabEntrySnapshot(_ snapshot: VocabEntry?, lemma: String) throws {
+        let normalized = lemma.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty else { return }
+        if let snapshot {
+            _ = try userDB.upsertVocabEntry(snapshot)
+        } else {
+            try userDB.deleteVocabEntry(lemma: normalized, isProperNoun: false)
+        }
+    }
+
     @discardableResult
     public func markAsProperNoun(
         lemma: String,
         displayForm: String,
         note: String = "",
+        origin: VocabOrigin = .manual,
         now: Date = Date()
     ) throws -> VocabEntry {
         let normalized = lemma.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -1414,6 +1527,10 @@ public final class ReadingService: @unchecked Sendable {
                 familiarity: nil,
                 properNote: note,
                 extendedSourceLemma: nil,
+                originKind: existingProper?.originKind ?? origin.kind,
+                originArticleId: existingProper?.originArticleId ?? origin.articleId,
+                originFocusIndex: existingProper?.originFocusIndex ?? origin.focusIndex,
+                originSourceLemma: existingProper?.originSourceLemma ?? origin.sourceLemma,
                 createdAt: existingProper?.createdAt ?? now,
                 updatedAt: now
             )
@@ -1797,12 +1914,269 @@ public final class ReadingService: @unchecked Sendable {
                     primaryPos: primaryPos,
                     properNote: entry.properNote,
                     extendedSourceLemma: entry.extendedSourceLemma,
-                    updatedAt: entry.updatedAt
+                    updatedAt: entry.updatedAt,
+                    createdAt: entry.createdAt,
+                    originKind: entry.originKind,
+                    originArticleId: entry.originArticleId,
+                    originFocusIndex: entry.originFocusIndex,
+                    originSourceLemma: entry.originSourceLemma
                 )
             )
         }
 
         return items
+    }
+
+    /// Queries the vocab library with 3-dimensional filters (date, origin, article) + search query (#43),
+    /// returning both the category-filtered items and live category tab counts across the filtered pool.
+    public func queryVocab(
+        filter: VocabFilter = .all,
+        criteria: VocabListCriteria = VocabListCriteria(),
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) throws -> VocabListSnapshot {
+        let entries = try userDB.fetchAllVocabEntries(includeIgnored: false)
+        let query = criteria.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        // Compute article lemma presence once only when articleFilter is active.
+        var appearedLemmasForFilter: Set<String>? = nil
+        switch criteria.articleFilter {
+        case .all:
+            appearedLemmasForFilter = nil
+        case .article(let articleId):
+            if let article = try userDB.fetchArticle(id: articleId) {
+                let targetPhrases = Set(entries.map(\.lemma).filter { $0.contains(" ") })
+                appearedLemmasForFilter = extractAppearingLemmas(in: [article], targetPhrases: targetPhrases)
+            } else {
+                appearedLemmasForFilter = []
+            }
+        case .none:
+            let allArticles = try userDB.fetchArticles()
+            let targetPhrases = Set(entries.map(\.lemma).filter { $0.contains(" ") })
+            appearedLemmasForFilter = extractAppearingLemmas(in: allArticles, targetPhrases: targetPhrases)
+        }
+
+        var unknown = 0
+        var learning = 0
+        var mastered = 0
+        var posFamily = 0
+        var related = 0
+        var properNoun = 0
+        var items: [VocabSummaryItem] = []
+
+        for entry in entries {
+            guard matchesDateFilter(entry.createdAt, filter: criteria.dateFilter, now: now, calendar: calendar) else { continue }
+            guard matchesOriginFilter(entry.originKind, filter: criteria.originFilter) else { continue }
+
+            if let appearedSet = appearedLemmasForFilter {
+                let appears = appearedSet.contains(entry.lemma)
+                switch criteria.articleFilter {
+                case .all:
+                    break
+                case .article:
+                    guard appears else { continue }
+                case .none:
+                    guard !appears else { continue }
+                }
+            }
+
+            let dictEntry = mergeDictionaryEntry(
+                reference: referenceDictionary?.entry(forLemma: entry.lemma),
+                fallback: try userDB.fetchFallbackEntry(lemma: entry.lemma)
+            )
+            let zhBrief: String
+            let primaryPos: String
+            if entry.isProperNoun {
+                zhBrief = entry.properNote.isEmpty ? (dictEntry?.zhBrief ?? "") : entry.properNote
+                primaryPos = "專"
+            } else {
+                let rawZh = dictEntry?.zhBrief ?? ""
+                zhBrief = rawZh.isEmpty ? (dictEntry?.definitions.first(where: { !$0.en.isEmpty })?.en ?? "") : rawZh
+                primaryPos = dictEntry?.primaryPos ?? ""
+            }
+
+            if !query.isEmpty {
+                let englishMatches = entry.lemma.lowercased().contains(query) ||
+                    entry.displayForm.lowercased().contains(query)
+                let noteMatches = entry.properNote.lowercased().contains(query)
+                let zhMatches = zhBrief.lowercased().contains(query) ||
+                    (dictEntry?.definitions.contains(where: { $0.zh.lowercased().contains(query) || $0.en.lowercased().contains(query) }) ?? false)
+                guard englishMatches || noteMatches || zhMatches else { continue }
+            }
+
+            // Count toward live category tabs before applying `filter`.
+            switch entry.entryKind {
+            case .active:
+                switch entry.familiarity ?? .unknown {
+                case .unknown: unknown += 1
+                case .learning: learning += 1
+                case .mastered: mastered += 1
+                }
+            case .posFamily: posFamily += 1
+            case .related: related += 1
+            case .properNoun: properNoun += 1
+            case .ignored: break
+            }
+
+            guard matchesFilter(entry, filter: filter) else { continue }
+
+            items.append(
+                VocabSummaryItem(
+                    id: entry.id,
+                    lemma: entry.lemma,
+                    displayForm: entry.displayForm,
+                    isProperNoun: entry.isProperNoun,
+                    entryKind: entry.entryKind,
+                    familiarity: entry.familiarity,
+                    zhBrief: zhBrief,
+                    primaryPos: primaryPos,
+                    properNote: entry.properNote,
+                    extendedSourceLemma: entry.extendedSourceLemma,
+                    updatedAt: entry.updatedAt,
+                    createdAt: entry.createdAt,
+                    originKind: entry.originKind,
+                    originArticleId: entry.originArticleId,
+                    originFocusIndex: entry.originFocusIndex,
+                    originSourceLemma: entry.originSourceLemma
+                )
+            )
+        }
+
+        let counts = VocabFilterCounts(
+            all: unknown + learning + mastered + posFamily + related + properNoun,
+            unknown: unknown,
+            learning: learning,
+            mastered: mastered,
+            posFamily: posFamily,
+            related: related,
+            properNoun: properNoun
+        )
+        return VocabListSnapshot(items: items, counts: counts)
+    }
+
+    /// Groups `sourceSentences` by article, pinning the origin article first and selecting its
+    /// `originFocusIndex` sentence as the primary visible sentence (#42).
+    public static func groupSourceSentences(
+        _ matches: [SourceSentenceMatch],
+        entry: VocabEntry?
+    ) -> [SourceArticleGroup] {
+        guard !matches.isEmpty else { return [] }
+
+        var order: [String] = []
+        var grouped: [String: [SourceSentenceMatch]] = [:]
+        for match in matches {
+            if grouped[match.articleId] == nil {
+                order.append(match.articleId)
+            }
+            grouped[match.articleId, default: []].append(match)
+        }
+
+        let originArtId: String? = (entry?.originKind == .article) ? entry?.originArticleId : nil
+        let originFocusIdx: Int? = (entry?.originKind == .article) ? entry?.originFocusIndex : nil
+
+        if let originArtId, let idx = order.firstIndex(of: originArtId), idx > 0 {
+            order.remove(at: idx)
+            order.insert(originArtId, at: 0)
+        }
+
+        return order.compactMap { articleId in
+            guard let sentences = grouped[articleId], let first = sentences.first else { return nil }
+            let isOriginArticle = (originArtId == articleId)
+            var primary = first
+            var isPrimaryOriginSentence = false
+            if isOriginArticle, let targetIdx = originFocusIdx,
+               let exact = sentences.first(where: { $0.focusIndex == targetIdx }) {
+                primary = exact
+                isPrimaryOriginSentence = true
+            }
+            let remaining = sentences.filter { $0.id != primary.id }
+            return SourceArticleGroup(
+                articleId: articleId,
+                articleTitle: primary.articleTitle,
+                isOriginArticle: isOriginArticle,
+                primarySentence: primary,
+                isPrimaryOriginSentence: isPrimaryOriginSentence,
+                remainingSentences: remaining
+            )
+        }
+    }
+
+    private func matchesDateFilter(_ createdAt: Date, filter: VocabDateFilter, now: Date, calendar: Calendar) -> Bool {
+        switch filter {
+        case .all:
+            return true
+        case .today:
+            let todayStart = calendar.startOfDay(for: now)
+            let entryDay = calendar.startOfDay(for: createdAt)
+            return entryDay == todayStart
+        case .last7Days:
+            let diff = calendar.dateComponents([.day], from: calendar.startOfDay(for: createdAt), to: calendar.startOfDay(for: now)).day ?? Int.max
+            return diff >= 0 && diff <= 6
+        case .last30Days:
+            let diff = calendar.dateComponents([.day], from: calendar.startOfDay(for: createdAt), to: calendar.startOfDay(for: now)).day ?? Int.max
+            return diff >= 0 && diff <= 29
+        case .olderThan30Days:
+            let diff = calendar.dateComponents([.day], from: calendar.startOfDay(for: createdAt), to: calendar.startOfDay(for: now)).day ?? Int.min
+            return diff >= 30
+        case .custom(let from, let to):
+            let startDay = min(calendar.startOfDay(for: from), calendar.startOfDay(for: to))
+            let endDay = max(calendar.startOfDay(for: from), calendar.startOfDay(for: to))
+            let entryDay = calendar.startOfDay(for: createdAt)
+            return entryDay >= startDay && entryDay <= endDay
+        }
+    }
+
+    private func matchesOriginFilter(_ originKind: VocabOriginKind, filter: VocabOriginFilter) -> Bool {
+        switch filter {
+        case .all: return true
+        case .article: return originKind == .article
+        case .extended: return originKind == .extended
+        case .manual: return originKind == .manual
+        }
+    }
+
+    private func extractAppearingLemmas(in articles: [Article], targetPhrases: Set<String>) -> Set<String> {
+        var found: Set<String> = []
+        var resolutionCache: [String: String] = [:]
+        let phraseLengths = Set(targetPhrases.map { $0.split(separator: " ").count }).sorted()
+
+        for article in articles {
+            for unit in article.focusUnits {
+                let tokens = tokenize(unit: unit)
+                for token in tokens where token.isWord {
+                    let norm = token.normalizedWord ?? WordTokenizer.normalizeSurfaceWord(token.text)
+                    let resolved: String
+                    if let cached = resolutionCache[norm] {
+                        resolved = cached
+                    } else {
+                        let r = resolveSingleWordLemma(for: token.text).lemma
+                        resolutionCache[norm] = r
+                        resolved = r
+                    }
+                    found.insert(resolved)
+                    found.insert(norm)
+                }
+
+                if !phraseLengths.isEmpty {
+                    let runs = Self.contiguousWordRuns(in: tokens)
+                    for len in phraseLengths where len >= 2 {
+                        for run in runs where run.count >= len {
+                            for start in 0...(run.count - len) {
+                                let slice = Array(run[start..<(start + len)])
+                                if let matched = resolveMatchedPhraseKey(
+                                    wordSlice: slice,
+                                    lemmaCache: &resolutionCache,
+                                    predicate: { targetPhrases.contains($0) }
+                                ) {
+                                    found.insert(matched)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return found
     }
 
     public func searchUncollectedDictionary(query: String, limit: Int = 8) throws -> [DictionarySearchCandidate] {
@@ -1951,6 +2325,10 @@ public final class ReadingService: @unchecked Sendable {
 
         let sourceSentences = try findSourceSentences(forLemma: normalized)
         let displayForm = entry?.displayForm ?? rawDict?.lemma ?? normalized
+        let originArticleTitle: String? = {
+            guard entry?.originKind == .article, let artId = entry?.originArticleId else { return nil }
+            return (try? userDB.fetchArticle(id: artId))?.title
+        }()
 
         return VocabDetail(
             lemma: normalized,
@@ -1960,7 +2338,8 @@ public final class ReadingService: @unchecked Sendable {
             dictionaryEntry: enrichedDict,
             sourceSentences: sourceSentences,
             relatedGroups: mergedGroups,
-            hasStaleFallbackCache: isFallbackStale(reference: refEntry, fallback: cachedFallback)
+            hasStaleFallbackCache: isFallbackStale(reference: refEntry, fallback: cachedFallback),
+            originArticleTitle: originArticleTitle
         )
     }
 

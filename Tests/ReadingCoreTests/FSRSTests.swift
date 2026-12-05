@@ -109,12 +109,49 @@ final class FSRSTests: XCTestCase {
             now: retryTime
         )
 
-        XCTAssertEqual(outcome.familiarity, .learning, "Same-day pass after failure must cap familiarity at learning")
+        XCTAssertEqual(outcome.familiarity, .unknown, "Phase 2.5 (#41): same-day pass after failure must stay unknown (red)")
         XCTAssertEqual(outcome.intervalDays, 1.0, accuracy: 1e-6)
         let expectedDue = retryTime.addingTimeInterval(FSRSEngine.secondsPerDay)
         XCTAssertEqual(outcome.card.dueAt?.timeIntervalSince1970 ?? 0, expectedDue.timeIntervalSince1970, accuracy: 1.0)
         XCTAssertEqual(outcome.card.reps, 5)
         XCTAssertEqual(outcome.card.lapses, 1)
+
+        // Next calendar day (failedToday == false): answering Good upgrades unknown -> learning
+        let nextDay = retryTime.addingTimeInterval(FSRSEngine.secondsPerDay + 60)
+        let nextDayOutcome = FSRSEngine.review(
+            card: outcome.card,
+            rating: .good,
+            desiredRetention: 0.85,
+            failedToday: false,
+            now: nextDay
+        )
+        XCTAssertEqual(nextDayOutcome.familiarity, .learning)
+    }
+
+    func testExtendedInitialThreeKeyRatingSchedulesAndNoSameDayReflow() {
+        let now = Date(timeIntervalSince1970: 1_750_000_000)
+
+        let unknownOut = FSRSEngine.reviewExtendedInitial(rating: .unknown, desiredRetention: 0.85, now: now)
+        XCTAssertEqual(unknownOut.entryKind, .active)
+        XCTAssertEqual(unknownOut.familiarity, .unknown)
+        XCTAssertEqual(unknownOut.intervalDays, 1.0, accuracy: 1e-6)
+        XCTAssertEqual(unknownOut.card.dueAt?.timeIntervalSince(now) ?? 0, FSRSEngine.secondsPerDay, accuracy: 1.0)
+        XCTAssertEqual(unknownOut.card.reps, 1)
+        XCTAssertEqual(unknownOut.card.lapses, 1)
+
+        for retention in FSRSEngine.supportedRetentions {
+            let learningOut = FSRSEngine.reviewExtendedInitial(rating: .learning, desiredRetention: retention, now: now)
+            XCTAssertEqual(learningOut.entryKind, .active)
+            XCTAssertEqual(learningOut.familiarity, .learning)
+            XCTAssertGreaterThanOrEqual(learningOut.intervalDays, 1.0)
+            XCTAssertLessThanOrEqual(learningOut.intervalDays, 3.0)
+        }
+
+        let masteredOut = FSRSEngine.reviewExtendedInitial(rating: .mastered, desiredRetention: 0.85, now: now)
+        XCTAssertEqual(masteredOut.entryKind, .active)
+        XCTAssertEqual(masteredOut.familiarity, .mastered)
+        XCTAssertEqual(masteredOut.intervalDays, 30.0, accuracy: 1e-6)
+        XCTAssertEqual(masteredOut.card.dueAt?.timeIntervalSince(now) ?? 0, 30.0 * FSRSEngine.secondsPerDay, accuracy: 1.0)
     }
 
     func testManualFamiliarityCalibrationMatchesSpecSchedule() {

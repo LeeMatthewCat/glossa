@@ -901,7 +901,12 @@ struct FocusedReaderView: View {
                 return nil
             case .setFamiliarity(let familiarity):
                 if let lookup = activeLookupResult,
-                   let updated = appState.applyLookupFamiliarityShortcut(familiarity, for: lookup) {
+                   let updated = appState.applyLookupFamiliarityShortcut(
+                    familiarity,
+                    for: lookup,
+                    articleId: lookupHistory.entries.count <= 1 ? articleId : nil,
+                    focusIndex: lookupHistory.entries.count <= 1 ? focusedIndex : nil
+                   ) {
                     activeLookupResult = updated
                 }
                 return nil
@@ -1213,6 +1218,11 @@ private struct FocusUnitRowView: View, Equatable {
                     canExpandLeft: canExpandLeft,
                     canExpandRight: canExpandRight,
                     exampleTranslation: exampleTranslation,
+                    sourceArticleId: {
+                        if case .reader(let id) = appState.destination { return id }
+                        return nil
+                    }(),
+                    sourceFocusIndex: unit.index,
                     availableWidth: max(300, lookupColumnWidth - 48),
                     onSelectHistoryIndex: onSelectHistoryIndex,
                     onGoBack: onGoBackLookup,
@@ -1391,6 +1401,7 @@ struct InteractiveSentenceTokensView: View {
         self.fontSize = fontSize
         self.fontWeight = fontWeight
         self.isSerif = isSerif
+        self.accentHighlightTokenIds = []
         self.palette = palette
         self.onTapWord = onTapWord
     }
@@ -1400,6 +1411,7 @@ struct InteractiveSentenceTokensView: View {
         tokens: [TextToken],
         highlightStyles: [Int: HighlightStyle],
         selectedTokenIds: Set<Int> = [],
+        accentHighlightTokenIds: Set<Int> = [],
         fontSize: CGFloat,
         fontWeight: Font.Weight,
         isSerif: Bool,
@@ -1410,12 +1422,15 @@ struct InteractiveSentenceTokensView: View {
         self.clusters = TokenCluster.build(from: tokens)
         self.highlightStyles = highlightStyles
         self.selectedTokenIds = selectedTokenIds
+        self.accentHighlightTokenIds = accentHighlightTokenIds
         self.fontSize = fontSize
         self.fontWeight = fontWeight
         self.isSerif = isSerif
         self.palette = palette
         self.onTapWord = onTapWord
     }
+
+    private let accentHighlightTokenIds: Set<Int>
 
     private var textFont: Font {
         isSerif
@@ -1437,6 +1452,7 @@ struct InteractiveSentenceTokensView: View {
                                 token: token,
                                 style: highlightStyles[token.id] ?? .none,
                                 isSelected: selectedTokenIds.contains(token.id),
+                                isAccentHighlighted: accentHighlightTokenIds.contains(token.id),
                                 font: textFont,
                                 palette: palette,
                                 onTap: { onTapWord(token) }
@@ -1457,6 +1473,7 @@ private struct WordTokenView: View {
     let token: TextToken
     let style: HighlightStyle
     let isSelected: Bool
+    var isAccentHighlighted: Bool = false
     let font: Font
     let palette: ThemePalette
     let onTap: () -> Void
@@ -1464,6 +1481,9 @@ private struct WordTokenView: View {
     @State private var isHovered: Bool = false
 
     private var backgroundFill: Color {
+        if isAccentHighlighted && style == .none {
+            return palette.accentSoft
+        }
         switch style {
         case .unknown:
             return palette.hlUnknownBg
@@ -1486,8 +1506,8 @@ private struct WordTokenView: View {
 
     var body: some View {
         Text(token.text)
-            .font(font)
-            .foregroundStyle(palette.inkPrimary)
+            .font(isAccentHighlighted && style == .none ? font.weight(.semibold) : font)
+            .foregroundStyle(isAccentHighlighted && style == .none ? palette.accent : palette.inkPrimary)
             .padding(.horizontal, 2)
             .padding(.vertical, 1)
             .background(

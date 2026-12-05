@@ -106,7 +106,7 @@ final class QuizAppStateTests: XCTestCase {
             .toggleHint
         )
 
-        // Back (flipped): 1/2 still rate immediately; Space & E pass through
+        // Back (flipped): 1/2 still rate immediately; Space passes through; E still toggles hint
         XCTAssertEqual(
             QuizKeyboardRouter.route(keyCode: 18, charactersIgnoringModifiers: "1", modifiers: [], stage: .card, isFlipped: true, hasCurrentCard: true),
             .rateAgain
@@ -121,7 +121,33 @@ final class QuizAppStateTests: XCTestCase {
         )
         XCTAssertEqual(
             QuizKeyboardRouter.route(keyCode: 14, charactersIgnoringModifiers: "e", modifiers: [], stage: .card, isFlipped: true, hasCurrentCard: true),
+            .toggleHint
+        )
+
+        // Phase 2.5 (#39, #41): T requires E hint visible; 3 requires extended card; ←/→ require rewind/jump
+        XCTAssertEqual(
+            QuizKeyboardRouter.route(keyCode: 17, charactersIgnoringModifiers: "t", modifiers: [], stage: .card, isFlipped: false, hasCurrentCard: true, isHintVisible: false),
             .passthrough
+        )
+        XCTAssertEqual(
+            QuizKeyboardRouter.route(keyCode: 17, charactersIgnoringModifiers: "t", modifiers: [], stage: .card, isFlipped: false, hasCurrentCard: true, isHintVisible: true),
+            .toggleHintTranslation
+        )
+        XCTAssertEqual(
+            QuizKeyboardRouter.route(keyCode: 20, charactersIgnoringModifiers: "3", modifiers: [], stage: .card, isFlipped: false, hasCurrentCard: true, isExtendedCard: false),
+            .passthrough
+        )
+        XCTAssertEqual(
+            QuizKeyboardRouter.route(keyCode: 20, charactersIgnoringModifiers: "3", modifiers: [], stage: .card, isFlipped: false, hasCurrentCard: true, isExtendedCard: true),
+            .rateThird
+        )
+        XCTAssertEqual(
+            QuizKeyboardRouter.route(keyCode: 123, charactersIgnoringModifiers: nil, modifiers: [], stage: .card, isFlipped: false, hasCurrentCard: true, canRewind: true),
+            .goPreviousCard
+        )
+        XCTAssertEqual(
+            QuizKeyboardRouter.route(keyCode: 124, charactersIgnoringModifiers: nil, modifiers: [], stage: .card, isFlipped: false, hasCurrentCard: true, canJumpToActive: true),
+            .jumpToActiveCard
         )
 
         // Wrapup stage supports the same shortcuts
@@ -486,14 +512,146 @@ final class QuizAppStateTests: XCTestCase {
         let restarted = AppState(service: service)
         restarted.startQuiz(now: sameDayLater)
         let sameDayFeedback = try XCTUnwrap(restarted.rateCurrentQuizCard(.good, now: sameDayLater))
-        XCTAssertEqual(sameDayFeedback.updatedEntry?.familiarity, .learning)
+        XCTAssertEqual(sameDayFeedback.updatedEntry?.familiarity, .unknown, "Phase 2.5 (#41): same-day pass stays unknown (red)")
         XCTAssertEqual(sameDayFeedback.intervalLabel, "1 天後驗證")
 
-        // Next calendar day: same-day guard must NOT still cap it!
+        // Next calendar day: same-day guard expires and unknown upgrades to learning
         let nextDay = sameDayLater.addingTimeInterval(86_400 + 60)
         restarted.startQuiz(now: nextDay)
         let nextDayFeedback = try XCTUnwrap(restarted.rateCurrentQuizCard(.good, now: nextDay))
-        XCTAssertEqual(nextDayFeedback.updatedEntry?.familiarity, .mastered)
+        XCTAssertEqual(nextDayFeedback.updatedEntry?.familiarity, .learning)
         XCTAssertNotEqual(nextDayFeedback.intervalLabel, "1 天後驗證")
+    }
+
+    // MARK: - #39 & #41: E->T Cloze, Rewind-and-Revise Rollback, Extended 3-Key
+
+    func testQuizExampleClozeToggleAndResetRules() throws {
+        let (appState, _, service) = try makeAppState()
+        _ = try service.collectActiveWord(lemma: "adapt", now: baseNow)
+        _ = try service.collectActiveWord(lemma: "go", now: baseNow)
+        appState.startQuiz(now: baseNow)
+
+        // Pressing T before E does nothing
+        _ = appState.toggleQuizHintTranslation()
+        XCTAssertFalse(appState.quizShowHintTranslation)
+
+        // E -> T expands both
+        appState.toggleQuizHint()
+        XCTAssertTrue(appState.quizShowHint)
+        _ = appState.toggleQuizHintTranslation()
+        XCTAssertTrue(appState.quizShowHintTranslation)
+
+        // Collapsing E automatically resets T
+        appState.toggleQuizHint()
+        XCTAssertFalse(appState.quizShowHint)
+        XCTAssertFalse(appState.quizShowHintTranslation)
+
+        // Re-expand E + T, then rate -> next card resets both E and T
+        appState.toggleQuizHint()
+        _ = appState.toggleQuizHintTranslation()
+        _ = appState.rateCurrentQuizCard(.good, now: baseNow)
+        XCTAssertFalse(appState.quizShowHint)
+        XCTAssertFalse(appState.quizShowHintTranslation)
+    }
+
+    func testQuizRewindReviseRollsBackSnapshotWithoutDoubleCountingAndJumpsBack() throws {
+        let (appState, userDB, service) = try makeAppState()
+        _ = try service.collectActiveWord(lemma: "go", now: baseNow)
+        _ = try service.collectActiveWord(lemma: "model", now: baseNow)
+        _ = try service.collectActiveWord(lemma: "adapt", now: baseNow)
+
+        appState.startQuiz(now: baseNow)
+        XCTAssertEqual(appState.quizRoundCards.map(\.lemma), ["go", "model", "adapt"])
+
+        // Answer slot 0 ("go") Again, slot 1 ("model") Good -> now at slot 2 ("adapt")
+        _ = appState.rateCurrentQuizCard(.again, now: baseNow)
+        _ = appState.rateCurrentQuizCard(.good, now: baseNow)
+        XCTAssertEqual(appState.quizActiveIndex, 2)
+        XCTAssertEqual(appState.quizViewIndex, 2)
+        XCTAssertEqual(appState.quizRoundAgainCount, 1)
+        XCTAssertEqual(appState.quizRoundGoodCount, 1)
+
+        let goAfterAgain = try XCTUnwrap(try userDB.fetchVocabEntry(lemma: "go", isProperNoun: false))
+        XCTAssertEqual(goAfterAgain.fsrsReps, 1)
+        XCTAssertEqual(goAfterAgain.fsrsLapses, 1)
+
+        // Press ← twice to reach slot 0 ("go")
+        appState.goToPreviousQuizCard()
+        XCTAssertEqual(appState.quizViewIndex, 1)
+        appState.goToPreviousQuizCard()
+        XCTAssertEqual(appState.quizViewIndex, 0)
+        XCTAssertTrue(appState.isRevisingQuizCard)
+        XCTAssertEqual(appState.currentQuizCard?.lemma, "go")
+
+        // Revise slot 0 ("go") from Again -> Good: must roll back snapshot so reps == 1, lapses == 0, familiarity == .learning!
+        _ = appState.rateCurrentQuizCard(.good, now: baseNow)
+        XCTAssertEqual(appState.quizViewIndex, 0, "Revising must stay on the revised card until user presses →")
+        XCTAssertEqual(appState.quizRoundAgainCount, 0)
+        XCTAssertEqual(appState.quizRoundGoodCount, 2)
+        XCTAssertFalse(appState.quizAccumulatedWrongLemmas.contains("go"))
+
+        let goAfterRevise = try XCTUnwrap(try userDB.fetchVocabEntry(lemma: "go", isProperNoun: false))
+        XCTAssertEqual(goAfterRevise.fsrsReps, 1, "Snapshot rollback must prevent double-counting reps")
+        XCTAssertEqual(goAfterRevise.fsrsLapses, 0, "Snapshot rollback must clear the rolled-back lapse")
+        XCTAssertEqual(goAfterRevise.familiarity, .learning)
+
+        // Press → jumps directly back to active slot 2 ("adapt"), skipping slot 1
+        appState.jumpToActiveQuizCard()
+        XCTAssertEqual(appState.quizViewIndex, 2)
+        XCTAssertFalse(appState.isRevisingQuizCard)
+        XCTAssertEqual(appState.currentQuizCard?.lemma, "adapt")
+    }
+
+    func testQuizExtendedThreeKeyNoSameDayReflowAndRewindRevise() throws {
+        let (appState, userDB, service) = try makeAppState()
+        _ = try service.collectActiveWord(lemma: "adapt", now: baseNow)
+        _ = try service.setFamiliarity(lemma: "adapt", familiarity: .mastered, now: baseNow)
+        _ = try service.collectActiveWord(lemma: "go", now: baseNow)
+
+        appState.setQuizIncludePosFamily(true, now: baseNow)
+        appState.startQuiz(now: baseNow)
+        // Queue: ["go" (active), "adaptation" (posFamily)]
+        XCTAssertEqual(appState.quizRoundCards.map(\.lemma), ["go", "adaptation"])
+        XCTAssertEqual(appState.dueActiveQuizCount, 1)
+
+        // Rate "go" Good -> dueActiveQuizCount becomes 0
+        _ = appState.rateCurrentQuizCard(.good, now: baseNow)
+        XCTAssertEqual(appState.dueActiveQuizCount, 0)
+        XCTAssertEqual(appState.currentQuizCard?.lemma, "adaptation")
+        XCTAssertEqual(appState.currentQuizCard?.entry.entryKind, .posFamily)
+
+        // Rate extended "adaptation" with 1 (unknown): enters wrong pool for wrapup, due +1d, badge stays 0!
+        let extFeedback = try XCTUnwrap(appState.rateCurrentExtendedQuizCard(.unknown, now: baseNow))
+        XCTAssertEqual(extFeedback.updatedEntry?.entryKind, .active)
+        XCTAssertEqual(extFeedback.updatedEntry?.familiarity, .unknown)
+        XCTAssertEqual(appState.dueActiveQuizCount, 0, "Newly failed extended word must NOT inflate today's due badge")
+        XCTAssertTrue(appState.quizAccumulatedWrongLemmas.contains("adaptation"))
+
+        let persisted = try XCTUnwrap(try userDB.fetchVocabEntry(lemma: "adaptation", isProperNoun: false))
+        XCTAssertEqual(persisted.fsrsDueAt?.timeIntervalSince(baseNow) ?? 0, FSRSEngine.secondsPerDay, accuracy: 1.0)
+    }
+
+    func testWrapupRewindReviseLastCardToGoodTransitionsCleanlyToDone() throws {
+        let (appState, _, service) = try makeAppState(withSampleDict: false)
+        _ = try service.collectActiveWord(lemma: "onlywrong", now: baseNow)
+        appState.startQuiz(now: baseNow)
+        _ = appState.rateCurrentQuizCard(.again, now: baseNow)
+        XCTAssertEqual(appState.quizStage, .checkpoint)
+
+        appState.stopAndWrapupQuiz(now: baseNow)
+        XCTAssertEqual(appState.quizStage, .wrapup)
+        XCTAssertEqual(appState.quizRoundCards.count, 1)
+
+        // Rate Again -> re-enqueues at index 1, activeIndex becomes 1
+        _ = appState.rateCurrentQuizCard(.again, now: baseNow)
+        XCTAssertEqual(appState.quizRoundCards.count, 2)
+        XCTAssertEqual(appState.quizActiveIndex, 1)
+
+        // Rewind to index 0 and revise to Good -> removes appended retry card; pressing → must enter .done
+        appState.goToPreviousQuizCard()
+        _ = appState.rateCurrentQuizCard(.good, now: baseNow)
+        XCTAssertEqual(appState.quizRoundCards.count, 1)
+        appState.jumpToActiveQuizCard()
+        XCTAssertEqual(appState.quizStage, .done)
     }
 }

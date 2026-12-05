@@ -33,6 +33,13 @@ struct VocabLibraryView: View {
 
     @State private var selectedFilter: VocabFilter = .all
     @State private var searchQuery: String = ""
+    @State private var dateFilterPreset: DateFilterPreset = .all
+    @State private var customDateFrom: Date = Calendar.current.date(byAdding: .day, value: -7, to: Date()) ?? Date()
+    @State private var customDateTo: Date = Date()
+    @State private var originFilter: VocabOriginFilter = .all
+    @State private var articleFilter: VocabArticleFilter = .all
+    @State private var filteredCounts: VocabFilterCounts = .init()
+    @State private var expandedSourceGroups: Set<String> = []
     @State private var items: [VocabSummaryItem] = []
     @State private var dictionaryCandidates: [DictionarySearchCandidate] = []
     @State private var displayFormHints: [String: String] = [:]
@@ -58,14 +65,78 @@ struct VocabLibraryView: View {
     @State private var exampleTranslationRequest: OfflineBatchTranslationRequest? = nil
     @State private var keyMonitor: Any? = nil
 
+    enum DateFilterPreset: String, CaseIterable, Hashable {
+        case all
+        case today
+        case last7Days
+        case last30Days
+        case olderThan30Days
+        case custom
+
+        var displayTitle: String {
+            switch self {
+            case .all: return "全部日期"
+            case .today: return "今天加入"
+            case .last7Days: return "最近 7 天"
+            case .last30Days: return "最近 30 天"
+            case .olderThan30Days: return "30 天以前"
+            case .custom: return "自訂區間…"
+            }
+        }
+    }
+
     private enum NoteSaveState: Equatable {
         case idle
         case saving
         case saved
     }
 
-    init(appState: AppState) {
+    init(
+        appState: AppState,
+        initialDatePreset: DateFilterPreset = .all,
+        initialCustomFrom: Date? = nil,
+        initialCustomTo: Date? = nil,
+        initialOriginFilter: VocabOriginFilter = .all,
+        initialArticleFilter: VocabArticleFilter = .all,
+        initialExpandedSourceGroups: Set<String> = [],
+        initialExpandExampleTranslations: Bool = false
+    ) {
         self.appState = appState
+        _dateFilterPreset = State(initialValue: initialDatePreset)
+        if let initialCustomFrom {
+            _customDateFrom = State(initialValue: initialCustomFrom)
+        }
+        if let initialCustomTo {
+            _customDateTo = State(initialValue: initialCustomTo)
+        }
+        _originFilter = State(initialValue: initialOriginFilter)
+        _articleFilter = State(initialValue: initialArticleFilter)
+        _expandedSourceGroups = State(initialValue: initialExpandedSourceGroups)
+        _filteredCounts = State(initialValue: appState.vocabCounts)
+        if initialExpandExampleTranslations {
+            var pres = ExampleTranslationPresentation()
+            pres.isExpanded = true
+            _exampleTranslation = State(initialValue: pres)
+        }
+    }
+
+    private var currentCriteria: VocabListCriteria {
+        let resolvedDate: VocabDateFilter = {
+            switch dateFilterPreset {
+            case .all: return .all
+            case .today: return .today
+            case .last7Days: return .last7Days
+            case .last30Days: return .last30Days
+            case .olderThan30Days: return .olderThan30Days
+            case .custom: return .custom(from: customDateFrom, to: customDateTo)
+            }
+        }()
+        return VocabListCriteria(
+            searchQuery: searchQuery,
+            dateFilter: resolvedDate,
+            originFilter: originFilter,
+            articleFilter: articleFilter
+        )
     }
 
     private var palette: ThemePalette {
@@ -102,6 +173,33 @@ struct VocabLibraryView: View {
             refreshList(resetSelectionIfMissing: true)
             refreshDetail()
         }
+        .onChange(of: dateFilterPreset) { _, _ in
+            navStack.removeAll()
+            refreshList(resetSelectionIfMissing: true)
+            refreshDetail()
+        }
+        .onChange(of: customDateFrom) { _, _ in
+            if dateFilterPreset == .custom {
+                refreshList(resetSelectionIfMissing: true)
+                refreshDetail()
+            }
+        }
+        .onChange(of: customDateTo) { _, _ in
+            if dateFilterPreset == .custom {
+                refreshList(resetSelectionIfMissing: true)
+                refreshDetail()
+            }
+        }
+        .onChange(of: originFilter) { _, _ in
+            navStack.removeAll()
+            refreshList(resetSelectionIfMissing: true)
+            refreshDetail()
+        }
+        .onChange(of: articleFilter) { _, _ in
+            navStack.removeAll()
+            refreshList(resetSelectionIfMissing: true)
+            refreshDetail()
+        }
         .onChange(of: appState.dataRevision) { _, _ in
             refreshList(resetSelectionIfMissing: false)
             refreshDetail()
@@ -127,10 +225,23 @@ struct VocabLibraryView: View {
     private var leftColumn: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 11) {
-                Text("單字庫")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(palette.inkPrimary)
-                    .padding(.leading, appState.sidebarCollapsed ? 38 : 0)
+                HStack(alignment: .center) {
+                    Text("單字庫")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(palette.inkPrimary)
+                        .padding(.leading, appState.sidebarCollapsed ? 38 : 0)
+
+                    Spacer()
+
+                    if currentCriteria.isSecondaryFilterActive {
+                        Button("重設篩選") {
+                            resetAllFilters()
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(palette.accent)
+                    }
+                }
 
                 searchField
 
@@ -139,6 +250,8 @@ struct VocabLibraryView: View {
                         filterPill(filter)
                     }
                 }
+
+                threeDimensionalFilterControls
             }
             .padding(.horizontal, 16)
             .padding(.top, 18)
@@ -147,6 +260,10 @@ struct VocabLibraryView: View {
                 Rectangle()
                     .fill(palette.borderHairline)
                     .frame(height: 1)
+            }
+
+            if currentCriteria.isSecondaryFilterActive {
+                activeFilterSummaryStrip
             }
 
             if items.isEmpty && dictionaryCandidates.isEmpty {
@@ -225,7 +342,7 @@ struct VocabLibraryView: View {
 
     private func filterPill(_ filter: VocabFilter) -> some View {
         let isActive = selectedFilter == filter
-        let count = appState.vocabCounts.count(for: filter)
+        let count = filteredCounts.count(for: filter)
 
         return Button {
             selectedFilter = filter
@@ -445,14 +562,23 @@ struct VocabLibraryView: View {
                     .font(.system(size: 13.5, weight: .medium))
                     .foregroundStyle(palette.inkSecondary)
                     .multilineTextAlignment(.center)
-            } else if !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Image(systemName: "magnifyingglass")
+            } else if currentCriteria.isSecondaryFilterActive || !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Image(systemName: "line.3.horizontal.decrease.circle")
                     .font(.system(size: 24, weight: .light))
                     .foregroundStyle(palette.inkMuted.opacity(0.75))
-                Text("找不到符合「\(searchQuery)」的詞條")
+                Text("目前篩選條件下沒有符合的單字")
                     .font(.system(size: 13.5))
                     .foregroundStyle(palette.inkMuted)
                     .multilineTextAlignment(.center)
+                Button("清除篩選條件") {
+                    resetAllFilters()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(palette.accent)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             } else {
                 Text("「\(selectedFilter.displayTitle)」分類目前沒有詞條。")
                     .font(.system(size: 13.5))
@@ -675,18 +801,24 @@ struct VocabLibraryView: View {
     @ViewBuilder
     private func headerStatusControls(_ detail: VocabDetail) -> some View {
         if detail.isProperNoun {
-            properNounNoteEditor(detail)
-                .padding(.top, 6)
+            VStack(alignment: .leading, spacing: 8) {
+                if let entry = detail.entry {
+                    originInlineBadge(entry: entry, originArticleTitle: detail.originArticleTitle)
+                }
+                properNounNoteEditor(detail)
+            }
+            .padding(.top, 6)
         } else if let entry = detail.entry {
             switch entry.entryKind {
             case .active:
-                familiaritySegmentedControl(lemma: detail.lemma, current: entry.familiarity ?? .unknown)
-                    .padding(.top, 4)
+                VocabFlowLayout(horizontalSpacing: 12, verticalSpacing: 8) {
+                    familiaritySegmentedControl(lemma: detail.lemma, current: entry.familiarity ?? .unknown)
+                    originInlineBadge(entry: entry, originArticleTitle: detail.originArticleTitle)
+                }
+                .padding(.top, 4)
 
             case .posFamily, .related:
-                let dotColor = (entry.entryKind == .posFamily) ? palette.hlPosFamilyDot : palette.hlRelatedDot
-                let kindTitle = (entry.entryKind == .posFamily) ? "其他詞性" : "關聯字"
-                HStack(spacing: 12) {
+                VocabFlowLayout(horizontalSpacing: 12, verticalSpacing: 8) {
                     Button {
                         performMutation(toast: "已將「\(detail.displayForm)」加入單字庫") {
                             try appState.service.collectActiveWord(
@@ -704,18 +836,7 @@ struct VocabLibraryView: View {
                     }
                     .buttonStyle(.plain)
 
-                    HStack(spacing: 6) {
-                        Circle()
-                            .stroke(dotColor, style: StrokeStyle(lineWidth: 1.5, dash: [2.4, 1.8]))
-                            .frame(width: 8, height: 8)
-                        if let src = entry.extendedSourceLemma, !src.isEmpty {
-                            Text("\(kindTitle) · 來自 \(src)")
-                        } else {
-                            Text(kindTitle)
-                        }
-                    }
-                    .font(.system(size: 13))
-                    .foregroundStyle(palette.inkMuted)
+                    originInlineBadge(entry: entry, originArticleTitle: detail.originArticleTitle)
                 }
                 .padding(.top, 4)
 
@@ -987,16 +1108,28 @@ struct VocabLibraryView: View {
                                 .padding(.vertical, 2)
 
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(example.en)
-                                    .font(.system(size: 15, design: .serif))
-                                    .foregroundStyle(palette.inkPrimary)
-                                    .lineSpacing(3)
-                                    .textSelection(.enabled)
-                                    .fixedSize(horizontal: false, vertical: true)
+                                Text(
+                                    ExampleHighlightRenderer.englishAttributedString(
+                                        example.en,
+                                        lemma: detail.lemma,
+                                        surfaceForms: [detail.displayForm],
+                                        inflections: detail.dictionaryEntry?.inflections.map(\.form) ?? [],
+                                        resolveLemma: { appState.service.resolveLemma(for: $0).lemma },
+                                        font: .system(size: 15, design: .serif),
+                                        highlightFont: .system(size: 15, weight: .semibold, design: .serif),
+                                        baseColor: palette.inkPrimary,
+                                        palette: palette
+                                    )
+                                )
+                                .lineSpacing(3)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
 
                                 ExampleTranslationSubtextView(
                                     example: example,
                                     presentation: exampleTranslation,
+                                    definitions: detail.dictionaryEntry?.definitions ?? [],
+                                    zhBrief: detail.dictionaryEntry?.zhBrief ?? "",
                                     palette: palette
                                 )
                             }
@@ -1031,27 +1164,117 @@ struct VocabLibraryView: View {
         }
     }
 
+    private func originInlineBadge(entry: VocabEntry, originArticleTitle: String?) -> some View {
+        let dateFormatter = DateFormatter()
+        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
+        dateFormatter.dateFormat = "yyyy-MM-dd"
+        let addedDateLabel = dateFormatter.string(from: entry.createdAt)
+
+        let detailText: String? = {
+            switch entry.originKind {
+            case .article:
+                return originArticleTitle
+            case .extended:
+                let src = entry.originSourceLemma ?? entry.extendedSourceLemma
+                let subKind: String? = {
+                    if entry.entryKind == .posFamily { return "其他詞性" }
+                    if entry.entryKind == .related { return "關聯字" }
+                    return nil
+                }()
+                if let src, !src.isEmpty {
+                    if let subKind { return "來自 \(src)（\(subKind)）" }
+                    return "來自 \(src)"
+                }
+                return subKind
+            case .manual:
+                return nil
+            }
+        }()
+
+        return HStack(spacing: 5) {
+            Text("出處")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(palette.inkMuted)
+            Text(entry.originKind.displayTitle)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(palette.inkPrimary)
+            if let detailText, !detailText.isEmpty {
+                Text("·")
+                    .foregroundStyle(palette.inkMuted)
+                Text(detailText)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(palette.inkSecondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
+        .help("加入日期：\(addedDateLabel)")
+    }
+
     private func sourceSentencesSection(_ detail: VocabDetail) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("出處文章句子")
+        let groups = ReadingService.groupSourceSentences(detail.sourceSentences, entry: detail.entry)
+
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("出現於")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(palette.inkSecondary)
 
-            if detail.sourceSentences.isEmpty {
+            if groups.isEmpty {
                 Text("目前文章庫中尚未出現包含此詞條的句子。")
                     .font(.system(size: 13.5))
                     .foregroundStyle(palette.inkMuted)
             } else {
-                VStack(alignment: .leading, spacing: 9) {
-                    ForEach(detail.sourceSentences) { match in
-                        sourceSentenceCard(match)
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(groups) { group in
+                        let expandKey = "\(detail.lemma):\(group.articleId)"
+                        let isExpanded = expandedSourceGroups.contains(expandKey)
+                        let visibleSentences = isExpanded
+                            ? [group.primarySentence] + group.remainingSentences
+                            : [group.primarySentence]
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(Array(visibleSentences.enumerated()), id: \.element.id) { idx, match in
+                                sourceSentenceCard(
+                                    match,
+                                    isOriginSentence: idx == 0 && group.isPrimaryOriginSentence
+                                )
+                            }
+
+                            if !group.remainingSentences.isEmpty {
+                                Button {
+                                    if isExpanded {
+                                        expandedSourceGroups.remove(expandKey)
+                                    } else {
+                                        expandedSourceGroups.insert(expandKey)
+                                    }
+                                } label: {
+                                    Text(
+                                        isExpanded
+                                            ? "收合其餘 \(group.remainingSentences.count) 句 ▲"
+                                            : "展開同文其餘 \(group.remainingSentences.count) 句 ▼"
+                                    )
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(palette.accent)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
                     }
                 }
             }
         }
     }
 
-    private func sourceSentenceCard(_ match: SourceSentenceMatch) -> some View {
+    private func sourceSentenceCard(_ match: SourceSentenceMatch, isOriginSentence: Bool = false) -> some View {
         let isHovered = hoveredSourceId == match.id
         let isTitleUnit = match.isTitle || match.focusIndex == 0
 
@@ -1064,6 +1287,15 @@ struct VocabLibraryView: View {
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(palette.inkMuted)
                         .lineLimit(1)
+
+                    if isOriginSentence {
+                        Text("加入原句")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(palette.accent)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    }
 
                     if isTitleUnit {
                         Text("標題")
@@ -1246,12 +1478,211 @@ struct VocabLibraryView: View {
         .accessibilityLabel(item.formattedDisplay)
     }
 
+    // MARK: - 3-Dimensional Filter Controls (#43)
+
+    private var threeDimensionalFilterControls: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 6) {
+                Menu {
+                    ForEach(DateFilterPreset.allCases, id: \.self) { preset in
+                        Button {
+                            dateFilterPreset = preset
+                        } label: {
+                            if dateFilterPreset == preset {
+                                Label(preset.displayTitle, systemImage: "checkmark")
+                            } else {
+                                Text(preset.displayTitle)
+                            }
+                        }
+                    }
+                } label: {
+                    filterMenuLabel(
+                        icon: "calendar",
+                        title: dateMenuButtonTitle,
+                        isActive: dateFilterPreset != .all
+                    )
+                }
+                .menuStyle(.borderlessButton)
+                .frame(maxWidth: .infinity)
+
+                Menu {
+                    ForEach(VocabOriginFilter.allCases, id: \.self) { origin in
+                        Button {
+                            originFilter = origin
+                        } label: {
+                            if originFilter == origin {
+                                Label(origin.displayTitle, systemImage: "checkmark")
+                            } else {
+                                Text(origin.displayTitle)
+                            }
+                        }
+                    }
+                } label: {
+                    filterMenuLabel(
+                        icon: "tag",
+                        title: originFilter.displayTitle,
+                        isActive: originFilter != .all
+                    )
+                }
+                .menuStyle(.borderlessButton)
+                .frame(maxWidth: .infinity)
+            }
+
+            Menu {
+                Button {
+                    articleFilter = .all
+                } label: {
+                    if articleFilter == .all {
+                        Label("全部文章", systemImage: "checkmark")
+                    } else {
+                        Text("全部文章")
+                    }
+                }
+                ForEach(appState.articles) { article in
+                    Button {
+                        articleFilter = .article(id: article.id)
+                    } label: {
+                        if articleFilter == .article(id: article.id) {
+                            Label(article.title, systemImage: "checkmark")
+                        } else {
+                            Text(article.title)
+                        }
+                    }
+                }
+                Divider()
+                Button {
+                    articleFilter = .none
+                } label: {
+                    if articleFilter == .none {
+                        Label("未出現於任何文章", systemImage: "checkmark")
+                    } else {
+                        Text("未出現於任何文章")
+                    }
+                }
+            } label: {
+                filterMenuLabel(
+                    icon: "doc.text",
+                    title: articleMenuButtonTitle,
+                    isActive: articleFilter != .all
+                )
+            }
+            .menuStyle(.borderlessButton)
+            .frame(maxWidth: .infinity)
+
+            if dateFilterPreset == .custom {
+                HStack(spacing: 6) {
+                    DatePicker("", selection: $customDateFrom, displayedComponents: .date)
+                        .labelsHidden()
+                        .datePickerStyle(.compact)
+                        .controlSize(.small)
+                    Text("至")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(palette.inkMuted)
+                    DatePicker("", selection: $customDateTo, displayedComponents: .date)
+                        .labelsHidden()
+                        .datePickerStyle(.compact)
+                        .controlSize(.small)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .frame(maxWidth: .infinity)
+                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .stroke(palette.borderHairline, lineWidth: 1)
+                )
+            }
+        }
+    }
+
+    private func filterMenuLabel(icon: String, title: String, isActive: Bool) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon)
+                .font(.system(size: 11))
+                .foregroundStyle(isActive ? palette.accent : palette.inkMuted)
+            Text(title)
+                .font(.system(size: 12, weight: isActive ? .semibold : .medium))
+                .foregroundStyle(isActive ? palette.accent : palette.inkSecondary)
+                .lineLimit(1)
+            Spacer(minLength: 2)
+            Image(systemName: "chevron.down")
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(palette.inkMuted)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5.5)
+        .frame(maxWidth: .infinity)
+        .background(isActive ? palette.accentSoft : palette.bgSurface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .stroke(isActive ? palette.accent.opacity(0.45) : palette.borderHairline, lineWidth: 1)
+        )
+    }
+
+    private var dateMenuButtonTitle: String {
+        if dateFilterPreset == .custom {
+            let fmt = DateFormatter()
+            fmt.locale = Locale(identifier: "en_US_POSIX")
+            fmt.dateFormat = "MM/dd"
+            return "\(fmt.string(from: customDateFrom))～\(fmt.string(from: customDateTo))"
+        }
+        return dateFilterPreset.displayTitle
+    }
+
+    private var articleMenuButtonTitle: String {
+        switch articleFilter {
+        case .all:
+            return "全部文章"
+        case .none:
+            return "未出現於任何文章"
+        case .article(let id):
+            return appState.articles.first(where: { $0.id == id })?.title ?? "指定文章"
+        }
+    }
+
+    private var activeFilterSummaryStrip: some View {
+        var parts: [String] = []
+        if dateFilterPreset != .all { parts.append(dateMenuButtonTitle) }
+        if originFilter != .all { parts.append(originFilter.displayTitle) }
+        if articleFilter != .all { parts.append(articleMenuButtonTitle) }
+
+        return HStack(spacing: 8) {
+            Text(parts.joined(separator: " · "))
+                .font(.system(size: 11.5))
+                .foregroundStyle(palette.inkSecondary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Text("\(items.count) 詞")
+                .font(.system(size: 11.5, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(palette.accent)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(palette.bgSurfaceSoft)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(palette.borderHairline)
+                .frame(height: 1)
+        }
+    }
+
+    private func resetAllFilters() {
+        dateFilterPreset = .all
+        originFilter = .all
+        articleFilter = .all
+        selectedFilter = .all
+        searchQuery = ""
+    }
+
     // MARK: - Actions & Data Loading
 
     private func refreshList(resetSelectionIfMissing: Bool) {
-        let fetched = (try? appState.service.listVocab(filter: selectedFilter, searchQuery: searchQuery)) ?? []
+        let snapshot = (try? appState.service.queryVocab(filter: selectedFilter, criteria: currentCriteria)) ?? .init()
+        let fetched = snapshot.items
         let candidates = (try? appState.service.searchUncollectedDictionary(query: searchQuery)) ?? []
         items = fetched
+        filteredCounts = snapshot.counts
         dictionaryCandidates = candidates
 
         if let current = selectedTarget {

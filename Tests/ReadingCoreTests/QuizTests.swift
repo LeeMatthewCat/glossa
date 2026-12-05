@@ -269,7 +269,7 @@ final class QuizTests: XCTestCase {
 
         let roundAfterPromotion = try service.buildQuizRound(
             scope: QuizScopeOptions(),
-            now: baseNow.addingTimeInterval(day * 0.01)
+            now: baseNow.addingTimeInterval(day * 1.1)
         )
         let lemmas = Set(roundAfterPromotion.map(\.lemma))
         XCTAssertFalse(
@@ -379,10 +379,44 @@ final class QuizTests: XCTestCase {
             failedToday: true,
             now: fiveMinsLater
         )
-        XCTAssertEqual(afterRetry.familiarity, .learning, "Same-day retry must cap familiarity at learning")
+        XCTAssertEqual(afterRetry.familiarity, .unknown, "Phase 2.5 (#41): same-day retry must stay unknown (red)")
         XCTAssertEqual(retryOutcome.intervalDays, 1.0, accuracy: 1e-6)
         let persisted = try XCTUnwrap(try userDB.fetchVocabEntry(lemma: "go", isProperNoun: false))
         XCTAssertEqual(persisted.fsrsDueAt?.timeIntervalSince(fiveMinsLater) ?? 0, FSRSEngine.secondsPerDay, accuracy: 1.0)
+    }
+
+    func testExtendedThreeKeyReviewAndSnapshotRollback() throws {
+        let (service, userDB) = try makeService()
+        _ = try service.collectActiveWord(lemma: "adapt", now: baseNow)
+        // Defer adapt so today's dueActiveQuizCount starts at 0
+        _ = try service.setFamiliarity(lemma: "adapt", familiarity: .mastered, now: baseNow)
+        XCTAssertEqual(try service.dueActiveQuizCount(now: baseNow), 0)
+
+        let preSnap = try XCTUnwrap(try service.vocabEntry(lemma: "adaptation", isProperNoun: false))
+        XCTAssertEqual(preSnap.entryKind, .posFamily)
+
+        // Extended rated .unknown -> active(.unknown), due tomorrow (+1d), dueActiveQuizCount stays 0!
+        let (promotedUnknown, unknownOut) = try service.recordExtendedQuizReview(lemma: "adaptation", rating: .unknown, now: baseNow)
+        XCTAssertEqual(promotedUnknown.entryKind, .active)
+        XCTAssertEqual(promotedUnknown.familiarity, .unknown)
+        XCTAssertEqual(unknownOut.intervalDays, 1.0, accuracy: 1e-6)
+        XCTAssertEqual(try service.dueActiveQuizCount(now: baseNow), 0, "Newly failed extended word must NOT reflow into today's due count")
+
+        // Snapshot rollback restores exact pre-answer state without double counting reps/lapses
+        try service.restoreVocabEntrySnapshot(preSnap, lemma: "adaptation")
+        let restored = try XCTUnwrap(try userDB.fetchVocabEntry(lemma: "adaptation", isProperNoun: false))
+        XCTAssertEqual(restored.entryKind, .posFamily)
+        XCTAssertNil(restored.familiarity)
+        XCTAssertEqual(restored.fsrsReps, 0)
+        XCTAssertEqual(restored.fsrsLapses, 0)
+
+        // Re-rate as .mastered -> active(.mastered), reps == 1, lapses == 0, due +30d
+        let (promotedMastered, masteredOut) = try service.recordExtendedQuizReview(lemma: "adaptation", rating: .mastered, now: baseNow)
+        XCTAssertEqual(promotedMastered.entryKind, .active)
+        XCTAssertEqual(promotedMastered.familiarity, .mastered)
+        XCTAssertEqual(promotedMastered.fsrsReps, 1)
+        XCTAssertEqual(promotedMastered.fsrsLapses, 0)
+        XCTAssertEqual(masteredOut.intervalDays, 30.0, accuracy: 1e-6)
     }
 
     // MARK: - #37.1 Continuation Round Boundary: <5 Wrong Fills to 20

@@ -43,6 +43,31 @@ public struct QuizHomeSummary: Hashable, Sendable {
     }
 }
 
+/// Unified quiz rating covering active 2-key (`again` / `good`) and extended 3-key (`again` / `extendedLearning` / `extendedMastered`).
+public enum QuizRating: String, Codable, Hashable, Sendable {
+    case again
+    case good
+    case extendedLearning = "extended_learning"
+    case extendedMastered = "extended_mastered"
+
+    public var displayTitle: String {
+        switch self {
+        case .again: return "不會"
+        case .good: return "會"
+        case .extendedLearning: return "不熟"
+        case .extendedMastered: return "已掌握"
+        }
+    }
+
+    public var isWrong: Bool {
+        self == .again
+    }
+
+    public var fsrsRating: FSRSRating {
+        self == .again ? .again : .good
+    }
+}
+
 /// Contextual sentence hint shown when pressing `E` on the front of a flashcard.
 public struct QuizHintSentence: Hashable, Sendable {
     public let sentence: String
@@ -50,19 +75,25 @@ public struct QuizHintSentence: Hashable, Sendable {
     public let isFromArticle: Bool
     public let matchedSurfaceForms: [String]
     public let translationZh: String?
+    public let articleId: String?
+    public let focusIndex: Int?
 
     public init(
         sentence: String,
         sourceLabel: String,
         isFromArticle: Bool,
         matchedSurfaceForms: [String] = [],
-        translationZh: String? = nil
+        translationZh: String? = nil,
+        articleId: String? = nil,
+        focusIndex: Int? = nil
     ) {
         self.sentence = sentence
         self.sourceLabel = sourceLabel
         self.isFromArticle = isFromArticle
         self.matchedSurfaceForms = matchedSurfaceForms
         self.translationZh = translationZh
+        self.articleId = articleId
+        self.focusIndex = focusIndex
     }
 }
 
@@ -97,6 +128,7 @@ public struct QuizCardItem: Identifiable, Hashable, Sendable {
 public struct QuizRatingFeedback: Hashable, Sendable {
     public let lemma: String
     public let rating: FSRSRating
+    public let quizRating: QuizRating
     public let wasExtended: Bool
     public let wasAnchor: Bool
     public let updatedEntry: VocabEntry?
@@ -106,6 +138,7 @@ public struct QuizRatingFeedback: Hashable, Sendable {
     public init(
         lemma: String,
         rating: FSRSRating,
+        quizRating: QuizRating? = nil,
         wasExtended: Bool,
         wasAnchor: Bool,
         updatedEntry: VocabEntry?,
@@ -114,6 +147,7 @@ public struct QuizRatingFeedback: Hashable, Sendable {
     ) {
         self.lemma = lemma
         self.rating = rating
+        self.quizRating = quizRating ?? (rating == .again ? .again : .good)
         self.wasExtended = wasExtended
         self.wasAnchor = wasAnchor
         self.updatedEntry = updatedEntry

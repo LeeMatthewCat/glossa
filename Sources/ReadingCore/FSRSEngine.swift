@@ -6,6 +6,21 @@ public enum FSRSRating: String, Codable, Hashable, CaseIterable, Sendable {
     case good
 }
 
+/// First-time 3-key initial rating for extended words (`pos_family` / `related`) in Phase 2.5 (#41).
+public enum ExtendedInitialRating: String, Codable, Hashable, CaseIterable, Sendable {
+    case unknown
+    case learning
+    case mastered
+
+    public var displayTitle: String {
+        switch self {
+        case .unknown: return "不會"
+        case .learning: return "不熟"
+        case .mastered: return "已掌握"
+        }
+    }
+}
+
 /// Snapshot of a vocabulary entry's FSRS memory state and 3-tier familiarity.
 public struct FSRSCardState: Hashable, Sendable {
     public let entryKind: VocabEntryKind
@@ -155,12 +170,13 @@ public enum FSRSEngine {
                     )
                 }
             }
-            intervalDays = 0.0
+            // Phase 2.5 (#41): newly failed extended words do not reflow into today's due count.
+            intervalDays = card.entryKind.isExtended ? 1.0 : 0.0
 
         case .good:
             nextLapses = card.lapses
             if failedToday {
-                // Same-day pass after earlier failure: cap familiarity at `.learning` and schedule fixed +1 day.
+                // Phase 2.5 (#41): same-day pass after earlier failure stays `.unknown` (red) and schedules fixed +1 day.
                 nextDifficulty = card.difficulty > 0 ? clamp(card.difficulty, min: 1.0, max: 10.0) : initialDifficulty(for: .good)
                 nextStability = max(1.0, min(card.stability > 0 ? card.stability : 1.0, 1.5))
                 intervalDays = 1.0
@@ -201,6 +217,68 @@ public enum FSRSEngine {
             familiarity: nextFamiliarity,
             intervalDays: intervalDays,
             retrievabilityBefore: rBefore
+        )
+    }
+
+    // MARK: - 2b. Extended Word First-Time 3-Key Rating (#41)
+
+    /// Applies Phase 2.5 first-time 3-key rating (`1 不會` / `2 不熟` / `3 已掌握`) for an extended word:
+    /// - `.unknown`: promotes to active `.unknown`, due tomorrow (+1 day, no same-day reflow into due badge)
+    /// - `.learning`: promotes to active `.learning`, due in 1...3 days (respecting desired retention)
+    /// - `.mastered`: promotes to active `.mastered`, due in 30 days
+    public static func reviewExtendedInitial(
+        rating: ExtendedInitialRating,
+        desiredRetention: Double = defaultDesiredRetention,
+        now: Date = Date()
+    ) -> FSRSReviewOutcome {
+        let retention = clamp(desiredRetention, min: 0.70, max: 0.97)
+        let familiarity: Familiarity
+        let stability: Double
+        let difficulty: Double
+        let lapses: Int
+        let intervalDays: Double
+
+        switch rating {
+        case .unknown:
+            familiarity = .unknown
+            stability = initialStability(for: .again)
+            difficulty = initialDifficulty(for: .again)
+            lapses = 1
+            intervalDays = 1.0
+
+        case .learning:
+            familiarity = .learning
+            stability = 1.2
+            difficulty = initialDifficulty(for: .good)
+            lapses = 0
+            intervalDays = clamp(nextIntervalDays(stability: stability, desiredRetention: retention), min: 1.0, max: 3.0)
+
+        case .mastered:
+            familiarity = .mastered
+            stability = 30.0
+            difficulty = 3.0
+            lapses = 0
+            intervalDays = 30.0
+        }
+
+        let dueAt = now.addingTimeInterval(intervalDays * secondsPerDay)
+        let updatedCard = FSRSCardState(
+            entryKind: .active,
+            familiarity: familiarity,
+            stability: stability,
+            difficulty: difficulty,
+            dueAt: dueAt,
+            reps: 1,
+            lapses: lapses,
+            lastReviewAt: now
+        )
+
+        return FSRSReviewOutcome(
+            card: updatedCard,
+            entryKind: .active,
+            familiarity: familiarity,
+            intervalDays: intervalDays,
+            retrievabilityBefore: 0.0
         )
     }
 
@@ -366,7 +444,7 @@ public enum FSRSEngine {
             }
         case .good:
             if failedToday {
-                return .learning
+                return .unknown
             }
             switch currentTier {
             case .unknown: return .learning

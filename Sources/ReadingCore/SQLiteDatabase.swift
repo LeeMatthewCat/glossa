@@ -47,6 +47,13 @@ public struct SQLiteRow: Sendable {
         Int(int64(index))
     }
 
+    public func optionalInt(_ index: Int) -> Int? {
+        switch values[index] {
+        case .null: return nil
+        default: return Int(int64(index))
+        }
+    }
+
     public func int64(_ index: Int) -> Int64 {
         switch values[index] {
         case let .integer(i): return i

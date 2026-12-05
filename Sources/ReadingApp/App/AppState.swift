@@ -10,6 +10,45 @@ public enum MainDestination: Equatable {
     case settings
 }
 
+/// Snapshot captured right before answering a quiz slot so `←` rewind-and-revise (#39)
+/// can roll back SQLite FSRS state and in-memory counters without double-counting.
+public struct QuizAnswerRecord: Equatable, Sendable {
+    public let slotIndex: Int
+    public let card: QuizCardItem
+    public let preEntry: VocabEntry?
+    public let chosenRating: QuizRating
+    public let preFailedDate: Date?
+    public let preWasInRoundWrong: Bool
+    public let preWasInAccumulatedWrong: Bool
+    public let preWasInSessionGood: Bool
+    public let appendedWrapupSlotIndex: Int?
+    public let answeredAt: Date
+
+    public init(
+        slotIndex: Int,
+        card: QuizCardItem,
+        preEntry: VocabEntry?,
+        chosenRating: QuizRating,
+        preFailedDate: Date?,
+        preWasInRoundWrong: Bool,
+        preWasInAccumulatedWrong: Bool,
+        preWasInSessionGood: Bool,
+        appendedWrapupSlotIndex: Int?,
+        answeredAt: Date
+    ) {
+        self.slotIndex = slotIndex
+        self.card = card
+        self.preEntry = preEntry
+        self.chosenRating = chosenRating
+        self.preFailedDate = preFailedDate
+        self.preWasInRoundWrong = preWasInRoundWrong
+        self.preWasInAccumulatedWrong = preWasInAccumulatedWrong
+        self.preWasInSessionGood = preWasInSessionGood
+        self.appendedWrapupSlotIndex = appendedWrapupSlotIndex
+        self.answeredAt = answeredAt
+    }
+}
+
 @MainActor @Observable
 public final class AppState {
     public let service: ReadingService
@@ -36,15 +75,23 @@ public final class AppState {
     public var isImportingWebArticle: Bool = false
     public var webImportError: String? = nil
 
-    // MARK: - Flashcard Quiz State (#36, #37)
+    // MARK: - Flashcard Quiz State (#36, #37, #39, #41)
 
     public var dueActiveQuizCount: Int = 0
     public var quizHomeSummary: QuizHomeSummary = .init()
     public var quizStage: QuizStage = .home
     public var quizScope: QuizScopeOptions = .init()
-    public var quizQueue: [QuizCardItem] = []
+    public var quizRoundCards: [QuizCardItem] = []
+    public var quizActiveIndex: Int = 0
+    public var quizViewIndex: Int = 0
+    public var quizRoundHistory: [Int: QuizAnswerRecord] = [:]
     public var quizFlipped: Bool = false
     public var quizShowHint: Bool = false
+    public var quizShowHintTranslation: Bool = false
+    public var quizHintFullTranslation: String? = nil
+    public var quizHintClozeTranslation: String? = nil
+    public var quizHintTranslationLoading: Bool = false
+    public var quizHintTranslationError: String? = nil
     public var quizRoundNumber: Int = 1
     public var quizRoundAnswered: Int = 0
     public var quizRoundAgainCount: Int = 0
@@ -62,8 +109,34 @@ public final class AppState {
     }
     public var quizSessionGoodLemmas: [String] = []
 
-    public var currentQuizCard: QuizCardItem? { quizQueue.first }
-    public var quizRoundTotal: Int { quizRoundAnswered + quizQueue.count }
+    /// Remaining unanswered cards in the current round (preserved for compatibility with existing callers/tests).
+    public var quizQueue: [QuizCardItem] {
+        guard quizActiveIndex < quizRoundCards.count else { return [] }
+        return Array(quizRoundCards[quizActiveIndex...])
+    }
+
+    public var currentQuizCard: QuizCardItem? {
+        guard quizRoundCards.indices.contains(quizViewIndex) else { return nil }
+        return quizRoundCards[quizViewIndex]
+    }
+
+    public var quizRoundTotal: Int { quizRoundCards.count }
+
+    public var isRevisingQuizCard: Bool {
+        (quizStage == .card || quizStage == .wrapup) && quizViewIndex < quizActiveIndex
+    }
+
+    public var canRewindQuizCard: Bool {
+        (quizStage == .card || quizStage == .wrapup) && quizViewIndex > 0
+    }
+
+    public var canJumpToActiveQuizCard: Bool {
+        isRevisingQuizCard
+    }
+
+    public var currentQuizCardHistory: QuizAnswerRecord? {
+        quizRoundHistory[quizViewIndex]
+    }
 
     public var palette: ThemePalette { ThemePalette.forTheme(preferences.theme) }
 
@@ -213,15 +286,24 @@ public final class AppState {
     public func applyLookupFamiliarityShortcut(
         _ familiarity: Familiarity,
         for lookup: WordLookupResult,
+        articleId: String? = nil,
+        focusIndex: Int? = nil,
         now: Date = Date()
     ) -> WordLookupResult? {
         let wasActive = lookup.generalEntry?.entryKind == .active
         let display = lookup.lemma.isEmpty ? lookup.surfaceForm : lookup.lemma
+        let origin: VocabOrigin = {
+            if let articleId, let focusIndex {
+                return .article(articleId: articleId, focusIndex: focusIndex)
+            }
+            return .manual
+        }()
         do {
             _ = try service.setFamiliarity(
                 lemma: lookup.lemma,
                 familiarity: familiarity,
                 displayForm: lookup.surfaceForm,
+                origin: origin,
                 now: now
             )
             reloadAll()
@@ -309,10 +391,201 @@ public final class AppState {
     }
 
     public func toggleQuizHint() {
-        guard (quizStage == .card || quizStage == .wrapup), currentQuizCard != nil, !quizFlipped else {
+        guard (quizStage == .card || quizStage == .wrapup), currentQuizCard != nil else {
             return
         }
         quizShowHint.toggle()
+        if !quizShowHint {
+            resetQuizHintTranslationState()
+        }
+    }
+
+    /// Toggles the cloze Chinese translation (`T`) beneath the expanded quiz example (`E`).
+    /// Returns an `OfflineBatchTranslationRequest` when Apple offline translation is needed.
+    @discardableResult
+    public func toggleQuizHintTranslation() -> OfflineBatchTranslationRequest? {
+        guard (quizStage == .card || quizStage == .wrapup),
+              quizShowHint,
+              let card = currentQuizCard,
+              let hint = card.hintSentence else {
+            return nil
+        }
+
+        if quizShowHintTranslation {
+            resetQuizHintTranslationState()
+            return nil
+        }
+
+        quizShowHintTranslation = true
+        quizHintTranslationError = nil
+
+        let trimmedEn = hint.sentence.trimmingCharacters(in: .whitespacesAndNewlines)
+        let enRanges = ExampleHighlightHelper.matchEnglishTargetRanges(
+            in: trimmedEn,
+            lemma: card.lemma,
+            surfaceForms: hint.matchedSurfaceForms + [card.displayWord],
+            inflections: card.dictionaryEntry?.inflections.map(\.form) ?? [],
+            resolveLemma: { [service] word in service.resolveLemma(for: word).lemma }
+        )
+        let maskedEn = ExampleHighlightHelper.maskEnglishSentenceForCloze(trimmedEn, ranges: enRanges)
+        let clozeCacheKey = "cloze::\(maskedEn)"
+
+        let cachedMap = (try? service.cachedExampleTranslations(for: [trimmedEn, clozeCacheKey])) ?? [:]
+        let builtInZh = hint.translationZh?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedFull = (builtInZh?.isEmpty == false) ? builtInZh : cachedMap[trimmedEn]
+
+        if let resolvedFull, !resolvedFull.isEmpty {
+            quizHintFullTranslation = resolvedFull
+            let literalMatches = ExampleHighlightHelper.matchChineseTargetRanges(
+                in: resolvedFull,
+                definitions: card.definitions,
+                zhBrief: card.dictionaryEntry?.zhBrief ?? ""
+            )
+            if !literalMatches.isEmpty || quizFlipped || maskedEn == trimmedEn {
+                quizHintClozeTranslation = nil
+                quizHintTranslationLoading = false
+                return nil
+            }
+            if let cachedCloze = cachedMap[clozeCacheKey], !cachedCloze.isEmpty {
+                quizHintClozeTranslation = cachedCloze
+                quizHintTranslationLoading = false
+                return nil
+            }
+            if AppleTranslationSupport.isAvailable {
+                quizHintTranslationLoading = true
+                return OfflineBatchTranslationRequest(
+                    lemma: card.lemma,
+                    displayForm: card.displayWord,
+                    items: [OfflineTranslationBatchItem(key: clozeCacheKey, sourceText: maskedEn)]
+                )
+            } else {
+                quizHintTranslationLoading = false
+                return nil
+            }
+        }
+
+        var items: [OfflineTranslationBatchItem] = [
+            OfflineTranslationBatchItem(key: trimmedEn, sourceText: trimmedEn)
+        ]
+        if maskedEn != trimmedEn {
+            items.append(OfflineTranslationBatchItem(key: clozeCacheKey, sourceText: maskedEn))
+        }
+
+        if AppleTranslationSupport.isAvailable {
+            quizHintTranslationLoading = true
+            return OfflineBatchTranslationRequest(
+                lemma: card.lemma,
+                displayForm: card.displayWord,
+                items: items
+            )
+        } else {
+            quizHintTranslationError = ExampleTranslationPresentation.unsupportedSystemNotice
+            quizHintTranslationLoading = false
+            return nil
+        }
+    }
+
+    /// Resolves the current hint translation via an injected `SentenceTranslating` (used in headless tests).
+    public func resolveQuizHintTranslation(using translator: any SentenceTranslating) async {
+        guard (quizStage == .card || quizStage == .wrapup),
+              quizShowHint,
+              let card = currentQuizCard,
+              let hint = card.hintSentence else { return }
+
+        let trimmedEn = hint.sentence.trimmingCharacters(in: .whitespacesAndNewlines)
+        let enRanges = ExampleHighlightHelper.matchEnglishTargetRanges(
+            in: trimmedEn,
+            lemma: card.lemma,
+            surfaceForms: hint.matchedSurfaceForms + [card.displayWord],
+            inflections: card.dictionaryEntry?.inflections.map(\.form) ?? [],
+            resolveLemma: { [service] word in service.resolveLemma(for: word).lemma }
+        )
+        let maskedEn = ExampleHighlightHelper.maskEnglishSentenceForCloze(trimmedEn, ranges: enRanges)
+        let clozeCacheKey = "cloze::\(maskedEn)"
+
+        let _ = toggleQuizHintTranslation()
+        guard quizShowHintTranslation else { return }
+
+        do {
+            var pairs: [(String, String)] = []
+            if quizHintFullTranslation == nil {
+                let fullZh = try await translator.translateToTraditionalChinese(trimmedEn)
+                pairs.append((trimmedEn, fullZh))
+            }
+            if maskedEn != trimmedEn && quizHintClozeTranslation == nil {
+                let clozeZh = try await translator.translateToTraditionalChinese(maskedEn)
+                pairs.append((clozeCacheKey, clozeZh))
+            }
+            if !pairs.isEmpty {
+                let req = OfflineBatchTranslationRequest(lemma: card.lemma, displayForm: card.displayWord, items: [])
+                applyQuizHintTranslationCompletion(request: req, result: .success(pairs))
+            }
+        } catch {
+            quizHintTranslationLoading = false
+            quizHintTranslationError = ExampleTranslationPresentation.missingLanguagePackNotice
+        }
+    }
+
+    public func applyQuizHintTranslationCompletion(
+        request: OfflineBatchTranslationRequest,
+        result: Result<[(String, String)], Error>
+    ) {
+        quizHintTranslationLoading = false
+        switch result {
+        case .success(let pairs):
+            try? service.saveExampleTranslations(
+                pairs.map { (sourceText: $0.0, translatedZh: $0.1) }
+            )
+            guard let card = currentQuizCard,
+                  card.lemma.lowercased() == request.lemma.lowercased(),
+                  let hint = card.hintSentence else { return }
+            let trimmedEn = hint.sentence.trimmingCharacters(in: .whitespacesAndNewlines)
+            for (key, value) in pairs {
+                if key == trimmedEn {
+                    quizHintFullTranslation = value
+                } else if key.hasPrefix("cloze::") {
+                    quizHintClozeTranslation = value
+                }
+            }
+            quizHintTranslationError = nil
+        case .failure(let error):
+            if error is CancellationError { return }
+            quizHintTranslationError = ExampleTranslationPresentation.missingLanguagePackNotice
+        }
+    }
+
+    private func resetQuizHintTranslationState() {
+        quizShowHintTranslation = false
+        quizHintFullTranslation = nil
+        quizHintClozeTranslation = nil
+        quizHintTranslationLoading = false
+        quizHintTranslationError = nil
+    }
+
+    public func goToPreviousQuizCard() {
+        guard canRewindQuizCard else { return }
+        stopSpeaking()
+        quizViewIndex -= 1
+        quizFlipped = false
+        quizShowHint = false
+        resetQuizHintTranslationState()
+    }
+
+    public func jumpToActiveQuizCard() {
+        guard canJumpToActiveQuizCard else { return }
+        stopSpeaking()
+        quizFlipped = false
+        quizShowHint = false
+        resetQuizHintTranslationState()
+        if quizActiveIndex >= quizRoundCards.count {
+            if quizStage == .wrapup {
+                quizStage = .done
+            } else if quizStage == .card {
+                quizStage = .checkpoint
+            }
+            return
+        }
+        quizViewIndex = quizActiveIndex
     }
 
     public func revealQuizAnswer() {
@@ -324,21 +597,53 @@ public final class AppState {
 
     @discardableResult
     public func rateCurrentQuizCard(_ rating: FSRSRating, now: Date = Date()) -> QuizRatingFeedback? {
-        guard (quizStage == .card || quizStage == .wrapup), let card = quizQueue.first else {
+        guard let card = currentQuizCard else { return nil }
+        if card.entry.entryKind.isExtended {
+            let mapped: QuizRating = (rating == .again) ? .again : .extendedLearning
+            return rateCurrentQuizCard(quizRating: mapped, now: now)
+        }
+        return rateCurrentQuizCard(quizRating: rating == .again ? QuizRating.again : .good, now: now)
+    }
+
+    @discardableResult
+    public func rateCurrentExtendedQuizCard(_ rating: ExtendedInitialRating, now: Date = Date()) -> QuizRatingFeedback? {
+        let mapped: QuizRating
+        switch rating {
+        case .unknown: mapped = .again
+        case .learning: mapped = .extendedLearning
+        case .mastered: mapped = .extendedMastered
+        }
+        return rateCurrentQuizCard(quizRating: mapped, now: now)
+    }
+
+    @discardableResult
+    public func rateCurrentQuizCard(quizRating rating: QuizRating, now: Date = Date()) -> QuizRatingFeedback? {
+        guard (quizStage == .card || quizStage == .wrapup), let card = currentQuizCard else {
             return nil
         }
         stopSpeaking()
-        quizQueue.removeFirst()
 
-        let wasExtended = card.entry.entryKind.isExtended
+        if isRevisingQuizCard {
+            return reviseViewedQuizCard(with: rating, now: now)
+        }
+
+        let slotIndex = quizActiveIndex
         let lemma = card.lemma
-        let feedback: QuizRatingFeedback
+        let wasExtended = card.entry.entryKind.isExtended
+        let preEntry = try? service.vocabEntry(lemma: lemma, isProperNoun: false)
+        let preFailedDate = quizFailedDates[lemma]
+        let preWasInRoundWrong = quizRoundWrongLemmas.contains(lemma)
+        let preWasInAccumulatedWrong = quizAccumulatedWrongLemmas.contains(lemma)
+        let preWasInSessionGood = quizSessionGoodLemmas.contains(lemma)
+        var appendedWrapupSlotIndex: Int? = nil
 
+        let feedback: QuizRatingFeedback
         if card.isAnchor && rating == .good {
             quizTotalReviewed += 1
             feedback = QuizRatingFeedback(
                 lemma: lemma,
                 rating: .good,
+                quizRating: .good,
                 wasExtended: false,
                 wasAnchor: true,
                 updatedEntry: nil,
@@ -347,31 +652,49 @@ public final class AppState {
             )
             showToast("熟詞陪考通過（不重複延長 FSRS 間隔）")
         } else {
-            let failedBeforeToday = hasFailedSameDay(entry: card.entry, now: now)
-            if rating == .again {
+            let failedBeforeToday = hasFailedSameDay(entry: preEntry ?? card.entry, preFailedDate: preFailedDate, now: now)
+            if rating.isWrong {
                 quizFailedDates[lemma] = now
             }
             do {
-                let (saved, outcome) = try service.recordQuizReview(
-                    lemma: lemma,
-                    rating: rating,
-                    failedToday: failedBeforeToday,
-                    now: now
-                )
-                quizTotalReviewed += 1
+                let (saved, outcome): (VocabEntry, FSRSReviewOutcome)
                 let intervalLabel: String
-                if rating == .again {
-                    intervalLabel = "留待重考"
-                } else if failedBeforeToday {
-                    intervalLabel = "1 天後驗證"
+                if wasExtended {
+                    let extRating: ExtendedInitialRating = {
+                        switch rating {
+                        case .again: return .unknown
+                        case .extendedLearning, .good: return .learning
+                        case .extendedMastered: return .mastered
+                        }
+                    }()
+                    (saved, outcome) = try service.recordExtendedQuizReview(
+                        lemma: lemma,
+                        rating: extRating,
+                        now: now
+                    )
+                    intervalLabel = service.previewExtendedIntervalLabel(for: extRating)
                 } else {
-                    let days = max(1, Int(outcome.intervalDays.rounded()))
-                    intervalLabel = "\(days) 天後"
+                    (saved, outcome) = try service.recordQuizReview(
+                        lemma: lemma,
+                        rating: rating.fsrsRating,
+                        failedToday: failedBeforeToday,
+                        now: now
+                    )
+                    if rating == .again {
+                        intervalLabel = "留待重考"
+                    } else if failedBeforeToday {
+                        intervalLabel = "1 天後驗證"
+                    } else {
+                        let days = max(1, Int(outcome.intervalDays.rounded()))
+                        intervalLabel = "\(days) 天後"
+                    }
                 }
+
+                quizTotalReviewed += 1
 
                 if quizStage == .card {
                     quizRoundAnswered += 1
-                    if rating == .again {
+                    if rating.isWrong {
                         quizRoundAgainCount += 1
                         if !quizRoundWrongLemmas.contains(lemma) {
                             quizRoundWrongLemmas.append(lemma)
@@ -386,13 +709,14 @@ public final class AppState {
                         quizSessionGoodLemmas.insert(lemma, at: 0)
                     }
                 } else if quizStage == .wrapup {
-                    if rating == .again {
+                    if rating.isWrong {
                         if !quizAccumulatedWrongLemmas.contains(lemma) {
                             quizAccumulatedWrongLemmas.append(lemma)
                         }
                         quizSessionGoodLemmas.removeAll { $0 == lemma }
                         if let refreshedCard = try? service.makeQuizCard(for: saved, isAnchor: false) {
-                            quizQueue.append(refreshedCard)
+                            appendedWrapupSlotIndex = quizRoundCards.count
+                            quizRoundCards.append(refreshedCard)
                         }
                     } else {
                         quizAccumulatedWrongLemmas.removeAll { $0 == lemma }
@@ -401,7 +725,8 @@ public final class AppState {
 
                 feedback = QuizRatingFeedback(
                     lemma: lemma,
-                    rating: rating,
+                    rating: rating.fsrsRating,
+                    quizRating: rating,
                     wasExtended: wasExtended,
                     wasAnchor: card.isAnchor,
                     updatedEntry: saved,
@@ -415,8 +740,7 @@ public final class AppState {
                 if wasExtended {
                     showToast("「\(card.displayWord)」轉為主動單字（\(famTitle) · \(intervalLabel)）")
                 } else {
-                    let actionLabel = rating == .again ? "不會" : "會"
-                    showToast("已評「\(actionLabel)」→ 單字庫：\(famTitle)（\(intervalLabel)）")
+                    showToast("已評「\(rating.displayTitle)」→ 單字庫：\(famTitle)（\(intervalLabel)）")
                 }
             } catch {
                 showToast("儲存測驗結果失敗")
@@ -424,11 +748,28 @@ public final class AppState {
             }
         }
 
-        // Always reset flip & hint state when moving to the next card.
+        quizRoundHistory[slotIndex] = QuizAnswerRecord(
+            slotIndex: slotIndex,
+            card: card,
+            preEntry: preEntry,
+            chosenRating: rating,
+            preFailedDate: preFailedDate,
+            preWasInRoundWrong: preWasInRoundWrong,
+            preWasInAccumulatedWrong: preWasInAccumulatedWrong,
+            preWasInSessionGood: preWasInSessionGood,
+            appendedWrapupSlotIndex: appendedWrapupSlotIndex,
+            answeredAt: now
+        )
+
+        quizActiveIndex += 1
+        quizViewIndex = quizActiveIndex
+
+        // Always reset flip, hint, and hint-translation state when moving to the next card.
         quizFlipped = false
         quizShowHint = false
+        resetQuizHintTranslationState()
 
-        if quizQueue.isEmpty {
+        if quizActiveIndex >= quizRoundCards.count {
             if quizStage == .card {
                 quizStage = .checkpoint
             } else if quizStage == .wrapup {
@@ -439,11 +780,199 @@ public final class AppState {
         return feedback
     }
 
+    private func reviseViewedQuizCard(with newRating: QuizRating, now: Date) -> QuizRatingFeedback? {
+        let slotIndex = quizViewIndex
+        guard let record = quizRoundHistory[slotIndex] else { return nil }
+        let card = record.card
+        let lemma = card.lemma
+        let wasExtended = card.entry.entryKind.isExtended
+
+        // 1. Roll back SQLite verbatim to pre-answer snapshot (no double-counting reps/lapses).
+        do {
+            try service.restoreVocabEntrySnapshot(record.preEntry, lemma: lemma)
+        } catch {
+            showToast("回滾作答快照失敗")
+            return nil
+        }
+
+        // 2. Roll back old rating's in-memory delta for this slot.
+        let oldRating = record.chosenRating
+        if quizStage == .card && !(card.isAnchor && oldRating == .good) {
+            if oldRating.isWrong {
+                quizRoundAgainCount = max(0, quizRoundAgainCount - 1)
+            } else {
+                quizRoundGoodCount = max(0, quizRoundGoodCount - 1)
+            }
+        }
+        if let appendedIdx = record.appendedWrapupSlotIndex,
+           appendedIdx >= quizActiveIndex,
+           appendedIdx < quizRoundCards.count,
+           quizRoundCards[appendedIdx].lemma == lemma {
+            quizRoundCards.remove(at: appendedIdx)
+            // Shift any later stored appendedWrapupSlotIndex values so subsequent revisions stay aligned.
+            for (k, existingRec) in quizRoundHistory {
+                if let laterIdx = existingRec.appendedWrapupSlotIndex, laterIdx > appendedIdx {
+                    quizRoundHistory[k] = QuizAnswerRecord(
+                        slotIndex: existingRec.slotIndex,
+                        card: existingRec.card,
+                        preEntry: existingRec.preEntry,
+                        chosenRating: existingRec.chosenRating,
+                        preFailedDate: existingRec.preFailedDate,
+                        preWasInRoundWrong: existingRec.preWasInRoundWrong,
+                        preWasInAccumulatedWrong: existingRec.preWasInAccumulatedWrong,
+                        preWasInSessionGood: existingRec.preWasInSessionGood,
+                        appendedWrapupSlotIndex: laterIdx - 1,
+                        answeredAt: existingRec.answeredAt
+                    )
+                }
+            }
+        }
+
+        // Restore lemma's prior membership in wrong/good/failed sets before applying new rating.
+        quizFailedDates[lemma] = record.preFailedDate
+        if !record.preWasInRoundWrong {
+            quizRoundWrongLemmas.removeAll { $0 == lemma }
+        } else if !quizRoundWrongLemmas.contains(lemma) {
+            quizRoundWrongLemmas.append(lemma)
+        }
+        if !record.preWasInAccumulatedWrong {
+            quizAccumulatedWrongLemmas.removeAll { $0 == lemma }
+        } else if !quizAccumulatedWrongLemmas.contains(lemma) {
+            quizAccumulatedWrongLemmas.append(lemma)
+        }
+        if !record.preWasInSessionGood {
+            quizSessionGoodLemmas.removeAll { $0 == lemma }
+        } else if !quizSessionGoodLemmas.contains(lemma) {
+            quizSessionGoodLemmas.append(lemma)
+        }
+
+        // 3. Re-apply new rating on top of the restored snapshot.
+        var newAppendedWrapupIdx: Int? = nil
+        let feedback: QuizRatingFeedback
+        if card.isAnchor && newRating == .good {
+            feedback = QuizRatingFeedback(
+                lemma: lemma,
+                rating: .good,
+                quizRating: .good,
+                wasExtended: false,
+                wasAnchor: true,
+                updatedEntry: nil,
+                outcome: nil,
+                intervalLabel: "熟詞陪考（不變動排程）"
+            )
+        } else {
+            let failedBeforeToday = hasFailedSameDay(entry: record.preEntry ?? card.entry, preFailedDate: record.preFailedDate, now: now)
+            if newRating.isWrong {
+                quizFailedDates[lemma] = now
+            }
+            do {
+                let (saved, outcome): (VocabEntry, FSRSReviewOutcome)
+                let intervalLabel: String
+                if wasExtended {
+                    let extRating: ExtendedInitialRating = {
+                        switch newRating {
+                        case .again: return .unknown
+                        case .extendedLearning, .good: return .learning
+                        case .extendedMastered: return .mastered
+                        }
+                    }()
+                    (saved, outcome) = try service.recordExtendedQuizReview(
+                        lemma: lemma,
+                        rating: extRating,
+                        now: now
+                    )
+                    intervalLabel = service.previewExtendedIntervalLabel(for: extRating)
+                } else {
+                    (saved, outcome) = try service.recordQuizReview(
+                        lemma: lemma,
+                        rating: newRating.fsrsRating,
+                        failedToday: failedBeforeToday,
+                        now: now
+                    )
+                    if newRating == .again {
+                        intervalLabel = "留待重考"
+                    } else if failedBeforeToday {
+                        intervalLabel = "1 天後驗證"
+                    } else {
+                        let days = max(1, Int(outcome.intervalDays.rounded()))
+                        intervalLabel = "\(days) 天後"
+                    }
+                }
+
+                if quizStage == .card {
+                    if newRating.isWrong {
+                        quizRoundAgainCount += 1
+                        if !quizRoundWrongLemmas.contains(lemma) {
+                            quizRoundWrongLemmas.append(lemma)
+                        }
+                        if !quizAccumulatedWrongLemmas.contains(lemma) {
+                            quizAccumulatedWrongLemmas.append(lemma)
+                        }
+                    } else {
+                        quizRoundGoodCount += 1
+                        quizAccumulatedWrongLemmas.removeAll { $0 == lemma }
+                        quizSessionGoodLemmas.removeAll { $0 == lemma }
+                        quizSessionGoodLemmas.insert(lemma, at: 0)
+                    }
+                } else if quizStage == .wrapup {
+                    if newRating.isWrong {
+                        if !quizAccumulatedWrongLemmas.contains(lemma) {
+                            quizAccumulatedWrongLemmas.append(lemma)
+                        }
+                        quizSessionGoodLemmas.removeAll { $0 == lemma }
+                        if let refreshedCard = try? service.makeQuizCard(for: saved, isAnchor: false) {
+                            newAppendedWrapupIdx = quizRoundCards.count
+                            quizRoundCards.append(refreshedCard)
+                        }
+                    } else {
+                        quizAccumulatedWrongLemmas.removeAll { $0 == lemma }
+                    }
+                }
+
+                feedback = QuizRatingFeedback(
+                    lemma: lemma,
+                    rating: newRating.fsrsRating,
+                    quizRating: newRating,
+                    wasExtended: wasExtended,
+                    wasAnchor: card.isAnchor,
+                    updatedEntry: saved,
+                    outcome: outcome,
+                    intervalLabel: intervalLabel
+                )
+            } catch {
+                showToast("修正測驗結果失敗")
+                return nil
+            }
+        }
+
+        // Preserve original preEntry snapshot so repeated revisions never drift.
+        quizRoundHistory[slotIndex] = QuizAnswerRecord(
+            slotIndex: slotIndex,
+            card: record.card,
+            preEntry: record.preEntry,
+            chosenRating: newRating,
+            preFailedDate: record.preFailedDate,
+            preWasInRoundWrong: record.preWasInRoundWrong,
+            preWasInAccumulatedWrong: record.preWasInAccumulatedWrong,
+            preWasInSessionGood: record.preWasInSessionGood,
+            appendedWrapupSlotIndex: newAppendedWrapupIdx,
+            answeredAt: now
+        )
+
+        reloadAll(now: now)
+        showToast("已回滾快照並修正第 \(slotIndex + 1) 題「\(card.displayWord)」為「\(newRating.displayTitle)」")
+        return feedback
+    }
+
     public func returnToQuizHome(now: Date = Date()) {
         stopSpeaking()
-        quizQueue = []
+        quizRoundCards = []
+        quizActiveIndex = 0
+        quizViewIndex = 0
+        quizRoundHistory = [:]
         quizFlipped = false
         quizShowHint = false
+        resetQuizHintTranslationState()
         quizRoundNumber = 1
         quizRoundAnswered = 0
         quizRoundAgainCount = 0
@@ -457,19 +986,22 @@ public final class AppState {
         refreshQuizSummary(now: now)
     }
 
-    private func hasFailedSameDay(entry: VocabEntry, now: Date) -> Bool {
+    private func hasFailedSameDay(entry: VocabEntry, preFailedDate: Date? = nil, now: Date) -> Bool {
         let cal = Calendar.current
-        if let failedAt = quizFailedDates[entry.lemma], cal.isDate(failedAt, inSameDayAs: now) {
+        if let failedAt = preFailedDate ?? quizFailedDates[entry.lemma], cal.isDate(failedAt, inSameDayAs: now) {
             return true
         }
         if entry.fsrsLapses > 0,
            let lastReview = entry.fsrsLastReviewAt,
            cal.isDate(lastReview, inSameDayAs: now),
-           let dueAt = entry.fsrsDueAt,
-           dueAt <= now,
            entry.familiarity != .mastered
         {
-            return true
+            if let dueAt = entry.fsrsDueAt, dueAt <= now {
+                return true
+            }
+            if entry.familiarity == .unknown {
+                return true
+            }
         }
         return false
     }
@@ -510,9 +1042,13 @@ public final class AppState {
             quizRoundGoodCount = 0
             quizIsEarlyPractice = false
             quizRoundWrongLemmas = []
-            quizQueue = plan.cards
+            quizRoundCards = plan.cards
+            quizActiveIndex = 0
+            quizViewIndex = 0
+            quizRoundHistory = [:]
             quizFlipped = false
             quizShowHint = false
+            resetQuizHintTranslationState()
             quizStage = .card
             showToast("進入第 \(quizRoundNumber) 輪：\(plan.freshDueLemmas.count) 題新到期＋\(plan.carryOverLemmas.count) 題上輪不會")
         } catch {
@@ -526,9 +1062,13 @@ public final class AppState {
     public func stopAndWrapupQuiz(now: Date = Date()) {
         stopSpeaking()
         guard !quizAccumulatedWrongLemmas.isEmpty else {
-            quizQueue = []
+            quizRoundCards = []
+            quizActiveIndex = 0
+            quizViewIndex = 0
+            quizRoundHistory = [:]
             quizFlipped = false
             quizShowHint = false
+            resetQuizHintTranslationState()
             quizStage = .done
             refreshQuizSummary(now: now)
             return
@@ -545,9 +1085,13 @@ public final class AppState {
             }
             let wrongCount = wrapupQueue.filter { !$0.isAnchor }.count
             let anchorCount = wrapupQueue.filter(\.isAnchor).count
-            quizQueue = wrapupQueue
+            quizRoundCards = wrapupQueue
+            quizActiveIndex = 0
+            quizViewIndex = 0
+            quizRoundHistory = [:]
             quizFlipped = false
             quizShowHint = false
+            resetQuizHintTranslationState()
             quizStage = .wrapup
             showToast("進入錯題收尾模式：重考 \(wrongCount) 個不會單字（穿插 \(anchorCount) 個熟詞緩衝）")
         } catch {
@@ -589,9 +1133,13 @@ public final class AppState {
         quizRoundWrongLemmas = []
         quizAccumulatedWrongLemmas = []
         quizSessionGoodLemmas = []
-        quizQueue = cards
+        quizRoundCards = cards
+        quizActiveIndex = 0
+        quizViewIndex = 0
+        quizRoundHistory = [:]
         quizFlipped = false
         quizShowHint = false
+        resetQuizHintTranslationState()
         quizStage = cards.isEmpty ? .home : .card
     }
 

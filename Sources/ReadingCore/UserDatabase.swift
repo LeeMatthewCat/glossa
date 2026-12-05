@@ -58,6 +58,10 @@ public final class UserDatabase: @unchecked Sendable {
                 fsrs_reps INTEGER NOT NULL DEFAULT 0,
                 fsrs_lapses INTEGER NOT NULL DEFAULT 0,
                 fsrs_last_review_at REAL,
+                origin_kind TEXT NOT NULL DEFAULT 'manual',
+                origin_article_id TEXT,
+                origin_focus_index INTEGER,
+                origin_source_lemma TEXT,
                 created_at REAL NOT NULL,
                 updated_at REAL NOT NULL,
                 deleted_at REAL,
@@ -130,6 +134,19 @@ public final class UserDatabase: @unchecked Sendable {
         let vocabCols = try db.query("PRAGMA table_info(vocab_entries);").map { $0.text(1) }
         if !vocabCols.contains("fsrs_last_review_at") {
             try db.execute("ALTER TABLE vocab_entries ADD COLUMN fsrs_last_review_at REAL;")
+        }
+        // Phase 2.5 (#42): add vocab origin tracking columns (no legacy guessing in app code).
+        if !vocabCols.contains("origin_kind") {
+            try db.execute("ALTER TABLE vocab_entries ADD COLUMN origin_kind TEXT NOT NULL DEFAULT 'manual';")
+        }
+        if !vocabCols.contains("origin_article_id") {
+            try db.execute("ALTER TABLE vocab_entries ADD COLUMN origin_article_id TEXT;")
+        }
+        if !vocabCols.contains("origin_focus_index") {
+            try db.execute("ALTER TABLE vocab_entries ADD COLUMN origin_focus_index INTEGER;")
+        }
+        if !vocabCols.contains("origin_source_lemma") {
+            try db.execute("ALTER TABLE vocab_entries ADD COLUMN origin_source_lemma TEXT;")
         }
 
         // Phase 2 (#31): painless migration of legacy `extended` rows to `pos_family` or `related`.
@@ -340,6 +357,7 @@ public final class UserDatabase: @unchecked Sendable {
             SELECT id, lemma, display_form, is_proper_noun, entry_kind, familiarity,
                    proper_note, extended_source_lemma, fsrs_stability, fsrs_difficulty,
                    fsrs_due_at, fsrs_reps, fsrs_lapses, fsrs_last_review_at,
+                   origin_kind, origin_article_id, origin_focus_index, origin_source_lemma,
                    created_at, updated_at, lang
             FROM vocab_entries
             WHERE lemma = ? AND is_proper_noun = ? AND deleted_at IS NULL
@@ -356,6 +374,7 @@ public final class UserDatabase: @unchecked Sendable {
             SELECT id, lemma, display_form, is_proper_noun, entry_kind, familiarity,
                    proper_note, extended_source_lemma, fsrs_stability, fsrs_difficulty,
                    fsrs_due_at, fsrs_reps, fsrs_lapses, fsrs_last_review_at,
+                   origin_kind, origin_article_id, origin_focus_index, origin_source_lemma,
                    created_at, updated_at, lang
             FROM vocab_entries
             WHERE id = ? AND deleted_at IS NULL
@@ -375,6 +394,7 @@ public final class UserDatabase: @unchecked Sendable {
             SELECT id, lemma, display_form, is_proper_noun, entry_kind, familiarity,
                    proper_note, extended_source_lemma, fsrs_stability, fsrs_difficulty,
                    fsrs_due_at, fsrs_reps, fsrs_lapses, fsrs_last_review_at,
+                   origin_kind, origin_article_id, origin_focus_index, origin_source_lemma,
                    created_at, updated_at, lang
             FROM vocab_entries
             \(whereClause)
@@ -391,8 +411,9 @@ public final class UserDatabase: @unchecked Sendable {
                 id, lemma, display_form, is_proper_noun, entry_kind, familiarity,
                 proper_note, extended_source_lemma, fsrs_stability, fsrs_difficulty,
                 fsrs_due_at, fsrs_reps, fsrs_lapses, fsrs_last_review_at,
+                origin_kind, origin_article_id, origin_focus_index, origin_source_lemma,
                 created_at, updated_at, deleted_at, lang
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
             ON CONFLICT(lemma, is_proper_noun) DO UPDATE SET
                 display_form = excluded.display_form,
                 entry_kind = excluded.entry_kind,
@@ -405,6 +426,10 @@ public final class UserDatabase: @unchecked Sendable {
                 fsrs_reps = excluded.fsrs_reps,
                 fsrs_lapses = excluded.fsrs_lapses,
                 fsrs_last_review_at = excluded.fsrs_last_review_at,
+                origin_kind = excluded.origin_kind,
+                origin_article_id = excluded.origin_article_id,
+                origin_focus_index = excluded.origin_focus_index,
+                origin_source_lemma = excluded.origin_source_lemma,
                 updated_at = excluded.updated_at,
                 deleted_at = NULL;
             """,
@@ -423,6 +448,10 @@ public final class UserDatabase: @unchecked Sendable {
                 .int(entry.fsrsReps),
                 .int(entry.fsrsLapses),
                 .optionalDate(entry.fsrsLastReviewAt),
+                .text(entry.originKind.rawValue),
+                .optionalText(entry.originArticleId),
+                entry.originFocusIndex.map { .int($0) } ?? .null,
+                .optionalText(entry.originSourceLemma),
                 .real(entry.createdAt.timeIntervalSince1970),
                 .real(entry.updatedAt.timeIntervalSince1970),
                 .text(entry.lang)
@@ -463,9 +492,13 @@ public final class UserDatabase: @unchecked Sendable {
             fsrsReps: row.int(11),
             fsrsLapses: row.int(12),
             fsrsLastReviewAt: row.optionalDate(13),
-            createdAt: row.date(14),
-            updatedAt: row.date(15),
-            lang: row.text(16)
+            originKind: VocabOriginKind(rawValue: row.text(14)) ?? .manual,
+            originArticleId: row.optionalText(15),
+            originFocusIndex: row.optionalInt(16),
+            originSourceLemma: row.optionalText(17),
+            createdAt: row.date(18),
+            updatedAt: row.date(19),
+            lang: row.text(20)
         )
     }
 
@@ -506,6 +539,7 @@ public final class UserDatabase: @unchecked Sendable {
             SELECT e.id, e.lemma, e.display_form, e.is_proper_noun, e.entry_kind, e.familiarity,
                    e.proper_note, e.extended_source_lemma, e.fsrs_stability, e.fsrs_difficulty,
                    e.fsrs_due_at, e.fsrs_reps, e.fsrs_lapses, e.fsrs_last_review_at,
+                   e.origin_kind, e.origin_article_id, e.origin_focus_index, e.origin_source_lemma,
                    e.created_at, e.updated_at, e.lang,
                    r.relation_type
             FROM vocab_relations r
@@ -520,7 +554,7 @@ public final class UserDatabase: @unchecked Sendable {
         )
 
         return rows.compactMap { row in
-            guard let type = RelationType(rawValue: row.text(17)) else { return nil }
+            guard let type = RelationType(rawValue: row.text(21)) else { return nil }
             return (mapVocabEntry(row), type)
         }
     }

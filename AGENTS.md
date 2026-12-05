@@ -18,3 +18,10 @@ Uses the five default triage labels (`needs-triage`, `needs-info`, `ready-for-ag
 ### Domain docs
 
 Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `docs/agents/domain.md`.
+
+## UI 截圖測試規範
+
+- 互動邏輯、快捷鍵、篩選筆數、FSRS 排程與版面座標一律以無頭 `XCTest` 斷言驗證。
+- UI 視覺截圖測試（Visual Capture）只針對本次異動的關鍵畫面與狀態，以 `@1x` 解析度將 PNG 存到本機 `.scratch/visual-checks/`（不進 git），供使用者自行開啟檢查。
+- **除非使用者明確要求查看某張截圖或某個畫面部件，否則 Agent 不可主動讀取這些產出的圖片檔**，只需回報已生成的本機檔案路徑即可，以節省 token。
+

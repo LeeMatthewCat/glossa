@@ -92,6 +92,8 @@ struct ExampleTranslationPresentation: Equatable {
 struct ExampleTranslationSubtextView: View {
     let example: DictionaryExample
     let presentation: ExampleTranslationPresentation
+    var definitions: [DictionaryDefinition] = []
+    var zhBrief: String = ""
     let palette: ThemePalette
 
     var body: some View {
@@ -100,10 +102,19 @@ struct ExampleTranslationSubtextView: View {
             let builtInZh = example.zh.trimmingCharacters(in: .whitespacesAndNewlines)
             let resolvedZh = !builtInZh.isEmpty ? builtInZh : presentation.translations[trimmedEn]
             if let resolvedZh, !resolvedZh.isEmpty {
-                Text(resolvedZh)
-                    .font(.system(size: 13))
-                    .foregroundStyle(palette.inkMuted)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(
+                    ExampleHighlightRenderer.chineseAttributedString(
+                        resolvedZh,
+                        definitions: definitions,
+                        zhBrief: zhBrief,
+                        mode: .highlighted,
+                        font: .system(size: 13),
+                        highlightFont: .system(size: 13, weight: .semibold),
+                        baseColor: palette.inkMuted,
+                        palette: palette
+                    )
+                )
+                .fixedSize(horizontal: false, vertical: true)
             } else if presentation.isLoading {
                 HStack(spacing: 6) {
                     ProgressView()

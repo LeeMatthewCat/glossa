@@ -2,13 +2,17 @@ import AppKit
 import SwiftUI
 import ReadingCore
 
-// MARK: - Testable Keyboard Router for Flashcard Quiz (#36)
+// MARK: - Testable Keyboard Router for Flashcard Quiz (#36, #39, #41)
 
 public enum QuizKeyboardAction: Equatable {
     case revealAnswer
     case toggleHint
+    case toggleHintTranslation
+    case goPreviousCard
+    case jumpToActiveCard
     case rateAgain
     case rateGood
+    case rateThird
     case passthrough
 }
 
@@ -20,6 +24,10 @@ public enum QuizKeyboardRouter {
         stage: QuizStage,
         isFlipped: Bool,
         hasCurrentCard: Bool,
+        isHintVisible: Bool = false,
+        isExtendedCard: Bool = false,
+        canRewind: Bool = false,
+        canJumpToActive: Bool = false,
         isEditingTextInput: Bool = false
     ) -> QuizKeyboardAction {
         guard (stage == .card || stage == .wrapup), hasCurrentCard, !isEditingTextInput else {
@@ -33,21 +41,37 @@ public enum QuizKeyboardRouter {
 
         let lower = charactersIgnoringModifiers?.lowercased() ?? ""
 
-        // `1` -> Again (works both front and back)
+        // `1` -> Again (active: 不會; extended: 不會)
         if keyCode == 18 || keyCode == 83 || lower == "1" {
             return .rateAgain
         }
-        // `2` -> Good (works both front and back)
+        // `2` -> Good / Extended Learning (active: 會; extended: 不熟)
         if keyCode == 19 || keyCode == 84 || lower == "2" {
             return .rateGood
+        }
+        // `3` -> Extended Mastered (only when extended card; active card ignores `3`)
+        if keyCode == 20 || keyCode == 85 || lower == "3" {
+            return isExtendedCard ? .rateThird : .passthrough
         }
         // `Space` -> Flip / reveal answer
         if keyCode == 49 || lower == " " {
             return isFlipped ? .passthrough : .revealAnswer
         }
-        // `E` -> Toggle contextual sentence hint on front
+        // `E` -> Toggle contextual sentence hint
         if keyCode == 14 || lower == "e" {
-            return isFlipped ? .passthrough : .toggleHint
+            return .toggleHint
+        }
+        // `T` -> Toggle cloze Chinese translation (only when `E` hint is visible)
+        if keyCode == 17 || lower == "t" {
+            return isHintVisible ? .toggleHintTranslation : .passthrough
+        }
+        // `←` -> Rewind to previous answered card in current round
+        if keyCode == 123 {
+            return canRewind ? .goPreviousCard : .passthrough
+        }
+        // `→` -> Jump directly back to current unanswered card
+        if keyCode == 124 {
+            return canJumpToActive ? .jumpToActiveCard : .passthrough
         }
 
         return .passthrough
@@ -64,6 +88,7 @@ public enum QuizKeyboardRouter {
 public struct QuizView: View {
     @Bindable var appState: AppState
     @State private var keyMonitor: Any? = nil
+    @State private var hintTranslationRequest: OfflineBatchTranslationRequest? = nil
 
     public init(appState: AppState) {
         self.appState = appState
@@ -103,6 +128,9 @@ public struct QuizView: View {
         .onDisappear {
             removeKeyboardMonitor()
             appState.stopSpeaking()
+        }
+        .offlineBatchTranslationTask(request: $hintTranslationRequest) { req, result in
+            appState.applyQuizHintTranslationCompletion(request: req, result: result)
         }
     }
 
@@ -257,14 +285,17 @@ public struct QuizView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Flashcard Stage
+    // MARK: - Flashcard Stage (Layout B: side arrows + revision banner, no keycaps)
 
     private func quizCardStage(card: QuizCardItem) -> some View {
         let progressText: String = {
             if appState.quizStage == .wrapup {
+                if appState.isRevisingQuizCard {
+                    return "錯題收尾 · 檢視第 \(appState.quizViewIndex + 1) 題"
+                }
                 return "錯題收尾 · 剩餘 \(appState.quizQueue.count) 題"
             }
-            let currentNum = min(appState.quizRoundAnswered + 1, max(1, appState.quizRoundTotal))
+            let currentNum = min(appState.quizViewIndex + 1, max(1, appState.quizRoundTotal))
             return "第 \(appState.quizRoundNumber) 輪 · \(currentNum) / \(appState.quizRoundTotal)"
         }()
 
@@ -294,89 +325,177 @@ public struct QuizView: View {
                     .monospacedDigit()
                     .foregroundStyle(palette.inkMuted)
             }
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 62)
 
-            // Centered flashcard surface
-            VStack(spacing: 0) {
-                // Micro-badge + Speak button
-                HStack(spacing: 10) {
-                    sourceBadge(for: card)
-                    Spacer()
-                    Button {
-                        appState.toggleSpeak(card.displayWord)
-                    } label: {
-                        Image(systemName: appState.isSpeaking && appState.speakingText == card.displayWord ? "speaker.wave.3.fill" : "speaker.wave.2")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(palette.inkSecondary)
-                            .frame(width: 34, height: 34)
-                            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .help("朗讀單字發音")
+            // Layout B: Left arrow + (Revision Banner + Centered Flashcard) + Right arrow
+            HStack(alignment: .center, spacing: 18) {
+                sideArrowButton(
+                    symbol: "arrow.left",
+                    enabled: appState.canRewindQuizCard,
+                    highlighted: false,
+                    helpText: "上一題（←）"
+                ) {
+                    appState.goToPreviousQuizCard()
                 }
 
-                // Centered English headword + IPA
-                VStack(spacing: 8) {
-                    Text(card.displayWord)
-                        .font(.custom("Georgia", size: 42).weight(.semibold))
-                        .foregroundStyle(palette.inkPrimary)
-                        .multilineTextAlignment(.center)
-                        .textSelection(.enabled)
-
-                    if !card.ipa.isEmpty {
-                        Text(card.ipa)
-                            .font(.system(size: 15))
-                            .foregroundStyle(palette.inkMuted)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 22)
-
-                if !appState.quizFlipped {
-                    frontHintSection(card: card)
-                } else {
-                    backAnswerSection(card: card)
-                }
-
-                Spacer(minLength: 24)
-
-                // Bottom action area: optional Space reveal + 2-key rating row
                 VStack(spacing: 10) {
-                    if !appState.quizFlipped {
-                        Button {
-                            appState.revealQuizAnswer()
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text("顯示答案")
-                                    .font(.system(size: 14.5, weight: .medium))
-                                keyCap("Space")
-                            }
-                            .foregroundStyle(palette.inkPrimary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .stroke(palette.borderStrong, lineWidth: 1)
-                            )
-                        }
-                        .buttonStyle(.plain)
+                    if appState.isRevisingQuizCard, let hist = appState.currentQuizCardHistory {
+                        revisionBanner(record: hist)
                     }
 
-                    ratingButtonRow(for: card)
+                    // Centered flashcard surface
+                    VStack(spacing: 0) {
+                        // Micro-badge + monochrome system speaker button
+                        HStack(spacing: 10) {
+                            sourceBadge(for: card)
+                            Spacer()
+                            Button {
+                                appState.toggleSpeak(card.displayWord)
+                            } label: {
+                                Image(systemName: appState.isSpeaking && appState.speakingText == card.displayWord ? "speaker.wave.3.fill" : "speaker.wave.2")
+                                    .font(.system(size: 15, weight: .medium))
+                                    .foregroundStyle(palette.inkSecondary)
+                                    .frame(width: 34, height: 34)
+                                    .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                            .help("朗讀單字發音")
+                        }
+
+                        // Centered English headword + IPA
+                        VStack(spacing: 8) {
+                            Text(card.displayWord)
+                                .font(.custom("Georgia", size: 42).weight(.semibold))
+                                .foregroundStyle(palette.inkPrimary)
+                                .multilineTextAlignment(.center)
+                                .textSelection(.enabled)
+
+                            if !card.ipa.isEmpty {
+                                Text(card.ipa)
+                                    .font(.system(size: 15))
+                                    .foregroundStyle(palette.inkMuted)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 22)
+
+                        // Hint actions & cloze/revealed example box (persists across Space reveal)
+                        hintSection(card: card)
+
+                        if appState.quizFlipped {
+                            backAnswerSection(card: card)
+                        }
+
+                        Spacer(minLength: 24)
+
+                        // Bottom action area: optional reveal + 2-key or 3-key rating row (no keycaps)
+                        VStack(spacing: 10) {
+                            if !appState.quizFlipped {
+                                Button {
+                                    appState.revealQuizAnswer()
+                                } label: {
+                                    Text("顯示答案")
+                                        .font(.system(size: 14.5, weight: .medium))
+                                        .foregroundStyle(palette.inkPrimary)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 10)
+                                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                .stroke(palette.borderStrong, lineWidth: 1)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            ratingButtonRow(for: card)
+                        }
+                    }
+                    .padding(.horizontal, 40)
+                    .padding(.vertical, 34)
+                    .frame(maxWidth: .infinity, minHeight: 400, alignment: .top)
+                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(palette.borderHairline, lineWidth: 1)
+                    )
+                    .shadow(color: palette.cardShadow, radius: 18, x: 0, y: 8)
+                }
+                .frame(maxWidth: 680)
+
+                sideArrowButton(
+                    symbol: "arrow.right",
+                    enabled: appState.canJumpToActiveQuizCard,
+                    highlighted: appState.isRevisingQuizCard,
+                    helpText: "回到第 \(appState.quizActiveIndex + 1) 題（→）"
+                ) {
+                    appState.jumpToActiveQuizCard()
                 }
             }
-            .padding(.horizontal, 40)
-            .padding(.vertical, 34)
-            .frame(maxWidth: .infinity, minHeight: 400, alignment: .top)
-            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(palette.borderHairline, lineWidth: 1)
-            )
-            .shadow(color: palette.cardShadow, radius: 18, x: 0, y: 8)
         }
-        .frame(maxWidth: 680)
+        .frame(maxWidth: 800)
+    }
+
+    private func sideArrowButton(
+        symbol: String,
+        enabled: Bool,
+        highlighted: Bool,
+        helpText: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(highlighted ? palette.accent : (enabled ? palette.inkPrimary : palette.inkMuted.opacity(0.45)))
+                .frame(width: 42, height: 42)
+                .background(
+                    Circle()
+                        .fill(highlighted ? palette.accentSoft : palette.bgSurface)
+                )
+                .overlay(
+                    Circle()
+                        .stroke(highlighted ? palette.accent : palette.borderHairline, lineWidth: highlighted ? 1.4 : 1)
+                )
+                .shadow(color: enabled ? palette.cardShadow : .clear, radius: 8, x: 0, y: 3)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1.0 : 0.45)
+        .help(helpText)
+    }
+
+    private func revisionBanner(record: QuizAnswerRecord) -> some View {
+        HStack(spacing: 12) {
+            Text("正在檢視／修正第 \(appState.quizViewIndex + 1) 題（原評為「\(record.chosenRating.displayTitle)」）")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(palette.inkPrimary)
+
+            Spacer(minLength: 8)
+
+            Button {
+                appState.jumpToActiveQuizCard()
+            } label: {
+                Text("回到第 \(appState.quizActiveIndex + 1) 題")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(palette.accent)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .stroke(palette.accent.opacity(0.45), lineWidth: 1)
+                    )
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity)
+        .background(palette.hlLearningBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(palette.hlLearningDot.opacity(0.45), lineWidth: 1)
+        )
     }
 
     private func sourceBadge(for card: QuizCardItem) -> some View {
@@ -422,36 +541,88 @@ public struct QuizView: View {
         }
     }
 
-    private func frontHintSection(card: QuizCardItem) -> some View {
+    private func hintSection(card: QuizCardItem) -> some View {
         VStack(spacing: 12) {
-            Button {
-                appState.toggleQuizHint()
-            } label: {
-                HStack(spacing: 6) {
-                    Text(appState.quizShowHint ? "隱藏例句提示" : "顯示例句")
+            HStack(spacing: 8) {
+                Button {
+                    appState.toggleQuizHint()
+                } label: {
+                    Text(appState.quizShowHint ? "隱藏例句" : "顯示例句")
                         .font(.system(size: 13.5, weight: .medium))
-                    keyCap("E")
+                        .foregroundStyle(palette.inkSecondary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .stroke(palette.borderHairline, lineWidth: 1)
+                        )
                 }
-                .foregroundStyle(palette.inkSecondary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(palette.borderHairline, lineWidth: 1)
-                )
+                .buttonStyle(.plain)
+
+                if appState.quizShowHint, let hint = card.hintSentence {
+                    Button {
+                        if let req = appState.toggleQuizHintTranslation() {
+                            hintTranslationRequest = req
+                        }
+                    } label: {
+                        Text(appState.quizShowHintTranslation ? "隱藏翻譯" : "翻譯例句")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(appState.quizShowHintTranslation ? palette.accent : palette.inkSecondary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(
+                                appState.quizShowHintTranslation ? palette.accentSoft : palette.bgSurfaceSoft,
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .stroke(appState.quizShowHintTranslation ? palette.accent.opacity(0.45) : palette.borderHairline, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        appState.toggleSpeak(hint.sentence)
+                    } label: {
+                        Text("朗讀例句")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(palette.inkSecondary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .stroke(palette.borderHairline, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
             }
-            .buttonStyle(.plain)
             .padding(.top, 22)
 
             if appState.quizShowHint {
                 if let hint = card.hintSentence {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(highlightedHintAttributedString(hint: hint, fallbackTerm: card.displayWord))
-                            .font(.custom("Georgia", size: 17))
-                            .foregroundStyle(palette.inkPrimary)
-                            .lineSpacing(5)
-                            .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(
+                            ExampleHighlightRenderer.englishAttributedString(
+                                hint.sentence,
+                                lemma: card.lemma,
+                                surfaceForms: hint.matchedSurfaceForms + [card.displayWord],
+                                inflections: card.dictionaryEntry?.inflections.map(\.form) ?? [],
+                                resolveLemma: { appState.service.resolveLemma(for: $0).lemma },
+                                font: .custom("Georgia", size: 17),
+                                highlightFont: .custom("Georgia", size: 17).weight(.semibold),
+                                baseColor: palette.inkPrimary,
+                                palette: palette
+                            )
+                        )
+                        .lineSpacing(5)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                        if appState.quizShowHintTranslation {
+                            hintTranslationContent(card: card)
+                        }
 
                         Text(hint.sourceLabel)
                             .font(.system(size: 12))
@@ -474,6 +645,59 @@ public struct QuizView: View {
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private func hintTranslationContent(card: QuizCardItem) -> some View {
+        if appState.quizHintTranslationLoading {
+            HStack(spacing: 6) {
+                ProgressView()
+                    .controlSize(.mini)
+                Text("正在翻譯例句…")
+                    .font(.system(size: 13))
+                    .foregroundStyle(palette.inkMuted)
+            }
+        } else if let error = appState.quizHintTranslationError, !error.isEmpty {
+            Text(error)
+                .font(.system(size: 12.5))
+                .foregroundStyle(palette.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            let mode: ExampleRenderMode = appState.quizFlipped ? .highlighted : .clozeBlank
+            let zhText: String? = {
+                if appState.quizFlipped {
+                    return appState.quizHintFullTranslation ?? appState.quizHintClozeTranslation
+                }
+                if let full = appState.quizHintFullTranslation {
+                    let literalHits = ExampleHighlightHelper.matchChineseTargetRanges(
+                        in: full,
+                        definitions: card.definitions,
+                        zhBrief: card.dictionaryEntry?.zhBrief ?? ""
+                    )
+                    if !literalHits.isEmpty {
+                        return full
+                    }
+                }
+                return appState.quizHintClozeTranslation ?? appState.quizHintFullTranslation
+            }()
+
+            if let zhText, !zhText.isEmpty {
+                Text(
+                    ExampleHighlightRenderer.chineseAttributedString(
+                        zhText,
+                        definitions: card.definitions,
+                        zhBrief: card.dictionaryEntry?.zhBrief ?? "",
+                        mode: mode,
+                        font: .system(size: 14.5),
+                        highlightFont: .system(size: 14.5, weight: .semibold),
+                        baseColor: palette.inkSecondary,
+                        palette: palette
+                    )
+                )
+                .lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     private func backAnswerSection(card: QuizCardItem) -> some View {
@@ -512,13 +736,23 @@ public struct QuizView: View {
                     .foregroundStyle(palette.inkMuted)
             }
 
-            if let hint = card.hintSentence, hint.isFromArticle {
+            if !appState.quizShowHint, let hint = card.hintSentence, hint.isFromArticle {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(highlightedHintAttributedString(hint: hint, fallbackTerm: card.displayWord))
-                        .font(.custom("Georgia", size: 15.5))
-                        .foregroundStyle(palette.inkPrimary)
-                        .lineSpacing(4)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Text(
+                        ExampleHighlightRenderer.englishAttributedString(
+                            hint.sentence,
+                            lemma: card.lemma,
+                            surfaceForms: hint.matchedSurfaceForms + [card.displayWord],
+                            inflections: card.dictionaryEntry?.inflections.map(\.form) ?? [],
+                            resolveLemma: { appState.service.resolveLemma(for: $0).lemma },
+                            font: .custom("Georgia", size: 15.5),
+                            highlightFont: .custom("Georgia", size: 15.5).weight(.semibold),
+                            baseColor: palette.inkPrimary,
+                            palette: palette
+                        )
+                    )
+                    .lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
                     Text(hint.sourceLabel)
                         .font(.system(size: 12))
                         .foregroundStyle(palette.inkMuted)
@@ -533,15 +767,34 @@ public struct QuizView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(card.examples.prefix(2).enumerated()), id: \.offset) { _, example in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(example.en)
-                                .font(.custom("Georgia", size: 15))
-                                .foregroundStyle(palette.inkSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
+                            Text(
+                                ExampleHighlightRenderer.englishAttributedString(
+                                    example.en,
+                                    lemma: card.lemma,
+                                    surfaceForms: [card.displayWord],
+                                    inflections: card.dictionaryEntry?.inflections.map(\.form) ?? [],
+                                    resolveLemma: { appState.service.resolveLemma(for: $0).lemma },
+                                    font: .custom("Georgia", size: 15),
+                                    highlightFont: .custom("Georgia", size: 15).weight(.semibold),
+                                    baseColor: palette.inkSecondary,
+                                    palette: palette
+                                )
+                            )
+                            .fixedSize(horizontal: false, vertical: true)
                             if !example.zh.isEmpty {
-                                Text(example.zh)
-                                    .font(.system(size: 13.5))
-                                    .foregroundStyle(palette.inkMuted)
-                                    .fixedSize(horizontal: false, vertical: true)
+                                Text(
+                                    ExampleHighlightRenderer.chineseAttributedString(
+                                        example.zh,
+                                        definitions: card.definitions,
+                                        zhBrief: card.dictionaryEntry?.zhBrief ?? "",
+                                        mode: .highlighted,
+                                        font: .system(size: 13.5),
+                                        highlightFont: .system(size: 13.5, weight: .semibold),
+                                        baseColor: palette.inkMuted,
+                                        palette: palette
+                                    )
+                                )
+                                .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                     }
@@ -552,87 +805,108 @@ public struct QuizView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    @ViewBuilder
     private func ratingButtonRow(for card: QuizCardItem) -> some View {
-        let failedToday = appState.quizFailedTodayLemmas.contains(card.lemma)
-        let againSub = appState.service.previewQuizIntervalLabel(
-            for: card,
-            rating: .again,
-            failedToday: failedToday,
-            desiredRetention: appState.preferences.desiredRetention
-        )
-        let goodSub = appState.service.previewQuizIntervalLabel(
-            for: card,
-            rating: .good,
-            failedToday: failedToday,
-            desiredRetention: appState.preferences.desiredRetention
-        )
+        let prevChoice = appState.isRevisingQuizCard ? appState.currentQuizCardHistory?.chosenRating : nil
 
-        return HStack(spacing: 12) {
-            rateButton(
-                keyLabel: "1",
-                title: "不會",
-                subtitle: againSub,
-                accentColor: palette.hlUnknownDot,
-                tintBackground: palette.hlUnknownBg
-            ) {
-                _ = appState.rateCurrentQuizCard(.again)
+        if card.entry.entryKind.isExtended {
+            HStack(spacing: 10) {
+                rateButton(
+                    title: "不會",
+                    subtitle: appState.service.previewExtendedIntervalLabel(for: .unknown),
+                    accentColor: palette.hlUnknownDot,
+                    tintBackground: palette.hlUnknownBg,
+                    isPrevChoice: prevChoice == .again
+                ) {
+                    _ = appState.rateCurrentExtendedQuizCard(.unknown)
+                }
+
+                rateButton(
+                    title: "不熟",
+                    subtitle: appState.service.previewExtendedIntervalLabel(for: .learning),
+                    accentColor: palette.hlLearningDot,
+                    tintBackground: palette.hlLearningBg,
+                    isPrevChoice: prevChoice == .extendedLearning
+                ) {
+                    _ = appState.rateCurrentExtendedQuizCard(.learning)
+                }
+
+                rateButton(
+                    title: "已掌握",
+                    subtitle: appState.service.previewExtendedIntervalLabel(for: .mastered),
+                    accentColor: palette.hlMasteredDot,
+                    tintBackground: palette.hlMasteredDot.opacity(0.12),
+                    isPrevChoice: prevChoice == .extendedMastered
+                ) {
+                    _ = appState.rateCurrentExtendedQuizCard(.mastered)
+                }
             }
+        } else {
+            let failedToday = appState.quizFailedTodayLemmas.contains(card.lemma)
+            let againSub = appState.service.previewQuizIntervalLabel(
+                for: card,
+                rating: .again,
+                failedToday: failedToday,
+                desiredRetention: appState.preferences.desiredRetention
+            )
+            let goodSub = appState.service.previewQuizIntervalLabel(
+                for: card,
+                rating: .good,
+                failedToday: failedToday,
+                desiredRetention: appState.preferences.desiredRetention
+            )
 
-            rateButton(
-                keyLabel: "2",
-                title: "會",
-                subtitle: goodSub,
-                accentColor: palette.hlMasteredDot,
-                tintBackground: palette.hlMasteredDot.opacity(0.12)
-            ) {
-                _ = appState.rateCurrentQuizCard(.good)
+            HStack(spacing: 12) {
+                rateButton(
+                    title: "不會",
+                    subtitle: againSub,
+                    accentColor: palette.hlUnknownDot,
+                    tintBackground: palette.hlUnknownBg,
+                    isPrevChoice: prevChoice == .again
+                ) {
+                    _ = appState.rateCurrentQuizCard(.again)
+                }
+
+                rateButton(
+                    title: "會",
+                    subtitle: goodSub,
+                    accentColor: palette.hlMasteredDot,
+                    tintBackground: palette.hlMasteredDot.opacity(0.12),
+                    isPrevChoice: prevChoice == .good
+                ) {
+                    _ = appState.rateCurrentQuizCard(.good)
+                }
             }
         }
     }
 
     private func rateButton(
-        keyLabel: String,
         title: String,
         subtitle: String,
         accentColor: Color,
         tintBackground: Color,
+        isPrevChoice: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             VStack(spacing: 4) {
-                HStack(spacing: 6) {
-                    keyCap(keyLabel)
-                    Text(title)
-                        .font(.system(size: 15.5, weight: .semibold))
-                        .foregroundStyle(accentColor)
-                }
+                Text(title)
+                    .font(.system(size: 15.5, weight: .semibold))
+                    .foregroundStyle(accentColor)
                 Text(subtitle)
                     .font(.system(size: 12))
                     .foregroundStyle(palette.inkMuted)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
-            .background(tintBackground.opacity(0.45), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .background(tintBackground.opacity(isPrevChoice ? 0.72 : 0.45), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .stroke(accentColor.opacity(0.35), lineWidth: 1)
+                    .stroke(isPrevChoice ? accentColor : accentColor.opacity(0.35), lineWidth: isPrevChoice ? 2 : 1)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    private func keyCap(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-            .foregroundStyle(palette.inkSecondary)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .stroke(palette.borderStrong, lineWidth: 1)
-            )
     }
 
     // MARK: - Checkpoint & Done Stages (#37)
@@ -824,30 +1098,6 @@ public struct QuizView: View {
         .shadow(color: palette.cardShadow, radius: 18, x: 0, y: 8)
     }
 
-    // MARK: - Helpers
-
-    private func highlightedHintAttributedString(hint: QuizHintSentence, fallbackTerm: String) -> AttributedString {
-        var attributed = AttributedString(hint.sentence)
-        let terms = hint.matchedSurfaceForms.isEmpty ? [fallbackTerm] : hint.matchedSurfaceForms
-        for term in terms where !term.isEmpty {
-            var searchStart = hint.sentence.startIndex
-            while searchStart < hint.sentence.endIndex,
-                  let range = hint.sentence.range(
-                      of: term,
-                      options: [.caseInsensitive],
-                      range: searchStart..<hint.sentence.endIndex
-                  ) {
-                if let attrLower = AttributedString.Index(range.lowerBound, within: attributed),
-                   let attrUpper = AttributedString.Index(range.upperBound, within: attributed) {
-                    attributed[attrLower..<attrUpper].backgroundColor = palette.accentSoft
-                    attributed[attrLower..<attrUpper].font = .custom("Georgia", size: 17).weight(.semibold)
-                }
-                searchStart = range.upperBound
-            }
-        }
-        return attributed
-    }
-
     // MARK: - Keyboard Monitor
 
     private func installKeyboardMonitor() {
@@ -855,6 +1105,7 @@ public struct QuizView: View {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             guard appState.destination == .quiz else { return event }
             let isEditing = QuizKeyboardRouter.isTextInputResponder(NSApp.keyWindow?.firstResponder)
+            let isExtended = appState.currentQuizCard?.entry.entryKind.isExtended ?? false
             let action = QuizKeyboardRouter.route(
                 keyCode: event.keyCode,
                 charactersIgnoringModifiers: event.charactersIgnoringModifiers,
@@ -862,6 +1113,10 @@ public struct QuizView: View {
                 stage: appState.quizStage,
                 isFlipped: appState.quizFlipped,
                 hasCurrentCard: appState.currentQuizCard != nil,
+                isHintVisible: appState.quizShowHint,
+                isExtendedCard: isExtended,
+                canRewind: appState.canRewindQuizCard,
+                canJumpToActive: appState.canJumpToActiveQuizCard,
                 isEditingTextInput: isEditing
             )
 
@@ -872,11 +1127,25 @@ public struct QuizView: View {
             case .toggleHint:
                 appState.toggleQuizHint()
                 return nil
+            case .toggleHintTranslation:
+                if let req = appState.toggleQuizHintTranslation() {
+                    hintTranslationRequest = req
+                }
+                return nil
+            case .goPreviousCard:
+                appState.goToPreviousQuizCard()
+                return nil
+            case .jumpToActiveCard:
+                appState.jumpToActiveQuizCard()
+                return nil
             case .rateAgain:
                 _ = appState.rateCurrentQuizCard(.again)
                 return nil
             case .rateGood:
                 _ = appState.rateCurrentQuizCard(.good)
+                return nil
+            case .rateThird:
+                _ = appState.rateCurrentExtendedQuizCard(.mastered)
                 return nil
             case .passthrough:
                 return event

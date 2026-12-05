@@ -11,6 +11,8 @@ struct LookupTrayView: View {
     var canExpandLeft: Bool = false
     var canExpandRight: Bool = false
     var exampleTranslation: ExampleTranslationPresentation = .hidden
+    var sourceArticleId: String? = nil
+    var sourceFocusIndex: Int? = nil
     let availableWidth: CGFloat
     let onSelectHistoryIndex: (Int) -> Void
     let onGoBack: () -> Void
@@ -635,13 +637,25 @@ struct LookupTrayView: View {
 
             if let examples = result.dictionaryEntry?.examples, !examples.isEmpty {
                 VStack(alignment: .leading, spacing: 9) {
+                    let inflections = result.dictionaryEntry?.inflections.map(\.form) ?? []
+                    let defs = result.dictionaryEntry?.definitions ?? []
+                    let brief = result.dictionaryEntry?.zhBrief ?? ""
                     ForEach(Array(examples.enumerated()), id: \.offset) { _, example in
+                        let exampleTokens = appState.service.tokenize(example.en)
+                        let accentIds = ExampleHighlightHelper.matchedEnglishTokenIds(
+                            tokens: exampleTokens,
+                            lemma: result.lemma,
+                            surfaceForms: [result.surfaceForm, headwordText],
+                            inflections: inflections,
+                            resolveLemma: { appState.service.resolveLemma(for: $0).lemma }
+                        )
                         VStack(alignment: .leading, spacing: 3) {
                             InteractiveSentenceTokensView(
                                 text: example.en,
-                                tokens: appState.service.tokenize(example.en),
+                                tokens: exampleTokens,
                                 highlightStyles: [:],
                                 selectedTokenIds: [],
+                                accentHighlightTokenIds: accentIds,
                                 fontSize: 14,
                                 fontWeight: .regular,
                                 isSerif: false,
@@ -662,6 +676,8 @@ struct LookupTrayView: View {
                             ExampleTranslationSubtextView(
                                 example: example,
                                 presentation: exampleTranslation,
+                                definitions: defs,
+                                zhBrief: brief,
                                 palette: palette
                             )
                         }
@@ -928,10 +944,21 @@ struct LookupTrayView: View {
 
     // MARK: - Actions
 
+    private var currentCollectionOrigin: VocabOrigin {
+        if history.entries.count <= 1, let artId = sourceArticleId, let focusIdx = sourceFocusIndex {
+            return .article(articleId: artId, focusIndex: focusIdx)
+        }
+        return .manual
+    }
+
     private func collectActiveWord() {
         do {
             let display = result.dictionaryEntry?.lemma ?? result.lemma
-            try appState.service.collectActiveWord(lemma: result.lemma, displayForm: display)
+            try appState.service.collectActiveWord(
+                lemma: result.lemma,
+                displayForm: display,
+                origin: currentCollectionOrigin
+            )
             appState.reloadAll()
             onRefreshLookup(false)
             appState.showToast("已將 \(display) 加入單字庫")
@@ -942,7 +969,11 @@ struct LookupTrayView: View {
 
     private func setFamiliarity(_ familiarity: Familiarity) {
         do {
-            try appState.service.setFamiliarity(lemma: result.lemma, familiarity: familiarity)
+            try appState.service.setFamiliarity(
+                lemma: result.lemma,
+                familiarity: familiarity,
+                origin: currentCollectionOrigin
+            )
             appState.reloadAll()
             onRefreshLookup(false)
         } catch {
@@ -953,7 +984,11 @@ struct LookupTrayView: View {
     private func markAsProperNoun() {
         do {
             let display = result.surfaceForm.isEmpty ? result.lemma : result.surfaceForm
-            try appState.service.markAsProperNoun(lemma: result.lemma, displayForm: display)
+            try appState.service.markAsProperNoun(
+                lemma: result.lemma,
+                displayForm: display,
+                origin: currentCollectionOrigin
+            )
             appState.reloadAll()
             onRefreshLookup(true)
             appState.showToast("已標記為專有名詞")

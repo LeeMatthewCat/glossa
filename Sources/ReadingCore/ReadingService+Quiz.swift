@@ -126,6 +126,21 @@ extension ReadingService {
         )
     }
 
+    /// Computes a human-readable FSRS preview label for extended word 3-key ratings (`#41`).
+    public func previewExtendedIntervalLabel(
+        for rating: ExtendedInitialRating,
+        desiredRetention: Double? = nil
+    ) -> String {
+        switch rating {
+        case .unknown:
+            return "進收尾 · 明天到期"
+        case .learning:
+            return "1～3 天後"
+        case .mastered:
+            return "30 天後"
+        }
+    }
+
     /// Computes a human-readable FSRS preview label shown beneath the `1 不會` / `2 會` buttons.
     public func previewQuizIntervalLabel(
         for card: QuizCardItem,
@@ -556,12 +571,19 @@ extension ReadingService {
         dictionaryEntry: DictionaryEntry?
     ) throws -> QuizHintSentence? {
         if let firstSource = try findSourceSentences(forLemma: lemma).first {
+            let cachedArticleZh = try? userDB.fetchTranslation(
+                articleId: firstSource.articleId,
+                focusIndex: firstSource.focusIndex
+            )?.translatedZh
+            let trimmedZh = cachedArticleZh?.trimmingCharacters(in: .whitespacesAndNewlines)
             return QuizHintSentence(
                 sentence: firstSource.sentenceText,
                 sourceLabel: "出處文章：\(firstSource.articleTitle)",
                 isFromArticle: true,
                 matchedSurfaceForms: firstSource.matchedSurfaceForms,
-                translationZh: nil
+                translationZh: (trimmedZh?.isEmpty == false) ? trimmedZh : nil,
+                articleId: firstSource.articleId,
+                focusIndex: firstSource.focusIndex
             )
         }
         if let firstExample = dictionaryEntry?.examples.first,

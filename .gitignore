@@ -21,3 +21,6 @@ tools/dict-builder/.cache/
 *.sqlite-wal
 *.sqlite-shm
 data/reference.sqlite
+
+# Local visual capture screenshots (not committed)
+.scratch/visual-checks/

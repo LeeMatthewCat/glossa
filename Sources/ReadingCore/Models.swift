@@ -444,6 +444,49 @@ public enum Familiarity: String, Codable, Hashable, CaseIterable, Sendable {
     }
 }
 
+public enum VocabOriginKind: String, Codable, Hashable, CaseIterable, Sendable {
+    case article
+    case extended
+    case manual
+
+    public var displayTitle: String {
+        switch self {
+        case .article: return "文章加入"
+        case .extended: return "延伸帶入"
+        case .manual: return "手動加入"
+        }
+    }
+}
+
+public struct VocabOrigin: Hashable, Sendable {
+    public let kind: VocabOriginKind
+    public let articleId: String?
+    public let focusIndex: Int?
+    public let sourceLemma: String?
+
+    public init(
+        kind: VocabOriginKind,
+        articleId: String? = nil,
+        focusIndex: Int? = nil,
+        sourceLemma: String? = nil
+    ) {
+        self.kind = kind
+        self.articleId = articleId
+        self.focusIndex = focusIndex
+        self.sourceLemma = sourceLemma
+    }
+
+    public static func article(articleId: String, focusIndex: Int) -> VocabOrigin {
+        VocabOrigin(kind: .article, articleId: articleId, focusIndex: focusIndex)
+    }
+
+    public static func extended(sourceLemma: String?) -> VocabOrigin {
+        VocabOrigin(kind: .extended, sourceLemma: sourceLemma)
+    }
+
+    public static let manual = VocabOrigin(kind: .manual)
+}
+
 public struct VocabEntry: Identifiable, Hashable, Sendable {
     public let id: String
     public let lemma: String
@@ -459,6 +502,10 @@ public struct VocabEntry: Identifiable, Hashable, Sendable {
     public let fsrsReps: Int
     public let fsrsLapses: Int
     public let fsrsLastReviewAt: Date?
+    public let originKind: VocabOriginKind
+    public let originArticleId: String?
+    public let originFocusIndex: Int?
+    public let originSourceLemma: String?
     public let createdAt: Date
     public let updatedAt: Date
     public let lang: String
@@ -478,6 +525,10 @@ public struct VocabEntry: Identifiable, Hashable, Sendable {
         fsrsReps: Int = 0,
         fsrsLapses: Int = 0,
         fsrsLastReviewAt: Date? = nil,
+        originKind: VocabOriginKind = .manual,
+        originArticleId: String? = nil,
+        originFocusIndex: Int? = nil,
+        originSourceLemma: String? = nil,
         createdAt: Date,
         updatedAt: Date,
         lang: String = "en"
@@ -496,6 +547,10 @@ public struct VocabEntry: Identifiable, Hashable, Sendable {
         self.fsrsReps = fsrsReps
         self.fsrsLapses = fsrsLapses
         self.fsrsLastReviewAt = fsrsLastReviewAt
+        self.originKind = originKind
+        self.originArticleId = originArticleId
+        self.originFocusIndex = originFocusIndex
+        self.originSourceLemma = originSourceLemma
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.lang = lang
@@ -766,7 +821,12 @@ public struct VocabSummaryItem: Identifiable, Hashable, Sendable {
     public let primaryPos: String
     public let properNote: String
     public let extendedSourceLemma: String?
+    public let createdAt: Date
     public let updatedAt: Date
+    public let originKind: VocabOriginKind
+    public let originArticleId: String?
+    public let originFocusIndex: Int?
+    public let originSourceLemma: String?
 
     public init(
         id: String,
@@ -779,7 +839,12 @@ public struct VocabSummaryItem: Identifiable, Hashable, Sendable {
         primaryPos: String,
         properNote: String,
         extendedSourceLemma: String?,
-        updatedAt: Date
+        updatedAt: Date,
+        createdAt: Date? = nil,
+        originKind: VocabOriginKind = .manual,
+        originArticleId: String? = nil,
+        originFocusIndex: Int? = nil,
+        originSourceLemma: String? = nil
     ) {
         self.id = id
         self.lemma = lemma
@@ -791,7 +856,76 @@ public struct VocabSummaryItem: Identifiable, Hashable, Sendable {
         self.primaryPos = primaryPos
         self.properNote = properNote
         self.extendedSourceLemma = extendedSourceLemma
+        self.createdAt = createdAt ?? updatedAt
         self.updatedAt = updatedAt
+        self.originKind = originKind
+        self.originArticleId = originArticleId
+        self.originFocusIndex = originFocusIndex
+        self.originSourceLemma = originSourceLemma
+    }
+}
+
+public enum VocabDateFilter: Hashable, Sendable {
+    case all
+    case today
+    case last7Days
+    case last30Days
+    case olderThan30Days
+    case custom(from: Date, to: Date)
+}
+
+public enum VocabOriginFilter: String, CaseIterable, Hashable, Sendable {
+    case all
+    case article
+    case extended
+    case manual
+
+    public var displayTitle: String {
+        switch self {
+        case .all: return "全部出處"
+        case .article: return "文章加入"
+        case .extended: return "延伸帶入"
+        case .manual: return "手動加入"
+        }
+    }
+}
+
+public enum VocabArticleFilter: Hashable, Sendable {
+    case all
+    case article(id: String)
+    case none
+}
+
+public struct VocabListCriteria: Hashable, Sendable {
+    public var searchQuery: String
+    public var dateFilter: VocabDateFilter
+    public var originFilter: VocabOriginFilter
+    public var articleFilter: VocabArticleFilter
+
+    public init(
+        searchQuery: String = "",
+        dateFilter: VocabDateFilter = .all,
+        originFilter: VocabOriginFilter = .all,
+        articleFilter: VocabArticleFilter = .all
+    ) {
+        self.searchQuery = searchQuery
+        self.dateFilter = dateFilter
+        self.originFilter = originFilter
+        self.articleFilter = articleFilter
+    }
+
+    public var isSecondaryFilterActive: Bool {
+        dateFilter != .all || originFilter != .all || articleFilter != .all
+    }
+}
+
+public struct VocabListSnapshot: Hashable, Sendable {
+    public let items: [VocabSummaryItem]
+    public let counts: VocabFilterCounts
+
+    public init(items: [VocabSummaryItem] = [], counts: VocabFilterCounts = .init()) {
+        self.items = items
+        self.counts = counts
     }
 }
 
@@ -850,6 +984,32 @@ public struct SourceSentenceMatch: Identifiable, Hashable, Sendable {
     }
 }
 
+public struct SourceArticleGroup: Identifiable, Hashable, Sendable {
+    public var id: String { articleId }
+    public let articleId: String
+    public let articleTitle: String
+    public let isOriginArticle: Bool
+    public let primarySentence: SourceSentenceMatch
+    public let isPrimaryOriginSentence: Bool
+    public let remainingSentences: [SourceSentenceMatch]
+
+    public init(
+        articleId: String,
+        articleTitle: String,
+        isOriginArticle: Bool,
+        primarySentence: SourceSentenceMatch,
+        isPrimaryOriginSentence: Bool,
+        remainingSentences: [SourceSentenceMatch]
+    ) {
+        self.articleId = articleId
+        self.articleTitle = articleTitle
+        self.isOriginArticle = isOriginArticle
+        self.primarySentence = primarySentence
+        self.isPrimaryOriginSentence = isPrimaryOriginSentence
+        self.remainingSentences = remainingSentences
+    }
+}
+
 public struct VocabDetail: Hashable, Sendable {
     public let lemma: String
     public let displayForm: String
@@ -859,6 +1019,7 @@ public struct VocabDetail: Hashable, Sendable {
     public let sourceSentences: [SourceSentenceMatch]
     public let relatedGroups: RelatedWordGroups
     public let hasStaleFallbackCache: Bool
+    public let originArticleTitle: String?
 
     public init(
         lemma: String,
@@ -868,7 +1029,8 @@ public struct VocabDetail: Hashable, Sendable {
         dictionaryEntry: DictionaryEntry?,
         sourceSentences: [SourceSentenceMatch],
         relatedGroups: RelatedWordGroups,
-        hasStaleFallbackCache: Bool = false
+        hasStaleFallbackCache: Bool = false,
+        originArticleTitle: String? = nil
     ) {
         self.lemma = lemma
         self.displayForm = displayForm
@@ -878,6 +1040,7 @@ public struct VocabDetail: Hashable, Sendable {
         self.sourceSentences = sourceSentences
         self.relatedGroups = relatedGroups
         self.hasStaleFallbackCache = hasStaleFallbackCache
+        self.originArticleTitle = originArticleTitle
     }
 }
 
