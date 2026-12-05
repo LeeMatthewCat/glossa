@@ -202,7 +202,7 @@ public enum HTMLToMarkdown {
     }
 
     public static func convert(root: HTMLNode, baseURL: URL? = nil) -> String {
-        var emitter = Emitter(baseURL: baseURL)
+        let emitter = Emitter(baseURL: baseURL)
         let raw = emitter.block(root)
         return normalize(raw)
     }

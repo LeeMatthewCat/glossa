@@ -1,0 +1,855 @@
+import AppKit
+import SwiftUI
+import ReadingCore
+
+// MARK: - Rich Theme Accents (keeps ThemePalette.swift untouched)
+
+extension AppTheme {
+    var richCodeBackground: Color {
+        switch self {
+        case .paper: return Color(red: 239/255, green: 232/255, blue: 219/255)
+        case .light: return Color(red: 242/255, green: 243/255, blue: 246/255)
+        case .dark:  return Color(red: 34/255, green: 39/255, blue: 50/255)
+        }
+    }
+
+    var richLinkColor: Color {
+        switch self {
+        case .paper: return Color(red: 125/255, green: 68/255, blue: 35/255)
+        case .light: return Color(red: 29/255, green: 78/255, blue: 216/255)
+        case .dark:  return Color(red: 147/255, green: 197/255, blue: 253/255)
+        }
+    }
+
+    var richQuoteBarColor: Color {
+        switch self {
+        case .paper: return Color(red: 140/255, green: 74/255, blue: 39/255, opacity: 0.42)
+        case .light: return Color(red: 37/255, green: 99/255, blue: 235/255, opacity: 0.36)
+        case .dark:  return Color(red: 96/255, green: 165/255, blue: 250/255, opacity: 0.48)
+        }
+    }
+}
+
+// MARK: - Heading & Body Typography Hierarchy
+
+enum RichFontMetrics {
+    /// Strict hierarchy: H1 > H2 > H3 > Body (body remains the smallest tier).
+    static func fontSize(for kind: FocusUnitKind, baseBodySize: CGFloat, isFocused: Bool) -> CGFloat {
+        switch kind {
+        case .title, .heading(1):
+            return isFocused ? baseBodySize * 1.60 : baseBodySize * 1.35
+        case .heading(2):
+            return isFocused ? baseBodySize * 1.38 : baseBodySize * 1.16
+        case .heading:
+            return isFocused ? baseBodySize * 1.24 : baseBodySize * 1.04
+        case .paragraph, .listItem, .quote:
+            return isFocused ? baseBodySize * 1.15 : baseBodySize * 0.92
+        }
+    }
+
+    static func fontWeight(for kind: FocusUnitKind) -> Font.Weight {
+        switch kind {
+        case .title, .heading(1): return .bold
+        case .heading(2), .heading: return .semibold
+        case .paragraph, .listItem, .quote: return .regular
+        }
+    }
+
+    static func unfocusedOpacity(for kind: FocusUnitKind) -> Double {
+        switch kind {
+        case .title, .heading(1): return 0.62
+        case .heading(2): return 0.56
+        case .heading: return 0.50
+        case .paragraph, .listItem, .quote: return 0.45
+        }
+    }
+}
+
+// MARK: - Rich Inline Token Clusters
+
+struct RichTextStyle: Equatable, Hashable, Sendable {
+    let bold: Bool
+    let italic: Bool
+    let strike: Bool
+
+    static let plain = RichTextStyle(bold: false, italic: false, strike: false)
+
+    var isPlain: Bool { !bold && !italic && !strike }
+}
+
+enum RichTokenPiece: Identifiable, Equatable {
+    case word(TextToken, style: RichTextStyle)
+    case punctuation(id: String, text: String, style: RichTextStyle)
+    case inlineCode(id: String, text: String)
+    case inlineMath(id: String, latex: String)
+    case inlineLink(id: String, text: String, url: String, style: RichTextStyle)
+
+    var id: String {
+        switch self {
+        case .word(let token, _): return "w_\(token.id)"
+        case .punctuation(let id, _, _): return id
+        case .inlineCode(let id, _): return id
+        case .inlineMath(let id, _): return id
+        case .inlineLink(let id, _, _, _): return id
+        }
+    }
+}
+
+struct RichTokenCluster: Identifiable, Equatable {
+    let id: Int
+    let pieces: [RichTokenPiece]
+
+    /// Builds wrapping clusters combining `FocusUnit.runs` (inline styles & exempt code/math/links)
+    /// with `TextToken` IDs from `ReadingService.tokenize(unit:)` so word lookup & highlights stay exact.
+    static func build(from runs: [InlineRun], tokens: [TextToken]) -> [RichTokenCluster] {
+        // Fast path for plain sentences with no inline markup
+        if runs.count <= 1, let first = runs.first, first.kind == .text, !first.bold, !first.italic, !first.strike {
+            return buildPlain(from: tokens)
+        }
+
+        // Precompute character ranges for each token.
+        var tokenRanges: [(token: TextToken, start: Int, end: Int)] = []
+        tokenRanges.reserveCapacity(tokens.count)
+        var cursor = 0
+        for token in tokens {
+            let len = token.text.count
+            tokenRanges.append((token, cursor, cursor + len))
+            cursor += len
+        }
+
+        var clusters: [RichTokenCluster] = []
+        var currentPieces: [RichTokenPiece] = []
+        var nextClusterId = 0
+
+        func flush() {
+            if !currentPieces.isEmpty {
+                clusters.append(RichTokenCluster(id: nextClusterId, pieces: currentPieces))
+                nextClusterId += 1
+                currentPieces = []
+            }
+        }
+
+        var tokIdx = 0
+        for (runIdx, run) in runs.enumerated() {
+            let runStart = run.start
+            let runEnd = run.start + run.length
+            let style = RichTextStyle(bold: run.bold, italic: run.italic, strike: run.strike)
+
+            switch run.kind {
+            case .code:
+                currentPieces.append(.inlineCode(id: "c_\(runIdx)", text: run.text))
+            case .math:
+                currentPieces.append(.inlineMath(id: "m_\(runIdx)", latex: run.text))
+            case .link(let url):
+                var chunk = ""
+                var subIdx = 0
+                for ch in run.text {
+                    if ch.isWhitespace {
+                        if !chunk.isEmpty {
+                            currentPieces.append(.inlineLink(id: "l_\(runIdx)_\(subIdx)", text: chunk, url: url, style: style))
+                            subIdx += 1
+                            chunk = ""
+                        }
+                        flush()
+                    } else {
+                        chunk.append(ch)
+                    }
+                }
+                if !chunk.isEmpty {
+                    currentPieces.append(.inlineLink(id: "l_\(runIdx)_\(subIdx)", text: chunk, url: url, style: style))
+                }
+            case .text:
+                while tokIdx < tokenRanges.count && tokenRanges[tokIdx].end <= runStart {
+                    tokIdx += 1
+                }
+                var scan = tokIdx
+                while scan < tokenRanges.count && tokenRanges[scan].start < runEnd {
+                    let entry = tokenRanges[scan]
+                    if entry.token.isWord {
+                        // Emit each word token once (when its start falls inside this run).
+                        if entry.start >= runStart {
+                            currentPieces.append(.word(entry.token, style: style))
+                        }
+                    } else {
+                        let ovStart = max(entry.start, runStart)
+                        let ovEnd = min(entry.end, runEnd)
+                        if ovEnd > ovStart {
+                            let chars = Array(entry.token.text)
+                            let sliceStart = ovStart - entry.start
+                            let sliceEnd = ovEnd - entry.start
+                            var buf = ""
+                            var subIdx = 0
+                            for ch in chars[sliceStart..<sliceEnd] {
+                                if ch.isWhitespace {
+                                    if !buf.isEmpty {
+                                        currentPieces.append(.punctuation(id: "p_\(entry.token.id)_\(runIdx)_\(subIdx)", text: buf, style: style))
+                                        subIdx += 1
+                                        buf = ""
+                                    }
+                                    flush()
+                                } else {
+                                    buf.append(ch)
+                                }
+                            }
+                            if !buf.isEmpty {
+                                currentPieces.append(.punctuation(id: "p_\(entry.token.id)_\(runIdx)_\(subIdx)", text: buf, style: style))
+                            }
+                        }
+                    }
+                    if entry.end <= runEnd {
+                        tokIdx = scan + 1
+                    }
+                    scan += 1
+                }
+            }
+        }
+        flush()
+        return clusters
+    }
+
+    private static func buildPlain(from tokens: [TextToken]) -> [RichTokenCluster] {
+        var clusters: [RichTokenCluster] = []
+        var currentPieces: [RichTokenPiece] = []
+        var nextClusterId = 0
+
+        func flush() {
+            if !currentPieces.isEmpty {
+                clusters.append(RichTokenCluster(id: nextClusterId, pieces: currentPieces))
+                nextClusterId += 1
+                currentPieces = []
+            }
+        }
+
+        for token in tokens {
+            if token.isWord {
+                currentPieces.append(.word(token, style: .plain))
+            } else {
+                var run = ""
+                var subIdx = 0
+                for ch in token.text {
+                    if ch.isWhitespace {
+                        if !run.isEmpty {
+                            currentPieces.append(.punctuation(id: "p_\(token.id)_\(subIdx)", text: run, style: .plain))
+                            subIdx += 1
+                            run = ""
+                        }
+                        flush()
+                    } else {
+                        run.append(ch)
+                    }
+                }
+                if !run.isEmpty {
+                    currentPieces.append(.punctuation(id: "p_\(token.id)_\(subIdx)", text: run, style: .plain))
+                }
+            }
+        }
+        flush()
+        return clusters
+    }
+}
+
+// MARK: - Unfocused Rich AttributedString Builder
+
+enum RichUnfocusedTextBuilder {
+    static func build(
+        unit: FocusUnit,
+        tokens: [TextToken],
+        highlightStyles: [Int: HighlightStyle],
+        fontSize: CGFloat,
+        baseWeight: Font.Weight,
+        theme: AppTheme,
+        palette: ThemePalette
+    ) -> AttributedString {
+        let isPlainMarkup = unit.runs.count <= 1
+            && unit.runs.first.map { $0.kind == .text && !$0.bold && !$0.italic && !$0.strike } ?? true
+
+        if isPlainMarkup && highlightStyles.isEmpty {
+            return AttributedString(unit.text)
+        }
+
+        if isPlainMarkup {
+            var attributed = AttributedString()
+            for token in tokens {
+                var segment = AttributedString(token.text)
+                applyHighlight(for: token, styles: highlightStyles, palette: palette, to: &segment)
+                attributed.append(segment)
+            }
+            return attributed
+        }
+
+        var tokenRanges: [(token: TextToken, start: Int, end: Int)] = []
+        tokenRanges.reserveCapacity(tokens.count)
+        var cursor = 0
+        for token in tokens {
+            let len = token.text.count
+            tokenRanges.append((token, cursor, cursor + len))
+            cursor += len
+        }
+
+        var attributed = AttributedString()
+        var tokIdx = 0
+        for run in unit.runs {
+            let runStart = run.start
+            let runEnd = run.start + run.length
+            switch run.kind {
+            case .code:
+                var seg = AttributedString(" \(run.text) ")
+                seg.font = .system(size: fontSize * 0.84, weight: .regular, design: .monospaced)
+                seg.backgroundColor = theme.richCodeBackground
+                attributed.append(seg)
+            case .math:
+                var seg = AttributedString(" \(run.text) ")
+                seg.font = .system(size: fontSize * 0.94, weight: .regular, design: .serif).italic()
+                seg.backgroundColor = palette.bgSurfaceSoft
+                attributed.append(seg)
+            case .link(let url):
+                var seg = AttributedString(run.text)
+                seg.foregroundColor = theme.richLinkColor
+                seg.underlineStyle = .single
+                if let parsed = URL(string: url) {
+                    seg.link = parsed
+                }
+                applyTextStyle(RichTextStyle(bold: run.bold, italic: run.italic, strike: run.strike), fontSize: fontSize, baseWeight: baseWeight, to: &seg)
+                attributed.append(seg)
+            case .text:
+                let style = RichTextStyle(bold: run.bold, italic: run.italic, strike: run.strike)
+                while tokIdx < tokenRanges.count && tokenRanges[tokIdx].end <= runStart {
+                    tokIdx += 1
+                }
+                var scan = tokIdx
+                while scan < tokenRanges.count && tokenRanges[scan].start < runEnd {
+                    let entry = tokenRanges[scan]
+                    let ovStart = max(entry.start, runStart)
+                    let ovEnd = min(entry.end, runEnd)
+                    if ovEnd > ovStart {
+                        let chars = Array(entry.token.text)
+                        let sub = String(chars[(ovStart - entry.start)..<(ovEnd - entry.start)])
+                        var seg = AttributedString(sub)
+                        applyTextStyle(style, fontSize: fontSize, baseWeight: baseWeight, to: &seg)
+                        applyHighlight(for: entry.token, styles: highlightStyles, palette: palette, to: &seg)
+                        attributed.append(seg)
+                    }
+                    if entry.end <= runEnd { tokIdx = scan + 1 }
+                    scan += 1
+                }
+            }
+        }
+        return attributed
+    }
+
+    private static func applyTextStyle(_ style: RichTextStyle, fontSize: CGFloat, baseWeight: Font.Weight, to segment: inout AttributedString) {
+        if style.bold || style.italic {
+            let weight: Font.Weight = style.bold ? .bold : baseWeight
+            var font = Font.system(size: fontSize, weight: weight, design: .serif)
+            if style.italic { font = font.italic() }
+            segment.font = font
+        }
+        if style.strike {
+            segment.strikethroughStyle = .single
+        }
+    }
+
+    private static func applyHighlight(
+        for token: TextToken,
+        styles: [Int: HighlightStyle],
+        palette: ThemePalette,
+        to segment: inout AttributedString
+    ) {
+        guard token.isWord, let style = styles[token.id] else { return }
+        switch style {
+        case .unknown:
+            segment.backgroundColor = palette.hlUnknownBg
+        case .learning:
+            segment.backgroundColor = palette.hlLearningBg
+        case .properNoun:
+            segment.backgroundColor = palette.hlProperBg
+        case .extended:
+            segment.underlineStyle = Text.LineStyle(pattern: .dash, color: palette.hlExtendedLine)
+        case .mastered, .none:
+            break
+        }
+    }
+}
+
+// MARK: - Rich Focused Inline Sentence View
+
+struct RichInlineSentenceView: View {
+    let clusters: [RichTokenCluster]
+    let highlightStyles: [Int: HighlightStyle]
+    let selectedTokenIds: Set<Int>
+    let fontSize: CGFloat
+    let fontWeight: Font.Weight
+    let isSerif: Bool
+    let theme: AppTheme
+    let palette: ThemePalette
+    let onTapWord: (TextToken) -> Void
+    let onOpenURL: (String) -> Void
+
+    private func font(for style: RichTextStyle) -> Font {
+        let weight: Font.Weight = style.bold ? .bold : fontWeight
+        var base: Font = isSerif
+            ? .system(size: fontSize, weight: weight, design: .serif)
+            : .system(size: fontSize, weight: weight)
+        if style.italic {
+            base = base.italic()
+        }
+        return base
+    }
+
+    var body: some View {
+        WrappingFlowLayout(
+            horizontalSpacing: max(4, fontSize * 0.27),
+            verticalSpacing: fontSize * 0.34
+        ) {
+            ForEach(clusters) { cluster in
+                HStack(spacing: 0) {
+                    ForEach(cluster.pieces) { piece in
+                        switch piece {
+                        case .word(let token, let style):
+                            RichWordTokenView(
+                                token: token,
+                                highlight: highlightStyles[token.id] ?? .none,
+                                isSelected: selectedTokenIds.contains(token.id),
+                                font: font(for: style),
+                                strike: style.strike,
+                                palette: palette,
+                                onTap: { onTapWord(token) }
+                            )
+                        case .punctuation(_, let str, let style):
+                            Text(str)
+                                .font(font(for: style))
+                                .strikethrough(style.strike)
+                                .foregroundStyle(palette.inkPrimary)
+                        case .inlineCode(_, let code):
+                            Text(code)
+                                .font(.system(size: max(12, fontSize * 0.80), weight: .regular, design: .monospaced))
+                                .foregroundStyle(palette.inkPrimary)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(theme.richCodeBackground, in: RoundedRectangle(cornerRadius: 5))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 5)
+                                        .stroke(palette.borderHairline, lineWidth: 1)
+                                )
+                        case .inlineMath(_, let latex):
+                            Text(latex)
+                                .font(.system(size: fontSize * 0.92, weight: .regular, design: .serif).italic())
+                                .foregroundStyle(palette.inkPrimary)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1)
+                                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 5))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 5)
+                                        .stroke(palette.borderHairline, lineWidth: 1)
+                                )
+                        case .inlineLink(_, let label, let url, let style):
+                            RichInlineLinkPieceView(
+                                label: label,
+                                font: font(for: style),
+                                strike: style.strike,
+                                color: theme.richLinkColor,
+                                onOpen: { onOpenURL(url) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct RichWordTokenView: View {
+    let token: TextToken
+    let highlight: HighlightStyle
+    let isSelected: Bool
+    let font: Font
+    let strike: Bool
+    let palette: ThemePalette
+    let onTap: () -> Void
+
+    @State private var isHovered: Bool = false
+
+    private var backgroundFill: Color {
+        switch highlight {
+        case .unknown: return palette.hlUnknownBg
+        case .learning: return palette.hlLearningBg
+        case .properNoun: return palette.hlProperBg
+        case .mastered, .extended, .none:
+            return isHovered ? palette.wordHoverBg : Color.clear
+        }
+    }
+
+    var body: some View {
+        Text(token.text)
+            .font(font)
+            .strikethrough(strike)
+            .foregroundStyle(palette.inkPrimary)
+            .padding(.horizontal, 2)
+            .padding(.vertical, 1)
+            .background(RoundedRectangle(cornerRadius: 5).fill(backgroundFill))
+            .overlay(alignment: .bottom) {
+                if highlight == .extended {
+                    RichDashedUnderlineShape()
+                        .stroke(
+                            palette.hlExtendedLine,
+                            style: StrokeStyle(lineWidth: 1.6, dash: [4, 2.5])
+                        )
+                        .frame(height: 2)
+                        .padding(.horizontal, 1)
+                }
+            }
+            .overlay {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 5)
+                        .stroke(palette.wordSelectedRing, lineWidth: 1.8)
+                }
+            }
+            .contentShape(Rectangle())
+            .onHover { hovering in
+                isHovered = hovering
+                if hovering { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
+            }
+            .onDisappear {
+                if isHovered {
+                    isHovered = false
+                    NSCursor.arrow.set()
+                }
+            }
+            .onTapGesture(perform: onTap)
+    }
+}
+
+private struct RichInlineLinkPieceView: View {
+    let label: String
+    let font: Font
+    let strike: Bool
+    let color: Color
+    let onOpen: () -> Void
+
+    @State private var isHovered: Bool = false
+
+    var body: some View {
+        Text(label)
+            .font(font)
+            .strikethrough(strike)
+            .underline(true, color: color.opacity(isHovered ? 1.0 : 0.72))
+            .foregroundStyle(color)
+            .contentShape(Rectangle())
+            .onHover { hovering in
+                isHovered = hovering
+                if hovering { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
+            }
+            .onDisappear {
+                if isHovered {
+                    isHovered = false
+                    NSCursor.arrow.set()
+                }
+            }
+            .onTapGesture(perform: onOpen)
+    }
+}
+
+private struct RichDashedUnderlineShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        return path
+    }
+}
+
+// MARK: - Skipped Visual Blocks (Code, Table, HR, Pure URL, Image, Math, Mermaid)
+
+struct RichVisualBlockView: View, Equatable {
+    let block: ArticleBlock
+    let articleId: String
+    let baseBodySize: CGFloat
+    let theme: AppTheme
+    let palette: ThemePalette
+    let imageFileURL: URL?
+    let onOpenURL: (String) -> Void
+
+    nonisolated static func == (lhs: RichVisualBlockView, rhs: RichVisualBlockView) -> Bool {
+        lhs.block == rhs.block &&
+        lhs.articleId == rhs.articleId &&
+        lhs.baseBodySize == rhs.baseBodySize &&
+        lhs.theme == rhs.theme &&
+        lhs.imageFileURL == rhs.imageFileURL
+    }
+
+    var body: some View {
+        Group {
+            switch block {
+            case .codeBlock(let language, let code):
+                codeBlockView(language: language, code: code)
+            case .table(let header, let rows):
+                tableBlockView(header: header, rows: rows)
+            case .thematicBreak:
+                Divider()
+                    .overlay(palette.borderStrong)
+                    .padding(.vertical, 22)
+            case .linkBlock(let url):
+                standaloneLinkBlockView(url: url)
+            case .image(let source, _, let caption):
+                imageBlockView(source: source, caption: caption)
+            case .mathBlock(let latex):
+                fallbackVisualCard(
+                    title: "數學公式",
+                    hint: "方向鍵自動跳過",
+                    bodyText: latex,
+                    isMonospace: true
+                )
+            case .mermaidBlock(let source):
+                fallbackVisualCard(
+                    title: "Mermaid 圖表",
+                    hint: "方向鍵自動跳過",
+                    bodyText: source,
+                    isMonospace: true
+                )
+            case .heading, .paragraph, .list, .blockquote:
+                EmptyView()
+            }
+        }
+        .padding(.horizontal, 18)
+    }
+
+    private func codeBlockView(language: String?, code: String) -> some View {
+        let label = (language?.isEmpty == false) ? "程式碼區塊 · \(language!)" : "程式碼區塊"
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(label)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(palette.inkMuted)
+                Spacer()
+                Text("方向鍵自動跳過")
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.inkMuted)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(palette.bgSurfaceSoft)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(palette.borderHairline).frame(height: 1)
+            }
+
+            ScrollView(.horizontal, showsIndicators: true) {
+                Text(code)
+                    .font(.system(size: max(13, baseBodySize * 0.72), design: .monospaced))
+                    .foregroundStyle(palette.inkPrimary)
+                    .lineSpacing(4)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .background(theme.richCodeBackground)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
+        .padding(.vertical, 16)
+    }
+
+    private func tableBlockView(header: [String], rows: [[String]]) -> some View {
+        let colCount = max(header.count, rows.map(\.count).max() ?? 0)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("表格")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(palette.inkMuted)
+                Spacer()
+                Text("方向鍵自動跳過")
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.inkMuted)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(palette.bgSurfaceSoft)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(palette.borderHairline).frame(height: 1)
+            }
+
+            ScrollView(.horizontal, showsIndicators: true) {
+                Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+                    if !header.isEmpty {
+                        GridRow {
+                            ForEach(0..<colCount, id: \.self) { col in
+                                let text = col < header.count ? InlineParser.plainText(header[col]) : ""
+                                Text(text)
+                                    .font(.system(size: max(13.5, baseBodySize * 0.74), weight: .semibold))
+                                    .foregroundStyle(palette.inkPrimary)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 10)
+                                    .frame(minWidth: 110, maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                        .background(palette.bgSurfaceSoft)
+                    }
+
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                        Divider().overlay(palette.borderHairline)
+                        GridRow {
+                            ForEach(0..<colCount, id: \.self) { col in
+                                let cell = col < row.count ? row[col] : ""
+                                Text(tableCellAttributedText(cell))
+                                    .font(.system(size: max(13.5, baseBodySize * 0.74)))
+                                    .foregroundStyle(palette.inkSecondary)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 9)
+                                    .frame(minWidth: 110, maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                        .background(palette.bgSurface)
+                    }
+                }
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
+        .padding(.vertical, 16)
+    }
+
+    private func tableCellAttributedText(_ raw: String) -> AttributedString {
+        let runs = InlineParser.parse(raw)
+        var out = AttributedString()
+        for run in runs {
+            var seg = AttributedString(run.text)
+            if run.bold { seg.inlinePresentationIntent = .stronglyEmphasized }
+            if run.italic { seg.inlinePresentationIntent = .emphasized }
+            if run.strike { seg.strikethroughStyle = .single }
+            if case .code = run.kind {
+                seg.font = .system(size: max(12.5, baseBodySize * 0.70), design: .monospaced)
+                seg.backgroundColor = theme.richCodeBackground
+            } else if case .link(let url) = run.kind {
+                seg.foregroundColor = theme.richLinkColor
+                seg.underlineStyle = .single
+                if let parsed = URL(string: url) { seg.link = parsed }
+            }
+            out.append(seg)
+        }
+        return out
+    }
+
+    private func standaloneLinkBlockView(url: String) -> some View {
+        HStack(spacing: 12) {
+            Button {
+                onOpenURL(url)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "link")
+                        .font(.system(size: 12.5, weight: .medium))
+                    Text(url)
+                        .font(.system(size: 14))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .foregroundStyle(theme.richLinkColor)
+            }
+            .buttonStyle(.plain)
+
+            Spacer(minLength: 8)
+
+            Text("純網址行 · 點擊開啟／方向鍵跳過")
+                .font(.system(size: 12))
+                .foregroundStyle(palette.inkMuted)
+                .fixedSize()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
+        .padding(.vertical, 12)
+    }
+
+    private func imageBlockView(source: String, caption: String?) -> some View {
+        // Left-aligned, NO white outer frame or border (per spec & #33).
+        VStack(alignment: .leading, spacing: 8) {
+            if let fileURL = imageFileURL,
+               let nsImage = NSImage(contentsOf: fileURL) {
+                Image(nsImage: nsImage)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 820, maxHeight: 560, alignment: .leading)
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: "photo")
+                        .font(.system(size: 14))
+                        .foregroundStyle(palette.inkMuted)
+                    Text(caption ?? source)
+                        .font(.system(size: 13))
+                        .foregroundStyle(palette.inkMuted)
+                        .lineLimit(2)
+                }
+                .padding(.vertical, 10)
+            }
+
+            if let caption, !caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(caption)
+                    .font(.system(size: 13))
+                    .foregroundStyle(palette.inkMuted)
+                    .multilineTextAlignment(.leading)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 16)
+    }
+
+    private func fallbackVisualCard(title: String, hint: String, bodyText: String, isMonospace: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(title)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(palette.inkMuted)
+                Spacer()
+                Text(hint)
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.inkMuted)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(palette.bgSurfaceSoft)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(palette.borderHairline).frame(height: 1)
+            }
+
+            ScrollView(.horizontal, showsIndicators: true) {
+                Text(bodyText)
+                    .font(isMonospace
+                          ? .system(size: max(13, baseBodySize * 0.72), design: .monospaced)
+                          : .system(size: max(15, baseBodySize * 0.88), design: .serif))
+                    .foregroundStyle(palette.inkPrimary)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .background(palette.bgSurface)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
+        .padding(.vertical, 16)
+    }
+}
+
+enum ExternalLinkOpener {
+    static func open(_ rawURL: String) {
+        let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            return
+        }
+        NSWorkspace.shared.open(url)
+    }
+}

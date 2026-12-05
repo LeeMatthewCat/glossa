@@ -2115,7 +2115,7 @@ public final class ReadingService: @unchecked Sendable {
 
         for article in articles {
             for unit in article.focusUnits {
-                let tokens = WordTokenizer.tokenize(unit.text)
+                let tokens = tokenize(unit: unit)
                 var matchedForms: [String] = []
 
                 if isPhraseTarget {

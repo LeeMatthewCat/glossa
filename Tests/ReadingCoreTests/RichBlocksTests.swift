@@ -193,4 +193,61 @@ final class RichBlocksTests: XCTestCase {
         XCTAssertEqual(fetched.focusUnits[2].paragraphIndex, 0)
         XCTAssertNil(fetched.sourceURL)
     }
+
+    func testInlineFormattedWordsKeepHighlightsWhileCodeMathLinksStayExempt() throws {
+        let service = try TestFixtureBuilder.makeInMemoryService()
+        _ = try service.collectActiveWord(lemma: "adapt")
+        _ = try service.collectActiveWord(lemma: "model")
+
+        let body = """
+        # Deep **adapt** Study
+
+        We **adapt** fast, *adapt* well, and ~~adapt~~ old habits; skip `adapt`, $adapt$, [adapt](https://adapt.example.com), and https://adapt.example.com/model today.
+        """
+        let article = try service.importArticle(title: nil, rawBody: body)
+        XCTAssertEqual(article.title, "Deep adapt Study")
+
+        let sentenceUnit = article.focusUnits[1]
+        let tokens = service.tokenize(unit: sentenceUnit)
+        let highlights = try service.highlightStyles(forTokens: tokens, showExtendedHighlights: true)
+
+        // All 3 styled occurrences of "adapt" (bold, italic, strike) remain lookupable & highlighted.
+        let highlightedAdapts = tokens.filter { $0.isWord && $0.normalizedWord == "adapt" && highlights[$0.id] == .unknown }
+        XCTAssertEqual(highlightedAdapts.count, 3)
+
+        // None of the exempt occurrences (inline code, inline math, link text, bare URL) are words or highlighted.
+        let wordTexts = tokens.filter(\.isWord).map(\.text)
+        XCTAssertFalse(wordTexts.contains("https"))
+        XCTAssertFalse(wordTexts.contains("example"))
+        XCTAssertFalse(wordTexts.contains("model"))
+
+        // Source sentence reverse-lookup also ignores exempt inline occurrences of "model".
+        let modelDetail = try service.vocabDetail(lemma: "model", isProperNoun: false)
+        XCTAssertTrue(modelDetail.sourceSentences.isEmpty)
+        let adaptDetail = try service.vocabDetail(lemma: "adapt", isProperNoun: false)
+        XCTAssertFalse(adaptDetail.sourceSentences.isEmpty)
+    }
+
+    func testRichHTMLFragmentSupportsHeadingsListsQuotesTablesRulesAndInline() throws {
+        let html = """
+        <h1>Main</h1>
+        <h3>Sub</h3>
+        <p>Use <em>italic</em> and <del>old</del> with <code>run()</code>.</p>
+        <ol><li>First.</li><li>Second.</li></ol>
+        <blockquote><p>Quoted wisdom.</p></blockquote>
+        <table><tr><th>Col</th><th>Val</th></tr><tr><td>X</td><td>1</td></tr></table>
+        <hr/>
+        """
+        let service = try TestFixtureBuilder.makeInMemoryService()
+        let article = try service.importArticle(title: nil, rawBody: html)
+        XCTAssertEqual(article.title, "Main")
+        XCTAssertTrue(article.blocks.contains(.heading(level: 3, text: "Sub")))
+        XCTAssertTrue(article.blocks.contains(.list(ordered: true, items: [["First."], ["Second."]])))
+        XCTAssertTrue(article.blocks.contains(.blockquote(sentences: ["Quoted wisdom."])))
+        XCTAssertTrue(article.blocks.contains(.table(header: ["Col", "Val"], rows: [["X", "1"]])))
+        XCTAssertTrue(article.blocks.contains(.thematicBreak))
+        // Sentence count includes H3 + paragraph + 2 ordered list items + quote = 5; table and hr skipped.
+        XCTAssertEqual(article.sentenceCount, 5)
+        XCTAssertEqual(service.countSentences(rawBody: html), 6) // includes H1 before title extraction
+    }
 }
