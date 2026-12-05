@@ -436,6 +436,7 @@ struct LookupTrayView: View {
                         )
                 }
                 .buttonStyle(.plain)
+                .help("\(level.displayTitle) (\(shortcutDigit(for: level)))")
             }
         }
         .padding(2)
@@ -444,6 +445,14 @@ struct LookupTrayView: View {
             RoundedRectangle(cornerRadius: 7)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
+    }
+
+    private func shortcutDigit(for familiarity: Familiarity) -> String {
+        switch familiarity {
+        case .unknown: return "1"
+        case .learning: return "2"
+        case .mastered: return "3"
+        }
     }
 
     private func familiarityColor(_ familiarity: Familiarity) -> Color {

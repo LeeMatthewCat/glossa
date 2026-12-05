@@ -632,4 +632,101 @@ final class ReaderPerfAndUITests: XCTestCase {
         let fallbackEnHeight = measure(defs: [englishOnly], showEn: false)
         XCTAssertGreaterThan(fallbackEnHeight, 14, "Row missing Chinese must keep rendering its English gloss even when toggle is off")
     }
+
+    // MARK: - #32: Reader 0/1/2/3 Lookup Shortcuts, Focus Guard & Retention Persistence
+
+    func testReaderLookupDigitShortcutsTextFocusGuardAndRetentionSetting() throws {
+        _ = Self.makeApp()
+
+        let closedState = ReaderKeyboardState(
+            hasActiveLookup: false,
+            hasActiveSpan: false,
+            isChainedLookup: false,
+            hasExamplesInActiveLookup: false
+        )
+        let openLookupState = ReaderKeyboardState(
+            hasActiveLookup: true,
+            hasActiveSpan: true,
+            isChainedLookup: false,
+            hasExamplesInActiveLookup: false
+        )
+        let editingLookupState = ReaderKeyboardState(
+            hasActiveLookup: true,
+            hasActiveSpan: true,
+            isChainedLookup: false,
+            hasExamplesInActiveLookup: false,
+            isEditingTextInput: true
+        )
+
+        // When lookup is open and NOT editing text: 0 -> remove, 1/2/3 -> unknown/learning/mastered
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 29, charactersIgnoringModifiers: "0", modifiers: [], state: openLookupState), .removeFromVocab)
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 18, charactersIgnoringModifiers: "1", modifiers: [], state: openLookupState), .setFamiliarity(.unknown))
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 19, charactersIgnoringModifiers: "2", modifiers: [], state: openLookupState), .setFamiliarity(.learning))
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 20, charactersIgnoringModifiers: "3", modifiers: [], state: openLookupState), .setFamiliarity(.mastered))
+
+        // When lookup is closed: 0/1/2/3 pass through untouched
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 29, charactersIgnoringModifiers: "0", modifiers: [], state: closedState), .passthrough)
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 18, charactersIgnoringModifiers: "1", modifiers: [], state: closedState), .passthrough)
+
+        // When focus is in an NSTextField / NSTextView: 0/1/2/3 MUST NOT misfire
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 29, charactersIgnoringModifiers: "0", modifiers: [], state: editingLookupState), .passthrough)
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 18, charactersIgnoringModifiers: "1", modifiers: [], state: editingLookupState), .passthrough)
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 19, charactersIgnoringModifiers: "2", modifiers: [], state: editingLookupState), .passthrough)
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 20, charactersIgnoringModifiers: "3", modifiers: [], state: editingLookupState), .passthrough)
+
+        // Modifier keys (e.g. Shift+1 or Cmd+1) pass through
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 18, charactersIgnoringModifiers: "1", modifiers: .shift, state: openLookupState), .passthrough)
+        XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 18, charactersIgnoringModifiers: "1", modifiers: .command, state: openLookupState), .passthrough)
+
+        // Responder type guard detects NSTextField and NSTextView
+        XCTAssertTrue(ReaderKeyboardRouter.isTextInputResponder(NSTextField()))
+        XCTAssertTrue(ReaderKeyboardRouter.isTextInputResponder(NSTextView()))
+        XCTAssertFalse(ReaderKeyboardRouter.isTextInputResponder(NSView()))
+        XCTAssertFalse(ReaderKeyboardRouter.isTextInputResponder(nil))
+
+        // End-to-end AppState lookup shortcut behavior: uncollected word direct collect + FSRS sync + remove
+        let service = try ReadingService(userDBPath: ":memory:", referenceDBPath: nil)
+        let appState = AppState(service: service)
+        let now = Date(timeIntervalSince1970: 1_750_000_000)
+
+        let uncollected = try service.lookupWord(surfaceForm: "resilient")
+        XCTAssertNil(uncollected.generalEntry)
+
+        // Press `2` on uncollected word -> directly collects as active `.learning` and schedules FSRS +1d
+        let afterTwo = try XCTUnwrap(appState.applyLookupFamiliarityShortcut(.learning, for: uncollected, now: now))
+        XCTAssertEqual(afterTwo.generalEntry?.entryKind, .active)
+        XCTAssertEqual(afterTwo.generalEntry?.familiarity, .learning)
+        XCTAssertEqual(afterTwo.generalEntry?.fsrsDueAt?.timeIntervalSince(now) ?? 0, FSRSEngine.secondsPerDay, accuracy: 1.0)
+        XCTAssertEqual(appState.vocabCounts.learning, 1)
+
+        // Press `3` -> updates to `.mastered` and defers FSRS +30d
+        let afterThree = try XCTUnwrap(appState.applyLookupFamiliarityShortcut(.mastered, for: afterTwo, now: now))
+        XCTAssertEqual(afterThree.generalEntry?.familiarity, .mastered)
+        XCTAssertEqual(afterThree.generalEntry?.fsrsDueAt?.timeIntervalSince(now) ?? 0, 30.0 * FSRSEngine.secondsPerDay, accuracy: 1.0)
+        XCTAssertEqual(appState.vocabCounts.mastered, 1)
+
+        // Press `1` -> updates to `.unknown` and due immediately
+        let afterOne = try XCTUnwrap(appState.applyLookupFamiliarityShortcut(.unknown, for: afterThree, now: now))
+        XCTAssertEqual(afterOne.generalEntry?.familiarity, .unknown)
+        XCTAssertEqual(afterOne.generalEntry?.fsrsDueAt, now)
+        XCTAssertEqual(appState.vocabCounts.unknown, 1)
+
+        // Press `0` -> removes from vocab library
+        let afterZero = try XCTUnwrap(appState.applyLookupRemoveShortcut(for: afterOne))
+        XCTAssertNil(afterZero.generalEntry)
+        XCTAssertEqual(appState.vocabCounts.all, 0)
+
+        // Settings FSRS target retention preference persistence & shortcut legend
+        XCTAssertEqual(appState.preferences.desiredRetention, 0.85, accuracy: 1e-6)
+        appState.updatePreferences { $0.desiredRetention = 0.90 }
+        let reloadedAppState = AppState(service: service)
+        XCTAssertEqual(reloadedAppState.preferences.desiredRetention, 0.90, accuracy: 1e-6)
+
+        XCTAssertEqual(SettingsView.retentionOptions.map(\.title), ["80% 輕鬆", "85% 標準", "90% 嚴格"])
+        let shortcutKeys = SettingsView.shortcuts.flatMap(\.keys)
+        XCTAssertTrue(shortcutKeys.contains("0"))
+        XCTAssertTrue(shortcutKeys.contains("1"))
+        XCTAssertTrue(shortcutKeys.contains("2"))
+        XCTAssertTrue(shortcutKeys.contains("3"))
+    }
 }

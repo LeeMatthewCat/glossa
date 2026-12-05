@@ -448,6 +448,7 @@ public struct VocabEntry: Identifiable, Hashable, Sendable {
     public let fsrsDueAt: Date?
     public let fsrsReps: Int
     public let fsrsLapses: Int
+    public let fsrsLastReviewAt: Date?
     public let createdAt: Date
     public let updatedAt: Date
     public let lang: String
@@ -466,6 +467,7 @@ public struct VocabEntry: Identifiable, Hashable, Sendable {
         fsrsDueAt: Date? = nil,
         fsrsReps: Int = 0,
         fsrsLapses: Int = 0,
+        fsrsLastReviewAt: Date? = nil,
         createdAt: Date,
         updatedAt: Date,
         lang: String = "en"
@@ -483,6 +485,7 @@ public struct VocabEntry: Identifiable, Hashable, Sendable {
         self.fsrsDueAt = fsrsDueAt
         self.fsrsReps = fsrsReps
         self.fsrsLapses = fsrsLapses
+        self.fsrsLastReviewAt = fsrsLastReviewAt
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.lang = lang
@@ -935,18 +938,23 @@ public struct AppPreferences: Codable, Hashable, Sendable {
     public var showExtendedHighlights: Bool
     public var speechRate: SpeechRate
     public var showEnglishDefinitions: Bool
+    public var desiredRetention: Double
 
     public init(
         theme: AppTheme = .paper,
         fontSize: ReaderFontSize = .standard,
         showExtendedHighlights: Bool = true,
         speechRate: SpeechRate = .standard,
-        showEnglishDefinitions: Bool = false
+        showEnglishDefinitions: Bool = false,
+        desiredRetention: Double = 0.85
     ) {
         self.theme = theme
         self.fontSize = fontSize
         self.showExtendedHighlights = showExtendedHighlights
         self.speechRate = speechRate
         self.showEnglishDefinitions = showEnglishDefinitions
+        self.desiredRetention = desiredRetention
     }
 }
+
+public typealias UserPreferences = AppPreferences

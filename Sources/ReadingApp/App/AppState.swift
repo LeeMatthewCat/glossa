@@ -125,6 +125,60 @@ public final class AppState {
         speechService.stop()
     }
 
+    // MARK: - Reader Lookup Shortcut Operations (#32)
+
+    @discardableResult
+    public func applyLookupFamiliarityShortcut(
+        _ familiarity: Familiarity,
+        for lookup: WordLookupResult,
+        now: Date = Date()
+    ) -> WordLookupResult? {
+        let wasActive = lookup.generalEntry?.entryKind == .active
+        let display = lookup.lemma.isEmpty ? lookup.surfaceForm : lookup.lemma
+        do {
+            _ = try service.setFamiliarity(
+                lemma: lookup.lemma,
+                familiarity: familiarity,
+                displayForm: lookup.surfaceForm,
+                now: now
+            )
+            reloadAll()
+            if wasActive {
+                showToast("已將「\(display)」設為「\(familiarity.displayTitle)」")
+            } else {
+                showToast("已收錄「\(display)」並設為「\(familiarity.displayTitle)」")
+            }
+            return try service.lookupWord(surfaceForm: lookup.surfaceForm, preferProperNoun: false)
+        } catch {
+            showToast("更新熟悉度失敗")
+            return nil
+        }
+    }
+
+    @discardableResult
+    public func applyLookupRemoveShortcut(for lookup: WordLookupResult) -> WordLookupResult? {
+        let display = lookup.lemma.isEmpty ? lookup.surfaceForm : lookup.lemma
+        do {
+            if lookup.showingProperNoun, lookup.properNounEntry != nil {
+                try service.removeProperNoun(lemma: lookup.lemma)
+                reloadAll()
+                showToast("已移除專有名詞「\(lookup.properNounEntry?.displayForm ?? display)」")
+                return try service.lookupWord(surfaceForm: lookup.surfaceForm, preferProperNoun: false)
+            } else if lookup.generalEntry != nil {
+                try service.removeGeneralEntry(lemma: lookup.lemma)
+                reloadAll()
+                showToast("已從單字庫移除「\(display)」")
+                return try service.lookupWord(surfaceForm: lookup.surfaceForm, preferProperNoun: false)
+            } else {
+                showToast("「\(display)」尚未加入單字庫")
+                return lookup
+            }
+        } catch {
+            showToast("移除失敗")
+            return nil
+        }
+    }
+
     // MARK: - Path Resolution
 
     private static func resolveUserDatabasePath() -> String {

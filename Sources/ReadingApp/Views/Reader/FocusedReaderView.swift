@@ -783,8 +783,7 @@ struct FocusedReaderView: View {
                 if !keyWindow.sheets.isEmpty {
                     return event
                 }
-                if let responder = keyWindow.firstResponder,
-                   responder is NSTextView || responder is NSTextField {
+                if ReaderKeyboardRouter.isTextInputResponder(keyWindow.firstResponder) {
                     return event
                 }
             }
@@ -797,7 +796,8 @@ struct FocusedReaderView: View {
                 hasActiveLookup: activeLookupResult != nil,
                 hasActiveSpan: activeSpan != nil,
                 isChainedLookup: lookupHistory.entries.count > 1,
-                hasExamplesInActiveLookup: !(activeLookupResult?.dictionaryEntry?.examples.isEmpty ?? true)
+                hasExamplesInActiveLookup: !(activeLookupResult?.dictionaryEntry?.examples.isEmpty ?? true),
+                isEditingTextInput: ReaderKeyboardRouter.isTextInputResponder(NSApp.keyWindow?.firstResponder)
             )
             let action = ReaderKeyboardRouter.route(
                 keyCode: event.keyCode,
@@ -843,6 +843,18 @@ struct FocusedReaderView: View {
             case .toggleLookupTray:
                 toggleLookupForFocusedUnit()
                 return nil
+            case .removeFromVocab:
+                if let lookup = activeLookupResult,
+                   let updated = appState.applyLookupRemoveShortcut(for: lookup) {
+                    activeLookupResult = updated
+                }
+                return nil
+            case .setFamiliarity(let familiarity):
+                if let lookup = activeLookupResult,
+                   let updated = appState.applyLookupFamiliarityShortcut(familiarity, for: lookup) {
+                    activeLookupResult = updated
+                }
+                return nil
             case .escapeCloseAll:
                 handleEscapeCloseAll()
                 return nil
@@ -879,6 +891,8 @@ enum ReaderKeyAction: Equatable {
     case speakFocusedUnit
     case speakSelectedWord
     case toggleLookupTray
+    case removeFromVocab
+    case setFamiliarity(Familiarity)
     case escapeCloseAll
     case consumeNoOp
     case passthrough
@@ -889,15 +903,39 @@ struct ReaderKeyboardState: Equatable {
     let hasActiveSpan: Bool
     let isChainedLookup: Bool
     let hasExamplesInActiveLookup: Bool
+    let isEditingTextInput: Bool
+
+    init(
+        hasActiveLookup: Bool,
+        hasActiveSpan: Bool,
+        isChainedLookup: Bool,
+        hasExamplesInActiveLookup: Bool,
+        isEditingTextInput: Bool = false
+    ) {
+        self.hasActiveLookup = hasActiveLookup
+        self.hasActiveSpan = hasActiveSpan
+        self.isChainedLookup = isChainedLookup
+        self.hasExamplesInActiveLookup = hasExamplesInActiveLookup
+        self.isEditingTextInput = isEditingTextInput
+    }
 }
 
 enum ReaderKeyboardRouter {
+    static func isTextInputResponder(_ responder: NSResponder?) -> Bool {
+        guard let responder else { return false }
+        return responder is NSTextView || responder is NSTextField
+    }
+
     static func route(
         keyCode: UInt16,
         charactersIgnoringModifiers: String?,
         modifiers: NSEvent.ModifierFlags,
         state: ReaderKeyboardState
     ) -> ReaderKeyAction {
+        if state.isEditingTextInput {
+            return .passthrough
+        }
+
         let relevant = modifiers.intersection([.command, .control, .option, .shift])
 
         if relevant == .command {
@@ -946,6 +984,14 @@ enum ReaderKeyboardRouter {
         }
 
         switch charactersIgnoringModifiers?.lowercased() {
+        case "0" where relevant.isEmpty && state.hasActiveLookup:
+            return .removeFromVocab
+        case "1" where relevant.isEmpty && state.hasActiveLookup:
+            return .setFamiliarity(.unknown)
+        case "2" where relevant.isEmpty && state.hasActiveLookup:
+            return .setFamiliarity(.learning)
+        case "3" where relevant.isEmpty && state.hasActiveLookup:
+            return .setFamiliarity(.mastered)
         case "t":
             return .toggleSentenceTranslation
         case "r":

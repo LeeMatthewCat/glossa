@@ -30,7 +30,15 @@ struct SettingsView: View {
         ("朗讀／停止目前聚焦句（或標題）", ["R"]),
         ("朗讀／停止目前查詞區所選單字或片語", ["⌘ + R"]),
         ("開關目前聚焦句的句下查詞區", ["Space"]),
+        ("查詞區設定不會／不熟／已掌握（未收錄將直接收錄）", ["1", "2", "3"]),
+        ("查詞區將目前詞條從單字庫移除", ["0"]),
         ("一次關閉查詞區、收合翻譯、停止朗讀與關閉彈窗", ["Esc"])
+    ]
+
+    static let retentionOptions: [(value: Double, title: String)] = [
+        (0.80, "80% 輕鬆"),
+        (0.85, "85% 標準"),
+        (0.90, "90% 嚴格")
     ]
 
     private static let fallbackLicenses: [LicenseAttribution] = [
@@ -230,6 +238,16 @@ struct SettingsView: View {
                     .toggleStyle(.switch)
                     .tint(palette.accent)
                 }
+
+                rowDivider
+
+                // 6. FSRS target retention selector (#32)
+                settingsRow(
+                    title: "FSRS 測驗目標保留率",
+                    subtitle: "控制字卡測驗的複習間隔：保留率越低題量越輕鬆，越高則複習更嚴格（預設 85% 標準）"
+                ) {
+                    retentionSelector
+                }
             }
         }
     }
@@ -272,6 +290,36 @@ struct SettingsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    private var retentionSelector: some View {
+        HStack(spacing: 3) {
+            ForEach(Self.retentionOptions, id: \.value) { option in
+                let isSelected = abs(appState.preferences.desiredRetention - option.value) < 0.005
+                Button {
+                    appState.updatePreferences { $0.desiredRetention = option.value }
+                } label: {
+                    Text(option.title)
+                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? palette.inkPrimary : palette.inkSecondary)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(isSelected ? palette.bgSurface : Color.clear)
+                                .shadow(color: isSelected ? Color.black.opacity(0.06) : .clear, radius: 2, y: 1)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
     }
 
     private var fontSizeSelector: some View {

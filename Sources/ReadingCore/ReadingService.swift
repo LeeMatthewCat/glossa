@@ -1138,9 +1138,21 @@ public final class ReadingService: @unchecked Sendable {
 
         return try userDB.inTransaction {
             let existing = try userDB.fetchVocabEntry(lemma: normalized, isProperNoun: false)
-            let familiarity: Familiarity = (existing?.entryKind == .active)
+            let isAlreadyActive = existing?.entryKind == .active
+            let familiarity: Familiarity = isAlreadyActive
                 ? (existing?.familiarity ?? .unknown)
                 : .unknown
+
+            let fsrsState: FSRSCardState
+            if let existing, isAlreadyActive, existing.fsrsDueAt != nil {
+                fsrsState = FSRSCardState(entry: existing)
+            } else {
+                fsrsState = FSRSEngine.calibrateManualFamiliarity(
+                    familiarity,
+                    current: existing.map(FSRSCardState.init(entry:)),
+                    now: now
+                )
+            }
 
             let candidate = VocabEntry(
                 id: existing?.id ?? UUID().uuidString,
@@ -1151,6 +1163,12 @@ public final class ReadingService: @unchecked Sendable {
                 familiarity: familiarity,
                 properNote: "",
                 extendedSourceLemma: nil,
+                fsrsStability: fsrsState.stability,
+                fsrsDifficulty: fsrsState.difficulty,
+                fsrsDueAt: fsrsState.dueAt,
+                fsrsReps: fsrsState.reps,
+                fsrsLapses: fsrsState.lapses,
+                fsrsLastReviewAt: fsrsState.lastReviewAt,
                 createdAt: existing?.createdAt ?? now,
                 updatedAt: now
             )
@@ -1235,7 +1253,12 @@ public final class ReadingService: @unchecked Sendable {
     }
 
     @discardableResult
-    public func setFamiliarity(lemma: String, familiarity: Familiarity, now: Date = Date()) throws -> VocabEntry {
+    public func setFamiliarity(
+        lemma: String,
+        familiarity: Familiarity,
+        displayForm: String? = nil,
+        now: Date = Date()
+    ) throws -> VocabEntry {
         let normalized = lemma.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !normalized.isEmpty else {
             throw ReadingCoreError.invalidInput("Lemma cannot be empty.")
@@ -1243,28 +1266,100 @@ public final class ReadingService: @unchecked Sendable {
 
         return try userDB.inTransaction {
             let existing = try userDB.fetchVocabEntry(lemma: normalized, isProperNoun: false)
+            let resolvedDisplay = (displayForm?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+                ?? existing?.displayForm
+                ?? normalized
             if existing == nil || existing?.entryKind != .active {
-                // Collect first so extended words and relations are created consistently, then apply requested familiarity.
-                let collected = try collectActiveWord(lemma: normalized, displayForm: existing?.displayForm, now: now)
+                // Collect first so pos_family/related words and relations are created consistently, then apply requested familiarity.
+                let collected = try collectActiveWord(lemma: normalized, displayForm: resolvedDisplay, now: now)
                 if familiarity == .unknown {
                     return collected
                 }
             }
 
             let current = try userDB.fetchVocabEntry(lemma: normalized, isProperNoun: false)
+            let calibrated = FSRSEngine.calibrateManualFamiliarity(
+                familiarity,
+                current: current.map(FSRSCardState.init(entry:)),
+                now: now
+            )
             let updated = VocabEntry(
                 id: current?.id ?? UUID().uuidString,
                 lemma: normalized,
-                displayForm: current?.displayForm ?? normalized,
+                displayForm: current?.displayForm ?? resolvedDisplay,
                 isProperNoun: false,
                 entryKind: .active,
                 familiarity: familiarity,
                 properNote: "",
                 extendedSourceLemma: nil,
+                fsrsStability: calibrated.stability,
+                fsrsDifficulty: calibrated.difficulty,
+                fsrsDueAt: calibrated.dueAt,
+                fsrsReps: calibrated.reps,
+                fsrsLapses: calibrated.lapses,
+                fsrsLastReviewAt: calibrated.lastReviewAt,
                 createdAt: current?.createdAt ?? now,
                 updatedAt: now
             )
             return try userDB.upsertVocabEntry(updated)
+        }
+    }
+
+    /// Applies an FSRS binary quiz review (`again` / `good`) to a vocab entry and persists all 6 FSRS fields.
+    @discardableResult
+    public func recordQuizReview(
+        lemma: String,
+        rating: FSRSRating,
+        failedToday: Bool = false,
+        now: Date = Date()
+    ) throws -> (entry: VocabEntry, outcome: FSRSReviewOutcome) {
+        let normalized = lemma.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty else {
+            throw ReadingCoreError.invalidInput("Lemma cannot be empty.")
+        }
+
+        let desiredRetention = try userDB.fetchPreferences().desiredRetention
+
+        return try userDB.inTransaction {
+            let existing = try userDB.fetchVocabEntry(lemma: normalized, isProperNoun: false)
+            let initialCard = existing.map(FSRSCardState.init(entry:)) ?? FSRSCardState(
+                entryKind: .active,
+                familiarity: .unknown
+            )
+            let outcome = FSRSEngine.review(
+                card: initialCard,
+                rating: rating,
+                desiredRetention: desiredRetention,
+                failedToday: failedToday,
+                now: now
+            )
+
+            // If promoting an uncollected or extended word into active vocab, ensure relations are created.
+            if existing == nil || existing?.entryKind != .active {
+                _ = try collectActiveWord(lemma: normalized, displayForm: existing?.displayForm, now: now)
+            }
+            let current = try userDB.fetchVocabEntry(lemma: normalized, isProperNoun: false)
+
+            let updated = VocabEntry(
+                id: current?.id ?? existing?.id ?? UUID().uuidString,
+                lemma: normalized,
+                displayForm: current?.displayForm ?? existing?.displayForm ?? normalized,
+                isProperNoun: false,
+                entryKind: .active,
+                familiarity: outcome.familiarity,
+                properNote: "",
+                extendedSourceLemma: nil,
+                fsrsStability: outcome.card.stability,
+                fsrsDifficulty: outcome.card.difficulty,
+                fsrsDueAt: outcome.card.dueAt,
+                fsrsReps: outcome.card.reps,
+                fsrsLapses: outcome.card.lapses,
+                fsrsLastReviewAt: outcome.card.lastReviewAt,
+                createdAt: current?.createdAt ?? existing?.createdAt ?? now,
+                updatedAt: now
+            )
+            let saved = try userDB.upsertVocabEntry(updated)
+            return (saved, outcome)
         }
     }
 

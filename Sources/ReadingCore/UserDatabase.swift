@@ -57,6 +57,7 @@ public final class UserDatabase: @unchecked Sendable {
                 fsrs_due_at REAL,
                 fsrs_reps INTEGER NOT NULL DEFAULT 0,
                 fsrs_lapses INTEGER NOT NULL DEFAULT 0,
+                fsrs_last_review_at REAL,
                 created_at REAL NOT NULL,
                 updated_at REAL NOT NULL,
                 deleted_at REAL,
@@ -116,6 +117,12 @@ public final class UserDatabase: @unchecked Sendable {
         }
         if !fallbackCols.contains("format_version") {
             try db.execute("ALTER TABLE fallback_dictionary_cache ADD COLUMN format_version INTEGER NOT NULL DEFAULT 1;")
+        }
+
+        // Phase 2 (#32): add fsrs_last_review_at column for existing user databases.
+        let vocabCols = try db.query("PRAGMA table_info(vocab_entries);").map { $0.text(1) }
+        if !vocabCols.contains("fsrs_last_review_at") {
+            try db.execute("ALTER TABLE vocab_entries ADD COLUMN fsrs_last_review_at REAL;")
         }
 
         // Phase 2 (#31): painless migration of legacy `extended` rows to `pos_family` or `related`.
@@ -316,7 +323,8 @@ public final class UserDatabase: @unchecked Sendable {
             """
             SELECT id, lemma, display_form, is_proper_noun, entry_kind, familiarity,
                    proper_note, extended_source_lemma, fsrs_stability, fsrs_difficulty,
-                   fsrs_due_at, fsrs_reps, fsrs_lapses, created_at, updated_at, lang
+                   fsrs_due_at, fsrs_reps, fsrs_lapses, fsrs_last_review_at,
+                   created_at, updated_at, lang
             FROM vocab_entries
             WHERE lemma = ? AND is_proper_noun = ? AND deleted_at IS NULL
             LIMIT 1;
@@ -331,7 +339,8 @@ public final class UserDatabase: @unchecked Sendable {
             """
             SELECT id, lemma, display_form, is_proper_noun, entry_kind, familiarity,
                    proper_note, extended_source_lemma, fsrs_stability, fsrs_difficulty,
-                   fsrs_due_at, fsrs_reps, fsrs_lapses, created_at, updated_at, lang
+                   fsrs_due_at, fsrs_reps, fsrs_lapses, fsrs_last_review_at,
+                   created_at, updated_at, lang
             FROM vocab_entries
             WHERE id = ? AND deleted_at IS NULL
             LIMIT 1;
@@ -349,7 +358,8 @@ public final class UserDatabase: @unchecked Sendable {
             """
             SELECT id, lemma, display_form, is_proper_noun, entry_kind, familiarity,
                    proper_note, extended_source_lemma, fsrs_stability, fsrs_difficulty,
-                   fsrs_due_at, fsrs_reps, fsrs_lapses, created_at, updated_at, lang
+                   fsrs_due_at, fsrs_reps, fsrs_lapses, fsrs_last_review_at,
+                   created_at, updated_at, lang
             FROM vocab_entries
             \(whereClause)
             ORDER BY updated_at DESC, lemma ASC;
@@ -364,14 +374,21 @@ public final class UserDatabase: @unchecked Sendable {
             INSERT INTO vocab_entries (
                 id, lemma, display_form, is_proper_noun, entry_kind, familiarity,
                 proper_note, extended_source_lemma, fsrs_stability, fsrs_difficulty,
-                fsrs_due_at, fsrs_reps, fsrs_lapses, created_at, updated_at, deleted_at, lang
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+                fsrs_due_at, fsrs_reps, fsrs_lapses, fsrs_last_review_at,
+                created_at, updated_at, deleted_at, lang
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
             ON CONFLICT(lemma, is_proper_noun) DO UPDATE SET
                 display_form = excluded.display_form,
                 entry_kind = excluded.entry_kind,
                 familiarity = excluded.familiarity,
                 proper_note = excluded.proper_note,
                 extended_source_lemma = excluded.extended_source_lemma,
+                fsrs_stability = excluded.fsrs_stability,
+                fsrs_difficulty = excluded.fsrs_difficulty,
+                fsrs_due_at = excluded.fsrs_due_at,
+                fsrs_reps = excluded.fsrs_reps,
+                fsrs_lapses = excluded.fsrs_lapses,
+                fsrs_last_review_at = excluded.fsrs_last_review_at,
                 updated_at = excluded.updated_at,
                 deleted_at = NULL;
             """,
@@ -389,6 +406,7 @@ public final class UserDatabase: @unchecked Sendable {
                 .optionalDate(entry.fsrsDueAt),
                 .int(entry.fsrsReps),
                 .int(entry.fsrsLapses),
+                .optionalDate(entry.fsrsLastReviewAt),
                 .real(entry.createdAt.timeIntervalSince1970),
                 .real(entry.updatedAt.timeIntervalSince1970),
                 .text(entry.lang)
@@ -428,9 +446,10 @@ public final class UserDatabase: @unchecked Sendable {
             fsrsDueAt: row.optionalDate(10),
             fsrsReps: row.int(11),
             fsrsLapses: row.int(12),
-            createdAt: row.date(13),
-            updatedAt: row.date(14),
-            lang: row.text(15)
+            fsrsLastReviewAt: row.optionalDate(13),
+            createdAt: row.date(14),
+            updatedAt: row.date(15),
+            lang: row.text(16)
         )
     }
 
@@ -470,7 +489,8 @@ public final class UserDatabase: @unchecked Sendable {
             """
             SELECT e.id, e.lemma, e.display_form, e.is_proper_noun, e.entry_kind, e.familiarity,
                    e.proper_note, e.extended_source_lemma, e.fsrs_stability, e.fsrs_difficulty,
-                   e.fsrs_due_at, e.fsrs_reps, e.fsrs_lapses, e.created_at, e.updated_at, e.lang,
+                   e.fsrs_due_at, e.fsrs_reps, e.fsrs_lapses, e.fsrs_last_review_at,
+                   e.created_at, e.updated_at, e.lang,
                    r.relation_type
             FROM vocab_relations r
             JOIN vocab_entries e ON e.id = r.target_entry_id
@@ -484,7 +504,7 @@ public final class UserDatabase: @unchecked Sendable {
         )
 
         return rows.compactMap { row in
-            guard let type = RelationType(rawValue: row.text(16)) else { return nil }
+            guard let type = RelationType(rawValue: row.text(17)) else { return nil }
             return (mapVocabEntry(row), type)
         }
     }
@@ -619,23 +639,33 @@ public final class UserDatabase: @unchecked Sendable {
         for row in rows {
             map[row.text(0)] = row.text(1)
         }
+        let parsedRetention = map["desiredRetention"].flatMap(Double.init)
+        let desiredRetention: Double = {
+            guard let r = parsedRetention, r >= 0.70 && r <= 0.97 else {
+                return FSRSEngine.defaultDesiredRetention
+            }
+            return r
+        }()
         return AppPreferences(
             theme: map["theme"].flatMap(AppTheme.init(rawValue:)) ?? .paper,
             fontSize: map["readerFontSize"].flatMap(ReaderFontSize.init(rawValue:)) ?? .standard,
             showExtendedHighlights: map["showExtendedHighlights"].map { $0 != "false" } ?? true,
             speechRate: map["speechRate"].flatMap(SpeechRate.init(rawValue:)) ?? .standard,
-            showEnglishDefinitions: map["showEnglishDefinitions"].map { $0 == "true" } ?? false
+            showEnglishDefinitions: map["showEnglishDefinitions"].map { $0 == "true" } ?? false,
+            desiredRetention: desiredRetention
         )
     }
 
     public func savePreferences(_ prefs: AppPreferences, now: Date = Date()) throws {
         let ts = now.timeIntervalSince1970
+        let clampedRetention = min(0.97, max(0.70, prefs.desiredRetention))
         let pairs: [(String, String)] = [
             ("theme", prefs.theme.rawValue),
             ("readerFontSize", prefs.fontSize.rawValue),
             ("showExtendedHighlights", prefs.showExtendedHighlights ? "true" : "false"),
             ("speechRate", prefs.speechRate.rawValue),
-            ("showEnglishDefinitions", prefs.showEnglishDefinitions ? "true" : "false")
+            ("showEnglishDefinitions", prefs.showEnglishDefinitions ? "true" : "false"),
+            ("desiredRetention", String(format: "%.2f", clampedRetention))
         ]
         try db.inTransaction {
             for (key, value) in pairs {
