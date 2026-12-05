@@ -363,8 +363,10 @@ enum RichUnfocusedTextBuilder {
             segment.backgroundColor = palette.hlLearningBg
         case .properNoun:
             segment.backgroundColor = palette.hlProperBg
-        case .extended:
-            segment.underlineStyle = Text.LineStyle(pattern: .dash, color: palette.hlExtendedLine)
+        case .posFamily:
+            segment.underlineStyle = Text.LineStyle(pattern: .dash, color: palette.hlPosFamilyLine)
+        case .related:
+            segment.underlineStyle = Text.LineStyle(pattern: .dash, color: palette.hlRelatedLine)
         case .mastered, .none:
             break
         }
@@ -470,8 +472,16 @@ private struct RichWordTokenView: View {
         case .unknown: return palette.hlUnknownBg
         case .learning: return palette.hlLearningBg
         case .properNoun: return palette.hlProperBg
-        case .mastered, .extended, .none:
+        case .mastered, .posFamily, .related, .none:
             return isHovered ? palette.wordHoverBg : Color.clear
+        }
+    }
+
+    private var dashedUnderlineColor: Color? {
+        switch highlight {
+        case .posFamily: return palette.hlPosFamilyLine
+        case .related: return palette.hlRelatedLine
+        default: return nil
         }
     }
 
@@ -484,10 +494,10 @@ private struct RichWordTokenView: View {
             .padding(.vertical, 1)
             .background(RoundedRectangle(cornerRadius: 5).fill(backgroundFill))
             .overlay(alignment: .bottom) {
-                if highlight == .extended {
+                if let underlineColor = dashedUnderlineColor {
                     RichDashedUnderlineShape()
                         .stroke(
-                            palette.hlExtendedLine,
+                            underlineColor,
                             style: StrokeStyle(lineWidth: 1.6, dash: [4, 2.5])
                         )
                         .frame(height: 2)

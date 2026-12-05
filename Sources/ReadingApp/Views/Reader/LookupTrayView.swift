@@ -295,19 +295,23 @@ struct LookupTrayView: View {
                     }
 
                     if !result.showingProperNoun,
+                       let kind = result.generalEntry?.entryKind,
+                       kind.isExtended,
                        let sourceLemma = result.extendedSourceLemma,
                        !sourceLemma.isEmpty {
+                        let dotColor = (kind == .posFamily) ? palette.hlPosFamilyDot : palette.hlRelatedDot
+                        let kindTitle = (kind == .posFamily) ? "其他詞性" : "關聯字"
                         HStack(spacing: 4) {
                             Circle()
-                                .fill(palette.hlExtendedDot)
+                                .fill(dotColor)
                                 .frame(width: 6, height: 6)
-                            Text("延伸單字 · 來自 \(sourceLemma)")
+                            Text("\(kindTitle) · 來自 \(sourceLemma)")
                                 .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(palette.hlExtendedDot)
+                                .foregroundStyle(dotColor)
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2.5)
-                        .background(palette.hlExtendedDot.opacity(0.10), in: Capsule())
+                        .background(dotColor.opacity(0.10), in: Capsule())
                     }
 
                     if result.isIgnored {
@@ -432,6 +436,7 @@ struct LookupTrayView: View {
                         )
                 }
                 .buttonStyle(.plain)
+                .help("\(level.displayTitle) (\(shortcutDigit(for: level)))")
             }
         }
         .padding(2)
@@ -440,6 +445,14 @@ struct LookupTrayView: View {
             RoundedRectangle(cornerRadius: 7)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
+    }
+
+    private func shortcutDigit(for familiarity: Familiarity) -> String {
+        switch familiarity {
+        case .unknown: return "1"
+        case .learning: return "2"
+        case .mastered: return "3"
+        }
     }
 
     private func familiarityColor(_ familiarity: Familiarity) -> Color {

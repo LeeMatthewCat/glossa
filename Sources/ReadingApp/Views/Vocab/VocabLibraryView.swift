@@ -415,9 +415,13 @@ struct VocabLibraryView: View {
             Circle()
                 .fill(color)
                 .frame(width: 8, height: 8)
-        case .extended:
+        case .posFamily:
             Circle()
-                .stroke(palette.hlExtendedDot, style: StrokeStyle(lineWidth: 1.5, dash: [2.4, 1.8]))
+                .stroke(palette.hlPosFamilyDot, style: StrokeStyle(lineWidth: 1.5, dash: [2.4, 1.8]))
+                .frame(width: 8, height: 8)
+        case .related:
+            Circle()
+                .stroke(palette.hlRelatedDot, style: StrokeStyle(lineWidth: 1.5, dash: [2.4, 1.8]))
                 .frame(width: 8, height: 8)
         case .properNoun:
             Circle()
@@ -679,7 +683,9 @@ struct VocabLibraryView: View {
                 familiaritySegmentedControl(lemma: detail.lemma, current: entry.familiarity ?? .unknown)
                     .padding(.top, 4)
 
-            case .extended:
+            case .posFamily, .related:
+                let dotColor = (entry.entryKind == .posFamily) ? palette.hlPosFamilyDot : palette.hlRelatedDot
+                let kindTitle = (entry.entryKind == .posFamily) ? "其他詞性" : "關聯字"
                 HStack(spacing: 12) {
                     Button {
                         performMutation(toast: "已將「\(detail.displayForm)」加入單字庫") {
@@ -700,12 +706,12 @@ struct VocabLibraryView: View {
 
                     HStack(spacing: 6) {
                         Circle()
-                            .stroke(palette.hlExtendedDot, style: StrokeStyle(lineWidth: 1.5, dash: [2.4, 1.8]))
+                            .stroke(dotColor, style: StrokeStyle(lineWidth: 1.5, dash: [2.4, 1.8]))
                             .frame(width: 8, height: 8)
                         if let src = entry.extendedSourceLemma, !src.isEmpty {
-                            Text("延伸單字 · 來自 \(src)")
+                            Text("\(kindTitle) · 來自 \(src)")
                         } else {
-                            Text("延伸單字")
+                            Text(kindTitle)
                         }
                     }
                     .font(.system(size: 13))
@@ -1126,7 +1132,7 @@ struct VocabLibraryView: View {
 
     private func rightDetailColumn(_ detail: VocabDetail) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("關聯字")
+            Text("其他詞性與關聯字")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(palette.inkSecondary)
 
@@ -1139,24 +1145,28 @@ struct VocabLibraryView: View {
                     if !detail.relatedGroups.properCounterparts.isEmpty {
                         relatedGroupSection(
                             title: "專有名詞／一般詞條對照",
+                            dotColor: palette.hlProperDot,
                             items: detail.relatedGroups.properCounterparts
                         )
                     }
                     if !detail.relatedGroups.posFamily.isEmpty {
                         relatedGroupSection(
                             title: "其他詞性",
+                            dotColor: palette.hlPosFamilyDot,
                             items: detail.relatedGroups.posFamily
                         )
                     }
                     if !detail.relatedGroups.synonyms.isEmpty {
                         relatedGroupSection(
-                            title: "語意相近",
+                            title: "關聯字 · 語意相近",
+                            dotColor: palette.hlRelatedDot,
                             items: detail.relatedGroups.synonyms
                         )
                     }
                     if !detail.relatedGroups.confusables.isEmpty {
                         relatedGroupSection(
-                            title: "形似字",
+                            title: "關聯字 · 形似字",
+                            dotColor: palette.hlRelatedDot,
                             items: detail.relatedGroups.confusables
                         )
                     }
@@ -1172,11 +1182,18 @@ struct VocabLibraryView: View {
         )
     }
 
-    private func relatedGroupSection(title: String, items: [RelatedWordItem]) -> some View {
+    private func relatedGroupSection(title: String, dotColor: Color? = nil, items: [RelatedWordItem]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(palette.inkMuted)
+            HStack(spacing: 6) {
+                if let dotColor {
+                    Circle()
+                        .stroke(dotColor, style: StrokeStyle(lineWidth: 1.5, dash: [2.4, 1.8]))
+                        .frame(width: 7, height: 7)
+                }
+                Text(title)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(palette.inkMuted)
+            }
 
             VocabFlowLayout(horizontalSpacing: 7, verticalSpacing: 7) {
                 ForEach(items) { item in

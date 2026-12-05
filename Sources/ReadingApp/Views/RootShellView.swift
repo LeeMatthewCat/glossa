@@ -100,6 +100,22 @@ public struct RootShellView: View {
                     appState.stopSpeaking()
                     appState.destination = .vocab
                 }
+
+                sidebarNavButton(
+                    title: "測驗",
+                    systemImage: "rectangle.on.rectangle.angled",
+                    count: appState.dueActiveQuizCount > 0 ? appState.dueActiveQuizCount : nil,
+                    isDueBadge: true,
+                    isActive: appState.destination == .quiz
+                ) {
+                    appState.stopSpeaking()
+                    if appState.quizStage == .done {
+                        appState.returnToQuizHome()
+                    } else {
+                        appState.refreshQuizSummary()
+                    }
+                    appState.destination = .quiz
+                }
             }
 
             Spacer()
@@ -132,7 +148,7 @@ public struct RootShellView: View {
     private var isArticlesActive: Bool {
         switch appState.destination {
         case .articles, .reader: return true
-        case .vocab, .settings: return false
+        case .vocab, .quiz, .settings: return false
         }
     }
 
@@ -140,6 +156,7 @@ public struct RootShellView: View {
         title: String,
         systemImage: String,
         count: Int?,
+        isDueBadge: Bool = false,
         isActive: Bool,
         action: @escaping () -> Void
     ) -> some View {
@@ -152,10 +169,20 @@ public struct RootShellView: View {
                     .font(.system(size: 14, weight: isActive ? .semibold : .medium))
                 Spacer()
                 if let count {
-                    Text("\(count)")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(isActive ? palette.accent : palette.inkMuted)
+                    if isDueBadge {
+                        Text("\(count)")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(palette.hlUnknownDot, in: Capsule())
+                    } else {
+                        Text("\(count)")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(isActive ? palette.accent : palette.inkMuted)
+                    }
                 }
             }
             .foregroundStyle(isActive ? palette.accent : palette.inkSecondary)
@@ -183,6 +210,13 @@ public struct RootShellView: View {
         case .vocab:
             ZStack(alignment: .topLeading) {
                 VocabLibraryView(appState: appState)
+                if appState.sidebarCollapsed {
+                    floatingSidebarRestoreButton
+                }
+            }
+        case .quiz:
+            ZStack(alignment: .topLeading) {
+                QuizView(appState: appState)
                 if appState.sidebarCollapsed {
                     floatingSidebarRestoreButton
                 }

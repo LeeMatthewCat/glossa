@@ -420,9 +420,14 @@ public struct LicenseAttribution: Codable, Hashable, Identifiable, Sendable {
 
 public enum VocabEntryKind: String, Codable, Hashable, CaseIterable, Sendable {
     case active
-    case extended
+    case posFamily = "pos_family"
+    case related
     case properNoun = "proper_noun"
     case ignored
+
+    public var isExtended: Bool {
+        self == .posFamily || self == .related
+    }
 }
 
 public enum Familiarity: String, Codable, Hashable, CaseIterable, Sendable {
@@ -453,6 +458,7 @@ public struct VocabEntry: Identifiable, Hashable, Sendable {
     public let fsrsDueAt: Date?
     public let fsrsReps: Int
     public let fsrsLapses: Int
+    public let fsrsLastReviewAt: Date?
     public let createdAt: Date
     public let updatedAt: Date
     public let lang: String
@@ -471,6 +477,7 @@ public struct VocabEntry: Identifiable, Hashable, Sendable {
         fsrsDueAt: Date? = nil,
         fsrsReps: Int = 0,
         fsrsLapses: Int = 0,
+        fsrsLastReviewAt: Date? = nil,
         createdAt: Date,
         updatedAt: Date,
         lang: String = "en"
@@ -488,6 +495,7 @@ public struct VocabEntry: Identifiable, Hashable, Sendable {
         self.fsrsDueAt = fsrsDueAt
         self.fsrsReps = fsrsReps
         self.fsrsLapses = fsrsLapses
+        self.fsrsLastReviewAt = fsrsLastReviewAt
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.lang = lang
@@ -499,7 +507,8 @@ public enum HighlightStyle: String, Hashable, CaseIterable, Sendable {
     case unknown
     case learning
     case mastered
-    case extended
+    case posFamily
+    case related
     case properNoun
 }
 
@@ -689,7 +698,8 @@ public enum VocabFilter: String, CaseIterable, Hashable, Sendable {
     case unknown
     case learning
     case mastered
-    case extended
+    case posFamily
+    case related
     case properNoun
 
     public var displayTitle: String {
@@ -698,7 +708,8 @@ public enum VocabFilter: String, CaseIterable, Hashable, Sendable {
         case .unknown: return "不會"
         case .learning: return "不熟"
         case .mastered: return "已掌握"
-        case .extended: return "延伸單字"
+        case .posFamily: return "其他詞性"
+        case .related: return "關聯字"
         case .properNoun: return "專有名詞"
         }
     }
@@ -709,7 +720,8 @@ public struct VocabFilterCounts: Hashable, Sendable {
     public let unknown: Int
     public let learning: Int
     public let mastered: Int
-    public let extended: Int
+    public let posFamily: Int
+    public let related: Int
     public let properNoun: Int
 
     public init(
@@ -717,14 +729,16 @@ public struct VocabFilterCounts: Hashable, Sendable {
         unknown: Int = 0,
         learning: Int = 0,
         mastered: Int = 0,
-        extended: Int = 0,
+        posFamily: Int = 0,
+        related: Int = 0,
         properNoun: Int = 0
     ) {
         self.all = all
         self.unknown = unknown
         self.learning = learning
         self.mastered = mastered
-        self.extended = extended
+        self.posFamily = posFamily
+        self.related = related
         self.properNoun = properNoun
     }
 
@@ -734,7 +748,8 @@ public struct VocabFilterCounts: Hashable, Sendable {
         case .unknown: return unknown
         case .learning: return learning
         case .mastered: return mastered
-        case .extended: return extended
+        case .posFamily: return posFamily
+        case .related: return related
         case .properNoun: return properNoun
         }
     }
@@ -933,18 +948,23 @@ public struct AppPreferences: Codable, Hashable, Sendable {
     public var showExtendedHighlights: Bool
     public var speechRate: SpeechRate
     public var showEnglishDefinitions: Bool
+    public var desiredRetention: Double
 
     public init(
         theme: AppTheme = .paper,
         fontSize: ReaderFontSize = .standard,
         showExtendedHighlights: Bool = true,
         speechRate: SpeechRate = .standard,
-        showEnglishDefinitions: Bool = false
+        showEnglishDefinitions: Bool = false,
+        desiredRetention: Double = 0.85
     ) {
         self.theme = theme
         self.fontSize = fontSize
         self.showExtendedHighlights = showExtendedHighlights
         self.speechRate = speechRate
         self.showEnglishDefinitions = showEnglishDefinitions
+        self.desiredRetention = desiredRetention
     }
 }
+
+public typealias UserPreferences = AppPreferences
