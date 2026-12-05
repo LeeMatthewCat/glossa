@@ -9,6 +9,10 @@ public enum WebImportError: Error, LocalizedError, Equatable, Sendable {
     case httpStatus(Int)
     case emptyContent
     case networkFailure(String)
+    case xArticleBareLinkUnsupported
+    case xUnsupportedURL
+    case xPostUnavailable(Int?)
+    case xServiceError(String)
 
     public var errorDescription: String? {
         switch self {
@@ -24,6 +28,15 @@ public enum WebImportError: Error, LocalizedError, Equatable, Sendable {
             return "無法從這個網頁抽取出有效文章內容，可能是登入牆或純動態頁面，請改用「貼文字」分頁。"
         case .networkFailure(let detail):
             return "無法抓取網頁：\(detail)"
+        case .xArticleBareLinkUnsupported:
+            return "這個 X 長文章裸連結（/i/article/...）需要登入才能存取，無法透過公開 API 解析。請先在瀏覽器開啟並複製文章內容，改用「貼文字」分頁匯入。"
+        case .xUnsupportedURL:
+            return "目前僅支援 X / Twitter 公開貼文連結（例如 x.com/帳號/status/編號），請貼上完整貼文連結，或改用「貼文字」分頁匯入。"
+        case .xPostUnavailable(let code):
+            let suffix = code.map { "，HTTP \($0)" } ?? ""
+            return "找不到這則 X 貼文，可能是私人帳號、貼文已刪除或限制存取（無法公開讀取\(suffix)），請改用「貼文字」分頁匯入。"
+        case .xServiceError(let detail):
+            return "X 貼文解析服務（FxTwitter API）暫時異常：\(detail)。請稍後再試，或改用「貼文字」分頁匯入。"
         }
     }
 }

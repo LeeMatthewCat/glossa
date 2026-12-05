@@ -318,7 +318,7 @@ struct AddArticleSheet: View {
                     .disabled(!canFetchURL)
                 }
 
-                Text("自動抽取文章正文、標題與圖片，去除側邊欄與廣告。確認預覽後才下載圖片並存庫。")
+                Text("支援公開網頁與 X / Twitter 公開貼文、藍勾勾長文章。確認預覽後才下載圖片並存庫。")
                     .font(.system(size: 12))
                     .foregroundStyle(palette.inkMuted)
             }

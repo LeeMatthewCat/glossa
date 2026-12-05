@@ -19,14 +19,43 @@ extension ReadingService {
         )
     }
 
-    /// Fetches a public web page and returns a lightweight pre-import preview (no image downloads or DB writes yet).
+    /// Fetches a public web page or X / Twitter post (via FxTwitter API) and returns a lightweight pre-import preview.
     public func previewWebArticle(urlString: String) async throws -> ArticleImportPreview {
         let normalizedURL = try WebArticleExtractor.normalizeURL(urlString)
+        if let xRoute = FxTwitterParser.match(url: normalizedURL) {
+            return try await previewXPost(route: xRoute)
+        }
         guard let fetcher = webFetcher else {
             throw WebImportError.fetcherUnavailable
         }
         let (html, finalURL) = try await fetcher.fetchText(url: normalizedURL)
         return try WebArticleExtractor.extract(html: html, sourceURL: finalURL)
+    }
+
+    private func previewXPost(route: FxTwitterRoute) async throws -> ArticleImportPreview {
+        switch route {
+        case .unsupportedArticleLink:
+            throw WebImportError.xArticleBareLinkUnsupported
+        case .unsupportedXURL:
+            throw WebImportError.xUnsupportedURL
+        case .status(_, _, let canonicalURL, let apiURL):
+            guard let fetcher = webFetcher else {
+                throw WebImportError.fetcherUnavailable
+            }
+            let response: WebFetchResponse
+            do {
+                response = try await fetcher.fetch(url: apiURL)
+            } catch WebImportError.httpStatus(let code) where code == 401 || code == 403 || code == 404 {
+                throw WebImportError.xPostUnavailable(code)
+            } catch WebImportError.httpStatus(let code) {
+                throw WebImportError.xServiceError("伺服器回應 HTTP \(code)")
+            } catch WebImportError.networkFailure(let detail) {
+                throw WebImportError.xServiceError(detail)
+            } catch {
+                throw WebImportError.xServiceError(error.localizedDescription)
+            }
+            return try FxTwitterParser.parse(jsonData: response.data, sourceURL: canonicalURL)
+        }
     }
 
     /// Confirms a web import preview: caches remote images locally, writes the article to SQLite, and returns it.

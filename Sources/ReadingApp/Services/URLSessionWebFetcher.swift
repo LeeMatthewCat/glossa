@@ -25,10 +25,10 @@ public final class URLSessionWebFetcher: WebContentFetching, @unchecked Sendable
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
             forHTTPHeaderField: "User-Agent"
         )
-        request.setValue(
-            "text/html,application/xhtml+xml,application/xml;q=0.9,image/*;q=0.8,*/*;q=0.7",
-            forHTTPHeaderField: "Accept"
-        )
+        let acceptHeader = (url.host?.lowercased() == "api.fxtwitter.com")
+            ? "application/json,text/plain;q=0.9,*/*;q=0.8"
+            : "text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,image/*;q=0.8,*/*;q=0.7"
+        request.setValue(acceptHeader, forHTTPHeaderField: "Accept")
         request.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
 
         let data: Data
