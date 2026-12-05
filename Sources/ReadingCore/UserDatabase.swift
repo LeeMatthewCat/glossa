@@ -117,6 +117,23 @@ public final class UserDatabase: @unchecked Sendable {
         if !fallbackCols.contains("format_version") {
             try db.execute("ALTER TABLE fallback_dictionary_cache ADD COLUMN format_version INTEGER NOT NULL DEFAULT 1;")
         }
+
+        // Phase 2 (#31): painless migration of legacy `extended` rows to `pos_family` or `related`.
+        try db.execute(
+            """
+            UPDATE vocab_entries
+            SET entry_kind = CASE
+                WHEN EXISTS (
+                    SELECT 1 FROM vocab_relations r
+                    WHERE r.deleted_at IS NULL
+                      AND r.relation_type = 'pos_family'
+                      AND (r.source_entry_id = vocab_entries.id OR r.target_entry_id = vocab_entries.id)
+                ) THEN 'pos_family'
+                ELSE 'related'
+            END
+            WHERE entry_kind = 'extended';
+            """
+        )
     }
 
     public func inTransaction<T>(_ body: () throws -> T) throws -> T {

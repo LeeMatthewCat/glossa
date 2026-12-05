@@ -416,13 +416,14 @@ final class ReadingCoreTests: XCTestCase {
 
         let countsAfterAdapt = try service.vocabCounts()
         XCTAssertEqual(countsAfterAdapt.unknown, 1)
-        XCTAssertEqual(countsAfterAdapt.extended, 10) // 4 pos_family + 3 synonyms + 3 confusables
+        XCTAssertEqual(countsAfterAdapt.posFamily, 4) // 4 pos_family
+        XCTAssertEqual(countsAfterAdapt.related, 6)   // 3 synonyms + 3 confusables
         XCTAssertEqual(countsAfterAdapt.all, 11)
 
-        // Verify extended word carries source attribution (`extendedSourceLemma == "adapt"`).
+        // Verify related word carries source attribution (`extendedSourceLemma == "adapt"`).
         let adoptLookup = try service.lookupWord(surfaceForm: "adopted")
         XCTAssertEqual(adoptLookup.lemma, "adopt")
-        XCTAssertEqual(adoptLookup.generalEntry?.entryKind, .extended)
+        XCTAssertEqual(adoptLookup.generalEntry?.entryKind, .related)
         XCTAssertEqual(adoptLookup.extendedSourceLemma, "adapt")
 
         // Verify 4th synonym (`tailor`) and 4th confusable (`apt`) were NOT imported.
@@ -442,12 +443,13 @@ final class ReadingCoreTests: XCTestCase {
         XCTAssertEqual(try service.vocabCounts().learning, 1)
         XCTAssertEqual(try service.vocabCounts().mastered, 0)
 
-        // Promote extended word `adopt` -> active `.unknown`.
+        // Promote related word `adopt` -> active `.unknown`.
         let promoted = try service.collectActiveWord(lemma: "adopt")
         XCTAssertEqual(promoted.entryKind, .active)
         XCTAssertEqual(promoted.familiarity, .unknown)
         XCTAssertNil(promoted.extendedSourceLemma)
-        XCTAssertEqual(try service.vocabCounts().extended, 9)
+        XCTAssertEqual(try service.vocabCounts().related, 5)
+        XCTAssertEqual(try service.vocabCounts().posFamily, 4)
         XCTAssertEqual(try service.vocabCounts().unknown, 1)
     }
 
@@ -525,7 +527,7 @@ final class ReadingCoreTests: XCTestCase {
         XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "adapted", showExtendedHighlights: true), .unknown)
         XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "reshaped", showExtendedHighlights: true), .learning)
         XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "went", showExtendedHighlights: true), .mastered)
-        XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "adopted", showExtendedHighlights: true), .extended)
+        XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "adopted", showExtendedHighlights: true), .related)
         XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "adopted", showExtendedHighlights: false), .none)
         XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "Transformer", showExtendedHighlights: true), .properNoun)
         XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "transformer", showExtendedHighlights: true), .unknown)
@@ -542,7 +544,7 @@ final class ReadingCoreTests: XCTestCase {
         let byText = Dictionary(uniqueKeysWithValues: tokens.filter(\.isWord).map { ($0.text, styles[$0.id]) })
         XCTAssertEqual(byText["Transformer"], .properNoun)
         XCTAssertEqual(byText["went"], .mastered)
-        XCTAssertEqual(byText["adopted"], .extended)
+        XCTAssertEqual(byText["adopted"], .related)
     }
 
     // MARK: - 6. Vocab Library Search, Filters & Source Sentences (#8)
@@ -565,7 +567,8 @@ final class ReadingCoreTests: XCTestCase {
         XCTAssertEqual(counts.unknown, 1)
         XCTAssertEqual(counts.learning, 1)
         XCTAssertEqual(counts.mastered, 1)
-        XCTAssertEqual(counts.extended, 10)
+        XCTAssertEqual(counts.posFamily, 4)
+        XCTAssertEqual(counts.related, 6)
         XCTAssertEqual(counts.properNoun, 1)
         XCTAssertEqual(counts.all, 14)
 
@@ -573,7 +576,8 @@ final class ReadingCoreTests: XCTestCase {
         XCTAssertEqual(try service.listVocab(filter: .learning).map(\.lemma), ["reshape"])
         XCTAssertEqual(try service.listVocab(filter: .mastered).map(\.lemma), ["go"])
         XCTAssertEqual(try service.listVocab(filter: .properNoun).map(\.displayForm), ["Transformer"])
-        XCTAssertEqual(try service.listVocab(filter: .extended).count, 10)
+        XCTAssertEqual(try service.listVocab(filter: .posFamily).count, 4)
+        XCTAssertEqual(try service.listVocab(filter: .related).count, 6)
 
         // English search
         let enSearch = try service.listVocab(filter: .all, searchQuery: "reshap")
@@ -709,9 +713,10 @@ final class ReadingCoreTests: XCTestCase {
         XCTAssertEqual(reshaped.lemma, "reshape")
         XCTAssertFalse(reshaped.dictionaryEntry?.zhBrief.isEmpty ?? true)
 
-        // 3. Collect active word `adapt` -> auto-creates extended words & every related item has english/zhBrief/pos
+        // 3. Collect active word `adapt` -> auto-creates pos_family & related words & every related item has english/zhBrief/pos
         _ = try service.collectActiveWord(lemma: "adapt")
-        XCTAssertGreaterThan(try service.vocabCounts().extended, 0)
+        let adaptCounts = try service.vocabCounts()
+        XCTAssertGreaterThan(adaptCounts.posFamily + adaptCounts.related, 0)
 
         let adaptDetail = try service.vocabDetail(lemma: "adapt", isProperNoun: false)
         let allRelated = adaptDetail.relatedGroups.posFamily

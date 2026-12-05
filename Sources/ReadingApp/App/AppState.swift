@@ -23,7 +23,8 @@ public final class AppState {
         unknown: 0,
         learning: 0,
         mastered: 0,
-        extended: 0,
+        posFamily: 0,
+        related: 0,
         properNoun: 0
     )
     public var dataRevision: Int = 0

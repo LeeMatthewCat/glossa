@@ -645,7 +645,7 @@ public final class ReadingService: @unchecked Sendable {
         let properNounEntry = try userDB.fetchVocabEntry(lemma: lemma, isProperNoun: true)
 
         let isIgnored = generalEntry?.entryKind == .ignored
-        let extendedSourceLemma = generalEntry?.entryKind == .extended ? generalEntry?.extendedSourceLemma : nil
+        let extendedSourceLemma = (generalEntry?.entryKind.isExtended == true) ? generalEntry?.extendedSourceLemma : nil
 
         let showingProperNoun: Bool
         if let preferProperNoun {
@@ -1167,6 +1167,7 @@ public final class ReadingService: @unchecked Sendable {
                 for (related, relationType) in allRelated {
                     let targetLemma = related.lemma.lowercased()
                     guard targetLemma != normalized else { continue }
+                    let desiredKind: VocabEntryKind = (relationType == .posFamily) ? .posFamily : .related
 
                     let existingTarget = try userDB.fetchVocabEntry(lemma: targetLemma, isProperNoun: false)
                     let targetEntry: VocabEntry
@@ -1176,14 +1177,31 @@ public final class ReadingService: @unchecked Sendable {
                         if existingTarget.entryKind == .ignored {
                             continue
                         }
-                        targetEntry = existingTarget
+                        // Upgrade existing `related` -> `pos_family` when a pos_family relation is discovered.
+                        if existingTarget.entryKind == .related && desiredKind == .posFamily {
+                            let upgradedCandidate = VocabEntry(
+                                id: existingTarget.id,
+                                lemma: existingTarget.lemma,
+                                displayForm: existingTarget.displayForm,
+                                isProperNoun: false,
+                                entryKind: .posFamily,
+                                familiarity: nil,
+                                properNote: "",
+                                extendedSourceLemma: existingTarget.extendedSourceLemma ?? normalized,
+                                createdAt: existingTarget.createdAt,
+                                updatedAt: now
+                            )
+                            targetEntry = try userDB.upsertVocabEntry(upgradedCandidate)
+                        } else {
+                            targetEntry = existingTarget
+                        }
                     } else {
                         let extendedCandidate = VocabEntry(
                             id: UUID().uuidString,
                             lemma: targetLemma,
                             displayForm: targetLemma,
                             isProperNoun: false,
-                            entryKind: .extended,
+                            entryKind: desiredKind,
                             familiarity: nil,
                             properNote: "",
                             extendedSourceLemma: normalized,
@@ -1582,7 +1600,8 @@ public final class ReadingService: @unchecked Sendable {
         var unknown = 0
         var learning = 0
         var mastered = 0
-        var extended = 0
+        var posFamily = 0
+        var related = 0
         var properNoun = 0
 
         for entry in entries {
@@ -1593,8 +1612,10 @@ public final class ReadingService: @unchecked Sendable {
                 case .learning: learning += 1
                 case .mastered: mastered += 1
                 }
-            case .extended:
-                extended += 1
+            case .posFamily:
+                posFamily += 1
+            case .related:
+                related += 1
             case .properNoun:
                 properNoun += 1
             case .ignored:
@@ -1603,11 +1624,12 @@ public final class ReadingService: @unchecked Sendable {
         }
 
         return VocabFilterCounts(
-            all: unknown + learning + mastered + extended + properNoun,
+            all: unknown + learning + mastered + posFamily + related + properNoun,
             unknown: unknown,
             learning: learning,
             mastered: mastered,
-            extended: extended,
+            posFamily: posFamily,
+            related: related,
             properNoun: properNoun
         )
     }
@@ -1870,8 +1892,10 @@ public final class ReadingService: @unchecked Sendable {
                 case .learning: return .learning
                 case .mastered: return .mastered
                 }
-            case .extended:
-                return showExtendedHighlights ? .extended : .none
+            case .posFamily:
+                return showExtendedHighlights ? .posFamily : .none
+            case .related:
+                return showExtendedHighlights ? .related : .none
             case .properNoun:
                 return .properNoun
             case .ignored:
@@ -1909,8 +1933,10 @@ public final class ReadingService: @unchecked Sendable {
             return entry.entryKind == .active && entry.familiarity == .learning
         case .mastered:
             return entry.entryKind == .active && entry.familiarity == .mastered
-        case .extended:
-            return entry.entryKind == .extended
+        case .posFamily:
+            return entry.entryKind == .posFamily
+        case .related:
+            return entry.entryKind == .related
         case .properNoun:
             return entry.entryKind == .properNoun
         }

@@ -1175,8 +1175,10 @@ private struct FocusUnitRowView: View, Equatable {
                     segment.backgroundColor = palette.hlLearningBg
                 case .properNoun:
                     segment.backgroundColor = palette.hlProperBg
-                case .extended:
-                    segment.underlineStyle = Text.LineStyle(pattern: .dash, color: palette.hlExtendedLine)
+                case .posFamily:
+                    segment.underlineStyle = Text.LineStyle(pattern: .dash, color: palette.hlPosFamilyLine)
+                case .related:
+                    segment.underlineStyle = Text.LineStyle(pattern: .dash, color: palette.hlRelatedLine)
                 case .mastered, .none:
                     break
                 }
@@ -1338,8 +1340,16 @@ private struct WordTokenView: View {
             return palette.hlLearningBg
         case .properNoun:
             return palette.hlProperBg
-        case .mastered, .extended, .none:
+        case .mastered, .posFamily, .related, .none:
             return isHovered ? palette.wordHoverBg : Color.clear
+        }
+    }
+
+    private var dashedUnderlineColor: Color? {
+        switch style {
+        case .posFamily: return palette.hlPosFamilyLine
+        case .related: return palette.hlRelatedLine
+        default: return nil
         }
     }
 
@@ -1354,10 +1364,10 @@ private struct WordTokenView: View {
                     .fill(backgroundFill)
             )
             .overlay(alignment: .bottom) {
-                if style == .extended {
+                if let underlineColor = dashedUnderlineColor {
                     DashedUnderlineShape()
                         .stroke(
-                            palette.hlExtendedLine,
+                            underlineColor,
                             style: StrokeStyle(lineWidth: 1.6, dash: [4, 2.5])
                         )
                         .frame(height: 2)

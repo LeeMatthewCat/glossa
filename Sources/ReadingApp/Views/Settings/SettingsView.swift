@@ -193,11 +193,11 @@ struct SettingsView: View {
 
                 // 4. Extended highlights toggle
                 settingsRow(
-                    title: "文章中顯示延伸單字標記",
-                    subtitle: "以柔和淡紫虛線底線提示系統自動連結的親戚詞條"
+                    title: "文章中顯示其他詞性與關聯字標記",
+                    subtitle: "以柔和淡紫虛線底線標示其他詞性、以淡粉虛線底線標示關聯字"
                 ) {
                     Toggle(
-                        "文章中顯示延伸單字標記",
+                        "文章中顯示其他詞性與關聯字標記",
                         isOn: Binding(
                             get: { appState.preferences.showExtendedHighlights },
                             set: { newValue in

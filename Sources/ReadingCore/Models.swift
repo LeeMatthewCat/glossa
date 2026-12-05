@@ -410,9 +410,14 @@ public struct LicenseAttribution: Codable, Hashable, Identifiable, Sendable {
 
 public enum VocabEntryKind: String, Codable, Hashable, CaseIterable, Sendable {
     case active
-    case extended
+    case posFamily = "pos_family"
+    case related
     case properNoun = "proper_noun"
     case ignored
+
+    public var isExtended: Bool {
+        self == .posFamily || self == .related
+    }
 }
 
 public enum Familiarity: String, Codable, Hashable, CaseIterable, Sendable {
@@ -489,7 +494,8 @@ public enum HighlightStyle: String, Hashable, CaseIterable, Sendable {
     case unknown
     case learning
     case mastered
-    case extended
+    case posFamily
+    case related
     case properNoun
 }
 
@@ -679,7 +685,8 @@ public enum VocabFilter: String, CaseIterable, Hashable, Sendable {
     case unknown
     case learning
     case mastered
-    case extended
+    case posFamily
+    case related
     case properNoun
 
     public var displayTitle: String {
@@ -688,7 +695,8 @@ public enum VocabFilter: String, CaseIterable, Hashable, Sendable {
         case .unknown: return "不會"
         case .learning: return "不熟"
         case .mastered: return "已掌握"
-        case .extended: return "延伸單字"
+        case .posFamily: return "其他詞性"
+        case .related: return "關聯字"
         case .properNoun: return "專有名詞"
         }
     }
@@ -699,7 +707,8 @@ public struct VocabFilterCounts: Hashable, Sendable {
     public let unknown: Int
     public let learning: Int
     public let mastered: Int
-    public let extended: Int
+    public let posFamily: Int
+    public let related: Int
     public let properNoun: Int
 
     public init(
@@ -707,14 +716,16 @@ public struct VocabFilterCounts: Hashable, Sendable {
         unknown: Int = 0,
         learning: Int = 0,
         mastered: Int = 0,
-        extended: Int = 0,
+        posFamily: Int = 0,
+        related: Int = 0,
         properNoun: Int = 0
     ) {
         self.all = all
         self.unknown = unknown
         self.learning = learning
         self.mastered = mastered
-        self.extended = extended
+        self.posFamily = posFamily
+        self.related = related
         self.properNoun = properNoun
     }
 
@@ -724,7 +735,8 @@ public struct VocabFilterCounts: Hashable, Sendable {
         case .unknown: return unknown
         case .learning: return learning
         case .mastered: return mastered
-        case .extended: return extended
+        case .posFamily: return posFamily
+        case .related: return related
         case .properNoun: return properNoun
         }
     }
