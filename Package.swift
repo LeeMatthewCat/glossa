@@ -28,7 +28,10 @@ let package = Package(
         .executableTarget(
             name: "ReadingApp",
             dependencies: ["ReadingCore"],
-            path: "Sources/ReadingApp"
+            path: "Sources/ReadingApp",
+            resources: [
+                .copy("Resources/WebRenderer")
+            ]
         ),
         .testTarget(
             name: "ReadingCoreTests",

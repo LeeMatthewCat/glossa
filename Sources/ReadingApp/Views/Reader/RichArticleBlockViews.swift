@@ -432,16 +432,12 @@ struct RichInlineSentenceView: View {
                                         .stroke(palette.borderHairline, lineWidth: 1)
                                 )
                         case .inlineMath(_, let latex):
-                            Text(latex)
-                                .font(.system(size: fontSize * 0.92, weight: .regular, design: .serif).italic())
-                                .foregroundStyle(palette.inkPrimary)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 1)
-                                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 5))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 5)
-                                        .stroke(palette.borderHairline, lineWidth: 1)
-                                )
+                            OfflineInlineMathWebView(
+                                latex: latex,
+                                fontSize: fontSize,
+                                theme: theme,
+                                palette: palette
+                            )
                         case .inlineLink(_, let label, let url, let style):
                             RichInlineLinkPieceView(
                                 label: label,
@@ -593,18 +589,22 @@ struct RichVisualBlockView: View, Equatable {
             case .image(let source, _, let caption):
                 imageBlockView(source: source, caption: caption)
             case .mathBlock(let latex):
-                fallbackVisualCard(
+                OfflineRichBlockWebView(
+                    mode: .mathBlock,
                     title: "數學公式",
-                    hint: "方向鍵自動跳過",
-                    bodyText: latex,
-                    isMonospace: true
+                    source: latex,
+                    baseBodySize: baseBodySize,
+                    theme: theme,
+                    palette: palette
                 )
             case .mermaidBlock(let source):
-                fallbackVisualCard(
+                OfflineRichBlockWebView(
+                    mode: .mermaidBlock,
                     title: "Mermaid 圖表",
-                    hint: "方向鍵自動跳過",
-                    bodyText: source,
-                    isMonospace: true
+                    source: source,
+                    baseBodySize: baseBodySize,
+                    theme: theme,
+                    palette: palette
                 )
             case .heading, .paragraph, .list, .blockquote:
                 EmptyView()
@@ -798,45 +798,6 @@ struct RichVisualBlockView: View, Equatable {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 16)
-    }
-
-    private func fallbackVisualCard(title: String, hint: String, bodyText: String, isMonospace: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(title)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(palette.inkMuted)
-                Spacer()
-                Text(hint)
-                    .font(.system(size: 12))
-                    .foregroundStyle(palette.inkMuted)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(palette.bgSurfaceSoft)
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(palette.borderHairline).frame(height: 1)
-            }
-
-            ScrollView(.horizontal, showsIndicators: true) {
-                Text(bodyText)
-                    .font(isMonospace
-                          ? .system(size: max(13, baseBodySize * 0.72), design: .monospaced)
-                          : .system(size: max(15, baseBodySize * 0.88), design: .serif))
-                    .foregroundStyle(palette.inkPrimary)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .background(palette.bgSurface)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(palette.borderHairline, lineWidth: 1)
-        )
         .padding(.vertical, 16)
     }
 }

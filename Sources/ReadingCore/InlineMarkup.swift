@@ -134,7 +134,7 @@ public enum InlineParser {
             if c == "$" {
                 if let close = findMathClose(chars, from: i) {
                     flush()
-                    let latex = String(chars[(i + 1)..<close])
+                    let latex = String(chars[(i + 1)..<close]).trimmingCharacters(in: .whitespaces)
                     runs.append(InlineRun(text: latex, bold: bold, italic: italic, strike: strike, kind: .math))
                     i = close + 1
                     continue
@@ -242,21 +242,43 @@ public enum InlineParser {
         return nil
     }
 
-    /// `$x$` is math only when it hugs its content and is not followed by a digit (avoids "$5 and $6").
-    private static func findMathClose(_ chars: [Character], from open: Int) -> Int? {
+    /// Matches inline `$...$` (and spaced `$ ... $` containing math tokens) while rejecting currency like `$100` or `$5 and $6`.
+    static func findMathClose(_ chars: [Character], from open: Int) -> Int? {
         let n = chars.count
-        guard open + 1 < n, !chars[open + 1].isWhitespace, chars[open + 1] != "$" else { return nil }
+        guard open + 1 < n, chars[open + 1] != "$" else { return nil }
+        let startsWithSpace = chars[open + 1].isWhitespace
+        let startsWithDigit = chars[open + 1].isNumber
         var j = open + 1
         while j < n {
             if chars[j] == "\\", j + 1 < n { j += 2; continue }
             if chars[j] == "$" {
-                guard j > open + 1, !chars[j - 1].isWhitespace else { return nil }
+                guard j > open + 1 else { return nil }
+                // Closing `$` followed by a digit (e.g. "$100-$200") is currency.
                 if j + 1 < n, chars[j + 1].isNumber { return nil }
-                return j
+                let endsWithSpace = chars[j - 1].isWhitespace
+                if startsWithSpace {
+                    // Spaced inline math `$ x + y $` requires symmetric space and math-like content.
+                    guard endsWithSpace else { return nil }
+                    let inner = String(chars[(open + 1)..<j]).trimmingCharacters(in: .whitespaces)
+                    guard !inner.isEmpty, looksLikeSpacedMath(inner) else { return nil }
+                    return j
+                } else {
+                    guard !endsWithSpace else { return nil }
+                    // Guard against currency immediately followed by punctuation before another `$` (e.g. "$100,$x$").
+                    if startsWithDigit, ",;".contains(chars[j - 1]) { return nil }
+                    return j
+                }
             }
             j += 1
         }
         return nil
+    }
+
+    private static func looksLikeSpacedMath(_ inner: String) -> Bool {
+        let mathSignals: Set<Character> = ["\\", "^", "_", "=", "+", "-", "*", "/", "<", ">", "{", "}", "(", ")", "|", "∑", "∫", "√", "π"]
+        if inner.contains(where: { mathSignals.contains($0) }) { return true }
+        // Single variable/symbol without spaces (e.g. `$ x $`)
+        return !inner.contains(where: \.isWhitespace) && inner.contains(where: \.isLetter)
     }
 
     private static func matchLink(_ chars: [Character], from open: Int) -> (label: String, url: String, end: Int)? {
@@ -335,6 +357,11 @@ public enum InlineSentenceSplitter {
                 var j = i + 1
                 while j < n, chars[j] != "`" { j += 1 }
                 if j < n { maskRange(i, j); i = j + 1; continue }
+            }
+            if chars[i] == "$", let close = InlineParser.findMathClose(chars, from: i) {
+                maskRange(i, close)
+                i = close + 1
+                continue
             }
             if chars[i] == "]", i + 1 < n, chars[i + 1] == "(" {
                 var j = i + 2
