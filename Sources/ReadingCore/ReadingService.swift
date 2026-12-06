@@ -2102,26 +2102,25 @@ public final class ReadingService: @unchecked Sendable {
     }
 
     private func matchesDateFilter(_ createdAt: Date, filter: VocabDateFilter, now: Date, calendar: Calendar) -> Bool {
+        let entryDay = calendar.startOfDay(for: createdAt)
+        let todayStart = calendar.startOfDay(for: now)
         switch filter {
         case .all:
             return true
         case .today:
-            let todayStart = calendar.startOfDay(for: now)
-            let entryDay = calendar.startOfDay(for: createdAt)
             return entryDay == todayStart
+        case .yesterday:
+            let diff = calendar.dateComponents([.day], from: entryDay, to: todayStart).day ?? Int.max
+            return diff == 1
         case .last7Days:
-            let diff = calendar.dateComponents([.day], from: calendar.startOfDay(for: createdAt), to: calendar.startOfDay(for: now)).day ?? Int.max
+            let diff = calendar.dateComponents([.day], from: entryDay, to: todayStart).day ?? Int.max
             return diff >= 0 && diff <= 6
-        case .last30Days:
-            let diff = calendar.dateComponents([.day], from: calendar.startOfDay(for: createdAt), to: calendar.startOfDay(for: now)).day ?? Int.max
-            return diff >= 0 && diff <= 29
-        case .olderThan30Days:
-            let diff = calendar.dateComponents([.day], from: calendar.startOfDay(for: createdAt), to: calendar.startOfDay(for: now)).day ?? Int.min
-            return diff >= 30
+        case .olderThan7Days:
+            let diff = calendar.dateComponents([.day], from: entryDay, to: todayStart).day ?? Int.min
+            return diff >= 7
         case .custom(let from, let to):
             let startDay = min(calendar.startOfDay(for: from), calendar.startOfDay(for: to))
             let endDay = max(calendar.startOfDay(for: from), calendar.startOfDay(for: to))
-            let entryDay = calendar.startOfDay(for: createdAt)
             return entryDay >= startDay && entryDay <= endDay
         }
     }

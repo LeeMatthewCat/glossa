@@ -69,7 +69,7 @@ final class VocabOriginAndFilterTests: XCTestCase {
         XCTAssertFalse(groups[1].isOriginArticle)
     }
 
-    // MARK: - #43 3-Dimensional Filter System & Live Tab Counts
+    // MARK: - #43 / #46 3-Dimensional Filter System & Live Tab Counts
 
     func testThreeDimensionalVocabFiltersAndLiveTabCounts() throws {
         let (service, _) = try makeService()
@@ -79,28 +79,34 @@ final class VocabOriginAndFilterTests: XCTestCase {
         let art1 = try service.importArticle(title: "Alpha", rawBody: "Models adapt quickly.", now: baseNow)
         let art2 = try service.importArticle(title: "Beta", rawBody: "They go home.", now: baseNow)
 
-        // Today, article origin (appears in art1)
+        // Day 0 (today): article origin (appears in art1)
         _ = try service.collectActiveWord(
             lemma: "adapt",
             origin: .article(articleId: art1.id, focusIndex: 1),
             now: baseNow
         )
-        // 5 days ago, article origin (appears in art2), learning
+        // Day 1 (yesterday): manual origin, unknown
+        _ = try service.collectActiveWord(
+            lemma: "nuance",
+            origin: .manual,
+            now: baseNow.addingTimeInterval(-1 * day)
+        )
+        // Day 6 (boundary of last7Days: 0..6 days ago): article origin (appears in art2), learning
         _ = try service.collectActiveWord(
             lemma: "go",
             origin: .article(articleId: art2.id, focusIndex: 1),
-            now: baseNow.addingTimeInterval(-5 * day)
+            now: baseNow.addingTimeInterval(-6 * day)
         )
-        _ = try service.setFamiliarity(lemma: "go", familiarity: .learning, now: baseNow.addingTimeInterval(-5 * day))
-        // 35 days ago, manual origin (appears in NO article), mastered
+        _ = try service.setFamiliarity(lemma: "go", familiarity: .learning, now: baseNow.addingTimeInterval(-6 * day))
+        // Day 7 (boundary of olderThan7Days: >= 7 days ago): manual origin (appears in NO article), mastered
         _ = try service.collectActiveWord(
             lemma: "pragmatic",
             origin: .manual,
-            now: baseNow.addingTimeInterval(-35 * day)
+            now: baseNow.addingTimeInterval(-7 * day)
         )
-        _ = try service.setFamiliarity(lemma: "pragmatic", familiarity: .mastered, now: baseNow.addingTimeInterval(-35 * day))
+        _ = try service.setFamiliarity(lemma: "pragmatic", familiarity: .mastered, now: baseNow.addingTimeInterval(-7 * day))
 
-        // 1. Date filter: today
+        // 1. Date filter: today (day 0 only)
         let todaySnap = try service.queryVocab(
             filter: .all,
             criteria: VocabListCriteria(dateFilter: .today),
@@ -108,15 +114,37 @@ final class VocabOriginAndFilterTests: XCTestCase {
             calendar: cal
         )
         XCTAssertTrue(todaySnap.items.contains { $0.lemma == "adapt" })
+        XCTAssertFalse(todaySnap.items.contains { $0.lemma == "nuance" })
         XCTAssertFalse(todaySnap.items.contains { $0.lemma == "go" })
         XCTAssertFalse(todaySnap.items.contains { $0.lemma == "pragmatic" })
         XCTAssertEqual(todaySnap.counts.unknown, 1)
         XCTAssertEqual(todaySnap.counts.learning, 0)
 
-        // 2. Date filter: olderThan30Days
+        // 2. Date filter: yesterday (day 1 only)
+        let yesterdaySnap = try service.queryVocab(
+            filter: .all,
+            criteria: VocabListCriteria(dateFilter: .yesterday),
+            now: baseNow,
+            calendar: cal
+        )
+        XCTAssertEqual(yesterdaySnap.items.map(\.lemma), ["nuance"])
+        XCTAssertEqual(yesterdaySnap.counts.all, 1)
+
+        // 3. Date filter: last7Days (0..6 days ago) vs olderThan7Days (>= 7 days ago) — complementary & non-overlapping
+        let last7Snap = try service.queryVocab(
+            filter: .all,
+            criteria: VocabListCriteria(dateFilter: .last7Days),
+            now: baseNow,
+            calendar: cal
+        )
+        XCTAssertTrue(last7Snap.items.contains { $0.lemma == "adapt" })
+        XCTAssertTrue(last7Snap.items.contains { $0.lemma == "nuance" })
+        XCTAssertTrue(last7Snap.items.contains { $0.lemma == "go" })
+        XCTAssertFalse(last7Snap.items.contains { $0.lemma == "pragmatic" })
+
         let olderSnap = try service.queryVocab(
             filter: .all,
-            criteria: VocabListCriteria(dateFilter: .olderThan30Days),
+            criteria: VocabListCriteria(dateFilter: .olderThan7Days),
             now: baseNow,
             calendar: cal
         )
@@ -124,13 +152,16 @@ final class VocabOriginAndFilterTests: XCTestCase {
         XCTAssertEqual(olderSnap.counts.mastered, 1)
         XCTAssertEqual(olderSnap.counts.all, 1)
 
-        // 3. Date filter: custom range (swapped from/to must still work inclusively)
+        let allSnap = try service.queryVocab(filter: .all, criteria: VocabListCriteria(), now: baseNow, calendar: cal)
+        XCTAssertEqual(last7Snap.counts.all + olderSnap.counts.all, allSnap.counts.all, "last7Days and olderThan7Days must partition all past/today entries without overlap")
+
+        // 4. Date filter: custom range (swapped from/to must still work inclusively)
         let customSnap = try service.queryVocab(
             filter: .all,
             criteria: VocabListCriteria(
                 dateFilter: .custom(
                     from: baseNow.addingTimeInterval(-2 * day),
-                    to: baseNow.addingTimeInterval(-10 * day)
+                    to: baseNow.addingTimeInterval(-6 * day)
                 )
             ),
             now: baseNow,
@@ -138,7 +169,7 @@ final class VocabOriginAndFilterTests: XCTestCase {
         )
         XCTAssertEqual(customSnap.items.map(\.lemma), ["go"])
 
-        // 4. Origin filter: extended
+        // 5. Origin filter: extended
         let extSnap = try service.queryVocab(
             filter: .all,
             criteria: VocabListCriteria(originFilter: .extended),
@@ -149,7 +180,7 @@ final class VocabOriginAndFilterTests: XCTestCase {
         XCTAssertGreaterThan(extSnap.counts.posFamily + extSnap.counts.related, 0)
         XCTAssertEqual(extSnap.counts.unknown, 0)
 
-        // 5. Article filter: art1 vs none
+        // 6. Article filter: art1 vs none
         let art1Snap = try service.queryVocab(
             filter: .all,
             criteria: VocabListCriteria(articleFilter: .article(id: art1.id)),
@@ -164,6 +195,6 @@ final class VocabOriginAndFilterTests: XCTestCase {
             now: baseNow,
             calendar: cal
         )
-        XCTAssertEqual(noneArtSnap.items.map(\.lemma), ["pragmatic"])
+        XCTAssertEqual(Set(noneArtSnap.items.map(\.lemma)), Set(["nuance", "pragmatic"]))
     }
 }

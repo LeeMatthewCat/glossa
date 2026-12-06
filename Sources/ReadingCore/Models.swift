@@ -868,9 +868,9 @@ public struct VocabSummaryItem: Identifiable, Hashable, Sendable {
 public enum VocabDateFilter: Hashable, Sendable {
     case all
     case today
+    case yesterday
     case last7Days
-    case last30Days
-    case olderThan30Days
+    case olderThan7Days
     case custom(from: Date, to: Date)
 }
 

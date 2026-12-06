@@ -57,10 +57,10 @@ final class Phase25VisualCaptureTests: XCTestCase {
                 savedPaths.append(path)
             }
 
-            // 2. Vocab default detail (inline origin + "出現於" origin article pinned & collapsed)
+            // 2. Vocab default detail (2-row categories + icon-only filter + dotless highlighter familiarity bar)
             do {
                 let (appState, _, _) = try makeRichFixture(theme: theme)
-                let view = VocabLibraryView(appState: appState)
+                let view = VocabLibraryView(appState: appState, referenceDate: baseNow)
                     .preferredColorScheme(appState.palette.colorScheme)
                 let path = try capture(view, name: "vocab_default_detail_\(suffix).png", to: outputDir)
                 savedPaths.append(path)
@@ -72,35 +72,42 @@ final class Phase25VisualCaptureTests: XCTestCase {
                 let view = VocabLibraryView(
                     appState: appState,
                     initialExpandedSourceGroups: ["refresh:\(art1.id)"],
-                    initialExpandExampleTranslations: true
+                    initialExpandExampleTranslations: true,
+                    referenceDate: baseNow
                 )
                 .preferredColorScheme(appState.palette.colorScheme)
                 let path = try capture(view, name: "vocab_expanded_sentences_\(suffix).png", to: outputDir)
                 savedPaths.append(path)
             }
 
-            // 4. Vocab 3D filters active (custom date range + origin filter + live counts + summary strip)
+            // 4. Vocab inline drawer expanded + themed custom mini calendar + sliding origin + red highlighter category
             do {
                 let (appState, _, _) = try makeRichFixture(theme: theme)
                 let view = VocabLibraryView(
                     appState: appState,
+                    initialSelectedFilter: .unknown,
+                    initialFilterDrawerOpen: true,
                     initialDatePreset: .custom,
-                    initialCustomFrom: baseNow.addingTimeInterval(-10 * 86_400),
+                    initialCustomFrom: baseNow.addingTimeInterval(-6 * 86_400),
                     initialCustomTo: baseNow,
-                    initialOriginFilter: .article
+                    initialOriginFilter: .article,
+                    referenceDate: baseNow
                 )
                 .preferredColorScheme(appState.palette.colorScheme)
                 let path = try capture(view, name: "vocab_filters_custom_date_\(suffix).png", to: outputDir)
                 savedPaths.append(path)
             }
 
-            // 5. Vocab 3D filters empty state
+            // 5. Vocab collapsed active filter chips + empty state + green highlighter category
             do {
                 let (appState, _, _) = try makeRichFixture(theme: theme)
                 let view = VocabLibraryView(
                     appState: appState,
-                    initialDatePreset: .olderThan30Days,
-                    initialOriginFilter: .article
+                    initialSelectedFilter: .mastered,
+                    initialFilterDrawerOpen: false,
+                    initialDatePreset: .olderThan7Days,
+                    initialOriginFilter: .article,
+                    referenceDate: baseNow
                 )
                 .preferredColorScheme(appState.palette.colorScheme)
                 let path = try capture(view, name: "vocab_filters_empty_\(suffix).png", to: outputDir)

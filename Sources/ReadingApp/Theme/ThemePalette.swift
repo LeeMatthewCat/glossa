@@ -22,9 +22,13 @@ public struct ThemePalette: Sendable {
     public let accentInk: Color
     public let hlUnknownBg: Color
     public let hlUnknownDot: Color
+    public let hlUnknownInk: Color
     public let hlLearningBg: Color
     public let hlLearningDot: Color
+    public let hlLearningInk: Color
+    public let hlMasteredBg: Color
     public let hlMasteredDot: Color
+    public let hlMasteredInk: Color
     public let hlPosFamilyLine: Color
     public let hlPosFamilyDot: Color
     public let hlRelatedLine: Color
@@ -58,11 +62,15 @@ public struct ThemePalette: Sendable {
                 accentHover: Color(hex: 0x733B1D),
                 accentSoft: Color(r: 140, g: 74, b: 39, a: 0.11),
                 accentInk: Color(hex: 0xFFFFFF),
-                hlUnknownBg: Color(r: 220, g: 68, b: 68, a: 0.15),
+                hlUnknownBg: Color(r: 220, g: 68, b: 68, a: 0.16),
                 hlUnknownDot: Color(hex: 0xD64545),
-                hlLearningBg: Color(r: 217, g: 155, b: 16, a: 0.21),
+                hlUnknownInk: Color(hex: 0xA62828),
+                hlLearningBg: Color(r: 217, g: 155, b: 16, a: 0.22),
                 hlLearningDot: Color(hex: 0xC98A0C),
+                hlLearningInk: Color(hex: 0x8C5B00),
+                hlMasteredBg: Color(r: 46, g: 139, b: 87, a: 0.16),
                 hlMasteredDot: Color(hex: 0x2E8B57),
+                hlMasteredInk: Color(hex: 0x1F6B41),
                 hlPosFamilyLine: Color(r: 124, g: 58, b: 237, a: 0.62),
                 hlPosFamilyDot: Color(hex: 0x7C3AED),
                 hlRelatedLine: Color(r: 219, g: 39, b: 119, a: 0.58),
@@ -96,9 +104,13 @@ public struct ThemePalette: Sendable {
                 accentInk: Color(hex: 0xFFFFFF),
                 hlUnknownBg: Color(r: 239, g: 68, b: 68, a: 0.14),
                 hlUnknownDot: Color(hex: 0xDC2626),
-                hlLearningBg: Color(r: 234, g: 179, b: 8, a: 0.22),
+                hlUnknownInk: Color(hex: 0xB91C1C),
+                hlLearningBg: Color(r: 234, g: 179, b: 8, a: 0.20),
                 hlLearningDot: Color(hex: 0xCA8A04),
+                hlLearningInk: Color(hex: 0x92400E),
+                hlMasteredBg: Color(r: 22, g: 163, b: 74, a: 0.14),
                 hlMasteredDot: Color(hex: 0x16A34A),
+                hlMasteredInk: Color(hex: 0x15803D),
                 hlPosFamilyLine: Color(r: 124, g: 58, b: 237, a: 0.62),
                 hlPosFamilyDot: Color(hex: 0x7C3AED),
                 hlRelatedLine: Color(r: 219, g: 39, b: 119, a: 0.58),
@@ -132,9 +144,13 @@ public struct ThemePalette: Sendable {
                 accentInk: Color(hex: 0x0F172A),
                 hlUnknownBg: Color(r: 248, g: 113, b: 113, a: 0.22),
                 hlUnknownDot: Color(hex: 0xF87171),
+                hlUnknownInk: Color(hex: 0xFCA5A5),
                 hlLearningBg: Color(r: 250, g: 204, b: 21, a: 0.20),
                 hlLearningDot: Color(hex: 0xFACC15),
+                hlLearningInk: Color(hex: 0xFDE047),
+                hlMasteredBg: Color(r: 74, g: 222, b: 128, a: 0.18),
                 hlMasteredDot: Color(hex: 0x4ADE80),
+                hlMasteredInk: Color(hex: 0x86EFAC),
                 hlPosFamilyLine: Color(r: 167, g: 139, b: 250, a: 0.72),
                 hlPosFamilyDot: Color(hex: 0xA78BFA),
                 hlRelatedLine: Color(r: 244, g: 114, b: 182, a: 0.72),
