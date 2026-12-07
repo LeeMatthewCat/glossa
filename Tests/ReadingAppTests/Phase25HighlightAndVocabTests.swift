@@ -239,4 +239,131 @@ final class Phase25HighlightAndVocabTests: XCTestCase {
 
         XCTAssertEqual(tall.midY, short.midY, accuracy: 0.5)
     }
+
+    func testCollapsibleDrawerMetricsAndReducedMotion() {
+        let collapsed = CollapsibleDrawerMetrics.evaluate(
+            progress: 0,
+            naturalHeight: 320,
+            driftDistance: 10,
+            reduceMotion: false
+        )
+        XCTAssertEqual(collapsed.containerHeight, 0, accuracy: 0.001)
+        XCTAssertEqual(collapsed.contentOffsetY, -10, accuracy: 0.001)
+        XCTAssertEqual(collapsed.contentOpacity, 0, accuracy: 0.001)
+        XCTAssertEqual(collapsed.chromeOpacity, 0, accuracy: 0.001)
+
+        let half = CollapsibleDrawerMetrics.evaluate(
+            progress: 0.5,
+            naturalHeight: 320,
+            driftDistance: 10,
+            reduceMotion: false
+        )
+        XCTAssertEqual(half.containerHeight, 160, accuracy: 0.001)
+        XCTAssertEqual(half.contentOffsetY, -5, accuracy: 0.001)
+        XCTAssertEqual(half.contentOpacity, 0.5 / 0.72, accuracy: 0.001)
+        XCTAssertEqual(half.chromeOpacity, 1.0, accuracy: 0.001)
+
+        let expanded = CollapsibleDrawerMetrics.evaluate(
+            progress: 1.0,
+            naturalHeight: 320,
+            driftDistance: 10,
+            reduceMotion: false
+        )
+        XCTAssertEqual(expanded.containerHeight, 320, accuracy: 0.001)
+        XCTAssertEqual(expanded.contentOffsetY, 0, accuracy: 0.001)
+        XCTAssertEqual(expanded.contentOpacity, 1.0, accuracy: 0.001)
+        XCTAssertEqual(expanded.chromeOpacity, 1.0, accuracy: 0.001)
+
+        let reduced = CollapsibleDrawerMetrics.evaluate(
+            progress: 0.5,
+            naturalHeight: 320,
+            driftDistance: 10,
+            reduceMotion: true
+        )
+        XCTAssertEqual(reduced.containerHeight, 160, accuracy: 0.001)
+        XCTAssertEqual(reduced.contentOffsetY, 0, accuracy: 0.001)
+        XCTAssertEqual(reduced.contentOpacity, 0.5, accuracy: 0.001)
+    }
+
+    func testCollapsibleDrawerStaysStrictlyBelowHeaderAndLocksListLayout() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+
+        func measure(progress: CGFloat) -> [String: CGRect] {
+            var frames: [String: CGRect] = [:]
+            let probe = VStack(spacing: 0) {
+                Color.clear
+                    .frame(height: 120)
+                    .background(GeometryReader { geo in
+                        Color.clear.onAppear { frames["header"] = geo.frame(in: .named("col")) }
+                    })
+
+                VStack(spacing: 0) {
+                    CollapsibleDrawerLayout(progress: progress, driftDistance: 10, reduceMotion: false) {
+                        VStack(spacing: 0) {
+                            Color.clear.frame(height: 80)
+                            ScrollView {
+                                VStack(spacing: 2) {
+                                    ForEach(0..<8, id: \.self) { idx in
+                                        Text("Article \(idx)")
+                                            .frame(height: 24)
+                                    }
+                                }
+                            }
+                            .frame(maxHeight: 120)
+                            .background(GeometryReader { geo in
+                                Color.clear.onAppear { frames["articleScroll"] = geo.frame(in: .named("col")) }
+                            })
+                        }
+                    }
+                    .clipped()
+                    .background(GeometryReader { geo in
+                        Color.clear.onAppear { frames["drawer"] = geo.frame(in: .named("col")) }
+                    })
+
+                    Color.clear
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(GeometryReader { geo in
+                            Color.clear.onAppear { frames["list"] = geo.frame(in: .named("col")) }
+                        })
+                }
+                .clipped()
+            }
+            .coordinateSpace(name: "col")
+            .frame(width: 324, height: 700)
+
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 324, height: 700),
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
+            let hosting = NSHostingView(rootView: probe)
+            hosting.frame = NSRect(x: 0, y: 0, width: 324, height: 700)
+            window.contentView = hosting
+            hosting.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            window.orderOut(nil)
+            return frames
+        }
+
+        let collapsed = measure(progress: 0.0)
+        XCTAssertEqual(collapsed["header"]?.maxY ?? -1, 120, accuracy: 0.5)
+        XCTAssertEqual(collapsed["drawer"]?.minY ?? -1, 120, accuracy: 0.5)
+        XCTAssertEqual(collapsed["drawer"]?.height ?? -1, 0, accuracy: 0.5)
+        XCTAssertEqual(collapsed["list"]?.minY ?? -1, 120, accuracy: 0.5)
+
+        let half = measure(progress: 0.5)
+        XCTAssertEqual(half["header"]?.maxY ?? -1, 120, accuracy: 0.5)
+        XCTAssertEqual(half["drawer"]?.minY ?? -1, 120, accuracy: 0.5)
+        XCTAssertEqual(half["drawer"]?.height ?? -1, 100, accuracy: 0.5)
+        XCTAssertEqual(half["list"]?.minY ?? -1, 220, accuracy: 0.5)
+
+        let expanded = measure(progress: 1.0)
+        XCTAssertEqual(expanded["header"]?.maxY ?? -1, 120, accuracy: 0.5)
+        XCTAssertEqual(expanded["drawer"]?.minY ?? -1, 120, accuracy: 0.5)
+        XCTAssertEqual(expanded["drawer"]?.height ?? -1, 200, accuracy: 0.5)
+        XCTAssertEqual(expanded["articleScroll"]?.height ?? -1, 120, accuracy: 0.5)
+        XCTAssertEqual(expanded["list"]?.minY ?? -1, 320, accuracy: 0.5)
+    }
 }

@@ -102,12 +102,12 @@ public struct QuizView: View {
                 VStack {
                     switch appState.quizStage {
                     case .home:
-                        quizHomeCard
+                        quizHomeStage
                     case .card, .wrapup:
                         if let card = appState.currentQuizCard {
                             quizCardStage(card: card)
                         } else {
-                            quizHomeCard
+                            quizHomeStage
                         }
                     case .checkpoint:
                         quizCheckpointStage
@@ -124,6 +124,15 @@ public struct QuizView: View {
         .onAppear {
             appState.refreshQuizSummary()
             installKeyboardMonitor()
+            if let pendingTag = appState.pendingStartTagCramName {
+                appState.pendingStartTagCramName = nil
+                appState.startTagCramQuiz(tagName: pendingTag)
+            }
+        }
+        .onChange(of: appState.pendingStartTagCramName) { _, pendingTag in
+            guard let pendingTag else { return }
+            appState.pendingStartTagCramName = nil
+            appState.startTagCramQuiz(tagName: pendingTag)
         }
         .onDisappear {
             removeKeyboardMonitor()
@@ -134,7 +143,131 @@ public struct QuizView: View {
         }
     }
 
-    // MARK: - Home Screen ("開始測驗吧！")
+    // MARK: - Home Screen ("每日複習" + "標籤刷題")
+
+    private var quizHomeStage: some View {
+        VStack(spacing: 22) {
+            quizHomeCard
+
+            if !appState.vocabTags.isEmpty {
+                tagCramDeckSection
+            }
+        }
+        .frame(maxWidth: 460)
+    }
+
+    private var tagCramDeckSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("標籤刷題")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(palette.inkPrimary)
+                Text("考前高頻抽考該標籤的全部詞條；考前暫存不寫入 FSRS，既有主動單字每日至多升級一次。")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(palette.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            VStack(spacing: 10) {
+                ForEach(appState.vocabTags) { tag in
+                    tagCramRow(tag)
+                }
+            }
+        }
+        .padding(.horizontal, 26)
+        .padding(.vertical, 22)
+        .frame(maxWidth: 460, alignment: .leading)
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
+        .shadow(color: palette.cardShadow, radius: 14, x: 0, y: 6)
+    }
+
+    private func tagCramRow(_ tag: VocabTagSummary) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text("#\(tag.name)")
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(palette.inkPrimary)
+                        .lineLimit(1)
+                }
+
+                HStack(spacing: 8) {
+                    Text("共 \(tag.entryCount) 詞")
+                        .font(.system(size: 12))
+                        .monospacedDigit()
+                        .foregroundStyle(palette.inkSecondary)
+
+                    if tag.cramCount > 0 {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(palette.hlCramDot)
+                                .frame(width: 6.5, height: 6.5)
+                            Text("考前暫存 \(tag.cramCount) 詞")
+                                .font(.system(size: 12))
+                                .monospacedDigit()
+                                .foregroundStyle(palette.inkMuted)
+                        }
+
+                        if tag.isHandedOff() {
+                            Text("· 已交棒長期複習")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(palette.inkMuted)
+                        }
+                    }
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            HStack(spacing: 7) {
+                if tag.cramCount > 0 && !tag.isHandedOff() {
+                    Button {
+                        appState.handOffTagToLongTermReview(tagName: tag.name)
+                    } label: {
+                        Text("轉入長期複習")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.inkSecondary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .stroke(palette.borderStrong, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .help("立即將此標籤的考前暫存詞條交棒至每日複習池（每次至多帶入 2 題）")
+                }
+
+                Button {
+                    appState.startTagCramQuiz(tagName: tag.name)
+                } label: {
+                    Text("開始刷題")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(palette.accent)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 7)
+                        .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .stroke(palette.accent.opacity(0.28), lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
+    }
 
     private var quizHomeCard: some View {
         let summary = appState.quizHomeSummary
@@ -176,7 +309,7 @@ public struct QuizView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(
                         summary.nextRoundCount > 0
-                            ? "到期主動單字 \(summary.dueActiveCount) 題（其他詞性與關聯字每輪最多混入 5 題）"
+                            ? "到期主動單字 \(summary.dueActiveCount) 題\(summary.handedOffCramCount > 0 ? "＋交棒暫存 \(summary.handedOffCramCount) 題" : "")（其他詞性與關聯字每輪最多混入 5 題）"
                             : "今日待複習已完成"
                     )
                     .font(.system(size: 13))
@@ -289,6 +422,10 @@ public struct QuizView: View {
 
     private func quizCardStage(card: QuizCardItem) -> some View {
         let progressText: String = {
+            if let tagName = appState.quizActiveTagName {
+                let currentNum = min(appState.quizViewIndex + 1, max(1, appState.quizRoundTotal))
+                return "標籤刷題 #\(tagName) · \(currentNum) / \(appState.quizRoundTotal)"
+            }
             if appState.quizStage == .wrapup {
                 if appState.isRevisingQuizCard {
                     return "錯題收尾 · 檢視第 \(appState.quizViewIndex + 1) 題"
@@ -524,6 +661,13 @@ public struct QuizView: View {
                 }()
                 let earlyTag = appState.quizIsEarlyPractice ? " · 提前複習" : ""
                 return (color, "主動單字 · \(fam.displayTitle)\(earlyTag)")
+            case .cramStaged:
+                return (
+                    palette.hlCramDot,
+                    appState.isTagCramMode
+                        ? "考前暫存 · 標籤刷題（不寫入 FSRS）"
+                        : "考前暫存（評分後轉主動）"
+                )
             case .properNoun:
                 return (palette.hlProperDot, "專有名詞")
             case .ignored:
@@ -809,7 +953,7 @@ public struct QuizView: View {
     private func ratingButtonRow(for card: QuizCardItem) -> some View {
         let prevChoice = appState.isRevisingQuizCard ? appState.currentQuizCardHistory?.chosenRating : nil
 
-        if card.entry.entryKind.isExtended {
+        if !appState.isTagCramMode && card.usesThreeKeyInitialRating {
             HStack(spacing: 10) {
                 rateButton(
                     title: "不會",
@@ -839,6 +983,31 @@ public struct QuizView: View {
                     isPrevChoice: prevChoice == .extendedMastered
                 ) {
                     _ = appState.rateCurrentExtendedQuizCard(.mastered)
+                }
+            }
+        } else if appState.isTagCramMode {
+            let againSub = appState.service.previewTagCramIntervalLabel(for: card, rating: .again)
+            let goodSub = appState.service.previewTagCramIntervalLabel(for: card, rating: .good)
+
+            HStack(spacing: 12) {
+                rateButton(
+                    title: "不會",
+                    subtitle: againSub,
+                    accentColor: palette.hlUnknownDot,
+                    tintBackground: palette.hlUnknownBg,
+                    isPrevChoice: prevChoice == .again
+                ) {
+                    _ = appState.rateCurrentQuizCard(.again)
+                }
+
+                rateButton(
+                    title: "會",
+                    subtitle: goodSub,
+                    accentColor: palette.hlMasteredDot,
+                    tintBackground: palette.hlMasteredDot.opacity(0.12),
+                    isPrevChoice: prevChoice == .good
+                ) {
+                    _ = appState.rateCurrentQuizCard(.good)
                 }
             }
         } else {
@@ -1027,13 +1196,18 @@ public struct QuizView: View {
 
     private var quizDoneStage: some View {
         let hasMoreDue = appState.quizHomeSummary.nextRoundCount > 0
+        let activeTag = appState.quizActiveTagName
 
         return VStack(spacing: 18) {
-            Text("今天辛苦了！")
+            Text(activeTag.map { "#\($0) 刷題完成！" } ?? "今天辛苦了！")
                 .font(.custom("Georgia", size: 30).weight(.semibold))
                 .foregroundStyle(palette.inkPrimary)
 
-            Text("本次共完成 \(appState.quizTotalReviewed) 次複習（共 \(appState.quizRoundNumber) 輪），所有待鞏固的錯題也已收尾完成。")
+            Text(
+                activeTag != nil
+                    ? "本次標籤刷題共完成 \(appState.quizTotalReviewed) 次作答，所有答錯題目也已於本輪重考過關。"
+                    : "本次共完成 \(appState.quizTotalReviewed) 次複習（共 \(appState.quizRoundNumber) 輪），所有待鞏固的錯題也已收尾完成。"
+            )
                 .font(.system(size: 15))
                 .foregroundStyle(palette.inkSecondary)
                 .multilineTextAlignment(.center)
@@ -1043,7 +1217,11 @@ public struct QuizView: View {
                 Button {
                     appState.restartQuizFromDone()
                 } label: {
-                    Text(hasMoreDue ? "再次測驗（開新一輪）" : "再次測驗（提前複習）")
+                    Text(
+                        activeTag != nil
+                            ? "再次測驗"
+                            : (hasMoreDue ? "再次測驗（開新一輪）" : "再次測驗（提前複習）")
+                    )
                         .font(.system(size: 14.5, weight: .semibold))
                         .foregroundStyle(palette.accentInk)
                         .padding(.horizontal, 18)
@@ -1105,7 +1283,7 @@ public struct QuizView: View {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             guard appState.destination == .quiz else { return event }
             let isEditing = QuizKeyboardRouter.isTextInputResponder(NSApp.keyWindow?.firstResponder)
-            let isExtended = appState.currentQuizCard?.entry.entryKind.isExtended ?? false
+            let isExtended = !appState.isTagCramMode && (appState.currentQuizCard?.usesThreeKeyInitialRating ?? false)
             let action = QuizKeyboardRouter.route(
                 keyCode: event.keyCode,
                 charactersIgnoringModifiers: event.charactersIgnoringModifiers,

@@ -1,10 +1,194 @@
 import SwiftUI
 import ReadingCore
 
+// MARK: - Clipped Collapsible Drawer Container
+
+struct CollapsibleDrawerMetrics: Equatable {
+    let clampedProgress: CGFloat
+    let containerHeight: CGFloat
+    let contentOffsetY: CGFloat
+    let contentOpacity: Double
+    let chromeOpacity: Double
+
+    static func evaluate(
+        progress: CGFloat,
+        naturalHeight: CGFloat,
+        driftDistance: CGFloat,
+        reduceMotion: Bool
+    ) -> CollapsibleDrawerMetrics {
+        let clamped = max(0, min(1, progress))
+        let safeNaturalHeight = max(0, naturalHeight)
+        let height: CGFloat = clamped <= 0.001 ? 0 : safeNaturalHeight * clamped
+        let offsetY: CGFloat = reduceMotion ? 0 : -(1 - clamped) * driftDistance
+        let contentOpacity: Double = reduceMotion
+            ? Double(clamped)
+            : min(1.0, Double(clamped) / 0.72)
+        let chromeOpacity: Double = clamped <= 0.001 ? 0 : min(1.0, Double(clamped) / 0.25)
+        return CollapsibleDrawerMetrics(
+            clampedProgress: clamped,
+            containerHeight: height,
+            contentOffsetY: offsetY,
+            contentOpacity: contentOpacity,
+            chromeOpacity: chromeOpacity
+        )
+    }
+}
+
+struct CollapsibleDrawerLayout: Layout {
+    let progress: CGFloat
+    let driftDistance: CGFloat
+    let reduceMotion: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let proposedWidth = proposal.width ?? 0
+        guard let child = subviews.first else {
+            return CGSize(width: proposedWidth, height: 0)
+        }
+        let clamped = max(0, min(1, progress))
+        guard clamped > 0.001 else {
+            return CGSize(width: proposedWidth, height: 0)
+        }
+        let childSize = child.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        let metrics = CollapsibleDrawerMetrics.evaluate(
+            progress: clamped,
+            naturalHeight: childSize.height,
+            driftDistance: driftDistance,
+            reduceMotion: reduceMotion
+        )
+        return CGSize(
+            width: proposal.width ?? childSize.width,
+            height: metrics.containerHeight
+        )
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let child = subviews.first else { return }
+        let childSize = child.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+        let metrics = CollapsibleDrawerMetrics.evaluate(
+            progress: progress,
+            naturalHeight: childSize.height,
+            driftDistance: driftDistance,
+            reduceMotion: reduceMotion
+        )
+        child.place(
+            at: CGPoint(x: bounds.minX, y: bounds.minY + metrics.contentOffsetY),
+            anchor: .topLeading,
+            proposal: ProposedViewSize(width: bounds.width, height: childSize.height)
+        )
+    }
+}
+
+private struct AnimatedCollapsibleDrawer<Content: View>: View, @preconcurrency Animatable {
+    let isExpanded: Bool
+    var progress: CGFloat
+    let driftDistance: CGFloat
+    let reduceMotion: Bool
+    let surfaceBackground: Color?
+    let topShadowColor: Color?
+    let bottomBorderColor: Color?
+    let content: () -> Content
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        let clamped = max(0, min(1, progress))
+        let shouldMount = isExpanded || clamped > 0.001
+        let metrics = CollapsibleDrawerMetrics.evaluate(
+            progress: clamped,
+            naturalHeight: 1,
+            driftDistance: driftDistance,
+            reduceMotion: reduceMotion
+        )
+
+        CollapsibleDrawerLayout(
+            progress: clamped,
+            driftDistance: driftDistance,
+            reduceMotion: reduceMotion
+        ) {
+            if shouldMount {
+                content()
+                    .opacity(metrics.contentOpacity)
+                    .transition(.identity)
+            }
+        }
+        .background {
+            if let surfaceBackground, shouldMount {
+                surfaceBackground
+                    .opacity(metrics.chromeOpacity)
+            }
+        }
+        .overlay(alignment: .top) {
+            if let topShadowColor, shouldMount {
+                LinearGradient(
+                    colors: [topShadowColor.opacity(0.85), .clear],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 5)
+                .opacity(metrics.chromeOpacity)
+                .allowsHitTesting(false)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let bottomBorderColor, shouldMount {
+                Rectangle()
+                    .fill(bottomBorderColor)
+                    .frame(height: 1)
+                    .opacity(metrics.chromeOpacity)
+                    .allowsHitTesting(false)
+            }
+        }
+        .clipped()
+    }
+}
+
+/// Reveals or collapses vertical content cleanly below its top seam without ever overlapping
+/// sibling views above it. Height interpolates frame-by-frame so views below stay in 1:1 lockstep.
+struct CollapsibleDrawer<Content: View>: View {
+    let isExpanded: Bool
+    var openDuration: Double = 0.24
+    var closeDuration: Double = 0.20
+    var driftDistance: CGFloat = 10
+    var surfaceBackground: Color? = nil
+    var topShadowColor: Color? = nil
+    var bottomBorderColor: Color? = nil
+    @ViewBuilder let content: () -> Content
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var drawerAnimation: Animation {
+        if reduceMotion {
+            return .easeOut(duration: 0.14)
+        }
+        let duration = isExpanded ? openDuration : closeDuration
+        return .timingCurve(0.22, 1, 0.36, 1, duration: duration)
+    }
+
+    var body: some View {
+        AnimatedCollapsibleDrawer(
+            isExpanded: isExpanded,
+            progress: isExpanded ? 1 : 0,
+            driftDistance: driftDistance,
+            reduceMotion: reduceMotion,
+            surfaceBackground: surfaceBackground,
+            topShadowColor: topShadowColor,
+            bottomBorderColor: bottomBorderColor,
+            content: content
+        )
+        .animation(drawerAnimation, value: isExpanded)
+        .allowsHitTesting(isExpanded)
+        .accessibilityHidden(!isExpanded)
+    }
+}
+
 // MARK: - Shared Sliding Segmented Control (#45, #46)
 
 enum SlidingSegmentTone: Equatable {
     case neutral
+    case cramStaged
     case unknown
     case learning
     case mastered
@@ -12,6 +196,7 @@ enum SlidingSegmentTone: Equatable {
     func thumbFill(in palette: ThemePalette) -> Color {
         switch self {
         case .neutral: return palette.bgSurface
+        case .cramStaged: return palette.hlCramBg
         case .unknown: return palette.hlUnknownBg
         case .learning: return palette.hlLearningBg
         case .mastered: return palette.hlMasteredBg
@@ -21,6 +206,7 @@ enum SlidingSegmentTone: Equatable {
     func thumbBorder(in palette: ThemePalette) -> Color {
         switch self {
         case .neutral: return .clear
+        case .cramStaged: return palette.hlCramDot.opacity(0.32)
         case .unknown: return palette.hlUnknownDot.opacity(0.26)
         case .learning: return palette.hlLearningDot.opacity(0.28)
         case .mastered: return palette.hlMasteredDot.opacity(0.26)
@@ -30,6 +216,7 @@ enum SlidingSegmentTone: Equatable {
     func activeInk(in palette: ThemePalette) -> Color {
         switch self {
         case .neutral: return palette.accent
+        case .cramStaged: return palette.hlCramInk
         case .unknown: return palette.hlUnknownInk
         case .learning: return palette.hlLearningInk
         case .mastered: return palette.hlMasteredInk

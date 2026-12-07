@@ -49,6 +49,62 @@ public struct QuizAnswerRecord: Equatable, Sendable {
     }
 }
 
+public struct QuickPreviewCardItem: Identifiable, Equatable, Sendable {
+    public var id: String { lemma }
+    public let lemma: String
+    public let displayForm: String
+    public let ipa: String
+    public let primaryPos: String
+    public let zhBrief: String
+    public let definitions: [DictionaryDefinition]
+    public let examples: [DictionaryExample]
+    public let inflections: [DictionaryInflection]
+    public var stage: VocabStatusStage
+
+    public init(
+        lemma: String,
+        displayForm: String,
+        ipa: String = "",
+        primaryPos: String = "",
+        zhBrief: String = "",
+        definitions: [DictionaryDefinition] = [],
+        examples: [DictionaryExample] = [],
+        inflections: [DictionaryInflection] = [],
+        stage: VocabStatusStage = .cramStaged
+    ) {
+        self.lemma = lemma
+        self.displayForm = displayForm
+        self.ipa = ipa
+        self.primaryPos = primaryPos
+        self.zhBrief = zhBrief
+        self.definitions = definitions
+        self.examples = examples
+        self.inflections = inflections
+        self.stage = stage
+    }
+}
+
+public struct QuickPreviewSession: Equatable, Sendable {
+    public let tagName: String?
+    public var items: [QuickPreviewCardItem]
+    public var currentIndex: Int
+
+    public var currentItem: QuickPreviewCardItem? {
+        guard items.indices.contains(currentIndex) else { return nil }
+        return items[currentIndex]
+    }
+
+    public var canGoPrevious: Bool { currentIndex > 0 }
+    public var canGoNext: Bool { currentIndex + 1 < items.count }
+    public var isLastCard: Bool { !items.isEmpty && currentIndex == items.count - 1 }
+
+    public init(tagName: String?, items: [QuickPreviewCardItem], currentIndex: Int = 0) {
+        self.tagName = tagName
+        self.items = items
+        self.currentIndex = currentIndex
+    }
+}
+
 @MainActor @Observable
 public final class AppState {
     public let service: ReadingService
@@ -67,6 +123,10 @@ public final class AppState {
         related: 0,
         properNoun: 0
     )
+    public var vocabTags: [VocabTagSummary] = []
+    public var pendingVocabTagFilter: VocabTagFilter? = nil
+    public var pendingStartTagCramName: String? = nil
+    public var quickPreviewSession: QuickPreviewSession? = nil
     public var dataRevision: Int = 0
     public var toastMessage: String? = nil
     public var pendingReaderFocusIndex: Int? = nil
@@ -98,6 +158,9 @@ public final class AppState {
     public var quizRoundGoodCount: Int = 0
     public var quizTotalReviewed: Int = 0
     public var quizIsEarlyPractice: Bool = false
+    public var quizActiveTagName: String? = nil
+    public var isTagCramMode: Bool { quizActiveTagName != nil }
+    private var quizSessionHandedOffCramCount: Int = 0
     public var quizRoundWrongLemmas: [String] = []
     public var quizAccumulatedWrongLemmas: [String] = []
     private var quizFailedDates: [String: Date] = [:]
@@ -195,6 +258,7 @@ public final class AppState {
         speechService.speechRate = preferences.speechRate
         articles = (try? service.listArticles()) ?? []
         vocabCounts = (try? service.vocabCounts()) ?? .init()
+        vocabTags = (try? service.listTagsWithCounts()) ?? []
         dueActiveQuizCount = (try? service.dueActiveQuizCount(now: now)) ?? 0
         quizHomeSummary = (try? service.quizHomeSummary(scope: quizScope, now: now)) ?? .init()
         dataRevision += 1
@@ -278,6 +342,171 @@ public final class AppState {
 
     public func stopSpeaking() {
         speechService.stop()
+    }
+
+    // MARK: - Vocab Tag Operations (#49)
+
+    @discardableResult
+    public func addTag(
+        _ tagName: String,
+        toLemma lemma: String,
+        isProperNoun: Bool = false,
+        now: Date = Date()
+    ) -> [String] {
+        do {
+            let updated = try service.addTag(tagName, toLemma: lemma, isProperNoun: isProperNoun, now: now)
+            reloadAll(now: now)
+            return updated
+        } catch {
+            showToast(error.localizedDescription)
+            return (try? service.tags(forLemma: lemma, isProperNoun: isProperNoun)) ?? []
+        }
+    }
+
+    @discardableResult
+    public func removeTag(
+        _ tagName: String,
+        fromLemma lemma: String,
+        isProperNoun: Bool = false,
+        now: Date = Date()
+    ) -> [String] {
+        do {
+            let updated = try service.removeTag(tagName, fromLemma: lemma, isProperNoun: isProperNoun, now: now)
+            reloadAll(now: now)
+            return updated
+        } catch {
+            showToast("移除標籤失敗")
+            return (try? service.tags(forLemma: lemma, isProperNoun: isProperNoun)) ?? []
+        }
+    }
+
+    public func renameTag(from oldName: String, to newName: String, now: Date = Date()) {
+        do {
+            try service.renameTag(from: oldName, to: newName, now: now)
+            reloadAll(now: now)
+            showToast("已將標籤「\(oldName)」更名為「\(ReadingService.normalizeTagName(newName))」")
+        } catch {
+            showToast("更名標籤失敗：\(error.localizedDescription)")
+        }
+    }
+
+    public func deleteTag(named name: String, now: Date = Date()) {
+        do {
+            try service.deleteTag(named: name)
+            reloadAll(now: now)
+            showToast("已刪除標籤「\(name)」")
+        } catch {
+            showToast("刪除標籤失敗")
+        }
+    }
+
+    // MARK: - Batch Import & 4-Way Cram Status Transitions (#50)
+
+    @discardableResult
+    public func batchImportCramWords(
+        rawText: String,
+        tagName: String?,
+        now: Date = Date()
+    ) -> BatchImportResult? {
+        do {
+            let result = try service.batchImportCramWords(rawText: rawText, tagName: tagName, now: now)
+            reloadAll(now: now)
+            if result.totalCount > 0 {
+                let tagSuffix = result.tagName.map { "（#\($0)）" } ?? ""
+                showToast("已批次處理 \(result.totalCount) 詞：新增 \(result.newEntries.count) 詞、補貼標籤 \(result.existingTaggedEntries.count) 詞\(tagSuffix)")
+            }
+            return result
+        } catch {
+            showToast("批次加入失敗：\(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    @discardableResult
+    public func setVocabStatusStage(
+        lemma: String,
+        stage: VocabStatusStage,
+        displayForm: String? = nil,
+        origin: VocabOrigin = .manual,
+        now: Date = Date()
+    ) -> VocabEntry? {
+        do {
+            let saved = try service.setVocabStatusStage(
+                lemma: lemma,
+                stage: stage,
+                displayForm: displayForm,
+                origin: origin,
+                now: now
+            )
+            reloadAll(now: now)
+            switch stage {
+            case .cramStaged:
+                showToast("已退回「考前暫存」")
+            case .unknown:
+                showToast("已轉正為主動單字「不會」（排於明天複習）")
+            case .learning:
+                showToast("已轉正為主動單字「不熟」")
+            case .mastered:
+                showToast("已轉正為主動單字「已掌握」")
+            }
+            return saved
+        } catch {
+            showToast("更新詞條狀態失敗")
+            return nil
+        }
+    }
+
+    // MARK: - Quick Preview Flow (#51)
+
+    public func startQuickPreview(from result: BatchImportResult) {
+        guard !result.newEntries.isEmpty else {
+            quickPreviewSession = nil
+            return
+        }
+        let cards: [QuickPreviewCardItem] = result.newEntries.map { entry in
+            let detail = try? service.vocabDetail(lemma: entry.lemma, isProperNoun: false)
+            let dict = detail?.dictionaryEntry
+            return QuickPreviewCardItem(
+                lemma: entry.lemma,
+                displayForm: entry.displayForm,
+                ipa: dict?.ipa ?? "",
+                primaryPos: dict?.primaryPos ?? "",
+                zhBrief: dict?.zhBrief ?? "",
+                definitions: dict?.definitions ?? [],
+                examples: dict?.examples ?? [],
+                inflections: dict?.inflections ?? [],
+                stage: .cramStaged
+            )
+        }
+        quickPreviewSession = QuickPreviewSession(tagName: result.tagName, items: cards, currentIndex: 0)
+    }
+
+    public func setQuickPreviewStage(_ stage: VocabStatusStage, now: Date = Date()) {
+        guard var session = quickPreviewSession,
+              let item = session.currentItem else { return }
+        if setVocabStatusStage(lemma: item.lemma, stage: stage, displayForm: item.displayForm, origin: .manual, now: now) != nil {
+            session.items[session.currentIndex].stage = stage
+            quickPreviewSession = session
+        }
+    }
+
+    public func quickPreviewNext() {
+        guard var session = quickPreviewSession, session.canGoNext else { return }
+        stopSpeaking()
+        session.currentIndex += 1
+        quickPreviewSession = session
+    }
+
+    public func quickPreviewPrevious() {
+        guard var session = quickPreviewSession, session.canGoPrevious else { return }
+        stopSpeaking()
+        session.currentIndex -= 1
+        quickPreviewSession = session
+    }
+
+    public func finishQuickPreview() {
+        stopSpeaking()
+        quickPreviewSession = nil
     }
 
     // MARK: - Reader Lookup Shortcut Operations (#32)
@@ -383,10 +612,37 @@ public final class AppState {
                 refreshQuizSummary(now: now)
                 return
             }
-            resetSessionStateForNewStart(cards: cards, isEarlyPractice: true)
+            resetSessionStateForNewStart(cards: cards, isEarlyPractice: true, activeTagName: nil)
             showToast("已開啟提前複習（抽出最近快到期的 \(cards.count) 題）")
         } catch {
             showToast("載入提前複習題目失敗")
+        }
+    }
+
+    public func startTagCramQuiz(tagName: String, now: Date = Date()) {
+        stopSpeaking()
+        do {
+            let cards = try service.buildTagCramRound(tagName: tagName, now: now)
+            if cards.isEmpty {
+                showToast("標籤「#\(tagName)」目前沒有可刷題的詞條")
+                refreshQuizSummary(now: now)
+                return
+            }
+            resetSessionStateForNewStart(cards: cards, isEarlyPractice: false, activeTagName: tagName)
+            reloadAll(now: now)
+            showToast("已開啟「#\(tagName)」標籤刷題（共 \(cards.count) 題）")
+        } catch {
+            showToast("載入標籤刷題失敗")
+        }
+    }
+
+    public func handOffTagToLongTermReview(tagName: String, now: Date = Date()) {
+        do {
+            try service.handOffTagToLongTermReview(tagName: tagName, now: now)
+            reloadAll(now: now)
+            showToast("已將「#\(tagName)」的考前暫存詞條轉入長期複習池（每日至多帶入 2 題）")
+        } catch {
+            showToast("轉入長期複習失敗")
         }
     }
 
@@ -598,7 +854,7 @@ public final class AppState {
     @discardableResult
     public func rateCurrentQuizCard(_ rating: FSRSRating, now: Date = Date()) -> QuizRatingFeedback? {
         guard let card = currentQuizCard else { return nil }
-        if card.entry.entryKind.isExtended {
+        if !isTagCramMode && card.usesThreeKeyInitialRating {
             let mapped: QuizRating = (rating == .again) ? .again : .extendedLearning
             return rateCurrentQuizCard(quizRating: mapped, now: now)
         }
@@ -629,8 +885,8 @@ public final class AppState {
 
         let slotIndex = quizActiveIndex
         let lemma = card.lemma
-        let wasExtended = card.entry.entryKind.isExtended
-        let preEntry = try? service.vocabEntry(lemma: lemma, isProperNoun: false)
+        let wasExtended = card.usesThreeKeyInitialRating
+        let preEntry = try? service.vocabEntry(lemma: lemma, isProperNoun: card.entry.isProperNoun)
         let preFailedDate = quizFailedDates[lemma]
         let preWasInRoundWrong = quizRoundWrongLemmas.contains(lemma)
         let preWasInAccumulatedWrong = quizAccumulatedWrongLemmas.contains(lemma)
@@ -638,7 +894,21 @@ public final class AppState {
         var appendedWrapupSlotIndex: Int? = nil
 
         let feedback: QuizRatingFeedback
-        if card.isAnchor && rating == .good {
+        if isTagCramMode {
+            guard let cramOutcome = applyTagCramRating(
+                card: card,
+                rating: rating,
+                countTowardsTotal: true,
+                now: now
+            ) else {
+                showToast("儲存標籤刷題結果失敗")
+                return nil
+            }
+            appendedWrapupSlotIndex = cramOutcome.appendedSlotIndex
+            feedback = cramOutcome.feedback
+            reloadAll(now: now)
+            showToast("標籤刷題「\(card.displayWord)」：\(cramOutcome.feedback.intervalLabel)")
+        } else if card.isAnchor && rating == .good {
             quizTotalReviewed += 1
             feedback = QuizRatingFeedback(
                 lemma: lemma,
@@ -770,7 +1040,9 @@ public final class AppState {
         resetQuizHintTranslationState()
 
         if quizActiveIndex >= quizRoundCards.count {
-            if quizStage == .card {
+            if isTagCramMode {
+                quizStage = .done
+            } else if quizStage == .card {
                 quizStage = .checkpoint
             } else if quizStage == .wrapup {
                 quizStage = .done
@@ -785,7 +1057,7 @@ public final class AppState {
         guard let record = quizRoundHistory[slotIndex] else { return nil }
         let card = record.card
         let lemma = card.lemma
-        let wasExtended = card.entry.entryKind.isExtended
+        let wasExtended = card.usesThreeKeyInitialRating
 
         // 1. Roll back SQLite verbatim to pre-answer snapshot (no double-counting reps/lapses).
         do {
@@ -849,7 +1121,19 @@ public final class AppState {
         // 3. Re-apply new rating on top of the restored snapshot.
         var newAppendedWrapupIdx: Int? = nil
         let feedback: QuizRatingFeedback
-        if card.isAnchor && newRating == .good {
+        if isTagCramMode {
+            guard let cramOutcome = applyTagCramRating(
+                card: card,
+                rating: newRating,
+                countTowardsTotal: false,
+                now: now
+            ) else {
+                showToast("修正標籤刷題結果失敗")
+                return nil
+            }
+            newAppendedWrapupIdx = cramOutcome.appendedSlotIndex
+            feedback = cramOutcome.feedback
+        } else if card.isAnchor && newRating == .good {
             feedback = QuizRatingFeedback(
                 lemma: lemma,
                 rating: .good,
@@ -964,6 +1248,50 @@ public final class AppState {
         return feedback
     }
 
+    private func applyTagCramRating(
+        card: QuizCardItem,
+        rating: QuizRating,
+        countTowardsTotal: Bool,
+        now: Date
+    ) -> (feedback: QuizRatingFeedback, appendedSlotIndex: Int?)? {
+        do {
+            let result = try service.recordTagCramReview(
+                lemma: card.lemma,
+                isProperNoun: card.entry.isProperNoun,
+                rating: rating.fsrsRating,
+                now: now
+            )
+            if countTowardsTotal {
+                quizTotalReviewed += 1
+                quizRoundAnswered += 1
+            }
+            var appendedIdx: Int? = nil
+            if rating.isWrong {
+                quizRoundAgainCount += 1
+                if result.shouldRequeueInRound {
+                    let refreshed = (try? service.makeQuizCard(for: result.entry, isAnchor: false)) ?? card
+                    appendedIdx = quizRoundCards.count
+                    quizRoundCards.append(refreshed)
+                }
+            } else {
+                quizRoundGoodCount += 1
+            }
+            let feedback = QuizRatingFeedback(
+                lemma: card.lemma,
+                rating: rating.fsrsRating,
+                quizRating: rating,
+                wasExtended: false,
+                wasAnchor: false,
+                updatedEntry: result.didMutateFSRS ? result.entry : nil,
+                outcome: result.outcome,
+                intervalLabel: result.intervalLabel
+            )
+            return (feedback, appendedIdx)
+        } catch {
+            return nil
+        }
+    }
+
     public func returnToQuizHome(now: Date = Date()) {
         stopSpeaking()
         quizRoundCards = []
@@ -979,6 +1307,8 @@ public final class AppState {
         quizRoundGoodCount = 0
         quizTotalReviewed = 0
         quizIsEarlyPractice = false
+        quizActiveTagName = nil
+        quizSessionHandedOffCramCount = 0
         quizRoundWrongLemmas = []
         quizAccumulatedWrongLemmas = []
         quizSessionGoodLemmas = []
@@ -1010,11 +1340,13 @@ public final class AppState {
 
     /// Previews what the next continuation round will contain without mutating session state.
     public func previewNextQuizRoundPlan(now: Date = Date()) -> QuizContinuationPlan {
-        (try? service.buildContinuationRound(
+        let remainingCramBudget = max(0, ReadingService.maxHandedOffCramPerDailyRound - quizSessionHandedOffCramCount)
+        return (try? service.buildContinuationRound(
             roundWrongLemmas: quizRoundWrongLemmas,
             accumulatedWrongLemmas: quizAccumulatedWrongLemmas,
             sessionGoodLemmas: Set(quizSessionGoodLemmas),
             scope: quizScope,
+            maxHandedOffCramPerRound: remainingCramBudget,
             now: now
         )) ?? QuizContinuationPlan()
     }
@@ -1024,11 +1356,13 @@ public final class AppState {
     public func continueNextQuizRound(now: Date = Date()) {
         stopSpeaking()
         do {
+            let remainingCramBudget = max(0, ReadingService.maxHandedOffCramPerDailyRound - quizSessionHandedOffCramCount)
             let plan = try service.buildContinuationRound(
                 roundWrongLemmas: quizRoundWrongLemmas,
                 accumulatedWrongLemmas: quizAccumulatedWrongLemmas,
                 sessionGoodLemmas: Set(quizSessionGoodLemmas),
                 scope: quizScope,
+                maxHandedOffCramPerRound: remainingCramBudget,
                 now: now
             )
             guard !plan.cards.isEmpty else {
@@ -1036,6 +1370,7 @@ public final class AppState {
                 refreshQuizSummary(now: now)
                 return
             }
+            quizSessionHandedOffCramCount += plan.cards.filter { $0.entry.entryKind == .cramStaged }.count
             quizRoundNumber += 1
             quizRoundAnswered = 0
             quizRoundAgainCount = 0
@@ -1102,6 +1437,10 @@ public final class AppState {
     /// Triggered by "再次測驗" on the `.done` screen:
     /// Starts a fresh due round if due words exist; otherwise immediately starts early practice.
     public func restartQuizFromDone(now: Date = Date()) {
+        if let activeTag = quizActiveTagName {
+            startTagCramQuiz(tagName: activeTag, now: now)
+            return
+        }
         stopSpeaking()
         do {
             let dueCards = try service.buildQuizRound(scope: quizScope, now: now)
@@ -1123,13 +1462,21 @@ public final class AppState {
         }
     }
 
-    private func resetSessionStateForNewStart(cards: [QuizCardItem], isEarlyPractice: Bool) {
+    private func resetSessionStateForNewStart(
+        cards: [QuizCardItem],
+        isEarlyPractice: Bool,
+        activeTagName: String? = nil
+    ) {
         quizRoundNumber = 1
         quizRoundAnswered = 0
         quizRoundAgainCount = 0
         quizRoundGoodCount = 0
         quizTotalReviewed = 0
         quizIsEarlyPractice = isEarlyPractice
+        quizActiveTagName = activeTagName
+        quizSessionHandedOffCramCount = (activeTagName == nil && !isEarlyPractice)
+            ? cards.filter { $0.entry.entryKind == .cramStaged }.count
+            : 0
         quizRoundWrongLemmas = []
         quizAccumulatedWrongLemmas = []
         quizSessionGoodLemmas = []

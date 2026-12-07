@@ -29,6 +29,9 @@ public struct ThemePalette: Sendable {
     public let hlMasteredBg: Color
     public let hlMasteredDot: Color
     public let hlMasteredInk: Color
+    public let hlCramBg: Color
+    public let hlCramDot: Color
+    public let hlCramInk: Color
     public let hlPosFamilyLine: Color
     public let hlPosFamilyDot: Color
     public let hlRelatedLine: Color
@@ -71,6 +74,9 @@ public struct ThemePalette: Sendable {
                 hlMasteredBg: Color(r: 46, g: 139, b: 87, a: 0.16),
                 hlMasteredDot: Color(hex: 0x2E8B57),
                 hlMasteredInk: Color(hex: 0x1F6B41),
+                hlCramBg: Color(r: 118, g: 109, b: 100, a: 0.16),
+                hlCramDot: Color(hex: 0x8A8177),
+                hlCramInk: Color(hex: 0x575049),
                 hlPosFamilyLine: Color(r: 124, g: 58, b: 237, a: 0.62),
                 hlPosFamilyDot: Color(hex: 0x7C3AED),
                 hlRelatedLine: Color(r: 219, g: 39, b: 119, a: 0.58),
@@ -111,6 +117,9 @@ public struct ThemePalette: Sendable {
                 hlMasteredBg: Color(r: 22, g: 163, b: 74, a: 0.14),
                 hlMasteredDot: Color(hex: 0x16A34A),
                 hlMasteredInk: Color(hex: 0x15803D),
+                hlCramBg: Color(r: 110, g: 110, b: 115, a: 0.15),
+                hlCramDot: Color(hex: 0x8E8E93),
+                hlCramInk: Color(hex: 0x48484A),
                 hlPosFamilyLine: Color(r: 124, g: 58, b: 237, a: 0.62),
                 hlPosFamilyDot: Color(hex: 0x7C3AED),
                 hlRelatedLine: Color(r: 219, g: 39, b: 119, a: 0.58),
@@ -151,6 +160,9 @@ public struct ThemePalette: Sendable {
                 hlMasteredBg: Color(r: 74, g: 222, b: 128, a: 0.18),
                 hlMasteredDot: Color(hex: 0x4ADE80),
                 hlMasteredInk: Color(hex: 0x86EFAC),
+                hlCramBg: Color(r: 156, g: 163, b: 175, a: 0.22),
+                hlCramDot: Color(hex: 0x9CA3AF),
+                hlCramInk: Color(hex: 0xD1D5DB),
                 hlPosFamilyLine: Color(r: 167, g: 139, b: 250, a: 0.72),
                 hlPosFamilyDot: Color(hex: 0xA78BFA),
                 hlRelatedLine: Color(r: 244, g: 114, b: 182, a: 0.72),

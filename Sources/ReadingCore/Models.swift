@@ -420,6 +420,7 @@ public struct LicenseAttribution: Codable, Hashable, Identifiable, Sendable {
 
 public enum VocabEntryKind: String, Codable, Hashable, CaseIterable, Sendable {
     case active
+    case cramStaged = "cram_staged"
     case posFamily = "pos_family"
     case related
     case properNoun = "proper_noun"
@@ -427,6 +428,39 @@ public enum VocabEntryKind: String, Codable, Hashable, CaseIterable, Sendable {
 
     public var isExtended: Bool {
         self == .posFamily || self == .related
+    }
+}
+
+public enum VocabStatusStage: String, Codable, Hashable, CaseIterable, Sendable {
+    case cramStaged = "cram_staged"
+    case unknown
+    case learning
+    case mastered
+
+    public var displayTitle: String {
+        switch self {
+        case .cramStaged: return "暫存"
+        case .unknown: return "不會"
+        case .learning: return "不熟"
+        case .mastered: return "已掌握"
+        }
+    }
+
+    public var familiarity: Familiarity? {
+        switch self {
+        case .cramStaged: return nil
+        case .unknown: return .unknown
+        case .learning: return .learning
+        case .mastered: return .mastered
+        }
+    }
+
+    public init(familiarity: Familiarity) {
+        switch familiarity {
+        case .unknown: self = .unknown
+        case .learning: self = .learning
+        case .mastered: self = .mastered
+        }
     }
 }
 
@@ -502,6 +536,7 @@ public struct VocabEntry: Identifiable, Hashable, Sendable {
     public let fsrsReps: Int
     public let fsrsLapses: Int
     public let fsrsLastReviewAt: Date?
+    public let lastFsrsUpgradeAt: Date?
     public let originKind: VocabOriginKind
     public let originArticleId: String?
     public let originFocusIndex: Int?
@@ -525,6 +560,7 @@ public struct VocabEntry: Identifiable, Hashable, Sendable {
         fsrsReps: Int = 0,
         fsrsLapses: Int = 0,
         fsrsLastReviewAt: Date? = nil,
+        lastFsrsUpgradeAt: Date? = nil,
         originKind: VocabOriginKind = .manual,
         originArticleId: String? = nil,
         originFocusIndex: Int? = nil,
@@ -547,6 +583,7 @@ public struct VocabEntry: Identifiable, Hashable, Sendable {
         self.fsrsReps = fsrsReps
         self.fsrsLapses = fsrsLapses
         self.fsrsLastReviewAt = fsrsLastReviewAt
+        self.lastFsrsUpgradeAt = lastFsrsUpgradeAt
         self.originKind = originKind
         self.originArticleId = originArticleId
         self.originFocusIndex = originFocusIndex
@@ -559,6 +596,7 @@ public struct VocabEntry: Identifiable, Hashable, Sendable {
 
 public enum HighlightStyle: String, Hashable, CaseIterable, Sendable {
     case none
+    case cramStaged
     case unknown
     case learning
     case mastered
@@ -706,6 +744,12 @@ public struct WordLookupResult: Hashable, Sendable {
     public let compoundComponents: [CompoundComponent]
     public let inflectionBaseLinks: [InflectionBaseLink]
     public let hasStaleFallbackCache: Bool
+    public let generalTags: [String]
+    public let properNounTags: [String]
+
+    public var currentTags: [String] {
+        showingProperNoun ? properNounTags : generalTags
+    }
 
     public init(
         surfaceForm: String,
@@ -720,7 +764,9 @@ public struct WordLookupResult: Hashable, Sendable {
         showingProperNoun: Bool,
         compoundComponents: [CompoundComponent] = [],
         inflectionBaseLinks: [InflectionBaseLink] = [],
-        hasStaleFallbackCache: Bool = false
+        hasStaleFallbackCache: Bool = false,
+        generalTags: [String] = [],
+        properNounTags: [String] = []
     ) {
         self.surfaceForm = surfaceForm
         self.lemma = lemma
@@ -735,6 +781,8 @@ public struct WordLookupResult: Hashable, Sendable {
         self.compoundComponents = compoundComponents
         self.inflectionBaseLinks = inflectionBaseLinks
         self.hasStaleFallbackCache = hasStaleFallbackCache
+        self.generalTags = generalTags
+        self.properNounTags = properNounTags
     }
 
     /// True when the entry is absent from the offline reference dictionary, any POS definition still lacks Traditional Chinese,
@@ -778,6 +826,7 @@ public struct VocabFilterCounts: Hashable, Sendable {
     public let posFamily: Int
     public let related: Int
     public let properNoun: Int
+    public let cramStaged: Int
 
     public init(
         all: Int = 0,
@@ -786,7 +835,8 @@ public struct VocabFilterCounts: Hashable, Sendable {
         mastered: Int = 0,
         posFamily: Int = 0,
         related: Int = 0,
-        properNoun: Int = 0
+        properNoun: Int = 0,
+        cramStaged: Int = 0
     ) {
         self.all = all
         self.unknown = unknown
@@ -795,6 +845,7 @@ public struct VocabFilterCounts: Hashable, Sendable {
         self.posFamily = posFamily
         self.related = related
         self.properNoun = properNoun
+        self.cramStaged = cramStaged
     }
 
     public func count(for filter: VocabFilter) -> Int {
@@ -827,6 +878,7 @@ public struct VocabSummaryItem: Identifiable, Hashable, Sendable {
     public let originArticleId: String?
     public let originFocusIndex: Int?
     public let originSourceLemma: String?
+    public let tags: [String]
 
     public init(
         id: String,
@@ -844,7 +896,8 @@ public struct VocabSummaryItem: Identifiable, Hashable, Sendable {
         originKind: VocabOriginKind = .manual,
         originArticleId: String? = nil,
         originFocusIndex: Int? = nil,
-        originSourceLemma: String? = nil
+        originSourceLemma: String? = nil,
+        tags: [String] = []
     ) {
         self.id = id
         self.lemma = lemma
@@ -862,6 +915,113 @@ public struct VocabSummaryItem: Identifiable, Hashable, Sendable {
         self.originArticleId = originArticleId
         self.originFocusIndex = originFocusIndex
         self.originSourceLemma = originSourceLemma
+        self.tags = tags
+    }
+}
+
+public struct TagHandoffMeta: Hashable, Sendable {
+    public static let autoHandoffDays: Double = 7.0
+
+    public let lastCrammedAt: Date?
+    public let handedOffAt: Date?
+    public let createdAt: Date
+
+    public init(lastCrammedAt: Date?, handedOffAt: Date?, createdAt: Date) {
+        self.lastCrammedAt = lastCrammedAt
+        self.handedOffAt = handedOffAt
+        self.createdAt = createdAt
+    }
+
+    public func isHandedOff(at now: Date = Date()) -> Bool {
+        if handedOffAt != nil { return true }
+        let anchor = lastCrammedAt ?? createdAt
+        return now.timeIntervalSince(anchor) >= Self.autoHandoffDays * FSRSEngine.secondsPerDay
+    }
+}
+
+public struct VocabTagSummary: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+    public let entryCount: Int
+    public let cramCount: Int
+    public let lastCrammedAt: Date?
+    public let handedOffAt: Date?
+    public let createdAt: Date
+    public let updatedAt: Date
+
+    public var handoffMeta: TagHandoffMeta {
+        TagHandoffMeta(lastCrammedAt: lastCrammedAt, handedOffAt: handedOffAt, createdAt: createdAt)
+    }
+
+    public init(
+        id: String,
+        name: String,
+        entryCount: Int,
+        cramCount: Int = 0,
+        lastCrammedAt: Date? = nil,
+        handedOffAt: Date? = nil,
+        createdAt: Date = Date(),
+        updatedAt: Date = Date()
+    ) {
+        self.id = id
+        self.name = name
+        self.entryCount = entryCount
+        self.cramCount = cramCount
+        self.lastCrammedAt = lastCrammedAt
+        self.handedOffAt = handedOffAt
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
+    public func isHandedOff(at now: Date = Date()) -> Bool {
+        handoffMeta.isHandedOff(at: now)
+    }
+}
+
+public enum VocabTagFilter: Hashable, Sendable {
+    case all
+    case untagged
+    case tag(name: String)
+}
+
+public struct BatchImportWordCandidate: Identifiable, Hashable, Sendable {
+    public var id: String { lemma }
+    public let lemma: String
+    public let displayForm: String
+    public let alreadyExists: Bool
+
+    public init(lemma: String, displayForm: String, alreadyExists: Bool) {
+        self.lemma = lemma
+        self.displayForm = displayForm
+        self.alreadyExists = alreadyExists
+    }
+}
+
+public struct BatchImportPreview: Hashable, Sendable {
+    public let parsedWords: [BatchImportWordCandidate]
+    public let newCount: Int
+    public let existingCount: Int
+
+    public var totalCount: Int { parsedWords.count }
+
+    public init(parsedWords: [BatchImportWordCandidate] = [], newCount: Int = 0, existingCount: Int = 0) {
+        self.parsedWords = parsedWords
+        self.newCount = newCount
+        self.existingCount = existingCount
+    }
+}
+
+public struct BatchImportResult: Hashable, Sendable {
+    public let tagName: String?
+    public let newEntries: [VocabEntry]
+    public let existingTaggedEntries: [VocabEntry]
+
+    public var totalCount: Int { newEntries.count + existingTaggedEntries.count }
+
+    public init(tagName: String?, newEntries: [VocabEntry], existingTaggedEntries: [VocabEntry]) {
+        self.tagName = tagName
+        self.newEntries = newEntries
+        self.existingTaggedEntries = existingTaggedEntries
     }
 }
 
@@ -901,21 +1061,24 @@ public struct VocabListCriteria: Hashable, Sendable {
     public var dateFilter: VocabDateFilter
     public var originFilter: VocabOriginFilter
     public var articleFilter: VocabArticleFilter
+    public var tagFilter: VocabTagFilter
 
     public init(
         searchQuery: String = "",
         dateFilter: VocabDateFilter = .all,
         originFilter: VocabOriginFilter = .all,
-        articleFilter: VocabArticleFilter = .all
+        articleFilter: VocabArticleFilter = .all,
+        tagFilter: VocabTagFilter = .all
     ) {
         self.searchQuery = searchQuery
         self.dateFilter = dateFilter
         self.originFilter = originFilter
         self.articleFilter = articleFilter
+        self.tagFilter = tagFilter
     }
 
     public var isSecondaryFilterActive: Bool {
-        dateFilter != .all || originFilter != .all || articleFilter != .all
+        dateFilter != .all || originFilter != .all || articleFilter != .all || tagFilter != .all
     }
 }
 
@@ -1020,6 +1183,7 @@ public struct VocabDetail: Hashable, Sendable {
     public let relatedGroups: RelatedWordGroups
     public let hasStaleFallbackCache: Bool
     public let originArticleTitle: String?
+    public let tags: [String]
 
     public init(
         lemma: String,
@@ -1030,7 +1194,8 @@ public struct VocabDetail: Hashable, Sendable {
         sourceSentences: [SourceSentenceMatch],
         relatedGroups: RelatedWordGroups,
         hasStaleFallbackCache: Bool = false,
-        originArticleTitle: String? = nil
+        originArticleTitle: String? = nil,
+        tags: [String] = []
     ) {
         self.lemma = lemma
         self.displayForm = displayForm
@@ -1041,6 +1206,7 @@ public struct VocabDetail: Hashable, Sendable {
         self.relatedGroups = relatedGroups
         self.hasStaleFallbackCache = hasStaleFallbackCache
         self.originArticleTitle = originArticleTitle
+        self.tags = tags
     }
 }
 

@@ -6,14 +6,16 @@ extension ReadingService {
     public static let defaultQuizRoundLimit: Int = 20
     public static let defaultQuizMaxExtendedPerRound: Int = 5
 
-    /// Counts only due `active` vocabulary entries (`entry_kind == active && due <= now`).
+    /// Counts due `active` vocabulary entries plus handed-off cram-staged entries (capped at 0–2 per daily session).
     /// Extended (`pos_family` / `related`), proper nouns, and ignored words are excluded.
     public func dueActiveQuizCount(now: Date = Date()) throws -> Int {
         let entries = try userDB.fetchAllVocabEntries(includeIgnored: false)
-        return entries.reduce(0) { count, entry in
+        let activeDue = entries.reduce(0) { count, entry in
             guard !entry.isProperNoun, entry.entryKind == .active else { return count }
             return isActiveEntryDue(entry, at: now) ? count + 1 : count
         }
+        let handedOffCram = try handedOffCramEntries(from: entries, now: now)
+        return activeDue + min(Self.maxHandedOffCramPerDailyRound, handedOffCram.count)
     }
 
     /// Computes summary metrics for the Quiz Home screen based on the currently checked scope options.
@@ -24,6 +26,8 @@ extension ReadingService {
     ) throws -> QuizHomeSummary {
         let entries = try userDB.fetchAllVocabEntries(includeIgnored: false)
         let dueActive = entries.filter { !$0.isProperNoun && $0.entryKind == .active && isActiveEntryDue($0, at: now) }.count
+        let handedOffCramTotal = try handedOffCramEntries(from: entries, now: now).count
+        let handedOffCramCapped = min(Self.maxHandedOffCramPerDailyRound, handedOffCramTotal)
         let posCount = entries.filter { !$0.isProperNoun && $0.entryKind == .posFamily && isExtendedEntryEligible($0, at: now) }.count
         let relCount = entries.filter { !$0.isProperNoun && $0.entryKind == .related && isExtendedEntryEligible($0, at: now) }.count
 
@@ -52,6 +56,7 @@ extension ReadingService {
 
         return QuizHomeSummary(
             dueActiveCount: dueActive,
+            handedOffCramCount: handedOffCramCapped,
             posFamilyAvailableCount: posCount,
             relatedAvailableCount: relCount,
             nextRoundCount: nextRound.count,
@@ -190,6 +195,7 @@ extension ReadingService {
         roundLimit: Int = ReadingService.defaultQuizRoundLimit,
         maxCarryOver: Int = ReadingService.defaultQuizMaxCarryOverPerRound,
         maxExtendedPerRound: Int = ReadingService.defaultQuizMaxExtendedPerRound,
+        maxHandedOffCramPerRound: Int = ReadingService.maxHandedOffCramPerDailyRound,
         now: Date = Date()
     ) throws -> QuizContinuationPlan {
         guard roundLimit > 0 else { return QuizContinuationPlan() }
@@ -263,6 +269,7 @@ extension ReadingService {
             scope: scope,
             limit: needFresh,
             maxExtendedPerRound: min(maxExtendedPerRound, needFresh),
+            maxHandedOffCramPerRound: min(maxHandedOffCramPerRound, needFresh),
             excludingLemmas: freshExclusions,
             blockedClusters: carryClusters,
             blockedLemmas: carryBlockedLemmas,
@@ -403,6 +410,7 @@ extension ReadingService {
         scope: QuizScopeOptions,
         limit: Int,
         maxExtendedPerRound: Int,
+        maxHandedOffCramPerRound: Int = ReadingService.maxHandedOffCramPerDailyRound,
         excludingLemmas: Set<String>,
         blockedClusters: Set<String>,
         blockedLemmas: Set<String>,
@@ -476,11 +484,14 @@ extension ReadingService {
                 return lhs.lemma < rhs.lemma
             }
 
-        // 3. Sibling-dispersed 4-pass selection:
-        //    Pass 1: Fill active words up to `limit - reservedExtended`
-        //    Pass 2: Fill up to `maxExtendedPerRound` extended words
-        //    Pass 3: Fill any remaining slots up to `limit` with remaining active words
-        //    Pass 4: Only if active words could not fill up to `limit`, top up with remaining extended words
+        // 2b. Handed-off cram-staged candidate pool (daily review only, capped at 0–2 per session after dispersion, #53)
+        let effectiveMaxCram = earlyPractice ? 0 : max(0, min(maxHandedOffCramPerRound, limit))
+        let handedOffCramCandidates: [VocabEntry] = effectiveMaxCram == 0
+            ? []
+            : try handedOffCramEntries(from: entries, excludingLemmas: normalizedExclusions, now: now)
+
+        // 3. Sibling-dispersed selection:
+        //    Reserve up to 2 slots for handed-off cram-staged words and up to `maxExtendedPerRound` for extended words.
         var chosen: [VocabEntry] = []
         var chosenLemmas: Set<String> = normalizedExclusions
         var usedClusters: Set<String> = Set(blockedClusters.map { $0.lowercased() })
@@ -528,13 +539,24 @@ extension ReadingService {
         }
 
         let effectiveMaxExt = max(0, min(maxExtendedPerRound, limit))
-        let reservedExt = extendedCandidates.isEmpty ? 0 : min(effectiveMaxExt, extendedCandidates.count)
-        let initialActiveTarget = max(0, limit - reservedExt)
+        let reservedCram = min(effectiveMaxCram, handedOffCramCandidates.count)
+        let reservedExt = extendedCandidates.isEmpty ? 0 : min(effectiveMaxExt, min(extendedCandidates.count, max(0, limit - reservedCram)))
+        let initialActiveTarget = max(0, limit - reservedExt - reservedCram)
 
         // Pass 1: Active priority up to initialActiveTarget
         for entry in activeCandidates {
             if chosen.count >= initialActiveTarget { break }
             if canSelect(entry) { commit(entry) }
+        }
+
+        // Pass 1b: Handed-off cram-staged entries (0–2 max per daily session, evaluating dispersion across full pool)
+        var cramAdded = 0
+        for entry in handedOffCramCandidates {
+            if chosen.count >= limit || cramAdded >= effectiveMaxCram { break }
+            if canSelect(entry) {
+                commit(entry)
+                cramAdded += 1
+            }
         }
 
         // Pass 2: Extended words up to effectiveMaxExt

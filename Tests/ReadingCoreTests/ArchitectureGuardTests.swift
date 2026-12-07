@@ -40,6 +40,8 @@ final class ArchitectureGuardTests: XCTestCase {
             "sentence_translations",
             "vocab_entries",
             "vocab_relations",
+            "vocab_tags",
+            "vocab_entry_tags",
             "fallback_dictionary_cache",
             "example_translations"
         ]

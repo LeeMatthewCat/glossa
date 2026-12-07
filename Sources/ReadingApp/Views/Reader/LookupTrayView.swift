@@ -26,6 +26,7 @@ struct LookupTrayView: View {
     @State private var showInflections: Bool = true
     @State private var showRelatedWords: Bool = false
     @State private var noteSavedFeedback: Bool = false
+    @State private var cramFourWayActiveLemma: String? = nil
 
     private var palette: ThemePalette { appState.palette }
 
@@ -122,6 +123,9 @@ struct LookupTrayView: View {
     private func syncLocalState(resetDisclosures: Bool) {
         properNoteDraft = result.properNounEntry?.properNote ?? ""
         noteSavedFeedback = false
+        if cramFourWayActiveLemma != result.lemma {
+            cramFourWayActiveLemma = nil
+        }
         if resetDisclosures {
             showInflections = true
             showRelatedWords = true
@@ -362,6 +366,32 @@ struct LookupTrayView: View {
                         }
                     }
                 }
+
+                if canEditCurrentTags {
+                    VocabTagEditorView(
+                        tags: result.currentTags,
+                        allTags: appState.vocabTags,
+                        palette: palette,
+                        compact: true,
+                        onAddTag: { tagName in
+                            _ = appState.addTag(
+                                tagName,
+                                toLemma: result.lemma,
+                                isProperNoun: result.showingProperNoun
+                            )
+                            onRefreshLookup(result.showingProperNoun)
+                        },
+                        onRemoveTag: { tagName in
+                            _ = appState.removeTag(
+                                tagName,
+                                fromLemma: result.lemma,
+                                isProperNoun: result.showingProperNoun
+                            )
+                            onRefreshLookup(result.showingProperNoun)
+                        }
+                    )
+                    .padding(.top, 2)
+                }
             }
 
             Spacer(minLength: 8)
@@ -383,6 +413,24 @@ struct LookupTrayView: View {
                         RoundedRectangle(cornerRadius: 7)
                             .stroke(palette.hlProperBorder, lineWidth: 1)
                     )
+                } else if result.generalEntry?.entryKind == .cramStaged || (result.generalEntry?.entryKind == .active && cramFourWayActiveLemma == result.lemma) {
+                    let currentStage: VocabStatusStage = (result.generalEntry?.entryKind == .cramStaged)
+                        ? .cramStaged
+                        : VocabStatusStage(familiarity: result.generalEntry?.familiarity ?? .unknown)
+                    FourWayVocabStatusControl(
+                        selection: currentStage,
+                        palette: palette,
+                        height: 30
+                    ) { stage in
+                        cramFourWayActiveLemma = result.lemma
+                        _ = appState.setVocabStatusStage(
+                            lemma: result.lemma,
+                            stage: stage,
+                            displayForm: result.dictionaryEntry?.lemma ?? result.lemma,
+                            origin: currentCollectionOrigin
+                        )
+                        onRefreshLookup(false)
+                    }
                 } else if result.generalEntry?.entryKind == .active {
                     familiaritySegmentControl(current: result.generalEntry?.familiarity ?? .unknown)
                 } else {
@@ -420,33 +468,39 @@ struct LookupTrayView: View {
         }
     }
 
-    private func familiaritySegmentControl(current: Familiarity) -> some View {
-        HStack(spacing: 2) {
-            ForEach(Familiarity.allCases, id: \.self) { level in
-                let isSelected = level == current
-                Button {
-                    setFamiliarity(level)
-                } label: {
-                    Text(level.displayTitle)
-                        .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected ? familiarityColor(level) : palette.inkSecondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(
-                            isSelected ? palette.bgSurface : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 5)
-                        )
-                }
-                .buttonStyle(.plain)
-                .help("\(level.displayTitle) (\(shortcutDigit(for: level)))")
-            }
+    private var canEditCurrentTags: Bool {
+        if result.showingProperNoun {
+            return result.properNounEntry != nil
         }
-        .padding(2)
-        .background(palette.bgSidebar, in: RoundedRectangle(cornerRadius: 7))
-        .overlay(
-            RoundedRectangle(cornerRadius: 7)
-                .stroke(palette.borderHairline, lineWidth: 1)
-        )
+        if let general = result.generalEntry, general.entryKind != .ignored {
+            return true
+        }
+        return false
+    }
+
+    private func familiaritySegmentControl(current: Familiarity) -> some View {
+        SlidingSegmentedControl(
+            items: Familiarity.allCases,
+            selection: current,
+            palette: palette,
+            tone: { level in
+                switch level {
+                case .unknown: return .unknown
+                case .learning: return .learning
+                case .mastered: return .mastered
+                }
+            },
+            onSelect: { level in
+                guard level != current else { return }
+                setFamiliarity(level)
+            }
+        ) { level, isSelected, ink in
+            Text(level.displayTitle)
+                .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(ink)
+                .frame(height: 24)
+        }
+        .frame(width: 196)
     }
 
     private func shortcutDigit(for familiarity: Familiarity) -> String {

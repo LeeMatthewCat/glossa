@@ -58,6 +58,7 @@ public final class UserDatabase: @unchecked Sendable {
                 fsrs_reps INTEGER NOT NULL DEFAULT 0,
                 fsrs_lapses INTEGER NOT NULL DEFAULT 0,
                 fsrs_last_review_at REAL,
+                last_fsrs_upgrade_at REAL,
                 origin_kind TEXT NOT NULL DEFAULT 'manual',
                 origin_article_id TEXT,
                 origin_focus_index INTEGER,
@@ -113,6 +114,29 @@ public final class UserDatabase: @unchecked Sendable {
                 deleted_at REAL,
                 lang TEXT NOT NULL DEFAULT 'en'
             );
+
+            CREATE TABLE IF NOT EXISTS vocab_tags (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                last_crammed_at REAL,
+                handed_off_at REAL,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                deleted_at REAL
+            );
+            CREATE INDEX IF NOT EXISTS idx_vocab_tags_name ON vocab_tags(name);
+
+            CREATE TABLE IF NOT EXISTS vocab_entry_tags (
+                id TEXT PRIMARY KEY,
+                entry_id TEXT NOT NULL,
+                tag_id TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                deleted_at REAL,
+                UNIQUE(entry_id, tag_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_vocab_entry_tags_entry ON vocab_entry_tags(entry_id);
+            CREATE INDEX IF NOT EXISTS idx_vocab_entry_tags_tag ON vocab_entry_tags(tag_id);
             """
         )
         let fallbackCols = try db.query("PRAGMA table_info(fallback_dictionary_cache);").map { $0.text(1) }
@@ -147,6 +171,10 @@ public final class UserDatabase: @unchecked Sendable {
         }
         if !vocabCols.contains("origin_source_lemma") {
             try db.execute("ALTER TABLE vocab_entries ADD COLUMN origin_source_lemma TEXT;")
+        }
+        // Phase 2.6 (#52): track daily FSRS upgrade timestamp for tag cram max-1-upgrade-per-day rule.
+        if !vocabCols.contains("last_fsrs_upgrade_at") {
+            try db.execute("ALTER TABLE vocab_entries ADD COLUMN last_fsrs_upgrade_at REAL;")
         }
 
         // Phase 2 (#31): painless migration of legacy `extended` rows to `pos_family` or `related`.
@@ -358,7 +386,7 @@ public final class UserDatabase: @unchecked Sendable {
                    proper_note, extended_source_lemma, fsrs_stability, fsrs_difficulty,
                    fsrs_due_at, fsrs_reps, fsrs_lapses, fsrs_last_review_at,
                    origin_kind, origin_article_id, origin_focus_index, origin_source_lemma,
-                   created_at, updated_at, lang
+                   created_at, updated_at, lang, last_fsrs_upgrade_at
             FROM vocab_entries
             WHERE lemma = ? AND is_proper_noun = ? AND deleted_at IS NULL
             LIMIT 1;
@@ -375,7 +403,7 @@ public final class UserDatabase: @unchecked Sendable {
                    proper_note, extended_source_lemma, fsrs_stability, fsrs_difficulty,
                    fsrs_due_at, fsrs_reps, fsrs_lapses, fsrs_last_review_at,
                    origin_kind, origin_article_id, origin_focus_index, origin_source_lemma,
-                   created_at, updated_at, lang
+                   created_at, updated_at, lang, last_fsrs_upgrade_at
             FROM vocab_entries
             WHERE id = ? AND deleted_at IS NULL
             LIMIT 1;
@@ -395,7 +423,7 @@ public final class UserDatabase: @unchecked Sendable {
                    proper_note, extended_source_lemma, fsrs_stability, fsrs_difficulty,
                    fsrs_due_at, fsrs_reps, fsrs_lapses, fsrs_last_review_at,
                    origin_kind, origin_article_id, origin_focus_index, origin_source_lemma,
-                   created_at, updated_at, lang
+                   created_at, updated_at, lang, last_fsrs_upgrade_at
             FROM vocab_entries
             \(whereClause)
             ORDER BY updated_at DESC, lemma ASC;
@@ -410,10 +438,10 @@ public final class UserDatabase: @unchecked Sendable {
             INSERT INTO vocab_entries (
                 id, lemma, display_form, is_proper_noun, entry_kind, familiarity,
                 proper_note, extended_source_lemma, fsrs_stability, fsrs_difficulty,
-                fsrs_due_at, fsrs_reps, fsrs_lapses, fsrs_last_review_at,
+                fsrs_due_at, fsrs_reps, fsrs_lapses, fsrs_last_review_at, last_fsrs_upgrade_at,
                 origin_kind, origin_article_id, origin_focus_index, origin_source_lemma,
                 created_at, updated_at, deleted_at, lang
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
             ON CONFLICT(lemma, is_proper_noun) DO UPDATE SET
                 display_form = excluded.display_form,
                 entry_kind = excluded.entry_kind,
@@ -426,6 +454,7 @@ public final class UserDatabase: @unchecked Sendable {
                 fsrs_reps = excluded.fsrs_reps,
                 fsrs_lapses = excluded.fsrs_lapses,
                 fsrs_last_review_at = excluded.fsrs_last_review_at,
+                last_fsrs_upgrade_at = excluded.last_fsrs_upgrade_at,
                 origin_kind = excluded.origin_kind,
                 origin_article_id = excluded.origin_article_id,
                 origin_focus_index = excluded.origin_focus_index,
@@ -448,6 +477,7 @@ public final class UserDatabase: @unchecked Sendable {
                 .int(entry.fsrsReps),
                 .int(entry.fsrsLapses),
                 .optionalDate(entry.fsrsLastReviewAt),
+                .optionalDate(entry.lastFsrsUpgradeAt),
                 .text(entry.originKind.rawValue),
                 .optionalText(entry.originArticleId),
                 entry.originFocusIndex.map { .int($0) } ?? .null,
@@ -465,6 +495,10 @@ public final class UserDatabase: @unchecked Sendable {
         try db.inTransaction {
             if let existing = try fetchVocabEntry(lemma: lemma, isProperNoun: isProperNoun) {
                 try db.execute(
+                    "DELETE FROM vocab_entry_tags WHERE entry_id = ?;",
+                    bindings: [.text(existing.id)]
+                )
+                try db.execute(
                     "DELETE FROM vocab_relations WHERE source_entry_id = ? OR target_entry_id = ?;",
                     bindings: [.text(existing.id), .text(existing.id)]
                 )
@@ -472,6 +506,7 @@ public final class UserDatabase: @unchecked Sendable {
                     "DELETE FROM vocab_entries WHERE id = ?;",
                     bindings: [.text(existing.id)]
                 )
+                try pruneEmptyTags()
             }
         }
     }
@@ -492,6 +527,7 @@ public final class UserDatabase: @unchecked Sendable {
             fsrsReps: row.int(11),
             fsrsLapses: row.int(12),
             fsrsLastReviewAt: row.optionalDate(13),
+            lastFsrsUpgradeAt: row.optionalDate(21),
             originKind: VocabOriginKind(rawValue: row.text(14)) ?? .manual,
             originArticleId: row.optionalText(15),
             originFocusIndex: row.optionalInt(16),
@@ -540,7 +576,7 @@ public final class UserDatabase: @unchecked Sendable {
                    e.proper_note, e.extended_source_lemma, e.fsrs_stability, e.fsrs_difficulty,
                    e.fsrs_due_at, e.fsrs_reps, e.fsrs_lapses, e.fsrs_last_review_at,
                    e.origin_kind, e.origin_article_id, e.origin_focus_index, e.origin_source_lemma,
-                   e.created_at, e.updated_at, e.lang,
+                   e.created_at, e.updated_at, e.lang, e.last_fsrs_upgrade_at,
                    r.relation_type
             FROM vocab_relations r
             JOIN vocab_entries e ON e.id = r.target_entry_id
@@ -554,9 +590,335 @@ public final class UserDatabase: @unchecked Sendable {
         )
 
         return rows.compactMap { row in
-            guard let type = RelationType(rawValue: row.text(21)) else { return nil }
+            guard let type = RelationType(rawValue: row.text(22)) else { return nil }
             return (mapVocabEntry(row), type)
         }
+    }
+
+    // MARK: - Vocab Tags (#49)
+
+    public static func normalizeTagName(_ raw: String) -> String {
+        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while trimmed.hasPrefix("#") {
+            trimmed = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return trimmed
+    }
+
+    public func ensureTag(name: String, now: Date = Date()) throws -> String {
+        let cleaned = Self.normalizeTagName(name)
+        guard !cleaned.isEmpty else {
+            throw ReadingCoreError.invalidInput("標籤名稱不能為空。")
+        }
+        let existing = try db.query(
+            """
+            SELECT id FROM vocab_tags
+            WHERE name = ? COLLATE NOCASE
+            LIMIT 1;
+            """,
+            bindings: [.text(cleaned)]
+        )
+        let ts = now.timeIntervalSince1970
+        if let row = existing.first {
+            let tagId = row.text(0)
+            try db.execute(
+                """
+                UPDATE vocab_tags
+                SET deleted_at = NULL, updated_at = ?
+                WHERE id = ?;
+                """,
+                bindings: [.real(ts), .text(tagId)]
+            )
+            return tagId
+        }
+        let newId = UUID().uuidString
+        try db.execute(
+            """
+            INSERT INTO vocab_tags (id, name, last_crammed_at, handed_off_at, created_at, updated_at, deleted_at)
+            VALUES (?, ?, NULL, NULL, ?, ?, NULL);
+            """,
+            bindings: [.text(newId), .text(cleaned), .real(ts), .real(ts)]
+        )
+        return newId
+    }
+
+    @discardableResult
+    public func addTag(name: String, toEntryId entryId: String, now: Date = Date()) throws -> [String] {
+        try db.inTransaction {
+            let tagId = try ensureTag(name: name, now: now)
+            let ts = now.timeIntervalSince1970
+            try db.execute(
+                """
+                INSERT INTO vocab_entry_tags (id, entry_id, tag_id, created_at, updated_at, deleted_at)
+                VALUES (?, ?, ?, ?, ?, NULL)
+                ON CONFLICT(entry_id, tag_id) DO UPDATE SET
+                    updated_at = excluded.updated_at,
+                    deleted_at = NULL;
+                """,
+                bindings: [.text(UUID().uuidString), .text(entryId), .text(tagId), .real(ts), .real(ts)]
+            )
+            return try fetchTags(forEntryId: entryId)
+        }
+    }
+
+    @discardableResult
+    public func removeTag(name: String, fromEntryId entryId: String, now: Date = Date()) throws -> [String] {
+        let cleaned = Self.normalizeTagName(name)
+        guard !cleaned.isEmpty else { return try fetchTags(forEntryId: entryId) }
+        return try db.inTransaction {
+            let rows = try db.query(
+                "SELECT id FROM vocab_tags WHERE name = ? COLLATE NOCASE LIMIT 1;",
+                bindings: [.text(cleaned)]
+            )
+            if let tagId = rows.first?.text(0) {
+                try db.execute(
+                    "DELETE FROM vocab_entry_tags WHERE entry_id = ? AND tag_id = ?;",
+                    bindings: [.text(entryId), .text(tagId)]
+                )
+                try pruneEmptyTags()
+            }
+            return try fetchTags(forEntryId: entryId)
+        }
+    }
+
+    public func removeAllTags(forEntryId entryId: String) throws {
+        try db.inTransaction {
+            try db.execute(
+                "DELETE FROM vocab_entry_tags WHERE entry_id = ?;",
+                bindings: [.text(entryId)]
+            )
+            try pruneEmptyTags()
+        }
+    }
+
+    public func fetchTags(forEntryId entryId: String) throws -> [String] {
+        let rows = try db.query(
+            """
+            SELECT t.name
+            FROM vocab_entry_tags et
+            JOIN vocab_tags t ON t.id = et.tag_id
+            WHERE et.entry_id = ?
+              AND et.deleted_at IS NULL
+              AND t.deleted_at IS NULL
+            ORDER BY et.created_at ASC, t.name COLLATE NOCASE ASC;
+            """,
+            bindings: [.text(entryId)]
+        )
+        return rows.map { $0.text(0) }
+    }
+
+    public func fetchAllEntryTagMap() throws -> [String: [String]] {
+        let rows = try db.query(
+            """
+            SELECT et.entry_id, t.name
+            FROM vocab_entry_tags et
+            JOIN vocab_tags t ON t.id = et.tag_id
+            WHERE et.deleted_at IS NULL
+              AND t.deleted_at IS NULL
+            ORDER BY et.created_at ASC, t.name COLLATE NOCASE ASC;
+            """
+        )
+        var map: [String: [String]] = [:]
+        for row in rows {
+            map[row.text(0), default: []].append(row.text(1))
+        }
+        return map
+    }
+
+    public func fetchTagsWithCounts() throws -> [VocabTagSummary] {
+        let rows = try db.query(
+            """
+            SELECT t.id, t.name, t.last_crammed_at, t.handed_off_at, t.created_at, t.updated_at,
+                   COUNT(e.id) AS entry_count,
+                   SUM(CASE WHEN e.entry_kind = 'cram_staged' THEN 1 ELSE 0 END) AS cram_count
+            FROM vocab_tags t
+            JOIN vocab_entry_tags et ON et.tag_id = t.id AND et.deleted_at IS NULL
+            JOIN vocab_entries e ON e.id = et.entry_id AND e.deleted_at IS NULL AND e.entry_kind != 'ignored'
+            WHERE t.deleted_at IS NULL
+            GROUP BY t.id
+            HAVING COUNT(e.id) > 0
+            ORDER BY t.updated_at DESC, t.name COLLATE NOCASE ASC;
+            """
+        )
+        return rows.map { row in
+            VocabTagSummary(
+                id: row.text(0),
+                name: row.text(1),
+                entryCount: row.int(6),
+                cramCount: row.int(7),
+                lastCrammedAt: row.optionalDate(2),
+                handedOffAt: row.optionalDate(3),
+                createdAt: row.date(4),
+                updatedAt: row.date(5)
+            )
+        }
+    }
+
+    public func renameTag(from oldName: String, to newName: String, now: Date = Date()) throws {
+        let cleanedOld = Self.normalizeTagName(oldName)
+        let cleanedNew = Self.normalizeTagName(newName)
+        guard !cleanedOld.isEmpty, !cleanedNew.isEmpty else {
+            throw ReadingCoreError.invalidInput("標籤名稱不能為空。")
+        }
+        let ts = now.timeIntervalSince1970
+        try db.inTransaction {
+            let oldRows = try db.query(
+                "SELECT id, last_crammed_at, handed_off_at FROM vocab_tags WHERE name = ? COLLATE NOCASE AND deleted_at IS NULL LIMIT 1;",
+                bindings: [.text(cleanedOld)]
+            )
+            guard let oldRow = oldRows.first else { return }
+            let oldId = oldRow.text(0)
+
+            let collisionRows = try db.query(
+                "SELECT id FROM vocab_tags WHERE name = ? COLLATE NOCASE AND deleted_at IS NULL AND id != ? LIMIT 1;",
+                bindings: [.text(cleanedNew), .text(oldId)]
+            )
+            if let targetId = collisionRows.first?.text(0) {
+                // Merge links from oldId into existing targetId atomically
+                let linkedEntries = try db.query(
+                    "SELECT entry_id FROM vocab_entry_tags WHERE tag_id = ? AND deleted_at IS NULL;",
+                    bindings: [.text(oldId)]
+                )
+                for entryRow in linkedEntries {
+                    try db.execute(
+                        """
+                        INSERT INTO vocab_entry_tags (id, entry_id, tag_id, created_at, updated_at, deleted_at)
+                        VALUES (?, ?, ?, ?, ?, NULL)
+                        ON CONFLICT(entry_id, tag_id) DO UPDATE SET
+                            updated_at = excluded.updated_at,
+                            deleted_at = NULL;
+                        """,
+                        bindings: [.text(UUID().uuidString), .text(entryRow.text(0)), .text(targetId), .real(ts), .real(ts)]
+                    )
+                }
+                try db.execute("DELETE FROM vocab_entry_tags WHERE tag_id = ?;", bindings: [.text(oldId)])
+                try db.execute("DELETE FROM vocab_tags WHERE id = ?;", bindings: [.text(oldId)])
+                try db.execute(
+                    "UPDATE vocab_tags SET name = ?, updated_at = ? WHERE id = ?;",
+                    bindings: [.text(cleanedNew), .real(ts), .text(targetId)]
+                )
+            } else {
+                try db.execute(
+                    "UPDATE vocab_tags SET name = ?, updated_at = ? WHERE id = ?;",
+                    bindings: [.text(cleanedNew), .real(ts), .text(oldId)]
+                )
+            }
+            try pruneEmptyTags()
+        }
+    }
+
+    public func deleteTag(named name: String) throws {
+        let cleaned = Self.normalizeTagName(name)
+        guard !cleaned.isEmpty else { return }
+        try db.inTransaction {
+            let rows = try db.query(
+                "SELECT id FROM vocab_tags WHERE name = ? COLLATE NOCASE LIMIT 1;",
+                bindings: [.text(cleaned)]
+            )
+            guard let tagId = rows.first?.text(0) else { return }
+            try db.execute("DELETE FROM vocab_entry_tags WHERE tag_id = ?;", bindings: [.text(tagId)])
+            try db.execute("DELETE FROM vocab_tags WHERE id = ?;", bindings: [.text(tagId)])
+        }
+    }
+
+    public func fetchVocabEntries(forTagName name: String) throws -> [VocabEntry] {
+        let cleaned = Self.normalizeTagName(name)
+        guard !cleaned.isEmpty else { return [] }
+        let rows = try db.query(
+            """
+            SELECT e.id, e.lemma, e.display_form, e.is_proper_noun, e.entry_kind, e.familiarity,
+                   e.proper_note, e.extended_source_lemma, e.fsrs_stability, e.fsrs_difficulty,
+                   e.fsrs_due_at, e.fsrs_reps, e.fsrs_lapses, e.fsrs_last_review_at,
+                   e.origin_kind, e.origin_article_id, e.origin_focus_index, e.origin_source_lemma,
+                   e.created_at, e.updated_at, e.lang, e.last_fsrs_upgrade_at
+            FROM vocab_tags t
+            JOIN vocab_entry_tags et ON et.tag_id = t.id AND et.deleted_at IS NULL
+            JOIN vocab_entries e ON e.id = et.entry_id AND e.deleted_at IS NULL AND e.entry_kind != 'ignored'
+            WHERE t.name = ? COLLATE NOCASE AND t.deleted_at IS NULL
+            ORDER BY CASE WHEN e.entry_kind = 'cram_staged' THEN 0 ELSE 1 END,
+                     et.created_at ASC,
+                     e.lemma ASC;
+            """,
+            bindings: [.text(cleaned)]
+        )
+        return rows.map(mapVocabEntry)
+    }
+
+    public func touchTagLastCrammed(name: String, now: Date = Date()) throws {
+        let cleaned = Self.normalizeTagName(name)
+        guard !cleaned.isEmpty else { return }
+        let ts = now.timeIntervalSince1970
+        try db.execute(
+            """
+            UPDATE vocab_tags
+            SET last_crammed_at = ?, updated_at = ?
+            WHERE name = ? COLLATE NOCASE AND deleted_at IS NULL;
+            """,
+            bindings: [.real(ts), .real(ts), .text(cleaned)]
+        )
+    }
+
+    public func markTagHandedOff(name: String, now: Date = Date()) throws {
+        let cleaned = Self.normalizeTagName(name)
+        guard !cleaned.isEmpty else { return }
+        let ts = now.timeIntervalSince1970
+        try db.execute(
+            """
+            UPDATE vocab_tags
+            SET handed_off_at = ?, updated_at = ?
+            WHERE name = ? COLLATE NOCASE AND deleted_at IS NULL;
+            """,
+            bindings: [.real(ts), .real(ts), .text(cleaned)]
+        )
+    }
+
+    public func fetchTagHandoffMetaMap() throws -> [String: TagHandoffMeta] {
+        let rows = try db.query(
+            """
+            SELECT name, last_crammed_at, handed_off_at, created_at
+            FROM vocab_tags
+            WHERE deleted_at IS NULL;
+            """
+        )
+        var map: [String: TagHandoffMeta] = [:]
+        for row in rows {
+            map[row.text(0).lowercased()] = TagHandoffMeta(
+                lastCrammedAt: row.optionalDate(1),
+                handedOffAt: row.optionalDate(2),
+                createdAt: row.date(3)
+            )
+        }
+        return map
+    }
+
+    public func resetTagCramActivity(name: String, now: Date = Date()) throws {
+        let cleaned = Self.normalizeTagName(name)
+        guard !cleaned.isEmpty else { return }
+        let ts = now.timeIntervalSince1970
+        try db.execute(
+            """
+            UPDATE vocab_tags
+            SET last_crammed_at = ?, handed_off_at = NULL, updated_at = ?
+            WHERE name = ? COLLATE NOCASE AND deleted_at IS NULL;
+            """,
+            bindings: [.real(ts), .real(ts), .text(cleaned)]
+        )
+    }
+
+    public func pruneEmptyTags() throws {
+        try db.execute(
+            """
+            DELETE FROM vocab_tags
+            WHERE id NOT IN (
+                SELECT DISTINCT et.tag_id
+                FROM vocab_entry_tags et
+                JOIN vocab_entries e ON e.id = et.entry_id
+                WHERE et.deleted_at IS NULL
+                  AND e.deleted_at IS NULL
+                  AND e.entry_kind != 'ignored'
+            );
+            """
+        )
     }
 
     // MARK: - Fallback Dictionary Cache (#13)

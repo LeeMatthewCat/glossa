@@ -42,6 +42,12 @@ struct VocabLibraryView: View {
     @State private var calendarMonth: Int
     @State private var originFilter: VocabOriginFilter = .all
     @State private var articleFilter: VocabArticleFilter = .all
+    @State private var tagFilter: VocabTagFilter = .all
+    @State private var renamingTagName: String? = nil
+    @State private var renameTagDraft: String = ""
+    @State private var hoveredTagOptionKey: String? = nil
+    @State private var showBatchImportSheet: Bool = false
+    @State private var cramFourWayLemmasInView: Set<String> = []
     @State private var filteredCounts: VocabFilterCounts = .init()
     @State private var expandedSourceGroups: Set<String> = []
     @State private var items: [VocabSummaryItem] = []
@@ -61,6 +67,7 @@ struct VocabLibraryView: View {
     @State private var hoveredSourceId: String? = nil
     @State private var hoveredSecondaryFilter: VocabFilter? = nil
     @State private var hoveredArticleOptionKey: String? = nil
+    @State private var isFilterTriggerHovered: Bool = false
     @State private var fallbackTranslationRequest: OfflineBatchTranslationRequest? = nil
     @State private var isRefreshingFallback: Bool = false
     @State private var fallbackNotice: String? = nil
@@ -119,6 +126,7 @@ struct VocabLibraryView: View {
         initialCustomTo: Date? = nil,
         initialOriginFilter: VocabOriginFilter = .all,
         initialArticleFilter: VocabArticleFilter = .all,
+        initialTagFilter: VocabTagFilter = .all,
         initialExpandedSourceGroups: Set<String> = [],
         initialExpandExampleTranslations: Bool = false,
         referenceDate: Date? = nil
@@ -140,6 +148,7 @@ struct VocabLibraryView: View {
         _calendarMonth = State(initialValue: monthComps.month ?? 1)
         _originFilter = State(initialValue: initialOriginFilter)
         _articleFilter = State(initialValue: initialArticleFilter)
+        _tagFilter = State(initialValue: initialTagFilter)
         _expandedSourceGroups = State(initialValue: initialExpandedSourceGroups)
         _filteredCounts = State(initialValue: appState.vocabCounts)
         if initialExpandExampleTranslations {
@@ -158,7 +167,8 @@ struct VocabLibraryView: View {
             searchQuery: searchQuery,
             dateFilter: dateFilterPreset.vocabDateFilter(customFrom: customDateFrom, customTo: customDateTo),
             originFilter: originFilter,
-            articleFilter: articleFilter
+            articleFilter: articleFilter,
+            tagFilter: tagFilter
         )
     }
 
@@ -166,6 +176,7 @@ struct VocabLibraryView: View {
         (dateFilterPreset != .all ? 1 : 0)
             + (originFilter != .all ? 1 : 0)
             + (articleFilter != .all ? 1 : 0)
+            + (tagFilter != .all ? 1 : 0)
     }
 
     private var palette: ThemePalette {
@@ -188,6 +199,11 @@ struct VocabLibraryView: View {
                 .background(palette.bgCanvas)
         }
         .onAppear {
+            if let pending = appState.pendingVocabTagFilter {
+                tagFilter = pending
+                selectedFilter = .all
+                appState.pendingVocabTagFilter = nil
+            }
             refreshList(resetSelectionIfMissing: true)
             refreshDetail()
             installKeyboardMonitor()
@@ -230,11 +246,23 @@ struct VocabLibraryView: View {
             refreshList(resetSelectionIfMissing: true)
             refreshDetail()
         }
+        .onChange(of: tagFilter) { _, _ in
+            navStack.removeAll()
+            refreshList(resetSelectionIfMissing: true)
+            refreshDetail()
+        }
+        .onChange(of: appState.pendingVocabTagFilter) { _, pending in
+            guard let pending else { return }
+            tagFilter = pending
+            selectedFilter = .all
+            appState.pendingVocabTagFilter = nil
+        }
         .onChange(of: appState.dataRevision) { _, _ in
             refreshList(resetSelectionIfMissing: false)
             refreshDetail()
         }
         .onChange(of: selectedTarget) { _, _ in
+            cramFourWayLemmasInView.removeAll()
             resetExampleTranslationsState()
             refreshDetail()
         }
@@ -248,6 +276,80 @@ struct VocabLibraryView: View {
         .offlineBatchTranslationTask(request: $exampleTranslationRequest) { req, result in
             handleExampleTranslationCompletion(request: req, result: result)
         }
+        .alert(
+            "重新命名標籤",
+            isPresented: Binding(
+                get: { renamingTagName != nil },
+                set: { if !$0 { renamingTagName = nil } }
+            )
+        ) {
+            TextField("新標籤名稱", text: $renameTagDraft)
+            Button("取消", role: .cancel) {
+                renamingTagName = nil
+            }
+            Button("儲存") {
+                if let oldName = renamingTagName {
+                    let cleanedNew = ReadingService.normalizeTagName(renameTagDraft)
+                    if !cleanedNew.isEmpty {
+                        appState.renameTag(from: oldName, to: cleanedNew)
+                        if case .tag(let activeName) = tagFilter, activeName.lowercased() == oldName.lowercased() {
+                            tagFilter = .tag(name: cleanedNew)
+                        }
+                    }
+                }
+                renamingTagName = nil
+            }
+        } message: {
+            if let oldName = renamingTagName {
+                Text("將「#\(oldName)」更名為新名稱（若新名稱已存在將自動合併詞條）。")
+            }
+        }
+        .sheet(isPresented: $showBatchImportSheet) {
+            BatchImportSheetView(
+                appState: appState,
+                onOpenVocabWithTag: { tagName in
+                    showBatchImportSheet = false
+                    if let tagName, !tagName.isEmpty {
+                        tagFilter = .tag(name: tagName)
+                        selectedFilter = .all
+                    }
+                    refreshList(resetSelectionIfMissing: true)
+                    refreshDetail()
+                },
+                onStartQuickPreview: { result in
+                    showBatchImportSheet = false
+                    appState.startQuickPreview(from: result)
+                },
+                onDismiss: {
+                    showBatchImportSheet = false
+                }
+            )
+        }
+        .sheet(
+            isPresented: Binding(
+                get: { appState.quickPreviewSession != nil },
+                set: { if !$0 { appState.finishQuickPreview() } }
+            )
+        ) {
+            QuickPreviewSheetView(
+                appState: appState,
+                onFinish: { tagName in
+                    if let tagName, !tagName.isEmpty {
+                        tagFilter = .tag(name: tagName)
+                        selectedFilter = .all
+                    }
+                    refreshList(resetSelectionIfMissing: true)
+                    refreshDetail()
+                },
+                onStartTagCram: { tagName in
+                    appState.destination = .quiz
+                    appState.pendingVocabTagFilter = nil
+                    if let tagName = tagName.isEmpty ? nil : tagName {
+                        appState.pendingStartTagCramName = tagName
+                    }
+                }
+            )
+        }
     }
 
     // MARK: - Left Column (Master List)
@@ -255,10 +357,35 @@ struct VocabLibraryView: View {
     private var leftColumn: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 11) {
-                Text("單字庫")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(palette.inkPrimary)
-                    .padding(.leading, appState.sidebarCollapsed ? 38 : 0)
+                HStack(alignment: .center, spacing: 8) {
+                    Text("單字庫")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(palette.inkPrimary)
+                        .padding(.leading, appState.sidebarCollapsed ? 38 : 0)
+
+                    Spacer(minLength: 6)
+
+                    Button {
+                        showBatchImportSheet = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 11, weight: .bold))
+                            Text("批次加入")
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .foregroundStyle(palette.accent)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .stroke(palette.accent.opacity(0.25), lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .help("批次貼上考前單字清單")
+                }
 
                 HStack(spacing: 7) {
                     searchField
@@ -270,59 +397,78 @@ struct VocabLibraryView: View {
             .padding(.horizontal, 16)
             .padding(.top, 18)
             .padding(.bottom, 12)
+            .background(palette.bgCanvas)
             .overlay(alignment: .bottom) {
                 Rectangle()
                     .fill(palette.borderHairline)
                     .frame(height: 1)
             }
+            .zIndex(2)
 
-            if isFilterDrawerOpen {
-                inlineFilterDrawer
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
+            VStack(spacing: 0) {
+                CollapsibleDrawer(
+                    isExpanded: isFilterDrawerOpen,
+                    openDuration: 0.24,
+                    closeDuration: 0.20,
+                    driftDistance: 10,
+                    surfaceBackground: palette.bgSurfaceSoft,
+                    topShadowColor: palette.cardShadow,
+                    bottomBorderColor: palette.borderHairline
+                ) {
+                    inlineFilterDrawer
+                }
 
-            if !isFilterDrawerOpen && currentCriteria.isSecondaryFilterActive {
-                activeFilterSummaryStrip
-                    .transition(.opacity)
-            }
+                CollapsibleDrawer(
+                    isExpanded: !isFilterDrawerOpen && currentCriteria.isSecondaryFilterActive,
+                    openDuration: 0.22,
+                    closeDuration: 0.18,
+                    driftDistance: 6,
+                    surfaceBackground: palette.bgSurfaceSoft,
+                    topShadowColor: palette.cardShadow,
+                    bottomBorderColor: palette.borderHairline
+                ) {
+                    activeFilterSummaryStrip
+                }
 
-            if items.isEmpty && dictionaryCandidates.isEmpty {
-                emptyListView
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(items) { item in
-                            vocabRow(item)
-                        }
-
-                        if !dictionaryCandidates.isEmpty {
-                            if !items.isEmpty {
-                                Divider()
-                                    .overlay(palette.borderHairline)
-                                    .padding(.vertical, 8)
-                                    .padding(.horizontal, 6)
+                if items.isEmpty && dictionaryCandidates.isEmpty {
+                    emptyListView
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 2) {
+                            ForEach(items) { item in
+                                vocabRow(item)
                             }
 
-                            Text("詞典查詢結果（尚未收錄）")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(palette.inkMuted)
-                                .padding(.horizontal, 11)
-                                .padding(.top, items.isEmpty ? 4 : 2)
-                                .padding(.bottom, 4)
+                            if !dictionaryCandidates.isEmpty {
+                                if !items.isEmpty {
+                                    Divider()
+                                        .overlay(palette.borderHairline)
+                                        .padding(.vertical, 8)
+                                        .padding(.horizontal, 6)
+                                }
 
-                            ForEach(dictionaryCandidates) { candidate in
-                                dictionaryCandidateRow(candidate)
+                                Text("詞典查詢結果（尚未收錄）")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(palette.inkMuted)
+                                    .padding(.horizontal, 11)
+                                    .padding(.top, items.isEmpty ? 4 : 2)
+                                    .padding(.bottom, 4)
+
+                                ForEach(dictionaryCandidates) { candidate in
+                                    dictionaryCandidateRow(candidate)
+                                }
                             }
                         }
+                        .padding(.horizontal, 10)
+                        .padding(.top, 8)
+                        .padding(.bottom, 36)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.top, 8)
-                    .padding(.bottom, 36)
                 }
             }
+            .clipped()
+            .zIndex(1)
         }
         .clipped()
-        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.24), value: isFilterDrawerOpen)
     }
 
     private var searchField: some View {
@@ -367,9 +513,7 @@ struct VocabLibraryView: View {
         let isHighlighted = isFilterDrawerOpen || count > 0
 
         return Button {
-            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.24)) {
-                isFilterDrawerOpen.toggle()
-            }
+            isFilterDrawerOpen.toggle()
         } label: {
             HStack(spacing: count > 0 ? 5 : 0) {
                 Image(systemName: "line.3.horizontal.decrease")
@@ -387,11 +531,17 @@ struct VocabLibraryView: View {
                         .transition(.scale(scale: 0.55).combined(with: .opacity))
                 }
             }
-            .foregroundStyle(isHighlighted ? palette.accent : palette.inkSecondary)
+            .foregroundStyle(
+                isHighlighted
+                    ? palette.accent
+                    : (isFilterTriggerHovered ? palette.inkPrimary : palette.inkSecondary)
+            )
             .padding(.horizontal, 9)
             .frame(minWidth: 34, minHeight: 34, maxHeight: 34)
             .background(
-                isHighlighted ? palette.accentSoft : palette.bgSurface,
+                isHighlighted
+                    ? palette.accentSoft
+                    : (isFilterTriggerHovered ? palette.bgHover : palette.bgSurface),
                 in: RoundedRectangle(cornerRadius: 8, style: .continuous)
             )
             .overlay(
@@ -401,8 +551,12 @@ struct VocabLibraryView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            isFilterTriggerHovered = hovering
+        }
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.22), value: count)
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.18), value: isFilterDrawerOpen)
+        .animation(.easeOut(duration: 0.14), value: isFilterTriggerHovered)
         .help("篩選條件")
         .accessibilityLabel(count > 0 ? "篩選條件（已啟用 \(count) 項）" : "篩選條件")
     }
@@ -654,6 +808,10 @@ struct VocabLibraryView: View {
             Circle()
                 .fill(color)
                 .frame(width: 8, height: 8)
+        case .cramStaged:
+            Circle()
+                .fill(palette.hlCramDot)
+                .frame(width: 8, height: 8)
         case .posFamily:
             Circle()
                 .stroke(palette.hlPosFamilyDot, style: StrokeStyle(lineWidth: 1.5, dash: [2.4, 1.8]))
@@ -840,6 +998,24 @@ struct VocabLibraryView: View {
             }
 
             headerStatusControls(detail)
+
+            if let entry = detail.entry, entry.entryKind != .ignored {
+                VocabTagEditorView(
+                    tags: detail.tags,
+                    allTags: appState.vocabTags,
+                    palette: palette,
+                    compact: false,
+                    onAddTag: { tagName in
+                        _ = appState.addTag(tagName, toLemma: detail.lemma, isProperNoun: detail.isProperNoun)
+                        refreshDetail()
+                    },
+                    onRemoveTag: { tagName in
+                        _ = appState.removeTag(tagName, fromLemma: detail.lemma, isProperNoun: detail.isProperNoun)
+                        refreshDetail()
+                    }
+                )
+                .padding(.top, 4)
+            }
         }
         .padding(.bottom, 18)
         .overlay(alignment: .bottom) {
@@ -936,7 +1112,33 @@ struct VocabLibraryView: View {
             switch entry.entryKind {
             case .active:
                 VocabFlowLayout(horizontalSpacing: 12, verticalSpacing: 8) {
-                    familiaritySegmentedControl(lemma: detail.lemma, current: entry.familiarity ?? .unknown)
+                    if cramFourWayLemmasInView.contains(detail.lemma) {
+                        FourWayVocabStatusControl(
+                            selection: VocabStatusStage(familiarity: entry.familiarity ?? .unknown),
+                            palette: palette,
+                            height: Self.headerControlHeight
+                        ) { stage in
+                            _ = appState.setVocabStatusStage(lemma: detail.lemma, stage: stage)
+                            refreshDetail()
+                        }
+                    } else {
+                        familiaritySegmentedControl(lemma: detail.lemma, current: entry.familiarity ?? .unknown)
+                    }
+                    originInlineBadge(entry: entry, originArticleTitle: detail.originArticleTitle)
+                }
+                .padding(.top, 4)
+
+            case .cramStaged:
+                VocabFlowLayout(horizontalSpacing: 12, verticalSpacing: 8) {
+                    FourWayVocabStatusControl(
+                        selection: .cramStaged,
+                        palette: palette,
+                        height: Self.headerControlHeight
+                    ) { stage in
+                        cramFourWayLemmasInView.insert(detail.lemma)
+                        _ = appState.setVocabStatusStage(lemma: detail.lemma, stage: stage)
+                        refreshDetail()
+                    }
                     originInlineBadge(entry: entry, originArticleTitle: detail.originArticleTitle)
                 }
                 .padding(.top, 4)
@@ -1596,46 +1798,52 @@ struct VocabLibraryView: View {
                     }
                 }
 
-                LazyVGrid(columns: dateColumns, spacing: 5) {
-                    ForEach(DateFilterPreset.allCases, id: \.self) { preset in
-                        let isActive = dateFilterPreset == preset
-                        Button {
-                            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.22)) {
-                                dateFilterPreset = preset
-                                pickingRangeStart = nil
+                VStack(spacing: 0) {
+                    LazyVGrid(columns: dateColumns, spacing: 5) {
+                        ForEach(DateFilterPreset.allCases, id: \.self) { preset in
+                            let isActive = dateFilterPreset == preset
+                            Button {
+                                withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.22)) {
+                                    dateFilterPreset = preset
+                                    pickingRangeStart = nil
+                                }
+                            } label: {
+                                Text(preset.displayTitle)
+                                    .font(.system(size: 12, weight: isActive ? .semibold : .medium))
+                                    .foregroundStyle(isActive ? palette.accent : palette.inkSecondary)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 5)
+                                    .background(
+                                        isActive ? palette.accentSoft : palette.bgSurface,
+                                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .stroke(isActive ? palette.accent : palette.borderHairline, lineWidth: 1)
+                                    )
+                                    .contentShape(Rectangle())
                             }
-                        } label: {
-                            Text(preset.displayTitle)
-                                .font(.system(size: 12, weight: isActive ? .semibold : .medium))
-                                .foregroundStyle(isActive ? palette.accent : palette.inkSecondary)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 5)
-                                .background(
-                                    isActive ? palette.accentSoft : palette.bgSurface,
-                                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .stroke(isActive ? palette.accent : palette.borderHairline, lineWidth: 1)
-                                )
-                                .contentShape(Rectangle())
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
-                }
 
-                if dateFilterPreset == .custom {
-                    VocabMiniCalendarView(
-                        palette: palette,
-                        startDate: $customDateFrom,
-                        endDate: $customDateTo,
-                        pickingStart: $pickingRangeStart,
-                        displayedYear: $calendarYear,
-                        displayedMonth: $calendarMonth,
-                        today: effectiveNow
-                    )
-                    .padding(.top, 2)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    CollapsibleDrawer(
+                        isExpanded: dateFilterPreset == .custom,
+                        openDuration: 0.22,
+                        closeDuration: 0.18,
+                        driftDistance: 8
+                    ) {
+                        VocabMiniCalendarView(
+                            palette: palette,
+                            startDate: $customDateFrom,
+                            endDate: $customDateTo,
+                            pickingStart: $pickingRangeStart,
+                            displayedYear: $calendarYear,
+                            displayedMonth: $calendarMonth,
+                            today: effectiveNow
+                        )
+                        .padding(.top, 8)
+                    }
                 }
             }
 
@@ -1713,7 +1921,65 @@ struct VocabLibraryView: View {
                 )
             }
 
-            // 4. Drawer Footer: Match Count + 取消 (clear & close) + 完成 (keep & close)
+            // 4. Single-Select Tag Filter (#49)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("詞條標籤")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(palette.inkMuted)
+
+                ScrollView {
+                    VStack(spacing: 1) {
+                        tagOptionRow(
+                            key: "all",
+                            title: "全部標籤",
+                            count: nil,
+                            isSelected: tagFilter == .all,
+                            tagNameForActions: nil
+                        ) {
+                            tagFilter = .all
+                        }
+
+                        tagOptionRow(
+                            key: "untagged",
+                            title: "未貼標籤",
+                            count: nil,
+                            isSelected: tagFilter == .untagged,
+                            tagNameForActions: nil
+                        ) {
+                            tagFilter = .untagged
+                        }
+
+                        if !appState.vocabTags.isEmpty {
+                            Rectangle()
+                                .fill(palette.borderHairline)
+                                .frame(height: 1)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 3)
+
+                            ForEach(appState.vocabTags) { summary in
+                                tagOptionRow(
+                                    key: "tag::\(summary.name)",
+                                    title: "#\(summary.name)",
+                                    count: summary.entryCount,
+                                    isSelected: tagFilter == .tag(name: summary.name),
+                                    tagNameForActions: summary.name
+                                ) {
+                                    tagFilter = .tag(name: summary.name)
+                                }
+                            }
+                        }
+                    }
+                    .padding(4)
+                }
+                .frame(maxHeight: 120)
+                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(palette.borderHairline, lineWidth: 1)
+                )
+            }
+
+            // 5. Drawer Footer: Match Count + 取消 (clear & close) + 完成 (keep & close)
             HStack(spacing: 8) {
                 HStack(spacing: 3) {
                     Text("符合")
@@ -1730,13 +1996,12 @@ struct VocabLibraryView: View {
                 Spacer()
 
                 Button("取消") {
-                    withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.24)) {
-                        dateFilterPreset = .all
-                        originFilter = .all
-                        articleFilter = .all
-                        pickingRangeStart = nil
-                        isFilterDrawerOpen = false
-                    }
+                    dateFilterPreset = .all
+                    originFilter = .all
+                    articleFilter = .all
+                    tagFilter = .all
+                    pickingRangeStart = nil
+                    isFilterDrawerOpen = false
                 }
                 .buttonStyle(.plain)
                 .font(.system(size: 12, weight: .medium))
@@ -1747,9 +2012,7 @@ struct VocabLibraryView: View {
                 .contentShape(Rectangle())
 
                 Button("完成") {
-                    withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.24)) {
-                        isFilterDrawerOpen = false
-                    }
+                    isFilterDrawerOpen = false
                 }
                 .buttonStyle(.plain)
                 .font(.system(size: 12, weight: .semibold))
@@ -1768,13 +2031,87 @@ struct VocabLibraryView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(palette.bgSurfaceSoft)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(palette.borderHairline)
-                .frame(height: 1)
+    }
+
+    private func tagOptionRow(
+        key: String,
+        title: String,
+        count: Int?,
+        isSelected: Bool,
+        tagNameForActions: String?,
+        action: @escaping () -> Void
+    ) -> some View {
+        let isHovered = hoveredTagOptionKey == key
+
+        return HStack(spacing: 4) {
+            Button(action: action) {
+                HStack(spacing: 7) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .frame(width: 13)
+                        .opacity(isSelected ? 1 : 0)
+
+                    Text(title)
+                        .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if let count {
+                        Text("\(count)")
+                            .font(.system(size: 11))
+                            .monospacedDigit()
+                            .foregroundStyle(isSelected ? palette.accent : palette.inkMuted)
+                    }
+                }
+                .foregroundStyle(isSelected ? palette.accent : (isHovered ? palette.inkPrimary : palette.inkSecondary))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5.5)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if let tagName = tagNameForActions {
+                Menu {
+                    Button("重新命名") {
+                        renameTagDraft = tagName
+                        renamingTagName = tagName
+                    }
+                    Button("刪除標籤", role: .destructive) {
+                        if case .tag(let activeName) = tagFilter, activeName.lowercased() == tagName.lowercased() {
+                            tagFilter = .all
+                        }
+                        appState.deleteTag(named: tagName)
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(palette.inkMuted)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .opacity(isHovered || isSelected ? 1 : 0.45)
+                .help("管理標籤「\(tagName)」")
+            }
         }
-        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.22), value: dateFilterPreset == .custom)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(isSelected ? palette.accentSoft : (isHovered ? palette.bgHover : Color.clear))
+        )
+        .onHover { hovering in
+            hoveredTagOptionKey = hovering ? key : (hoveredTagOptionKey == key ? nil : hoveredTagOptionKey)
+        }
+    }
+
+    private var tagFilterBadgeLabel: String {
+        switch tagFilter {
+        case .all: return "全部標籤"
+        case .untagged: return "未貼標籤"
+        case .tag(let name): return "#\(name)"
+        }
     }
 
     private func articleOptionRow(
@@ -1862,6 +2199,11 @@ struct VocabLibraryView: View {
                         articleFilter = .all
                     }
                 }
+                if tagFilter != .all {
+                    activeFilterChip(label: tagFilterBadgeLabel) {
+                        tagFilter = .all
+                    }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -1873,12 +2215,6 @@ struct VocabLibraryView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 7)
-        .background(palette.bgSurfaceSoft)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(palette.borderHairline)
-                .frame(height: 1)
-        }
     }
 
     private func activeFilterChip(label: String, onRemove: @escaping () -> Void) -> some View {
@@ -1913,6 +2249,7 @@ struct VocabLibraryView: View {
         pickingRangeStart = nil
         originFilter = .all
         articleFilter = .all
+        tagFilter = .all
         selectedFilter = .all
         searchQuery = ""
     }

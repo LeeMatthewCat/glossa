@@ -23,6 +23,7 @@ public struct QuizScopeOptions: Hashable, Sendable {
 /// Summary metrics shown on the quiz home screen and sidebar badge.
 public struct QuizHomeSummary: Hashable, Sendable {
     public let dueActiveCount: Int
+    public let handedOffCramCount: Int
     public let posFamilyAvailableCount: Int
     public let relatedAvailableCount: Int
     public let nextRoundCount: Int
@@ -30,12 +31,14 @@ public struct QuizHomeSummary: Hashable, Sendable {
 
     public init(
         dueActiveCount: Int = 0,
+        handedOffCramCount: Int = 0,
         posFamilyAvailableCount: Int = 0,
         relatedAvailableCount: Int = 0,
         nextRoundCount: Int = 0,
         earlyPracticeAvailableCount: Int = 0
     ) {
         self.dueActiveCount = dueActiveCount
+        self.handedOffCramCount = handedOffCramCount
         self.posFamilyAvailableCount = posFamilyAvailableCount
         self.relatedAvailableCount = relatedAvailableCount
         self.nextRoundCount = nextRoundCount
@@ -99,7 +102,12 @@ public struct QuizHintSentence: Hashable, Sendable {
 
 /// A single flashcard queued in a quiz round or wrapup session.
 public struct QuizCardItem: Identifiable, Hashable, Sendable {
-    public var id: String { "\(entry.lemma)#\(isAnchor ? "anchor" : "main")" }
+    public var id: String {
+        if entry.isProperNoun {
+            return "\(entry.lemma)#proper"
+        }
+        return "\(entry.lemma)#\(isAnchor ? "anchor" : "main")"
+    }
     public let entry: VocabEntry
     public let dictionaryEntry: DictionaryEntry?
     public let hintSentence: QuizHintSentence?
@@ -122,6 +130,9 @@ public struct QuizCardItem: Identifiable, Hashable, Sendable {
     public var ipa: String { dictionaryEntry?.ipa ?? "" }
     public var definitions: [DictionaryDefinition] { dictionaryEntry?.definitions ?? [] }
     public var examples: [DictionaryExample] { dictionaryEntry?.examples ?? [] }
+    public var usesThreeKeyInitialRating: Bool {
+        entry.entryKind.isExtended || entry.entryKind == .cramStaged
+    }
 }
 
 /// Result returned when rating a quiz card in a session.
@@ -176,5 +187,28 @@ public struct QuizContinuationPlan: Hashable, Sendable {
     }
 
     public var totalCount: Int { cards.count }
+}
+
+/// Result returned when rating a card inside a Tag Cram (`標籤刷題`) session (#52).
+public struct TagCramReviewResult: Hashable, Sendable {
+    public let entry: VocabEntry
+    public let outcome: FSRSReviewOutcome?
+    public let didMutateFSRS: Bool
+    public let shouldRequeueInRound: Bool
+    public let intervalLabel: String
+
+    public init(
+        entry: VocabEntry,
+        outcome: FSRSReviewOutcome?,
+        didMutateFSRS: Bool,
+        shouldRequeueInRound: Bool,
+        intervalLabel: String
+    ) {
+        self.entry = entry
+        self.outcome = outcome
+        self.didMutateFSRS = didMutateFSRS
+        self.shouldRequeueInRound = shouldRequeueInRound
+        self.intervalLabel = intervalLabel
+    }
 }
 

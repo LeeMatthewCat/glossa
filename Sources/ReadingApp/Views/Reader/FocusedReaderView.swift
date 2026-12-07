@@ -1485,6 +1485,8 @@ private struct WordTokenView: View {
             return palette.accentSoft
         }
         switch style {
+        case .cramStaged:
+            return palette.hlCramBg
         case .unknown:
             return palette.hlUnknownBg
         case .learning:

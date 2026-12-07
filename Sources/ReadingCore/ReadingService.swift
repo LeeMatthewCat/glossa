@@ -718,6 +718,19 @@ public final class ReadingService: @unchecked Sendable {
             ? (referenceDictionary?.baseLemmaLinks(forSurfaceForm: trimmed, excludingLemma: lemma) ?? [])
             : []
 
+        let generalTags: [String]
+        if let generalEntry, generalEntry.entryKind != .ignored {
+            generalTags = try userDB.fetchTags(forEntryId: generalEntry.id)
+        } else {
+            generalTags = []
+        }
+        let properNounTags: [String]
+        if let properNounEntry {
+            properNounTags = try userDB.fetchTags(forEntryId: properNounEntry.id)
+        } else {
+            properNounTags = []
+        }
+
         return WordLookupResult(
             surfaceForm: trimmed,
             lemma: lemma,
@@ -731,7 +744,9 @@ public final class ReadingService: @unchecked Sendable {
             showingProperNoun: showingProperNoun,
             compoundComponents: compoundComponents,
             inflectionBaseLinks: inflectionBaseLinks,
-            hasStaleFallbackCache: isFallbackStale(reference: rawRefEntry, fallback: cachedFallback)
+            hasStaleFallbackCache: isFallbackStale(reference: rawRefEntry, fallback: cachedFallback),
+            generalTags: generalTags,
+            properNounTags: properNounTags
         )
     }
 
@@ -1214,6 +1229,7 @@ public final class ReadingService: @unchecked Sendable {
                 fsrsReps: fsrsState.reps,
                 fsrsLapses: fsrsState.lapses,
                 fsrsLastReviewAt: fsrsState.lastReviewAt,
+                lastFsrsUpgradeAt: existing?.lastFsrsUpgradeAt,
                 originKind: resolvedOrigin.kind,
                 originArticleId: resolvedOrigin.articleId,
                 originFocusIndex: resolvedOrigin.focusIndex,
@@ -1320,6 +1336,15 @@ public final class ReadingService: @unchecked Sendable {
 
         return try userDB.inTransaction {
             let existing = try userDB.fetchVocabEntry(lemma: normalized, isProperNoun: false)
+            if existing?.entryKind == .cramStaged {
+                return try setVocabStatusStage(
+                    lemma: normalized,
+                    stage: VocabStatusStage(familiarity: familiarity),
+                    displayForm: displayForm,
+                    origin: origin,
+                    now: now
+                )
+            }
             let resolvedDisplay = (displayForm?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
                 ?? existing?.displayForm
                 ?? normalized
@@ -1352,6 +1377,7 @@ public final class ReadingService: @unchecked Sendable {
                 fsrsReps: calibrated.reps,
                 fsrsLapses: calibrated.lapses,
                 fsrsLastReviewAt: calibrated.lastReviewAt,
+                lastFsrsUpgradeAt: current?.lastFsrsUpgradeAt ?? existing?.lastFsrsUpgradeAt,
                 originKind: current?.originKind ?? origin.kind,
                 originArticleId: current?.originArticleId ?? origin.articleId,
                 originFocusIndex: current?.originFocusIndex ?? origin.focusIndex,
@@ -1398,6 +1424,9 @@ public final class ReadingService: @unchecked Sendable {
             }
             let current = try userDB.fetchVocabEntry(lemma: normalized, isProperNoun: false)
 
+            let updatedUpgradeAt: Date? = (rating == .good && !failedToday)
+                ? now
+                : (current?.lastFsrsUpgradeAt ?? existing?.lastFsrsUpgradeAt)
             let updated = VocabEntry(
                 id: current?.id ?? existing?.id ?? UUID().uuidString,
                 lemma: normalized,
@@ -1413,6 +1442,7 @@ public final class ReadingService: @unchecked Sendable {
                 fsrsReps: outcome.card.reps,
                 fsrsLapses: outcome.card.lapses,
                 fsrsLastReviewAt: outcome.card.lastReviewAt,
+                lastFsrsUpgradeAt: updatedUpgradeAt,
                 originKind: current?.originKind ?? existing?.originKind ?? .manual,
                 originArticleId: current?.originArticleId ?? existing?.originArticleId,
                 originFocusIndex: current?.originFocusIndex ?? existing?.originFocusIndex,
@@ -1467,6 +1497,7 @@ public final class ReadingService: @unchecked Sendable {
                 fsrsReps: outcome.card.reps,
                 fsrsLapses: outcome.card.lapses,
                 fsrsLastReviewAt: outcome.card.lastReviewAt,
+                lastFsrsUpgradeAt: current?.lastFsrsUpgradeAt ?? existing?.lastFsrsUpgradeAt,
                 originKind: current?.originKind ?? existing?.originKind ?? .manual,
                 originArticleId: current?.originArticleId ?? existing?.originArticleId,
                 originFocusIndex: current?.originFocusIndex ?? existing?.originFocusIndex,
@@ -1575,6 +1606,9 @@ public final class ReadingService: @unchecked Sendable {
             try userDB.deleteVocabEntry(lemma: normalized, isProperNoun: true)
 
             let existing = try userDB.fetchVocabEntry(lemma: normalized, isProperNoun: false)
+            if let existing {
+                try userDB.removeAllTags(forEntryId: existing.id)
+            }
             let candidate = VocabEntry(
                 id: existing?.id ?? UUID().uuidString,
                 lemma: normalized,
@@ -1835,6 +1869,7 @@ public final class ReadingService: @unchecked Sendable {
         var posFamily = 0
         var related = 0
         var properNoun = 0
+        var cramStaged = 0
 
         for entry in entries {
             switch entry.entryKind {
@@ -1844,6 +1879,8 @@ public final class ReadingService: @unchecked Sendable {
                 case .learning: learning += 1
                 case .mastered: mastered += 1
                 }
+            case .cramStaged:
+                cramStaged += 1
             case .posFamily:
                 posFamily += 1
             case .related:
@@ -1856,18 +1893,20 @@ public final class ReadingService: @unchecked Sendable {
         }
 
         return VocabFilterCounts(
-            all: unknown + learning + mastered + posFamily + related + properNoun,
+            all: unknown + learning + mastered + posFamily + related + properNoun + cramStaged,
             unknown: unknown,
             learning: learning,
             mastered: mastered,
             posFamily: posFamily,
             related: related,
-            properNoun: properNoun
+            properNoun: properNoun,
+            cramStaged: cramStaged
         )
     }
 
     public func listVocab(filter: VocabFilter = .all, searchQuery: String = "") throws -> [VocabSummaryItem] {
         let entries = try userDB.fetchAllVocabEntries(includeIgnored: false)
+        let entryTagMap = try userDB.fetchAllEntryTagMap()
         let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
         var items: [VocabSummaryItem] = []
@@ -1919,7 +1958,8 @@ public final class ReadingService: @unchecked Sendable {
                     originKind: entry.originKind,
                     originArticleId: entry.originArticleId,
                     originFocusIndex: entry.originFocusIndex,
-                    originSourceLemma: entry.originSourceLemma
+                    originSourceLemma: entry.originSourceLemma,
+                    tags: entryTagMap[entry.id] ?? []
                 )
             )
         }
@@ -1927,7 +1967,7 @@ public final class ReadingService: @unchecked Sendable {
         return items
     }
 
-    /// Queries the vocab library with 3-dimensional filters (date, origin, article) + search query (#43),
+    /// Queries the vocab library with 4-dimensional filters (date, origin, article, tag) + search query (#43, #49),
     /// returning both the category-filtered items and live category tab counts across the filtered pool.
     public func queryVocab(
         filter: VocabFilter = .all,
@@ -1936,6 +1976,7 @@ public final class ReadingService: @unchecked Sendable {
         calendar: Calendar = .current
     ) throws -> VocabListSnapshot {
         let entries = try userDB.fetchAllVocabEntries(includeIgnored: false)
+        let entryTagMap = try userDB.fetchAllEntryTagMap()
         let query = criteria.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
         // Compute article lemma presence once only when articleFilter is active.
@@ -1962,11 +2003,14 @@ public final class ReadingService: @unchecked Sendable {
         var posFamily = 0
         var related = 0
         var properNoun = 0
+        var cramStaged = 0
         var items: [VocabSummaryItem] = []
 
         for entry in entries {
+            let entryTags = entryTagMap[entry.id] ?? []
             guard matchesDateFilter(entry.createdAt, filter: criteria.dateFilter, now: now, calendar: calendar) else { continue }
             guard matchesOriginFilter(entry.originKind, filter: criteria.originFilter) else { continue }
+            guard matchesTagFilter(entryTags, filter: criteria.tagFilter) else { continue }
 
             if let appearedSet = appearedLemmasForFilter {
                 let appears = appearedSet.contains(entry.lemma)
@@ -2012,6 +2056,7 @@ public final class ReadingService: @unchecked Sendable {
                 case .learning: learning += 1
                 case .mastered: mastered += 1
                 }
+            case .cramStaged: cramStaged += 1
             case .posFamily: posFamily += 1
             case .related: related += 1
             case .properNoun: properNoun += 1
@@ -2037,19 +2082,21 @@ public final class ReadingService: @unchecked Sendable {
                     originKind: entry.originKind,
                     originArticleId: entry.originArticleId,
                     originFocusIndex: entry.originFocusIndex,
-                    originSourceLemma: entry.originSourceLemma
+                    originSourceLemma: entry.originSourceLemma,
+                    tags: entryTags
                 )
             )
         }
 
         let counts = VocabFilterCounts(
-            all: unknown + learning + mastered + posFamily + related + properNoun,
+            all: unknown + learning + mastered + posFamily + related + properNoun + cramStaged,
             unknown: unknown,
             learning: learning,
             mastered: mastered,
             posFamily: posFamily,
             related: related,
-            properNoun: properNoun
+            properNoun: properNoun,
+            cramStaged: cramStaged
         )
         return VocabListSnapshot(items: items, counts: counts)
     }
@@ -2131,6 +2178,19 @@ public final class ReadingService: @unchecked Sendable {
         case .article: return originKind == .article
         case .extended: return originKind == .extended
         case .manual: return originKind == .manual
+        }
+    }
+
+    private func matchesTagFilter(_ tags: [String], filter: VocabTagFilter) -> Bool {
+        switch filter {
+        case .all:
+            return true
+        case .untagged:
+            return tags.isEmpty
+        case .tag(let name):
+            let target = UserDatabase.normalizeTagName(name).lowercased()
+            guard !target.isEmpty else { return true }
+            return tags.contains { $0.lowercased() == target }
         }
     }
 
@@ -2329,6 +2389,13 @@ public final class ReadingService: @unchecked Sendable {
             return (try? userDB.fetchArticle(id: artId))?.title
         }()
 
+        let tags: [String]
+        if let entry, entry.entryKind != .ignored {
+            tags = try userDB.fetchTags(forEntryId: entry.id)
+        } else {
+            tags = []
+        }
+
         return VocabDetail(
             lemma: normalized,
             displayForm: displayForm,
@@ -2338,7 +2405,8 @@ public final class ReadingService: @unchecked Sendable {
             sourceSentences: sourceSentences,
             relatedGroups: mergedGroups,
             hasStaleFallbackCache: isFallbackStale(reference: refEntry, fallback: cachedFallback),
-            originArticleTitle: originArticleTitle
+            originArticleTitle: originArticleTitle,
+            tags: tags
         )
     }
 
@@ -2385,6 +2453,8 @@ public final class ReadingService: @unchecked Sendable {
                 case .learning: return .learning
                 case .mastered: return .mastered
                 }
+            case .cramStaged:
+                return .cramStaged
             case .posFamily:
                 return showExtendedHighlights ? .posFamily : .none
             case .related:

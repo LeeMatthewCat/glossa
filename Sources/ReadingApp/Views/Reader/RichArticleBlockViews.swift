@@ -357,6 +357,8 @@ enum RichUnfocusedTextBuilder {
     ) {
         guard token.isWord, let style = styles[token.id] else { return }
         switch style {
+        case .cramStaged:
+            segment.backgroundColor = palette.hlCramBg
         case .unknown:
             segment.backgroundColor = palette.hlUnknownBg
         case .learning:
@@ -469,6 +471,7 @@ private struct RichWordTokenView: View {
 
     private var backgroundFill: Color {
         switch highlight {
+        case .cramStaged: return palette.hlCramBg
         case .unknown: return palette.hlUnknownBg
         case .learning: return palette.hlLearningBg
         case .properNoun: return palette.hlProperBg
