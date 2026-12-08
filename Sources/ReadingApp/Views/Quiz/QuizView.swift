@@ -87,52 +87,79 @@ public enum QuizKeyboardRouter {
 
 public struct QuizView: View {
     @Bindable var appState: AppState
+    private let fixedReferenceDate: Date?
     @State private var keyMonitor: Any? = nil
     @State private var hintTranslationRequest: OfflineBatchTranslationRequest? = nil
 
-    public init(appState: AppState) {
+    public init(appState: AppState, referenceDate: Date? = nil) {
         self.appState = appState
+        self.fixedReferenceDate = referenceDate
     }
 
     private var palette: ThemePalette { appState.palette }
+    private var currentNow: Date { fixedReferenceDate ?? Date() }
+
+    private var isShowingHomeStage: Bool {
+        switch appState.quizStage {
+        case .home:
+            return true
+        case .card, .wrapup:
+            return appState.currentQuizCard == nil
+        case .checkpoint, .done:
+            return false
+        }
+    }
 
     public var body: some View {
-        GeometryReader { geo in
-            ScrollView {
-                VStack {
-                    switch appState.quizStage {
-                    case .home:
-                        quizHomeStage
-                    case .card, .wrapup:
-                        if let card = appState.currentQuizCard {
-                            quizCardStage(card: card)
-                        } else {
-                            quizHomeStage
+        Group {
+            if isShowingHomeStage {
+                ScrollView {
+                    quizHomeStage
+                        .frame(maxWidth: 760, alignment: .leading)
+                        .padding(.horizontal, 44)
+                        .padding(.top, 40)
+                        .padding(.bottom, 110)
+                        .frame(maxWidth: .infinity, alignment: .top)
+                }
+            } else {
+                GeometryReader { geo in
+                    ScrollView {
+                        VStack {
+                            switch appState.quizStage {
+                            case .home:
+                                quizHomeStage
+                            case .card, .wrapup:
+                                if let card = appState.currentQuizCard {
+                                    quizCardStage(card: card)
+                                } else {
+                                    quizHomeStage
+                                }
+                            case .checkpoint:
+                                quizCheckpointStage
+                            case .done:
+                                quizDoneStage
+                            }
                         }
-                    case .checkpoint:
-                        quizCheckpointStage
-                    case .done:
-                        quizDoneStage
+                        .padding(.horizontal, 36)
+                        .padding(.vertical, 32)
+                        .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .center)
                     }
                 }
-                .padding(.horizontal, 36)
-                .padding(.vertical, 32)
-                .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .center)
             }
         }
         .background(palette.bgCanvas)
         .onAppear {
-            appState.refreshQuizSummary()
+            appState.refreshQuizSummary(now: currentNow)
             installKeyboardMonitor()
             if let pendingTag = appState.pendingStartTagCramName {
                 appState.pendingStartTagCramName = nil
-                appState.startTagCramQuiz(tagName: pendingTag)
+                appState.startTagCramQuiz(tagName: pendingTag, now: currentNow)
             }
         }
         .onChange(of: appState.pendingStartTagCramName) { _, pendingTag in
             guard let pendingTag else { return }
             appState.pendingStartTagCramName = nil
-            appState.startTagCramQuiz(tagName: pendingTag)
+            appState.startTagCramQuiz(tagName: pendingTag, now: currentNow)
         }
         .onDisappear {
             removeKeyboardMonitor()
@@ -143,279 +170,197 @@ public struct QuizView: View {
         }
     }
 
-    // MARK: - Home Screen ("每日複習" + "標籤刷題")
+    // MARK: - Home Screen ("每日複習" + "標籤刷題") (#54)
 
     private var quizHomeStage: some View {
-        VStack(spacing: 22) {
-            quizHomeCard
+        VStack(alignment: .leading, spacing: 28) {
+            Text("測驗")
+                .font(.system(size: 26, weight: .bold))
+                .tracking(-0.5)
+                .foregroundStyle(palette.inkPrimary)
+                .padding(.leading, appState.sidebarCollapsed ? 24 : 0)
 
-            if !appState.vocabTags.isEmpty {
-                tagCramDeckSection
-            }
+            dailyReviewHeroCard
+
+            tagCramSection
         }
-        .frame(maxWidth: 460)
     }
 
-    private var tagCramDeckSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("標籤刷題")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(palette.inkPrimary)
-                Text("考前高頻抽考該標籤的全部詞條；考前暫存不寫入 FSRS，既有主動單字每日至多升級一次。")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(palette.inkMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+    private var dailyReviewHeroCard: some View {
+        let summary = appState.quizHomeSummary
+        let hasDue = summary.nextRoundCount > 0
 
-            VStack(spacing: 10) {
-                ForEach(appState.vocabTags) { tag in
-                    tagCramRow(tag)
-                }
-            }
-        }
-        .padding(.horizontal, 26)
-        .padding(.vertical, 22)
-        .frame(maxWidth: 460, alignment: .leading)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(palette.borderHairline, lineWidth: 1)
-        )
-        .shadow(color: palette.cardShadow, radius: 14, x: 0, y: 6)
-    }
-
-    private func tagCramRow(_ tag: VocabTagSummary) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text("#\(tag.name)")
-                        .font(.system(size: 14.5, weight: .semibold))
+        return VStack(spacing: 0) {
+            HStack(alignment: .center, spacing: 20) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("每日複習")
+                        .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(palette.inkPrimary)
-                        .lineLimit(1)
-                }
 
-                HStack(spacing: 8) {
-                    Text("共 \(tag.entryCount) 詞")
-                        .font(.system(size: 12))
+                    Text(hasDue ? "今日到期 \(summary.nextRoundCount) 題" : "今日待複習已完成")
+                        .font(.system(size: 14))
                         .monospacedDigit()
                         .foregroundStyle(palette.inkSecondary)
+                }
 
-                    if tag.cramCount > 0 {
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(palette.hlCramDot)
-                                .frame(width: 6.5, height: 6.5)
-                            Text("考前暫存 \(tag.cramCount) 詞")
-                                .font(.system(size: 12))
-                                .monospacedDigit()
-                                .foregroundStyle(palette.inkMuted)
-                        }
+                Spacer(minLength: 16)
 
-                        if tag.isHandedOff() {
-                            Text("· 已交棒長期複習")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(palette.inkMuted)
-                        }
+                if hasDue {
+                    QuizHomePrimaryButton(title: "開始每日複習", palette: palette) {
+                        appState.startQuiz(now: currentNow)
+                    }
+                } else {
+                    QuizHomeSecondaryButton(
+                        title: "提前複習",
+                        isDisabled: summary.earlyPracticeAvailableCount == 0,
+                        palette: palette
+                    ) {
+                        appState.startEarlyPracticeQuiz(now: currentNow)
                     }
                 }
             }
+            .padding(.horizontal, 26)
+            .padding(.vertical, 24)
 
-            Spacer(minLength: 8)
+            Rectangle()
+                .fill(palette.borderHairline)
+                .frame(height: 1)
 
-            HStack(spacing: 7) {
-                if tag.cramCount > 0 && !tag.isHandedOff() {
-                    Button {
-                        appState.handOffTagToLongTermReview(tagName: tag.name)
-                    } label: {
-                        Text("轉入長期複習")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(palette.inkSecondary)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
-                            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .stroke(palette.borderStrong, lineWidth: 1)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .help("立即將此標籤的考前暫存詞條交棒至每日複習池（每次至多帶入 2 題）")
-                }
-
-                Button {
-                    appState.startTagCramQuiz(tagName: tag.name)
-                } label: {
-                    Text("開始刷題")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(palette.accent)
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 7)
-                        .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .stroke(palette.accent.opacity(0.28), lineWidth: 1)
-                        )
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .stroke(palette.borderHairline, lineWidth: 1)
-        )
-    }
-
-    private var quizHomeCard: some View {
-        let summary = appState.quizHomeSummary
-        return VStack(alignment: .leading, spacing: 22) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("開始測驗吧！")
-                    .font(.custom("Georgia", size: 30).weight(.semibold))
-                    .foregroundStyle(palette.inkPrimary)
-
-                Text("包含以下非主動加入的嗎？")
-                    .font(.system(size: 15))
-                    .foregroundStyle(palette.inkSecondary)
-            }
-
-            VStack(spacing: 11) {
-                scopeOptionRow(
+            HStack(spacing: 18) {
+                QuizHomeScopeToggle(
                     title: "包含其他詞性",
                     count: summary.posFamilyAvailableCount,
                     dotColor: palette.hlPosFamilyDot,
-                    isChecked: appState.quizScope.includePosFamily
+                    isChecked: appState.quizScope.includePosFamily,
+                    palette: palette
                 ) {
-                    appState.setQuizIncludePosFamily(!appState.quizScope.includePosFamily)
+                    appState.setQuizIncludePosFamily(!appState.quizScope.includePosFamily, now: currentNow)
                 }
 
-                scopeOptionRow(
-                    title: "關聯字",
+                QuizHomeScopeToggle(
+                    title: "包含關聯字",
                     count: summary.relatedAvailableCount,
                     dotColor: palette.hlRelatedDot,
-                    isChecked: appState.quizScope.includeRelated
+                    isChecked: appState.quizScope.includeRelated,
+                    palette: palette
                 ) {
-                    appState.setQuizIncludeRelated(!appState.quizScope.includeRelated)
+                    appState.setQuizIncludeRelated(!appState.quizScope.includeRelated, now: currentNow)
                 }
+
+                Spacer(minLength: 0)
             }
+            .padding(.horizontal, 26)
+            .padding(.vertical, 12)
+            .background(palette.bgSurfaceSoft)
+        }
+        .background(palette.bgSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
+        .shadow(
+            color: palette.cardShadow,
+            radius: palette.colorScheme == .dark ? 6 : 3,
+            x: 0,
+            y: palette.colorScheme == .dark ? 2 : 1
+        )
+    }
 
-            VStack(spacing: 14) {
-                Divider()
-                    .overlay(palette.borderHairline)
+    private var tagCramSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("標籤刷題")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(palette.inkSecondary)
 
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(
-                        summary.nextRoundCount > 0
-                            ? "到期主動單字 \(summary.dueActiveCount) 題\(summary.handedOffCramCount > 0 ? "＋交棒暫存 \(summary.handedOffCramCount) 題" : "")（其他詞性與關聯字每輪最多混入 5 題）"
-                            : "今日待複習已完成"
-                    )
-                    .font(.system(size: 13))
-                    .foregroundStyle(palette.inkMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                    Spacer(minLength: 8)
-
-                    Text(summary.nextRoundCount > 0 ? "本輪 \(summary.nextRoundCount) 題" : "0 題到期")
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(palette.inkPrimary)
-                }
-
-                if summary.nextRoundCount > 0 {
-                    Button {
-                        appState.startQuiz()
-                    } label: {
-                        Text("開始測驗")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(palette.accentInk)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(palette.accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    VStack(spacing: 8) {
-                        Button {
-                            appState.startEarlyPracticeQuiz()
-                        } label: {
-                            Text("提前複習（從最近快到期的單字抽 20 題）")
-                                .font(.system(size: 14.5, weight: .medium))
-                                .foregroundStyle(summary.earlyPracticeAvailableCount > 0 ? palette.inkPrimary : palette.inkMuted)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 11)
-                                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .stroke(palette.borderStrong, lineWidth: 1)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(summary.earlyPracticeAvailableCount == 0)
-
-                        if summary.earlyPracticeAvailableCount == 0 {
-                            Text("先在閱讀文章中點字加入單字庫，即可開始字卡測驗。")
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(palette.inkMuted)
-                        }
+            if appState.vocabTags.isEmpty {
+                tagEmptyCard
+            } else {
+                VStack(spacing: 10) {
+                    ForEach(appState.vocabTags) { tag in
+                        tagDeckCard(tag)
                     }
                 }
             }
         }
-        .padding(.horizontal, 40)
-        .padding(.vertical, 36)
-        .frame(maxWidth: 460)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(palette.borderHairline, lineWidth: 1)
-        )
-        .shadow(color: palette.cardShadow, radius: 18, x: 0, y: 8)
     }
 
-    private func scopeOptionRow(
-        title: String,
-        count: Int,
-        dotColor: Color,
-        isChecked: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: isChecked ? "checkmark.square.fill" : "square")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(isChecked ? palette.accent : palette.inkMuted)
+    private func tagDeckCard(_ tag: VocabTagSummary) -> some View {
+        let metaText = tag.cramCount > 0
+            ? "\(tag.entryCount) 詞 · 考前暫存 \(tag.cramCount) 詞"
+            : "\(tag.entryCount) 詞"
+        let showHandoff = tag.cramCount > 0 && !tag.isHandedOff(at: currentNow)
 
-                Circle()
-                    .fill(dotColor)
-                    .frame(width: 8, height: 8)
-
-                Text(title)
-                    .font(.system(size: 15, weight: .medium))
+        return HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("# \(tag.name)")
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(palette.inkPrimary)
+                    .lineLimit(1)
 
-                Spacer()
-
-                Text("\(count) 詞待學")
+                Text(metaText)
                     .font(.system(size: 13))
                     .monospacedDigit()
                     .foregroundStyle(palette.inkMuted)
             }
-            .padding(.horizontal, 15)
-            .padding(.vertical, 12)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isChecked ? palette.accentSoft : palette.bgSurfaceSoft)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(isChecked ? palette.accent : palette.borderHairline, lineWidth: 1)
-            )
-            .contentShape(Rectangle())
+
+            Spacer(minLength: 16)
+
+            HStack(spacing: 8) {
+                if showHandoff {
+                    QuizHomeSecondaryButton(title: "轉入長期複習", palette: palette) {
+                        appState.handOffTagToLongTermReview(tagName: tag.name, now: currentNow)
+                    }
+                }
+
+                QuizHomePrimaryButton(title: "開始刷題", palette: palette) {
+                    appState.startTagCramQuiz(tagName: tag.name, now: currentNow)
+                }
+            }
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 22)
+        .padding(.vertical, 18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
+        .shadow(
+            color: palette.cardShadow,
+            radius: palette.colorScheme == .dark ? 6 : 3,
+            x: 0,
+            y: palette.colorScheme == .dark ? 2 : 1
+        )
+    }
+
+    private var tagEmptyCard: some View {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("尚未建立詞條標籤")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(palette.inkSecondary)
+
+                Text("在單字庫批次加入或替詞條貼上標籤後，即可在這裡刷題")
+                    .font(.system(size: 13))
+                    .foregroundStyle(palette.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 16)
+
+            QuizHomeSecondaryButton(title: "前往單字庫", palette: palette) {
+                appState.openVocabLibrary()
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 26)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .stroke(palette.borderStrong, style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+        )
     }
 
     // MARK: - Flashcard Stage (Layout B: side arrows + revision banner, no keycaps)
@@ -1336,5 +1281,118 @@ public struct QuizView: View {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil
         }
+    }
+}
+
+// MARK: - Quiz Home Reusable Controls (#54)
+
+private struct QuizHomePrimaryButton: View {
+    let title: String
+    var isDisabled: Bool = false
+    let palette: ThemePalette
+    let action: () -> Void
+
+    @State private var isHovered: Bool = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(palette.accentInk)
+                .lineLimit(1)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 9)
+                .background(
+                    (isHovered && !isDisabled ? palette.accentHover : palette.accent),
+                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .opacity(isDisabled ? 0.42 : 1.0)
+        .onHover { isHovered = $0 }
+    }
+}
+
+private struct QuizHomeSecondaryButton: View {
+    let title: String
+    var isDisabled: Bool = false
+    let palette: ThemePalette
+    let action: () -> Void
+
+    @State private var isHovered: Bool = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(isHovered && !isDisabled ? palette.inkPrimary : palette.inkSecondary)
+                .lineLimit(1)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(
+                    (isHovered && !isDisabled ? palette.bgHover : palette.bgSurfaceSoft),
+                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .stroke(palette.borderHairline, lineWidth: 1)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .opacity(isDisabled ? 0.42 : 1.0)
+        .onHover { isHovered = $0 }
+    }
+}
+
+private struct QuizHomeScopeToggle: View {
+    let title: String
+    let count: Int
+    let dotColor: Color
+    let isChecked: Bool
+    let palette: ThemePalette
+    let action: () -> Void
+
+    @State private var isHovered: Bool = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(isChecked ? palette.accent : palette.bgSurface)
+                        .frame(width: 15, height: 15)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .stroke(isChecked ? palette.accent : palette.borderStrong, lineWidth: 1.5)
+                        )
+
+                    if isChecked {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(palette.accentInk)
+                    }
+                }
+
+                Circle()
+                    .fill(dotColor)
+                    .frame(width: 7, height: 7)
+
+                Text(title)
+                    .font(.system(size: 13, weight: isChecked ? .medium : .regular))
+                    .foregroundStyle(isChecked || isHovered ? palette.inkPrimary : palette.inkSecondary)
+
+                Text("\(count)")
+                    .font(.system(size: 12.5))
+                    .monospacedDigit()
+                    .foregroundStyle(palette.inkMuted)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
     }
 }

@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import SwiftUI
 import XCTest
 @testable import ReadingApp
 @testable import ReadingCore
@@ -68,6 +70,22 @@ final class VocabTagsAndCramAppStateTests: XCTestCase {
             """,
             bindings: [.text(defs)]
         )
+        try db.execute(
+            """
+            INSERT INTO entries (lemma, ipa, primary_pos, zh_brief, definitions_json, examples_json, inflections_json, word_freq)
+            VALUES ('adaptation', '/ˌæd.æpˈteɪ.ʃən/', '名', '適應；改編', ?, '[]', '[]', 4.5);
+            """,
+            bindings: [.text(defs)]
+        )
+        try db.execute(
+            """
+            INSERT INTO entries (lemma, ipa, primary_pos, zh_brief, definitions_json, examples_json, inflections_json, word_freq)
+            VALUES ('adopt', '/əˈdɒpt/', '動', '採用；收養', ?, '[]', '[]', 5.2);
+            """,
+            bindings: [.text(defs)]
+        )
+        try db.execute("INSERT INTO relations VALUES ('adapt', 'adaptation', 'pos_family', 1);")
+        try db.execute("INSERT INTO relations VALUES ('adapt', 'adopt', 'confusable', 1);")
         return ReferenceDictionary(database: db)
     }
 
@@ -276,5 +294,123 @@ final class VocabTagsAndCramAppStateTests: XCTestCase {
             nextPlan.cards.contains(where: { $0.entry.entryKind == .cramStaged }),
             "Session-level handed-off cram cap (max 2) must prevent Round 2 from pulling more cram entries"
         )
+    }
+
+    // MARK: - #54 Quiz Home Redesign: Tag Sync, Four Home States & Vocab Navigation
+
+    func testRefreshQuizSummarySynchronizesVocabTagsAfterAddRenameDelete() throws {
+        let appState = try makeAppState()
+        let now = Date(timeIntervalSince1970: 1_760_000_000)
+
+        _ = try appState.service.collectActiveWord(lemma: "adapt", now: now)
+        appState.refreshQuizSummary(now: now)
+        XCTAssertTrue(appState.vocabTags.isEmpty)
+
+        // Mutate tags directly via service (simulating changes outside quiz home)
+        _ = try appState.service.addTag("第一課", toLemma: "adapt", now: now)
+        XCTAssertTrue(appState.vocabTags.isEmpty, "Stale cache before refreshQuizSummary")
+
+        appState.refreshQuizSummary(now: now)
+        XCTAssertEqual(appState.vocabTags.map(\.name), ["第一課"])
+        XCTAssertEqual(appState.vocabTags.first?.entryCount, 1)
+
+        try appState.service.renameTag(from: "第一課", to: "期中考", now: now)
+        appState.refreshQuizSummary(now: now)
+        XCTAssertEqual(appState.vocabTags.map(\.name), ["期中考"])
+
+        try appState.service.deleteTag(named: "期中考")
+        appState.refreshQuizSummary(now: now)
+        XCTAssertTrue(appState.vocabTags.isEmpty)
+    }
+
+    func testQuizHomeFourStatesScopeUpdatesAndOpenVocabLibraryNavigation() throws {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        let now = Date(timeIntervalSince1970: 1_760_000_000)
+
+        func assertRenders(_ appState: AppState) {
+            let hosting = NSHostingView(
+                rootView: QuizView(appState: appState, referenceDate: now)
+                    .preferredColorScheme(appState.palette.colorScheme)
+            )
+            hosting.frame = NSRect(x: 0, y: 0, width: 1120, height: 760)
+            hosting.layoutSubtreeIfNeeded()
+            XCTAssertGreaterThan(hosting.fittingSize.width, 0)
+        }
+
+        // State 1: no-tags-due (active due + extended counts + no tags -> empty card navigates to vocab)
+        // Mark `adapt` mastered so its extended siblings (`adaptation`, `adopt`) are not suppressed by sibling dispersion.
+        let appState = try makeAppState()
+        _ = try appState.service.collectActiveWord(lemma: "adapt", now: now)
+        _ = try appState.service.setFamiliarity(lemma: "adapt", familiarity: .mastered, now: now)
+        _ = try appState.service.collectActiveWord(lemma: "go", now: now)
+        appState.destination = .quiz
+        appState.refreshQuizSummary(now: now)
+
+        XCTAssertTrue(appState.vocabTags.isEmpty)
+        XCTAssertEqual(appState.quizHomeSummary.dueActiveCount, 1)
+        XCTAssertEqual(appState.quizHomeSummary.posFamilyAvailableCount, 1)
+        XCTAssertEqual(appState.quizHomeSummary.relatedAvailableCount, 1)
+        XCTAssertEqual(appState.quizHomeSummary.nextRoundCount, 1)
+        assertRenders(appState)
+
+        // Scope toggles update nextRoundCount immediately (both extended words derive from `adapt`,
+        // so sibling dispersion includes at most one per round; test each toggle independently)
+        appState.setQuizIncludePosFamily(true, now: now)
+        XCTAssertEqual(appState.quizHomeSummary.nextRoundCount, 2)
+        appState.setQuizIncludePosFamily(false, now: now)
+        XCTAssertEqual(appState.quizHomeSummary.nextRoundCount, 1)
+
+        appState.setQuizIncludeRelated(true, now: now)
+        XCTAssertEqual(appState.quizHomeSummary.nextRoundCount, 2)
+        appState.setQuizIncludeRelated(false, now: now)
+        XCTAssertEqual(appState.quizHomeSummary.nextRoundCount, 1)
+
+        // "前往單字庫" button action navigates directly to .vocab
+        appState.openVocabLibrary()
+        XCTAssertEqual(appState.destination, .vocab)
+        appState.destination = .quiz
+
+        // State 2: no-tags-done (0 due -> early practice available)
+        appState.startQuiz(now: now)
+        _ = appState.rateCurrentQuizCard(.good, now: now)
+        appState.returnToQuizHome(now: now)
+
+        XCTAssertTrue(appState.vocabTags.isEmpty)
+        XCTAssertEqual(appState.quizHomeSummary.nextRoundCount, 0)
+        XCTAssertEqual(appState.quizHomeSummary.earlyPracticeAvailableCount, 2)
+        // Even when daily due is 0, checking an extended scope immediately updates nextRoundCount
+        appState.setQuizIncludePosFamily(true, now: now)
+        XCTAssertEqual(appState.quizHomeSummary.nextRoundCount, 1)
+        appState.setQuizIncludePosFamily(false, now: now)
+        XCTAssertEqual(appState.quizHomeSummary.nextRoundCount, 0)
+        for theme in [AppTheme.paper, AppTheme.light, AppTheme.dark] {
+            appState.updatePreferences { $0.theme = theme }
+            assertRenders(appState)
+        }
+
+        // State 3: with-tags-done (both active-only tag and cram tag + 0 due)
+        _ = appState.addTag("寫作常用", toLemma: "adapt", now: now)
+        _ = appState.batchImportCramWords(rawText: "reshape\ngo", tagName: "期中考", now: now)
+        appState.refreshQuizSummary(now: now)
+
+        XCTAssertEqual(appState.vocabTags.count, 2)
+        let cramTag = try XCTUnwrap(appState.vocabTags.first(where: { $0.name == "期中考" }))
+        let activeTag = try XCTUnwrap(appState.vocabTags.first(where: { $0.name == "寫作常用" }))
+        XCTAssertEqual(cramTag.cramCount, 1)
+        XCTAssertFalse(cramTag.isHandedOff(at: now))
+        XCTAssertEqual(activeTag.cramCount, 0)
+        XCTAssertEqual(appState.quizHomeSummary.nextRoundCount, 0)
+        assertRenders(appState)
+
+        // State 4: with-tags-due (manual handoff brings cram into daily due and hides handoff button)
+        appState.handOffTagToLongTermReview(tagName: "期中考", now: now)
+        let handedOffTag = try XCTUnwrap(appState.vocabTags.first(where: { $0.name == "期中考" }))
+        XCTAssertTrue(handedOffTag.isHandedOff(at: now))
+        XCTAssertEqual(appState.quizHomeSummary.nextRoundCount, 1)
+        for theme in [AppTheme.paper, AppTheme.light, AppTheme.dark] {
+            appState.updatePreferences { $0.theme = theme }
+            assertRenders(appState)
+        }
     }
 }

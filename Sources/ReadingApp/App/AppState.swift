@@ -270,6 +270,11 @@ public final class AppState {
         destination = .reader(articleId: id)
     }
 
+    public func openVocabLibrary() {
+        stopSpeaking()
+        destination = .vocab
+    }
+
     // MARK: - Web URL Import Preview & Confirm (#33)
 
     public func resetWebImportState() {
@@ -575,6 +580,7 @@ public final class AppState {
     // MARK: - Flashcard Quiz Operations (#36)
 
     public func refreshQuizSummary(now: Date = Date()) {
+        vocabTags = (try? service.listTagsWithCounts()) ?? []
         dueActiveQuizCount = (try? service.dueActiveQuizCount(now: now)) ?? 0
         quizHomeSummary = (try? service.quizHomeSummary(scope: quizScope, now: now)) ?? .init()
     }

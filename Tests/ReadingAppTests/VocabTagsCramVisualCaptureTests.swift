@@ -133,7 +133,7 @@ final class VocabTagsCramVisualCaptureTests: XCTestCase {
             do {
                 let (appState, _, _) = try makeFixture(theme: theme)
                 appState.destination = .quiz
-                let view = QuizView(appState: appState)
+                let view = QuizView(appState: appState, referenceDate: baseNow)
                     .preferredColorScheme(appState.palette.colorScheme)
 
                 let path = try capture(view, name: "quiz_home_tag_cram_\(suffix).png", to: outputDir)
@@ -146,7 +146,7 @@ final class VocabTagsCramVisualCaptureTests: XCTestCase {
                 appState.destination = .quiz
                 appState.startTagCramQuiz(tagName: "期中考", now: baseNow)
                 appState.revealQuizAnswer()
-                let view = QuizView(appState: appState)
+                let view = QuizView(appState: appState, referenceDate: baseNow)
                     .preferredColorScheme(appState.palette.colorScheme)
 
                 let path = try capture(view, name: "quiz_tag_cram_active_\(suffix).png", to: outputDir)
@@ -159,6 +159,65 @@ final class VocabTagsCramVisualCaptureTests: XCTestCase {
             print("  \(path)")
         }
         XCTAssertEqual(savedPaths.count, 18)
+    }
+
+    func testCaptureQuizHomeRedesignAcrossThreeThemes() throws {
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["CAPTURE_SCREENSHOTS"] == "1",
+            "Set CAPTURE_SCREENSHOTS=1 to capture @1x Quiz Home Redesign screenshots across Paper / Light / Dark."
+        )
+
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+
+        let outputDir = try resolveOutputDirectory(subfolder: "quiz-home-redesign")
+        var savedPaths: [String] = []
+
+        for theme in [AppTheme.paper, AppTheme.light, AppTheme.dark] {
+            let suffix = theme.rawValue
+
+            // 1. With tags + due active cards
+            do {
+                let appState = try makeQuizHomeFixture(theme: theme, withTags: true, markDailyDone: false)
+                let view = QuizView(appState: appState, referenceDate: baseNow)
+                    .preferredColorScheme(appState.palette.colorScheme)
+                let path = try capture(view, name: "quiz_home_with_tags_due_\(suffix).png", to: outputDir)
+                savedPaths.append(path)
+            }
+
+            // 2. No tags + due active cards (dashed empty tag card + "前往單字庫")
+            do {
+                let appState = try makeQuizHomeFixture(theme: theme, withTags: false, markDailyDone: false)
+                let view = QuizView(appState: appState, referenceDate: baseNow)
+                    .preferredColorScheme(appState.palette.colorScheme)
+                let path = try capture(view, name: "quiz_home_no_tags_due_\(suffix).png", to: outputDir)
+                savedPaths.append(path)
+            }
+
+            // 3. With tags + daily done ("今日待複習已完成" + "提前複習")
+            do {
+                let appState = try makeQuizHomeFixture(theme: theme, withTags: true, markDailyDone: true)
+                let view = QuizView(appState: appState, referenceDate: baseNow)
+                    .preferredColorScheme(appState.palette.colorScheme)
+                let path = try capture(view, name: "quiz_home_with_tags_done_\(suffix).png", to: outputDir)
+                savedPaths.append(path)
+            }
+
+            // 4. No tags + daily done
+            do {
+                let appState = try makeQuizHomeFixture(theme: theme, withTags: false, markDailyDone: true)
+                let view = QuizView(appState: appState, referenceDate: baseNow)
+                    .preferredColorScheme(appState.palette.colorScheme)
+                let path = try capture(view, name: "quiz_home_no_tags_done_\(suffix).png", to: outputDir)
+                savedPaths.append(path)
+            }
+        }
+
+        print("=== Quiz Home Redesign (#54) @1x Visual Capture Screenshots (\(savedPaths.count) files) ===")
+        for path in savedPaths {
+            print("  \(path)")
+        }
+        XCTAssertEqual(savedPaths.count, 12)
     }
 
     private func capture<V: View>(_ view: V, name: String, to directory: URL) throws -> String {
@@ -210,19 +269,39 @@ final class VocabTagsCramVisualCaptureTests: XCTestCase {
         return fileURL.path
     }
 
-    private func resolveOutputDirectory() throws -> URL {
+    private func resolveOutputDirectory(subfolder: String = "vocab-tags-cram") throws -> URL {
         var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         for _ in 0..<8 {
             if FileManager.default.fileExists(atPath: dir.appendingPathComponent("Package.swift").path) {
-                let out = dir.appendingPathComponent(".scratch/visual-checks/vocab-tags-cram", isDirectory: true)
+                let out = dir.appendingPathComponent(".scratch/visual-checks/\(subfolder)", isDirectory: true)
                 try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
                 return out
             }
             dir = dir.deletingLastPathComponent()
         }
-        let fallback = FileManager.default.temporaryDirectory.appendingPathComponent("vocab-tags-cram-visual-checks", isDirectory: true)
+        let fallback = FileManager.default.temporaryDirectory.appendingPathComponent("\(subfolder)-visual-checks", isDirectory: true)
         try FileManager.default.createDirectory(at: fallback, withIntermediateDirectories: true)
         return fallback
+    }
+
+    private func makeQuizHomeFixture(theme: AppTheme, withTags: Bool, markDailyDone: Bool) throws -> AppState {
+        let (appState, service, _) = try makeFixture(theme: theme)
+        // Add a second active word ("go") and extended relations for realistic scope counts
+        _ = try service.collectActiveWord(lemma: "go", now: baseNow)
+        if !withTags {
+            try service.deleteTag(named: "期中考")
+        } else {
+            _ = try service.addTag("寫作常用", toLemma: "adapt", now: baseNow)
+            _ = try service.addTag("寫作常用", toLemma: "go", now: baseNow)
+            _ = try service.batchImportCramWords(rawText: "model\nreshape", tagName: "第一課", now: baseNow)
+        }
+        if markDailyDone {
+            _ = try service.setFamiliarity(lemma: "adapt", familiarity: .mastered, now: baseNow)
+            _ = try service.setFamiliarity(lemma: "go", familiarity: .mastered, now: baseNow)
+        }
+        appState.destination = .quiz
+        appState.reloadAll(now: baseNow)
+        return appState
     }
 
     private func makeFixture(theme: AppTheme) throws -> (AppState, ReadingService, Article) {
@@ -265,6 +344,18 @@ final class VocabTagsCramVisualCaptureTests: XCTestCase {
                 #"[{"pos":"動","zh":"去；進行","en":"move from one place to another"}]"#,
                 #"[{"en":"They went to the library early.","zh":"他們很早就去圖書館了。"}]"#,
                 6.5
+            ),
+            (
+                "adaptation", "/ˌæd.æpˈteɪ.ʃən/", "名", "適應；改編",
+                #"[{"pos":"名","zh":"適應；改編","en":"the process of changing to suit new conditions"}]"#,
+                #"[{"en":"Adaptation takes patience and practice.","zh":"適應需要耐心與練習。"}]"#,
+                4.5
+            ),
+            (
+                "adopt", "/əˈdɒpt/", "動", "採用；收養",
+                #"[{"pos":"動","zh":"採用；收養","en":"choose to take up or follow"}]"#,
+                #"[{"en":"Teams adopt reliable study habits.","zh":"團隊採用可靠的學習習慣。"}]"#,
+                5.2
             )
         ]
 
@@ -274,6 +365,8 @@ final class VocabTagsCramVisualCaptureTests: XCTestCase {
                 bindings: [.text(lemma), .text(ipa), .text(pos), .text(zh), .text(defs), .text(exs), .real(freq)]
             )
         }
+        try refDB.execute("INSERT INTO relations VALUES ('adapt', 'adaptation', 'pos_family', 1);")
+        try refDB.execute("INSERT INTO relations VALUES ('adapt', 'adopt', 'confusable', 1);")
 
         let service = ReadingService(userDB: userDB, referenceDictionary: ReferenceDictionary(database: refDB))
         let article = try service.importArticle(
