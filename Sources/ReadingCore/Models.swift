@@ -142,8 +142,13 @@ public struct SentenceTranslation: Identifiable, Hashable, Sendable {
     public let sourceText: String
     public let translatedZh: String
     public let provider: String
+    public let modelId: String
     public let updatedAt: Date
     public let lang: String
+
+    public var isAITranslation: Bool {
+        provider != "apple_offline" && !modelId.isEmpty
+    }
 
     public init(
         id: String,
@@ -152,6 +157,7 @@ public struct SentenceTranslation: Identifiable, Hashable, Sendable {
         sourceText: String,
         translatedZh: String,
         provider: String,
+        modelId: String = "",
         updatedAt: Date,
         lang: String = "en"
     ) {
@@ -161,6 +167,7 @@ public struct SentenceTranslation: Identifiable, Hashable, Sendable {
         self.sourceText = sourceText
         self.translatedZh = translatedZh
         self.provider = provider
+        self.modelId = modelId
         self.updatedAt = updatedAt
         self.lang = lang
     }
@@ -284,12 +291,14 @@ public enum DictionarySource: String, Codable, Hashable, Sendable {
     case offlineReference = "offline_reference"
     case appleSystemDictionary = "apple_system_dictionary"
     case appleOfflineTranslation = "apple_offline_translation"
+    case aiBackfill = "ai_backfill"
 
     public var displayLabel: String {
         switch self {
         case .offlineReference: return ""
         case .appleSystemDictionary: return "來自系統字典"
         case .appleOfflineTranslation: return "來自系統離線翻譯"
+        case .aiBackfill: return "來自 AI 詞典補全"
         }
     }
 }
@@ -1178,6 +1187,7 @@ public struct VocabDetail: Hashable, Sendable {
     public let displayForm: String
     public let isProperNoun: Bool
     public let entry: VocabEntry?
+    public let linkedProperNoun: VocabEntry?
     public let dictionaryEntry: DictionaryEntry?
     public let sourceSentences: [SourceSentenceMatch]
     public let relatedGroups: RelatedWordGroups
@@ -1190,6 +1200,7 @@ public struct VocabDetail: Hashable, Sendable {
         displayForm: String,
         isProperNoun: Bool,
         entry: VocabEntry?,
+        linkedProperNoun: VocabEntry? = nil,
         dictionaryEntry: DictionaryEntry?,
         sourceSentences: [SourceSentenceMatch],
         relatedGroups: RelatedWordGroups,
@@ -1201,6 +1212,7 @@ public struct VocabDetail: Hashable, Sendable {
         self.displayForm = displayForm
         self.isProperNoun = isProperNoun
         self.entry = entry
+        self.linkedProperNoun = linkedProperNoun
         self.dictionaryEntry = dictionaryEntry
         self.sourceSentences = sourceSentences
         self.relatedGroups = relatedGroups

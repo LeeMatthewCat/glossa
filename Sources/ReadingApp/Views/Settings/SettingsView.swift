@@ -97,6 +97,7 @@ struct SettingsView: View {
                     .padding(.leading, appState.sidebarCollapsed ? 24 : 0)
 
                 appearanceAndReadingSection
+                AISettingsSectionView(appState: appState, palette: palette)
                 shortcutsSection
                 backupSection
                 licensesSection

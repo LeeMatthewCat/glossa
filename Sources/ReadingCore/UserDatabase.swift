@@ -29,7 +29,7 @@ public final class UserDatabase: @unchecked Sendable {
         }
     }
 
-    private static let currentSchemaVersion = 2
+    private static let currentSchemaVersion = 3
 
     private static let articleSelectColumns = """
         id, title, raw_body, paragraphs_json, sentence_count,
@@ -38,7 +38,7 @@ public final class UserDatabase: @unchecked Sendable {
         """
 
     private static let translationSelectColumns = """
-        id, article_id, focus_index, source_text, translated_zh, provider, updated_at, lang
+        id, article_id, focus_index, source_text, translated_zh, provider, updated_at, lang, model_id
         """
 
     private static let vocabSelectColumns = """
@@ -95,6 +95,7 @@ public final class UserDatabase: @unchecked Sendable {
                 source_text TEXT NOT NULL,
                 translated_zh TEXT NOT NULL,
                 provider TEXT NOT NULL,
+                model_id TEXT NOT NULL DEFAULT '',
                 updated_at REAL NOT NULL,
                 deleted_at REAL,
                 lang TEXT NOT NULL DEFAULT 'en',
@@ -102,6 +103,33 @@ public final class UserDatabase: @unchecked Sendable {
             );
             CREATE INDEX IF NOT EXISTS idx_sentence_translations_article
                 ON sentence_translations(article_id, focus_index);
+
+            CREATE TABLE IF NOT EXISTS contextual_word_senses (
+                id TEXT PRIMARY KEY,
+                article_id TEXT NOT NULL,
+                focus_index INTEGER NOT NULL,
+                lemma TEXT NOT NULL,
+                pos TEXT NOT NULL,
+                sense_zh TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                model_id TEXT NOT NULL,
+                updated_at REAL NOT NULL,
+                deleted_at REAL,
+                lang TEXT NOT NULL DEFAULT 'en',
+                UNIQUE(article_id, focus_index, lemma)
+            );
+            CREATE INDEX IF NOT EXISTS idx_contextual_word_senses_unit
+                ON contextual_word_senses(article_id, focus_index);
+
+            CREATE TABLE IF NOT EXISTS article_proper_noun_detections (
+                id TEXT PRIMARY KEY,
+                article_id TEXT NOT NULL UNIQUE,
+                decision_model TEXT NOT NULL,
+                detected_json TEXT NOT NULL,
+                updated_at REAL NOT NULL,
+                deleted_at REAL,
+                lang TEXT NOT NULL DEFAULT 'en'
+            );
 
             CREATE TABLE IF NOT EXISTS vocab_entries (
                 id TEXT PRIMARY KEY,
@@ -206,6 +234,9 @@ public final class UserDatabase: @unchecked Sendable {
             ("blocks_json", "TEXT"),
             ("source_url", "TEXT")
         ])
+        try ensureColumns(table: "sentence_translations", [
+            ("model_id", "TEXT NOT NULL DEFAULT ''")
+        ])
         try ensureColumns(table: "fallback_dictionary_cache", [
             ("examples_json", "TEXT NOT NULL DEFAULT '[]'"),
             ("format_version", "INTEGER NOT NULL DEFAULT 1")
@@ -305,6 +336,8 @@ public final class UserDatabase: @unchecked Sendable {
     public func deleteArticle(id: String) throws {
         try db.inTransaction {
             try db.execute("DELETE FROM sentence_translations WHERE article_id = ?;", bindings: [.text(id)])
+            try db.execute("DELETE FROM contextual_word_senses WHERE article_id = ?;", bindings: [.text(id)])
+            try db.execute("DELETE FROM article_proper_noun_detections WHERE article_id = ?;", bindings: [.text(id)])
             try db.execute("DELETE FROM articles WHERE id = ?;", bindings: [.text(id)])
         }
         bumpArticlesVersion()
@@ -366,12 +399,13 @@ public final class UserDatabase: @unchecked Sendable {
         try db.execute(
             """
             INSERT INTO sentence_translations (
-                id, article_id, focus_index, source_text, translated_zh, provider, updated_at, deleted_at, lang
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)
+                id, article_id, focus_index, source_text, translated_zh, provider, model_id, updated_at, deleted_at, lang
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
             ON CONFLICT(article_id, focus_index) DO UPDATE SET
                 source_text = excluded.source_text,
                 translated_zh = excluded.translated_zh,
                 provider = excluded.provider,
+                model_id = excluded.model_id,
                 updated_at = excluded.updated_at,
                 deleted_at = NULL,
                 lang = excluded.lang;
@@ -379,6 +413,7 @@ public final class UserDatabase: @unchecked Sendable {
             bindings: [
                 .text(translation.id), .text(translation.articleId), .int(translation.focusIndex),
                 .text(translation.sourceText), .text(translation.translatedZh), .text(translation.provider),
+                .text(translation.modelId),
                 .real(translation.updatedAt.timeIntervalSince1970), .text(translation.lang)
             ]
         )
@@ -388,8 +423,110 @@ public final class UserDatabase: @unchecked Sendable {
         SentenceTranslation(
             id: row.text(0), articleId: row.text(1), focusIndex: row.int(2),
             sourceText: row.text(3), translatedZh: row.text(4), provider: row.text(5),
+            modelId: row.text(8),
             updatedAt: row.date(6), lang: row.text(7)
         )
+    }
+
+    // MARK: - Contextual Word Senses (#62)
+
+    public func fetchContextualWordSense(articleId: String, focusIndex: Int, lemma: String) throws -> ContextualWordSense? {
+        try db.query(
+            """
+            SELECT id, article_id, focus_index, lemma, pos, sense_zh, provider, model_id, updated_at, lang
+            FROM contextual_word_senses
+            WHERE article_id = ? AND focus_index = ? AND lemma = ? AND deleted_at IS NULL
+            LIMIT 1;
+            """,
+            bindings: [.text(articleId), .int(focusIndex), .text(lemma.lowercased())]
+        ).first.map(mapContextualWordSense)
+    }
+
+    @discardableResult
+    public func upsertContextualWordSense(_ sense: ContextualWordSense) throws -> ContextualWordSense {
+        try db.execute(
+            """
+            INSERT INTO contextual_word_senses (
+                id, article_id, focus_index, lemma, pos, sense_zh, provider, model_id, updated_at, deleted_at, lang
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+            ON CONFLICT(article_id, focus_index, lemma) DO UPDATE SET
+                pos = excluded.pos,
+                sense_zh = excluded.sense_zh,
+                provider = excluded.provider,
+                model_id = excluded.model_id,
+                updated_at = excluded.updated_at,
+                deleted_at = NULL,
+                lang = excluded.lang;
+            """,
+            bindings: [
+                .text(sense.id), .text(sense.articleId), .int(sense.focusIndex),
+                .text(sense.lemma.lowercased()), .text(sense.pos), .text(sense.senseZh),
+                .text(sense.provider), .text(sense.modelId),
+                .real(sense.updatedAt.timeIntervalSince1970), .text(sense.lang)
+            ]
+        )
+        return try fetchContextualWordSense(articleId: sense.articleId, focusIndex: sense.focusIndex, lemma: sense.lemma) ?? sense
+    }
+
+    private func mapContextualWordSense(_ row: SQLiteRow) -> ContextualWordSense {
+        ContextualWordSense(
+            id: row.text(0),
+            articleId: row.text(1),
+            focusIndex: row.int(2),
+            lemma: row.text(3),
+            pos: row.text(4),
+            senseZh: row.text(5),
+            provider: row.text(6),
+            modelId: row.text(7),
+            updatedAt: row.date(8),
+            lang: row.text(9)
+        )
+    }
+
+    // MARK: - Article Proper Noun Detection Cache (#63)
+
+    public func fetchProperNounDetectionCache(articleId: String) throws -> ArticleProperNounDetectionCache? {
+        try db.query(
+            """
+            SELECT id, article_id, decision_model, detected_json, updated_at, lang
+            FROM article_proper_noun_detections
+            WHERE article_id = ? AND deleted_at IS NULL
+            LIMIT 1;
+            """,
+            bindings: [.text(articleId)]
+        ).first.map { row in
+            ArticleProperNounDetectionCache(
+                id: row.text(0),
+                articleId: row.text(1),
+                decisionModel: row.text(2),
+                detected: decodeJSON([DetectedProperNoun].self, from: row.text(3)) ?? [],
+                updatedAt: row.date(4),
+                lang: row.text(5)
+            )
+        }
+    }
+
+    @discardableResult
+    public func upsertProperNounDetectionCache(_ cache: ArticleProperNounDetectionCache) throws -> ArticleProperNounDetectionCache {
+        try db.execute(
+            """
+            INSERT INTO article_proper_noun_detections (
+                id, article_id, decision_model, detected_json, updated_at, deleted_at, lang
+            ) VALUES (?, ?, ?, ?, ?, NULL, ?)
+            ON CONFLICT(article_id) DO UPDATE SET
+                decision_model = excluded.decision_model,
+                detected_json = excluded.detected_json,
+                updated_at = excluded.updated_at,
+                deleted_at = NULL,
+                lang = excluded.lang;
+            """,
+            bindings: [
+                .text(cache.id), .text(cache.articleId), .text(cache.decisionModel),
+                .text(try encodeJSON(cache.detected)),
+                .real(cache.updatedAt.timeIntervalSince1970), .text(cache.lang)
+            ]
+        )
+        return try fetchProperNounDetectionCache(articleId: cache.articleId) ?? cache
     }
 
     // MARK: - Vocab Entries
@@ -1052,6 +1189,29 @@ public final class UserDatabase: @unchecked Sendable {
                 )
             }
         }
+        bumpPreferencesVersion()
+    }
+
+    // MARK: - AI Settings Config (Key-Free; API Keys Live Exclusively in APIKeyStoring / Keychain)
+
+    private static let aiSettingsConfigKey = "aiSettingsConfig"
+
+    public func fetchAISettingsConfig() throws -> AISettingsConfig {
+        guard let raw = try db.query(
+            "SELECT value FROM preferences WHERE key = ? LIMIT 1;",
+            bindings: [.text(Self.aiSettingsConfigKey)]
+        ).first?.text(0) else {
+            return AISettingsConfig()
+        }
+        return decodeJSON(AISettingsConfig.self, from: raw) ?? AISettingsConfig()
+    }
+
+    public func saveAISettingsConfig(_ config: AISettingsConfig, now: Date = Date()) throws {
+        let raw = try encodeJSON(config, fallback: "{}")
+        try db.execute(
+            "INSERT INTO preferences (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;",
+            bindings: [.text(Self.aiSettingsConfigKey), .text(raw), .real(now.timeIntervalSince1970)]
+        )
         bumpPreferencesVersion()
     }
 

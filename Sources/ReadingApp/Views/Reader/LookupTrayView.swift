@@ -7,6 +7,9 @@ struct LookupTrayView: View {
     let history: LookupHistory
     var isFallbackLoading: Bool = false
     var fallbackNotice: String? = nil
+    var contextualSense: ContextualWordSense? = nil
+    var isContextualSenseLoading: Bool = false
+    var onRetryContextualSense: (() -> Void)? = nil
     var phraseToggleTitle: String? = nil
     var canExpandLeft: Bool = false
     var canExpandRight: Bool = false
@@ -23,6 +26,7 @@ struct LookupTrayView: View {
     let onClose: () -> Void
 
     @State private var properNoteDraft: String = ""
+    @State private var properNoteSaveTask: Task<Void, Never>? = nil
     @State private var showInflections: Bool = true
     @State private var showRelatedWords: Bool = false
     @State private var noteSavedFeedback: Bool = false
@@ -46,10 +50,10 @@ struct LookupTrayView: View {
     }
 
     private var hasRightColumnContent: Bool {
-        let hasProper = result.showingProperNoun || result.counterpartInfo != nil
-        let hasInflections = !(result.dictionaryEntry?.inflections.isEmpty ?? true)
-        let hasRelated = !(result.dictionaryEntry?.relatedGroups.isEmpty ?? true)
-        return hasProper || hasInflections || hasRelated
+        let hasCounterpart = result.counterpartInfo != nil
+        let hasInflections = !result.showingProperNoun && !(result.dictionaryEntry?.inflections.isEmpty ?? true)
+        let hasRelated = !result.showingProperNoun && !(result.dictionaryEntry?.relatedGroups.isEmpty ?? true)
+        return hasCounterpart || hasInflections || hasRelated
     }
 
     var body: some View {
@@ -515,33 +519,134 @@ struct LookupTrayView: View {
         .help("更多操作")
     }
 
-    // MARK: - Left Column (Definitions & Chained-Lookup Examples)
+    // MARK: - Left Column (Contextual Sense, Definitions & Chained-Lookup Examples)
 
-    private var leftColumn: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let dict = result.dictionaryEntry, !dict.definitions.isEmpty {
-                CollapsibleDefinitionsView(
-                    definitions: dict.definitions,
-                    source: dict.source,
-                    showEnglishDefinitions: appState.preferences.showEnglishDefinitions,
-                    zhFontSize: 14.5,
-                    zhFontWeight: .medium,
-                    rowSpacing: 7,
-                    palette: palette
-                )
-                .id(result.lemma)
-            } else if isFallbackLoading {
+    private var offlineQuickGloss: (pos: String, text: String)? {
+        guard let dict = result.dictionaryEntry else { return nil }
+        if let first = dict.definitions.first(where: { !$0.zh.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            return (first.pos, first.zh)
+        }
+        if !dict.zhBrief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return (dict.primaryPos, dict.zhBrief)
+        }
+        return nil
+    }
+
+    @ViewBuilder
+    private var contextualSenseBlock: some View {
+        let showBlock = isContextualSenseLoading || contextualSense != nil || offlineQuickGloss != nil
+        if showBlock {
+            VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("正在透過系統離線備援查詢…")
+                    if isContextualSenseLoading {
+                        HStack(spacing: 5) {
+                            ProgressView()
+                                .controlSize(.mini)
+                            Text("當句語境")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(palette.inkMuted)
+                        }
+                    } else if let sense = contextualSense {
+                        Text("當句語境 · \(sense.modelId)")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(palette.inkMuted)
+                    } else {
+                        Text("當句快譯")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(palette.inkMuted)
+                    }
+
+                    Spacer(minLength: 6)
+
+                    if !isContextualSenseLoading,
+                       contextualSense != nil,
+                       let onRetryContextualSense,
+                       appState.service.hasEligibleAIModel() {
+                        Button("換個模型重翻", action: onRetryContextualSense)
+                            .buttonStyle(.plain)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(palette.accent)
+                    }
+                }
+
+                if let sense = contextualSense, !isContextualSenseLoading {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(sense.pos)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(palette.accent)
+                            .frame(minWidth: 24, alignment: .leading)
+                        Text(sense.senseZh)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(palette.inkPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .transition(.opacity)
+                } else if let quick = offlineQuickGloss {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        if !quick.pos.isEmpty {
+                            Text(quick.pos)
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(palette.accent)
+                                .frame(minWidth: 24, alignment: .leading)
+                        }
+                        Text(quick.text)
+                            .font(.system(size: 14.5, weight: .medium))
+                            .foregroundStyle(palette.inkSecondary)
+                            .lineLimit(2)
+                    }
+                } else if isContextualSenseLoading {
+                    Text("載入中…")
                         .font(.system(size: 13.5))
                         .foregroundStyle(palette.inkMuted)
                 }
-            } else if result.compoundComponents.isEmpty {
-                Text("離線詞典與系統備援皆尚未收錄此詞條，仍可加入單字庫或標記為專有名詞。")
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(palette.inkMuted)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(palette.borderHairline, lineWidth: 1)
+            )
+            .animation(.easeInOut(duration: 0.2), value: contextualSense?.id)
+        }
+    }
+
+    private var leftColumn: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if result.showingProperNoun {
+                properNounFramelessEditor
+            } else {
+                contextualSenseBlock
+
+                if let dict = result.dictionaryEntry, !dict.definitions.isEmpty {
+                    CollapsibleDefinitionsView(
+                        definitions: dict.definitions,
+                        source: dict.source,
+                        showEnglishDefinitions: appState.preferences.showEnglishDefinitions,
+                        zhFontSize: 14.5,
+                        zhFontWeight: .medium,
+                        rowSpacing: 7,
+                        palette: palette
+                    )
+                    .id(result.lemma)
+                } else if isFallbackLoading {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("正在補齊詞條釋義…")
+                            .font(.system(size: 13.5))
+                            .foregroundStyle(palette.inkMuted)
+                    }
+                } else if result.compoundComponents.isEmpty {
+                    Text("離線詞典與系統備援皆尚未收錄此詞條，仍可加入單字庫或標記為專有名詞。")
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(palette.inkMuted)
+                }
+
+                if let proper = result.properNounEntry {
+                    linkedProperDefinitionRow(proper)
+                }
             }
 
             if let presenter = appState.systemDictionarySheetPresenter,
@@ -644,7 +749,7 @@ struct LookupTrayView: View {
                 }
             }
 
-            if let examples = result.dictionaryEntry?.examples, !examples.isEmpty {
+            if !result.showingProperNoun, let examples = result.dictionaryEntry?.examples, !examples.isEmpty {
                 VStack(alignment: .leading, spacing: 9) {
                     let inflections = result.dictionaryEntry?.inflections.map(\.form) ?? []
                     let defs = result.dictionaryEntry?.definitions ?? []
@@ -708,19 +813,69 @@ struct LookupTrayView: View {
         }
     }
 
-    // MARK: - Right Column (Proper Noun Note, Counterpart, Collapsible Inflections & Related Words)
+    // MARK: - Frameless Proper Noun Inline Editor & Linked Proper Row (#63)
+
+    private func linkedProperDefinitionRow(_ proper: VocabEntry) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("專")
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(palette.hlProperDot)
+                .frame(minWidth: 24, alignment: .leading)
+            Text(proper.properNote.isEmpty ? "專有名詞（尚未填寫筆記）" : proper.properNote)
+                .font(.system(size: 14.5, weight: .medium))
+                .foregroundStyle(palette.inkPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var properNounFramelessEditor: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text("釋義")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(palette.inkSecondary)
+                Spacer()
+                if noteSavedFeedback {
+                    Text("已儲存")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(palette.hlMasteredDot)
+                }
+            }
+
+            TextField("輸入專有名詞解釋…", text: $properNoteDraft, axis: .vertical)
+                .textFieldStyle(.plain)
+                .lineLimit(1...6)
+                .font(.system(size: 14.5))
+                .foregroundStyle(palette.inkPrimary)
+                .onChange(of: properNoteDraft) { _, newValue in
+                    scheduleProperNoteAutoSave(newValue)
+                }
+                .onSubmit {
+                    saveProperNote()
+                }
+        }
+    }
+
+    private func scheduleProperNoteAutoSave(_ newValue: String) {
+        let currentSaved = result.properNounEntry?.properNote ?? ""
+        guard newValue != currentSaved else { return }
+        properNoteSaveTask?.cancel()
+        properNoteSaveTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled else { return }
+            saveProperNote()
+        }
+    }
+
+    // MARK: - Right Column (Counterpart, Collapsible Inflections & Related Words)
 
     private var rightColumn: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if result.showingProperNoun {
-                properNounNoteBox
-            }
-
             if let counterpart = result.counterpartInfo {
                 counterpartButton(counterpart)
             }
 
-            if let inflections = result.dictionaryEntry?.inflections, !inflections.isEmpty {
+            if !result.showingProperNoun, let inflections = result.dictionaryEntry?.inflections, !inflections.isEmpty {
                 collapsibleSection(
                     title: "詞形變化",
                     count: inflections.count,
@@ -750,7 +905,7 @@ struct LookupTrayView: View {
                 }
             }
 
-            if let groups = result.dictionaryEntry?.relatedGroups, !groups.isEmpty {
+            if !result.showingProperNoun, let groups = result.dictionaryEntry?.relatedGroups, !groups.isEmpty {
                 collapsibleSection(
                     title: "關聯字",
                     count: groups.totalCount,
@@ -776,64 +931,6 @@ struct LookupTrayView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var properNounNoteBox: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(palette.hlProperDot)
-                        .frame(width: 6, height: 6)
-                    Text("專有名詞筆記")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(palette.hlProperDot)
-                }
-                Spacer()
-                if noteSavedFeedback {
-                    Text("已儲存")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(palette.hlProperDot)
-                }
-            }
-
-            HStack(spacing: 6) {
-                TextField("輸入專有名詞中文備註…", text: $properNoteDraft)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(palette.inkPrimary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 7))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 7)
-                            .stroke(palette.borderStrong, lineWidth: 1)
-                    )
-                    .onSubmit {
-                        saveProperNote()
-                    }
-
-                Button("儲存") {
-                    saveProperNote()
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(palette.hlProperDot)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 7))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 7)
-                        .stroke(palette.hlProperBorder, lineWidth: 1)
-                )
-            }
-        }
-        .padding(12)
-        .background(palette.hlProperSurface, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(palette.hlProperBorder, lineWidth: 1)
-        )
     }
 
     private func counterpartButton(_ counterpart: RelatedWordItem) -> some View {

@@ -364,7 +364,7 @@ enum RichUnfocusedTextBuilder {
         case .learning:
             segment.backgroundColor = palette.hlLearningBg
         case .properNoun:
-            segment.backgroundColor = palette.hlProperBg
+            segment.underlineStyle = Text.LineStyle(pattern: .dash, color: palette.hlProperLine)
         case .posFamily:
             segment.underlineStyle = Text.LineStyle(pattern: .dash, color: palette.hlPosFamilyLine)
         case .related:

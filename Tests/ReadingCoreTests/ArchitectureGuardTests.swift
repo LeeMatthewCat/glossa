@@ -38,6 +38,8 @@ final class ArchitectureGuardTests: XCTestCase {
         let syncReadyTables = [
             "articles",
             "sentence_translations",
+            "contextual_word_senses",
+            "article_proper_noun_detections",
             "vocab_entries",
             "vocab_relations",
             "vocab_tags",

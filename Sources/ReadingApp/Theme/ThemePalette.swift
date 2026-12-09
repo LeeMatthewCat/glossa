@@ -36,6 +36,7 @@ public struct ThemePalette: Sendable {
     public let hlPosFamilyDot: Color
     public let hlRelatedLine: Color
     public let hlRelatedDot: Color
+    public let hlProperLine: Color
     public let hlProperBg: Color
     public let hlProperDot: Color
     public let hlProperSurface: Color
@@ -78,6 +79,7 @@ public struct ThemePalette: Sendable {
         hlPosFamilyDot: Color(hex: 0x7C3AED),
         hlRelatedLine: Color(r: 219, g: 39, b: 119, a: 0.58),
         hlRelatedDot: Color(hex: 0xDB2777),
+        hlProperLine: Color(r: 37, g: 99, b: 235, a: 0.62),
         hlProperBg: Color(r: 37, g: 99, b: 235, a: 0.13),
         hlProperDot: Color(hex: 0x2563EB),
         hlProperSurface: Color(r: 37, g: 99, b: 235, a: 0.065),
@@ -121,6 +123,7 @@ public struct ThemePalette: Sendable {
         hlPosFamilyDot: Color(hex: 0x7C3AED),
         hlRelatedLine: Color(r: 219, g: 39, b: 119, a: 0.58),
         hlRelatedDot: Color(hex: 0xDB2777),
+        hlProperLine: Color(r: 59, g: 130, b: 246, a: 0.62),
         hlProperBg: Color(r: 59, g: 130, b: 246, a: 0.13),
         hlProperDot: Color(hex: 0x2563EB),
         hlProperSurface: Color(r: 59, g: 130, b: 246, a: 0.06),
@@ -164,6 +167,7 @@ public struct ThemePalette: Sendable {
         hlPosFamilyDot: Color(hex: 0xA78BFA),
         hlRelatedLine: Color(r: 244, g: 114, b: 182, a: 0.72),
         hlRelatedDot: Color(hex: 0xF472B6),
+        hlProperLine: Color(r: 96, g: 165, b: 250, a: 0.72),
         hlProperBg: Color(r: 96, g: 165, b: 250, a: 0.21),
         hlProperDot: Color(hex: 0x60A5FA),
         hlProperSurface: Color(r: 96, g: 165, b: 250, a: 0.09),

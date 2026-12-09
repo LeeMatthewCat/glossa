@@ -71,6 +71,7 @@ struct VocabLibraryView: View {
     @State var fallbackNotice: String? = nil
     @State var inFlightFallbackLemma: String? = nil
     @State var attemptedRefreshLemmas: Set<String> = []
+    @State var aiBackfillTask: Task<Void, Never>? = nil
 
     @State var exampleTranslation = ExampleTranslationPresentation()
     @State var exampleTranslationRequest: OfflineBatchTranslationRequest? = nil
@@ -428,16 +429,20 @@ struct VocabLibraryView: View {
                 displayForm: hint,
                 isProperNoun: loaded.isProperNoun,
                 entry: loaded.entry,
+                linkedProperNoun: loaded.linkedProperNoun,
                 dictionaryEntry: loaded.dictionaryEntry,
                 sourceSentences: loaded.sourceSentences,
                 relatedGroups: loaded.relatedGroups,
-                hasStaleFallbackCache: loaded.hasStaleFallbackCache
+                hasStaleFallbackCache: loaded.hasStaleFallbackCache,
+                originArticleTitle: loaded.originArticleTitle,
+                tags: loaded.tags
             )
         }
         return loaded
     }
 
     private func needsFallbackLookup(for detail: VocabDetail) -> Bool {
+        if detail.isProperNoun { return false }
         if detail.hasStaleFallbackCache { return true }
         guard let dict = detail.dictionaryEntry else { return true }
         return dict.hasMissingChineseDefinition
@@ -445,6 +450,7 @@ struct VocabLibraryView: View {
 
     func triggerFallbackRefresh(for target: VocabTarget, current: VocabDetail) -> VocabDetail {
         attemptedRefreshLemmas.insert(current.lemma)
+        aiBackfillTask?.cancel()
         var latestDetail = current
 
         if let afterSys = try? appState.service.trySystemDictionaryFallback(
@@ -460,7 +466,43 @@ struct VocabLibraryView: View {
 
             let targets = appState.service.pendingOfflineTranslationTargets(for: afterSys)
             if !targets.isEmpty {
-                if AppleTranslationSupport.isAvailable {
+                if appState.service.hasEligibleAIModel(),
+                   (try? appState.service.needsOnDemandAIDictionaryBackfill(lemma: current.lemma)) == true {
+                    isRefreshingFallback = true
+                    fallbackNotice = nil
+                    inFlightFallbackLemma = current.lemma
+                    let lemma = current.lemma
+                    let display = latestDetail.displayForm
+                    let contextSentence = latestDetail.sourceSentences.first?.sentenceText
+                    aiBackfillTask = Task { @MainActor in
+                        let ok = await appState.backfillDictionaryEntryWithAI(
+                            lemma: lemma,
+                            displayForm: display,
+                            contextSentence: contextSentence
+                        )
+                        guard !Task.isCancelled else { return }
+                        if inFlightFallbackLemma == lemma {
+                            inFlightFallbackLemma = nil
+                        }
+                        if ok {
+                            isRefreshingFallback = false
+                            fallbackNotice = nil
+                            items = (try? appState.service.listVocab(filter: selectedFilter, searchQuery: searchQuery)) ?? items
+                            dictionaryCandidates = (try? appState.service.searchUncollectedDictionary(query: searchQuery)) ?? dictionaryCandidates
+                            if selectedTarget == target {
+                                detail = loadVocabDetailWithDisplayHint(for: target)
+                            }
+                        } else if AppleTranslationSupport.isAvailable {
+                            fallbackTranslationRequest = OfflineBatchTranslationRequest(
+                                lemma: lemma,
+                                displayForm: display,
+                                items: targets.map { OfflineTranslationBatchItem(key: $0.pos, sourceText: $0.sourceText) }
+                            )
+                        } else {
+                            isRefreshingFallback = false
+                        }
+                    }
+                } else if AppleTranslationSupport.isAvailable {
                     if let previous = inFlightFallbackLemma, previous != current.lemma {
                         attemptedRefreshLemmas.remove(previous)
                     }

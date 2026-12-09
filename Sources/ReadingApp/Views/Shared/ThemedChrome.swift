@@ -183,8 +183,7 @@ struct WordTokenView: View {
         case .cramStaged: return palette.hlCramBg
         case .unknown: return palette.hlUnknownBg
         case .learning: return palette.hlLearningBg
-        case .properNoun: return palette.hlProperBg
-        case .mastered, .posFamily, .related, .none:
+        case .mastered, .posFamily, .related, .properNoun, .none:
             return isHovered ? palette.wordHoverBg : Color.clear
         }
     }
@@ -193,6 +192,7 @@ struct WordTokenView: View {
         switch style {
         case .posFamily: return palette.hlPosFamilyLine
         case .related: return palette.hlRelatedLine
+        case .properNoun: return palette.hlProperLine
         default: return nil
         }
     }

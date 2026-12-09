@@ -224,7 +224,7 @@ extension ReadingService {
     // MARK: - Tag Cram Quiz & Dual-Track FSRS Isolation (#52)
 
     public func buildTagCramRound(tagName: String, now: Date = Date()) throws -> [QuizCardItem] {
-        let entries = try userDB.fetchVocabEntries(forTagName: tagName)
+        let entries = try userDB.fetchVocabEntries(forTagName: tagName).filter { !$0.isProperNoun }
         guard !entries.isEmpty else { return [] }
         try userDB.touchTagLastCrammed(name: tagName, now: now)
         return try makeQuizCards(for: entries.map { ($0, false) })

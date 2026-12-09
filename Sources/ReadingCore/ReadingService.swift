@@ -21,6 +21,7 @@ public final class ReadingService: @unchecked Sendable {
     let userDB: UserDatabase
     let referenceDictionary: ReferenceDictionary?
     public let imageCache: ArticleImageCache
+    public let aiOrchestrator: AIQueueOrchestrator
     private let adapterLock = NSLock()
     private let cacheLock = NSLock()
     private var _corpusIndex: CorpusIndex?
@@ -37,6 +38,9 @@ public final class ReadingService: @unchecked Sendable {
         speaker: (any SpeechSpeaking)? = nil,
         systemDictionary: (any SystemDictionaryLookingUp)? = nil,
         webFetcher: (any WebContentFetching)? = nil,
+        aiTransport: (any AIHTTPTransport)? = nil,
+        apiKeyStore: any APIKeyStoring = InMemoryAPIKeyStore(),
+        now: @escaping @Sendable () -> Date = { Date() },
         imageCache: ArticleImageCache = ArticleImageCache()
     ) throws {
         self.userDB = try UserDatabase(path: userDBPath)
@@ -46,6 +50,7 @@ public final class ReadingService: @unchecked Sendable {
             self.referenceDictionary = nil
         }
         self.imageCache = imageCache
+        self.aiOrchestrator = AIQueueOrchestrator(transport: aiTransport, keyStore: apiKeyStore, now: now)
         self._translator = translator
         self._speaker = speaker
         self._systemDictionary = systemDictionary
@@ -59,11 +64,15 @@ public final class ReadingService: @unchecked Sendable {
         speaker: (any SpeechSpeaking)? = nil,
         systemDictionary: (any SystemDictionaryLookingUp)? = nil,
         webFetcher: (any WebContentFetching)? = nil,
+        aiTransport: (any AIHTTPTransport)? = nil,
+        apiKeyStore: any APIKeyStoring = InMemoryAPIKeyStore(),
+        now: @escaping @Sendable () -> Date = { Date() },
         imageCache: ArticleImageCache = ArticleImageCache()
     ) {
         self.userDB = userDB
         self.referenceDictionary = referenceDictionary
         self.imageCache = imageCache
+        self.aiOrchestrator = AIQueueOrchestrator(transport: aiTransport, keyStore: apiKeyStore, now: now)
         self._translator = translator
         self._speaker = speaker
         self._systemDictionary = systemDictionary
@@ -74,6 +83,8 @@ public final class ReadingService: @unchecked Sendable {
     public func setSpeaker(_ speaker: (any SpeechSpeaking)?) { adapterLock.withLock { _speaker = speaker } }
     public func setSystemDictionary(_ systemDictionary: (any SystemDictionaryLookingUp)?) { adapterLock.withLock { _systemDictionary = systemDictionary } }
     public func setWebFetcher(_ webFetcher: (any WebContentFetching)?) { adapterLock.withLock { _webFetcher = webFetcher } }
+    public func setAITransport(_ transport: (any AIHTTPTransport)?) { aiOrchestrator.setTransport(transport) }
+    public func setAPIKeyStore(_ store: any APIKeyStoring) { aiOrchestrator.setKeyStore(store) }
 
     var webFetcher: (any WebContentFetching)? { adapterLock.withLock { _webFetcher } }
     private var translator: (any SentenceTranslating)? { adapterLock.withLock { _translator } }
@@ -237,6 +248,7 @@ public final class ReadingService: @unchecked Sendable {
         focusIndex: Int,
         translatedZh: String,
         provider: String = "apple_offline",
+        modelId: String = "",
         now: Date = Date()
     ) throws -> SentenceTranslation {
         guard let article = try userDB.fetchArticle(id: articleId) else {
@@ -253,6 +265,7 @@ public final class ReadingService: @unchecked Sendable {
             sourceText: units[focusIndex].text,
             translatedZh: translatedZh,
             provider: provider,
+            modelId: modelId,
             updatedAt: now,
             lang: article.lang
         )
@@ -476,8 +489,12 @@ public final class ReadingService: @unchecked Sendable {
     // MARK: - Multi-Word Phrase Auto-Selection & Span Expansion (#14)
 
     /// Resolves a word tap inside a tokenized sentence, automatically framing the longest matching
-    /// saved multi-word entry or dictionary phrasal verb/idiom without crossing punctuation.
-    public func resolveTapInSentence(tokens: [TextToken], tappedTokenId: Int) throws -> TapResolution {
+    /// saved multi-word entry, AI-detected proper noun phrase, or dictionary phrasal verb/idiom without crossing punctuation.
+    public func resolveTapInSentence(
+        tokens: [TextToken],
+        tappedTokenId: Int,
+        extraMultiWordLemmas: Set<String> = []
+    ) throws -> TapResolution {
         let runs = Self.contiguousWordRuns(in: tokens)
         guard let run = runs.first(where: { $0.contains(where: { $0.id == tappedTokenId }) }),
               let tappedPos = run.firstIndex(where: { $0.id == tappedTokenId }) else {
@@ -510,7 +527,10 @@ public final class ReadingService: @unchecked Sendable {
         )
 
         // Collect saved non-ignored multi-word lemmas from user's vocab library via lightweight SQL query.
-        let savedMultiWord = try userDB.fetchMultiWordVocabLemmas()
+        var savedMultiWord = try userDB.fetchMultiWordVocabLemmas()
+        if !extraMultiWordLemmas.isEmpty {
+            savedMultiWord.formUnion(extraMultiWordLemmas.map { $0.lowercased() })
+        }
         let maxSavedWords = savedMultiWord.reduce(0) { max($0, $1.split(separator: " ").count) }
 
         let maxPhraseWords = min(6, max(5, maxSavedWords))
@@ -1608,16 +1628,17 @@ public final class ReadingService: @unchecked Sendable {
     /// Batch highlighter across all focus units in an article using a single vocab fetch and batch lemma resolution.
     public func highlightStylesByUnit(
         forTokenGroups tokenGroups: [Int: [TextToken]],
-        showExtendedHighlights: Bool? = nil
+        showExtendedHighlights: Bool? = nil,
+        detectedProperNouns: [DetectedProperNoun] = []
     ) throws -> [Int: [Int: HighlightStyle]] {
         let showExtended = try showExtendedHighlights ?? cachedPreferences().showExtendedHighlights
         let allEntries = try userDB.fetchAllVocabEntries()
-        guard !allEntries.isEmpty else { return [:] }
+        guard !allEntries.isEmpty || !detectedProperNouns.isEmpty else { return [:] }
 
         var entriesByLemma: [String: (general: VocabEntry?, proper: VocabEntry?)] = [:]
         var multiWordByLemma: [String: (general: VocabEntry?, proper: VocabEntry?)] = [:]
         var maxPhraseWords = 0
-        entriesByLemma.reserveCapacity(allEntries.count)
+        entriesByLemma.reserveCapacity(allEntries.count + detectedProperNouns.count)
         for entry in allEntries {
             var pair = entriesByLemma[entry.lemma] ?? (nil, nil)
             if entry.isProperNoun { pair.proper = entry } else { pair.general = entry }
@@ -1628,6 +1649,34 @@ public final class ReadingService: @unchecked Sendable {
                 multiWordByLemma[entry.lemma] = mPair
                 let wc = entry.lemma.split(separator: " ").count
                 if wc > maxPhraseWords { maxPhraseWords = wc }
+            }
+        }
+
+        // Index AI-detected proper nouns per focus unit so they only highlight in their detected units
+        // and only when surface casing looks like a proper noun (never lowercase general words).
+        var detectedSingleByUnit: [Int: Set<String>] = [:]
+        var detectedMultiByUnit: [Int: [String: VocabEntry]] = [:]
+        var detectedMaxPhraseWords = 0
+        let now = Date()
+        for detected in detectedProperNouns {
+            let key = detected.lemma.lowercased()
+            guard !key.isEmpty else { continue }
+            if entriesByLemma[key]?.general?.entryKind == .ignored { continue }
+            if key.contains(" ") {
+                let synthetic = VocabEntry(
+                    id: "detected:\(key)", lemma: key, displayForm: detected.term,
+                    isProperNoun: true, entryKind: .properNoun, familiarity: nil,
+                    properNote: "", extendedSourceLemma: nil, createdAt: now, updatedAt: now
+                )
+                let wc = key.split(separator: " ").count
+                if wc > detectedMaxPhraseWords { detectedMaxPhraseWords = wc }
+                for uIdx in detected.unitIndices {
+                    detectedMultiByUnit[uIdx, default: [:]][key] = synthetic
+                }
+            } else {
+                for uIdx in detected.unitIndices {
+                    detectedSingleByUnit[uIdx, default: []].insert(key)
+                }
             }
         }
 
@@ -1654,6 +1703,7 @@ public final class ReadingService: @unchecked Sendable {
 
         for (unitIndex, tokens) in tokenGroups {
             var unitStyles: [Int: HighlightStyle] = [:]
+            let unitDetectedSingles = detectedSingleByUnit[unitIndex]
             for token in tokens where token.isWord {
                 let key = token.normalizedWord ?? WordTokenizer.normalizeSurfaceWord(token.text)
                 let lemma = lemmaCache[key] ?? {
@@ -1661,24 +1711,45 @@ public final class ReadingService: @unchecked Sendable {
                     lemmaCache[key] = r
                     return r
                 }()
-                guard !lemma.isEmpty, let pair = entriesByLemma[lemma] else { continue }
+                guard !lemma.isEmpty else { continue }
 
-                let style = resolveHighlightStyle(
-                    surfaceForm: token.text,
-                    generalEntry: pair.general,
-                    properEntry: pair.proper,
-                    showExtendedHighlights: showExtended
-                )
-                if style != .none {
-                    unitStyles[token.id] = style
+                if let pair = entriesByLemma[lemma] {
+                    let isDetectedHere = unitDetectedSingles?.contains(lemma) == true
+                        || unitDetectedSingles?.contains(key) == true
+                    if pair.proper == nil && isDetectedHere && pair.general?.entryKind != .ignored && isProperNounSurfaceCasing(token.text) {
+                        unitStyles[token.id] = .properNoun
+                    } else {
+                        let style = resolveHighlightStyle(
+                            surfaceForm: token.text,
+                            generalEntry: pair.general,
+                            properEntry: pair.proper,
+                            showExtendedHighlights: showExtended
+                        )
+                        if style != .none {
+                            unitStyles[token.id] = style
+                        }
+                    }
+                } else if let unitDetectedSingles,
+                          (unitDetectedSingles.contains(lemma) || unitDetectedSingles.contains(key)),
+                          isProperNounSurfaceCasing(token.text) {
+                    unitStyles[token.id] = .properNoun
                 }
             }
 
-            if !multiWordByLemma.isEmpty {
+            let unitDetectedMulti = detectedMultiByUnit[unitIndex]
+            if !multiWordByLemma.isEmpty || (unitDetectedMulti != nil && !unitDetectedMulti!.isEmpty) {
+                var combinedMulti = multiWordByLemma
+                if let unitDetectedMulti {
+                    for (k, v) in unitDetectedMulti {
+                        var pair = combinedMulti[k] ?? (nil, nil)
+                        if pair.proper == nil { pair.proper = v }
+                        combinedMulti[k] = pair
+                    }
+                }
                 applyMultiWordHighlights(
                     tokens: tokens,
-                    multiWordByLemma: multiWordByLemma,
-                    maxWords: maxPhraseWords,
+                    multiWordByLemma: combinedMulti,
+                    maxWords: max(maxPhraseWords, detectedMaxPhraseWords),
                     showExtendedHighlights: showExtended,
                     lemmaCache: &lemmaCache,
                     into: &unitStyles
@@ -2294,6 +2365,7 @@ public final class ReadingService: @unchecked Sendable {
             displayForm: displayForm,
             isProperNoun: isProperNoun,
             entry: entry,
+            linkedProperNoun: isProperNoun ? nil : properEntry,
             dictionaryEntry: enrichedDict,
             sourceSentences: sourceSentences,
             relatedGroups: mergedGroups,

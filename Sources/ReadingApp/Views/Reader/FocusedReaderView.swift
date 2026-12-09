@@ -19,8 +19,17 @@ struct FocusedReaderView: View {
     @State private var cachedTranslations: [Int: SentenceTranslation] = [:]
     @State private var expandedTranslations: Set<Int> = []
     @State private var loadingTranslations: Set<Int> = []
+    @State private var aiLoadingTranslations: Set<Int> = []
     @State private var translationErrors: [Int: String] = [:]
     @State private var translationRequest: OfflineTranslationRequest? = nil
+    @State private var aiTranslationTasks: [Int: Task<Void, Never>] = [:]
+
+    @State private var contextualSenseCache: [String: ContextualWordSense] = [:]
+    @State private var loadingContextualSenseKey: String? = nil
+    @State private var contextualSenseTask: Task<Void, Never>? = nil
+    @State private var aiBackfillTask: Task<Void, Never>? = nil
+    @State private var properNounDetectionTask: Task<Void, Never>? = nil
+    @State private var properNounArrivalTask: Task<Void, Never>? = nil
 
     @State private var lookupHistory = LookupHistory()
     @State private var activeLookupResult: WordLookupResult? = nil
@@ -93,10 +102,13 @@ struct FocusedReaderView: View {
                                             selectedTokenIds: isFocused ? selectedTokenIds : [],
                                             isTranslationOpen: isTranslationOpen,
                                             isTranslationLoading: isTranslationOpen && loadingTranslations.contains(unit.index),
-                                            translationText: isTranslationOpen ? cachedTranslations[unit.index]?.translatedZh : nil,
+                                            isAITranslationLoading: isTranslationOpen && aiLoadingTranslations.contains(unit.index),
+                                            translationRecord: isTranslationOpen ? cachedTranslations[unit.index] : nil,
                                             translationError: isTranslationOpen ? translationErrors[unit.index] : nil,
                                             isSpeakingUnit: isSpeakingUnit,
                                             activeLookupResult: isFocused ? activeLookupResult : nil,
+                                            contextualSense: isFocused ? activeContextualSense(for: unit.index) : nil,
+                                            isContextualSenseLoading: isFocused && activeContextualSenseIsLoading(for: unit.index),
                                             lookupHistory: isFocused ? lookupHistory : LookupHistory(),
                                             isFallbackLoading: isFocused && isLoadingFallback,
                                             fallbackNotice: isFocused ? fallbackTranslationNotice : nil,
@@ -115,6 +127,8 @@ struct FocusedReaderView: View {
                                             onOpenURL: { url in ExternalLinkOpener.open(url) },
                                             onToggleTranslation: { toggleTranslation(for: unit) },
                                             onRetryTranslation: { requestOfflineTranslation(for: unit) },
+                                            onRetranslateWithNextModel: { retranslateWithNextModel(for: unit) },
+                                            onRetryContextualSense: { retryActiveContextualSense() },
                                             onToggleSpeak: { appState.toggleSpeak(unit.text) },
                                             onSelectHistoryIndex: { index in jumpLookupHistory(to: index) },
                                             onGoBackLookup: { popLookupHistory() },
@@ -189,6 +203,7 @@ struct FocusedReaderView: View {
         .onDisappear {
             flushPendingFocusPersistence()
             removeKeyboardMonitor()
+            cancelAITasks()
             appState.stopSpeaking()
         }
         .onChange(of: appState.dataRevision) { _, _ in
@@ -363,6 +378,7 @@ struct FocusedReaderView: View {
         }
 
         refreshHighlights()
+        scheduleProperNounDetectionAndArrival(initialFocus: initialFocus)
 
         if initialFocus != fetched.lastFocusIndex {
             scheduleFocusPersistence(initialFocus)
@@ -373,11 +389,35 @@ struct FocusedReaderView: View {
         guard hasArticle else { return }
         let showExtended = appState.preferences.showExtendedHighlights
         if let map = try? appState.service.highlightStylesByUnit(
+            articleId: articleId,
             forTokenGroups: unitTokens,
             showExtendedHighlights: showExtended
         ) {
             unitHighlights = map
         }
+    }
+
+    private func scheduleProperNounDetectionAndArrival(initialFocus: Int) {
+        properNounDetectionTask?.cancel()
+        properNounDetectionTask = Task { @MainActor in
+            let detected = await appState.detectArticleProperNounsIfNeeded(articleId: articleId)
+            guard !Task.isCancelled else { return }
+            if !detected.isEmpty {
+                refreshHighlights()
+                await runProperNounFocusArrival(focusIndex: focusedIndex)
+            }
+        }
+        // Also collect immediately if detections were already cached on disk.
+        Task { @MainActor in
+            await runProperNounFocusArrival(focusIndex: initialFocus)
+        }
+    }
+
+    private func runProperNounFocusArrival(focusIndex: Int) async {
+        let collected = await appState.handleFocusArrivalProperNouns(articleId: articleId, focusIndex: focusIndex)
+        guard !collected.isEmpty else { return }
+        refreshHighlights()
+        refreshActiveLookupIfOpen()
     }
 
     private func moveFocus(to newIndex: Int) {
@@ -392,6 +432,10 @@ struct FocusedReaderView: View {
             farthestFocusIndex = clamped
         }
         scheduleFocusPersistence(clamped)
+        properNounArrivalTask?.cancel()
+        properNounArrivalTask = Task { @MainActor in
+            await runProperNounFocusArrival(focusIndex: clamped)
+        }
     }
 
     private func scheduleFocusPersistence(_ index: Int) {
@@ -416,7 +460,7 @@ struct FocusedReaderView: View {
         }
     }
 
-    // MARK: - Inline Translation (#4)
+    // MARK: - Inline Translation (#4, #61)
 
     private func toggleTranslation(for unit: FocusUnit) {
         if expandedTranslations.contains(unit.index) {
@@ -426,22 +470,59 @@ struct FocusedReaderView: View {
 
         expandedTranslations.insert(unit.index)
 
-        if cachedTranslations[unit.index] != nil {
+        if let existing = cachedTranslations[unit.index] {
+            if !existing.isAITranslation && appState.service.hasEligibleAIModel() {
+                requestAITranslation(for: unit, skipModelId: nil, forceRefresh: false)
+            }
             return
         }
 
         if let dbCached = try? appState.service.cachedTranslation(articleId: articleId, focusIndex: unit.index) {
             cachedTranslations[unit.index] = dbCached
+            if !dbCached.isAITranslation && appState.service.hasEligibleAIModel() {
+                requestAITranslation(for: unit, skipModelId: nil, forceRefresh: false)
+            }
             return
         }
 
+        // 0 ms offline translation + concurrent AI contextual upgrade
         requestOfflineTranslation(for: unit)
+        if appState.service.hasEligibleAIModel() {
+            requestAITranslation(for: unit, skipModelId: nil, forceRefresh: false)
+        }
     }
 
     private func requestOfflineTranslation(for unit: FocusUnit) {
         translationErrors.removeValue(forKey: unit.index)
         loadingTranslations.insert(unit.index)
         translationRequest = OfflineTranslationRequest(focusIndex: unit.index, text: unit.text)
+    }
+
+    private func requestAITranslation(for unit: FocusUnit, skipModelId: String?, forceRefresh: Bool) {
+        aiTranslationTasks[unit.index]?.cancel()
+        aiLoadingTranslations.insert(unit.index)
+        let targetIndex = unit.index
+        aiTranslationTasks[targetIndex] = Task { @MainActor in
+            defer { aiLoadingTranslations.remove(targetIndex) }
+            if let aiResult = await appState.translateFocusUnitWithAI(
+                articleId: articleId,
+                focusIndex: targetIndex,
+                skipModelId: skipModelId,
+                forceRefresh: forceRefresh
+            ) {
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    cachedTranslations[targetIndex] = aiResult
+                    translationErrors.removeValue(forKey: targetIndex)
+                    loadingTranslations.remove(targetIndex)
+                }
+            }
+        }
+    }
+
+    private func retranslateWithNextModel(for unit: FocusUnit) {
+        let currentModel = cachedTranslations[unit.index]?.modelId
+        requestAITranslation(for: unit, skipModelId: currentModel, forceRefresh: true)
     }
 
     private func handleTranslationCompletion(request: OfflineTranslationRequest, result: Result<String, Error>) {
@@ -451,6 +532,10 @@ struct FocusedReaderView: View {
         }
         switch result {
         case .success(let translatedZh):
+            // Never overwrite an AI translation that already completed faster than offline translation.
+            if let existing = cachedTranslations[request.focusIndex], existing.isAITranslation {
+                return
+            }
             if let saved = try? appState.service.saveTranslation(
                 articleId: articleId,
                 focusIndex: request.focusIndex,
@@ -472,7 +557,9 @@ struct FocusedReaderView: View {
             if error is CancellationError {
                 return
             }
-            translationErrors[request.focusIndex] = "無法完成離線翻譯，請確認 macOS「系統設定 → 一般 → 語言與地區 → 翻譯語言」已下載英文與繁體中文離線語言包。"
+            if cachedTranslations[request.focusIndex] == nil && !aiLoadingTranslations.contains(request.focusIndex) {
+                translationErrors[request.focusIndex] = "無法完成離線翻譯，請確認 macOS「系統設定 → 一般 → 語言與地區 → 翻譯語言」已下載英文與繁體中文離線語言包。"
+            }
         }
     }
 
@@ -504,7 +591,15 @@ struct FocusedReaderView: View {
         }
 
         let tokens = unitTokens[unit.index] ?? appState.service.tokenize(unit: unit)
-        if let resolution = try? appState.service.resolveTapInSentence(tokens: tokens, tappedTokenId: token.id) {
+        let extraProperPhrases = appState.service.activeDetectedMultiWordProperNouns(
+            articleId: articleId,
+            focusIndex: unit.index
+        )
+        if let resolution = try? appState.service.resolveTapInSentence(
+            tokens: tokens,
+            tappedTokenId: token.id,
+            extraMultiWordLemmas: extraProperPhrases
+        ) {
             activeSpan = resolution.selectedSpan
             originSingleSpan = resolution.singleWordSpan
             autoPhraseSpan = resolution.autoPhraseSpan
@@ -516,7 +611,8 @@ struct FocusedReaderView: View {
                 single: resolution.singleWordSpan,
                 autoPhrase: resolution.autoPhraseSpan
             )
-            openFreshLookup(surfaceForm: resolution.selectedSpan.surfaceText, preferProperNoun: nil, unitIndex: unit.index)
+            let isDetectedProper = unitHighlights[unit.index]?[token.id] == .properNoun
+            openFreshLookup(surfaceForm: resolution.selectedSpan.surfaceText, preferProperNoun: isDetectedProper ? true : nil, unitIndex: unit.index)
         } else {
             activeSpan = nil
             originSingleSpan = nil
@@ -524,7 +620,8 @@ struct FocusedReaderView: View {
             canExpandLeft = false
             canExpandRight = false
             selectedTokenIds = [token.id]
-            openFreshLookup(surfaceForm: token.text, preferProperNoun: nil, unitIndex: unit.index)
+            let isDetectedProper = unitHighlights[unit.index]?[token.id] == .properNoun
+            openFreshLookup(surfaceForm: token.text, preferProperNoun: isDetectedProper ? true : nil, unitIndex: unit.index)
         }
     }
 
@@ -586,6 +683,7 @@ struct FocusedReaderView: View {
             lookupHistory = LookupHistory(entries: [item])
             activeLookupResult = result
             lastLookupItemByUnit[unitIndex] = item
+            scheduleContextualSenseIfNeeded(for: result, unitIndex: unitIndex, skipModelId: nil, forceRefresh: false)
         } catch {
             appState.showToast("查詞失敗")
         }
@@ -606,6 +704,9 @@ struct FocusedReaderView: View {
             lookupHistory.push(resolvedItem)
             activeLookupResult = result
             lastLookupItemByUnit[focusedIndex] = resolvedItem
+            // Chained related/inflection words are not necessarily in the focus sentence; do not request sentence-bound contextual sense.
+            contextualSenseTask?.cancel()
+            loadingContextualSenseKey = nil
         } catch {
             appState.showToast("查詞失敗")
         }
@@ -629,22 +730,138 @@ struct FocusedReaderView: View {
         ) {
             activeLookupResult = result
             lastLookupItemByUnit[focusedIndex] = item
+            if lookupHistory.entries.count <= 1 {
+                scheduleContextualSenseIfNeeded(for: result, unitIndex: focusedIndex, skipModelId: nil, forceRefresh: false)
+            } else {
+                contextualSenseTask?.cancel()
+                loadingContextualSenseKey = nil
+            }
         }
     }
 
+    private func contextualSenseKey(unitIndex: Int, lemma: String) -> String {
+        "\(unitIndex)::\(lemma.lowercased())"
+    }
+
+    private func activeContextualSense(for unitIndex: Int) -> ContextualWordSense? {
+        guard lookupHistory.entries.count <= 1,
+              let lookup = activeLookupResult,
+              !lookup.showingProperNoun else { return nil }
+        return contextualSenseCache[contextualSenseKey(unitIndex: unitIndex, lemma: lookup.lemma)]
+    }
+
+    private func activeContextualSenseIsLoading(for unitIndex: Int) -> Bool {
+        guard lookupHistory.entries.count <= 1,
+              let lookup = activeLookupResult,
+              !lookup.showingProperNoun else { return false }
+        return loadingContextualSenseKey == contextualSenseKey(unitIndex: unitIndex, lemma: lookup.lemma)
+    }
+
+    private func scheduleContextualSenseIfNeeded(
+        for result: WordLookupResult,
+        unitIndex: Int,
+        skipModelId: String?,
+        forceRefresh: Bool
+    ) {
+        contextualSenseTask?.cancel()
+        loadingContextualSenseKey = nil
+        guard !result.showingProperNoun, !result.lemma.isEmpty else { return }
+
+        let key = contextualSenseKey(unitIndex: unitIndex, lemma: result.lemma)
+        if !forceRefresh && skipModelId == nil {
+            if contextualSenseCache[key] != nil {
+                return
+            }
+            if let dbCached = try? appState.service.cachedContextualWordSense(
+                articleId: articleId,
+                focusIndex: unitIndex,
+                lemma: result.lemma
+            ) {
+                contextualSenseCache[key] = dbCached
+                return
+            }
+        }
+
+        guard appState.service.hasEligibleAIModel() else { return }
+        loadingContextualSenseKey = key
+        let surface = result.surfaceForm
+        let lemma = result.lemma
+        contextualSenseTask = Task { @MainActor in
+            defer {
+                if loadingContextualSenseKey == key {
+                    loadingContextualSenseKey = nil
+                }
+            }
+            if let sense = await appState.lookupContextualWordSenseWithAI(
+                articleId: articleId,
+                focusIndex: unitIndex,
+                surfaceForm: surface,
+                lemma: lemma,
+                skipModelId: skipModelId,
+                forceRefresh: forceRefresh
+            ) {
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    contextualSenseCache[key] = sense
+                }
+            }
+        }
+    }
+
+    private func retryActiveContextualSense() {
+        guard let lookup = activeLookupResult, !lookup.showingProperNoun else { return }
+        let key = contextualSenseKey(unitIndex: focusedIndex, lemma: lookup.lemma)
+        let currentModel = contextualSenseCache[key]?.modelId
+        scheduleContextualSenseIfNeeded(
+            for: lookup,
+            unitIndex: focusedIndex,
+            skipModelId: currentModel,
+            forceRefresh: true
+        )
+    }
+
     /// Runs offline reference + cache + synchronous macOS system dictionary lookup,
-    /// then schedules per-POS Apple offline translation for any POS still missing Traditional Chinese (#16, #18).
+    /// then schedules on-demand AI backfill (#64) or per-POS Apple offline translation (#16, #18).
     private func lookupWithSilentFallback(surfaceForm: String, preferProperNoun: Bool?) throws -> WordLookupResult {
         isLoadingFallback = false
         fallbackTranslationNotice = nil
+        aiBackfillTask?.cancel()
         let result = try appState.service.trySystemDictionaryFallback(
             for: surfaceForm,
             preferProperNoun: preferProperNoun
         )
         let targets = appState.service.pendingOfflineTranslationTargets(for: result)
-        if !targets.isEmpty {
+        if !targets.isEmpty && !result.showingProperNoun {
             let term = result.lemma.isEmpty ? result.surfaceForm : result.lemma
-            if AppleTranslationSupport.isAvailable {
+            if appState.service.hasEligibleAIModel(),
+               (try? appState.service.needsOnDemandAIDictionaryBackfill(lemma: term)) == true {
+                isLoadingFallback = true
+                let contextSentence = (focusedIndex >= 0 && focusedIndex < focusUnits.count) ? focusUnits[focusedIndex].text : nil
+                let display = result.surfaceForm
+                aiBackfillTask = Task { @MainActor in
+                    let ok = await appState.backfillDictionaryEntryWithAI(
+                        lemma: term,
+                        displayForm: display,
+                        contextSentence: contextSentence
+                    )
+                    guard !Task.isCancelled else { return }
+                    if ok {
+                        isLoadingFallback = false
+                        fallbackTranslationNotice = nil
+                        if let active = activeLookupResult, active.lemma == term.lowercased() {
+                            refreshActiveLookup(preferProperNoun: active.showingProperNoun)
+                        }
+                    } else if AppleTranslationSupport.isAvailable {
+                        wordFallbackRequest = OfflineBatchTranslationRequest(
+                            lemma: term,
+                            displayForm: display,
+                            items: targets.map { OfflineTranslationBatchItem(key: $0.pos, sourceText: $0.sourceText) }
+                        )
+                    } else {
+                        isLoadingFallback = false
+                    }
+                }
+            } else if AppleTranslationSupport.isAvailable {
                 isLoadingFallback = true
                 wordFallbackRequest = OfflineBatchTranslationRequest(
                     lemma: term,
@@ -771,12 +988,32 @@ struct FocusedReaderView: View {
         if autoPhraseSpan != nil { autoPhraseSpan = nil }
         if canExpandLeft { canExpandLeft = false }
         if canExpandRight { canExpandRight = false }
+        contextualSenseTask?.cancel()
+        contextualSenseTask = nil
+        loadingContextualSenseKey = nil
+        aiBackfillTask?.cancel()
+        aiBackfillTask = nil
         if isLoadingFallback { isLoadingFallback = false }
         if fallbackTranslationNotice != nil { fallbackTranslationNotice = nil }
         resetExampleTranslationsState()
         if !lookupHistory.isEmpty {
             lookupHistory.clear()
         }
+    }
+
+    private func cancelAITasks() {
+        for task in aiTranslationTasks.values { task.cancel() }
+        aiTranslationTasks.removeAll()
+        aiLoadingTranslations.removeAll()
+        contextualSenseTask?.cancel()
+        contextualSenseTask = nil
+        loadingContextualSenseKey = nil
+        aiBackfillTask?.cancel()
+        aiBackfillTask = nil
+        properNounDetectionTask?.cancel()
+        properNounDetectionTask = nil
+        properNounArrivalTask?.cancel()
+        properNounArrivalTask = nil
     }
 
     private func resetExampleTranslationsState() {
@@ -1063,10 +1300,13 @@ private struct FocusUnitRowView: View, Equatable {
     let selectedTokenIds: Set<Int>
     let isTranslationOpen: Bool
     let isTranslationLoading: Bool
-    let translationText: String?
+    let isAITranslationLoading: Bool
+    let translationRecord: SentenceTranslation?
     let translationError: String?
     let isSpeakingUnit: Bool
     let activeLookupResult: WordLookupResult?
+    let contextualSense: ContextualWordSense?
+    let isContextualSenseLoading: Bool
     let lookupHistory: LookupHistory
     let isFallbackLoading: Bool
     let fallbackNotice: String?
@@ -1086,6 +1326,8 @@ private struct FocusUnitRowView: View, Equatable {
     let onOpenURL: (String) -> Void
     let onToggleTranslation: () -> Void
     let onRetryTranslation: () -> Void
+    let onRetranslateWithNextModel: () -> Void
+    let onRetryContextualSense: () -> Void
     let onToggleSpeak: () -> Void
     let onSelectHistoryIndex: (Int) -> Void
     let onGoBackLookup: () -> Void
@@ -1103,10 +1345,13 @@ private struct FocusUnitRowView: View, Equatable {
         lhs.selectedTokenIds == rhs.selectedTokenIds &&
         lhs.isTranslationOpen == rhs.isTranslationOpen &&
         lhs.isTranslationLoading == rhs.isTranslationLoading &&
-        lhs.translationText == rhs.translationText &&
+        lhs.isAITranslationLoading == rhs.isAITranslationLoading &&
+        lhs.translationRecord == rhs.translationRecord &&
         lhs.translationError == rhs.translationError &&
         lhs.isSpeakingUnit == rhs.isSpeakingUnit &&
         lhs.activeLookupResult == rhs.activeLookupResult &&
+        lhs.contextualSense == rhs.contextualSense &&
+        lhs.isContextualSenseLoading == rhs.isContextualSenseLoading &&
         lhs.lookupHistory == rhs.lookupHistory &&
         lhs.isFallbackLoading == rhs.isFallbackLoading &&
         lhs.fallbackNotice == rhs.fallbackNotice &&
@@ -1207,6 +1452,9 @@ private struct FocusUnitRowView: View, Equatable {
                     history: lookupHistory,
                     isFallbackLoading: isFallbackLoading,
                     fallbackNotice: fallbackNotice,
+                    contextualSense: contextualSense,
+                    isContextualSenseLoading: isContextualSenseLoading,
+                    onRetryContextualSense: onRetryContextualSense,
                     phraseToggleTitle: phraseToggleTitle,
                     canExpandLeft: canExpandLeft,
                     canExpandRight: canExpandRight,
@@ -1325,6 +1573,7 @@ private struct FocusUnitRowView: View, Equatable {
     @ViewBuilder
     private var translationBlock: some View {
         let transSize = isFocused ? max(15, baseBodySize * 0.80) : max(13, baseBodySize * 0.68)
+        let translationText = translationRecord?.translatedZh
 
         VStack(alignment: .leading, spacing: 6) {
             if isFocused {
@@ -1334,22 +1583,59 @@ private struct FocusUnitRowView: View, Equatable {
                     .padding(.bottom, 4)
             }
 
-            if isTranslationLoading {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("正在使用 macOS 離線翻譯…")
-                        .font(.system(size: 13.5))
-                        .foregroundStyle(palette.inkMuted)
-                }
-                .padding(.top, 4)
-            } else if let translationText {
+            if let translationText {
                 Text(translationText)
                     .font(.system(size: transSize))
                     .foregroundStyle(palette.inkSecondary)
                     .lineSpacing(4)
                     .opacity(isFocused ? 1.0 : 0.46)
                     .padding(.top, isFocused ? 2 : 5)
+                    .id(translationRecord?.id ?? translationText)
+                    .transition(.opacity)
+
+                if isFocused {
+                    HStack(spacing: 10) {
+                        if isAITranslationLoading {
+                            HStack(spacing: 5) {
+                                ProgressView()
+                                    .controlSize(.mini)
+                                Text("AI 語境翻譯中…")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(palette.inkMuted)
+                            }
+                        } else if let record = translationRecord, record.isAITranslation {
+                            Text(record.modelId)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(palette.inkMuted)
+                        } else {
+                            Text("離線翻譯")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(palette.inkMuted)
+                        }
+
+                        Spacer(minLength: 8)
+
+                        if !isAITranslationLoading,
+                           let record = translationRecord,
+                           record.isAITranslation,
+                           appState.service.hasEligibleAIModel() {
+                            Button("換個模型重翻", action: onRetranslateWithNextModel)
+                                .buttonStyle(.plain)
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(palette.accent)
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+            } else if isTranslationLoading || isAITranslationLoading {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(isAITranslationLoading ? "AI 語境翻譯中…" : "正在使用 macOS 離線翻譯…")
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(palette.inkMuted)
+                }
+                .padding(.top, 4)
             } else if let translationError {
                 HStack(alignment: .center, spacing: 10) {
                     Text(translationError)
@@ -1363,6 +1649,7 @@ private struct FocusUnitRowView: View, Equatable {
                 .padding(.top, 4)
             }
         }
+        .animation(.easeInOut(duration: 0.22), value: translationText)
     }
 }
 

@@ -233,13 +233,10 @@ extension VocabLibraryView {
     @ViewBuilder
     private func headerStatusControls(_ detail: VocabDetail) -> some View {
         if detail.isProperNoun {
-            VStack(alignment: .leading, spacing: 8) {
-                if let entry = detail.entry {
-                    originInlineBadge(entry: entry, originArticleTitle: detail.originArticleTitle)
-                }
-                properNounNoteEditor(detail)
+            if let entry = detail.entry {
+                originInlineBadge(entry: entry, originArticleTitle: detail.originArticleTitle)
+                    .padding(.top, 4)
             }
-            .padding(.top, 6)
         } else if let entry = detail.entry {
             switch entry.entryKind {
             case .active:
@@ -281,8 +278,8 @@ extension VocabLibraryView {
                 .padding(.top, 4)
 
             case .properNoun:
-                properNounNoteEditor(detail)
-                    .padding(.top, 6)
+                originInlineBadge(entry: entry, originArticleTitle: detail.originArticleTitle)
+                    .padding(.top, 4)
 
             case .ignored:
                 HStack(spacing: 10) {
@@ -342,25 +339,37 @@ extension VocabLibraryView {
         .frame(width: 216)
     }
 
-    private func properNounNoteEditor(_ detail: VocabDetail) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(palette.hlProperDot)
-                        .frame(width: 7, height: 7)
-                    Text("專有名詞中文筆記")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(palette.hlProperDot)
-                }
+    // MARK: - Detail Body: Left Column (Definitions/Inflections -> Examples -> Source Sentences)
+
+    private func leftDetailColumn(_ detail: VocabDetail) -> some View {
+        VStack(alignment: .leading, spacing: 24) {
+            if detail.isProperNoun {
+                properNounDefinitionsSection(detail)
+                sectionDivider
+                sourceSentencesSection(detail)
+            } else {
+                definitionsSection(detail)
+                sectionDivider
+                examplesSection(detail)
+                sectionDivider
+                sourceSentencesSection(detail)
+            }
+        }
+    }
+
+    /// Calm editorial frameless inline editor for proper noun explanations under「釋義」(no blue box, no repeated `專`).
+    private func properNounDefinitionsSection(_ detail: VocabDetail) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("釋義")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(palette.inkSecondary)
 
                 Spacer()
 
                 switch noteSaveState {
                 case .idle:
-                    Text("輸入即自動儲存")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(palette.inkMuted)
+                    EmptyView()
                 case .saving:
                     Text("儲存中…")
                         .font(.system(size: 11.5))
@@ -372,42 +381,17 @@ extension VocabLibraryView {
                 }
             }
 
-            TextField("填寫中文筆記，例如：Transformer 深度學習架構", text: $properNoteDraft, axis: .vertical)
+            TextField("輸入專有名詞解釋…", text: $properNoteDraft, axis: .vertical)
                 .textFieldStyle(.plain)
-                .lineLimit(1...4)
-                .font(.system(size: 14))
+                .lineLimit(1...8)
+                .font(.system(size: 15))
                 .foregroundStyle(palette.inkPrimary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .stroke(palette.hlProperBorder, lineWidth: 1)
-                )
                 .onChange(of: properNoteDraft) { _, newValue in
                     scheduleProperNoteSave(lemma: detail.lemma, newNote: newValue)
                 }
                 .onSubmit {
                     saveProperNoteImmediately(lemma: detail.lemma, note: properNoteDraft)
                 }
-        }
-        .padding(12)
-        .background(palette.hlProperSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(palette.hlProperBorder, lineWidth: 1)
-        )
-    }
-
-    // MARK: - Detail Body: Left Column (Definitions/Inflections -> Examples -> Source Sentences)
-
-    private func leftDetailColumn(_ detail: VocabDetail) -> some View {
-        VStack(alignment: .leading, spacing: 24) {
-            definitionsSection(detail)
-            sectionDivider
-            examplesSection(detail)
-            sectionDivider
-            sourceSentencesSection(detail)
         }
     }
 
@@ -438,7 +422,7 @@ extension VocabLibraryView {
                 HStack(spacing: 8) {
                     ProgressView()
                         .controlSize(.small)
-                    Text("正在透過系統字典／離線翻譯查詢…")
+                    Text("正在補齊詞條釋義…")
                         .font(.system(size: 13.5))
                         .foregroundStyle(palette.inkMuted)
                 }
@@ -446,6 +430,10 @@ extension VocabLibraryView {
                 Text("離線詞典與系統備援皆尚未收錄此詞條，仍可點擊上方加入單字庫或標記為專有名詞。")
                     .font(.system(size: 13.5))
                     .foregroundStyle(palette.inkMuted)
+            }
+
+            if let linkedProper = detail.linkedProperNoun {
+                linkedProperNounDefinitionRow(linkedProper)
             }
 
             if isRefreshingFallback && detail.dictionaryEntry != nil {
@@ -497,6 +485,19 @@ extension VocabLibraryView {
                     }
                 }
             }
+        }
+    }
+
+    private func linkedProperNounDefinitionRow(_ proper: VocabEntry) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("專")
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(palette.hlProperDot)
+                .frame(minWidth: 24, alignment: .leading)
+            Text(proper.properNote.isEmpty ? "專有名詞（尚未填寫筆記）" : proper.properNote)
+                .font(.system(size: 15, weight: .regular))
+                .foregroundStyle(palette.inkPrimary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -847,7 +848,12 @@ extension VocabLibraryView {
             jumpToRelatedWord(item)
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if let kind = item.userEntryKind, kind != .ignored {
+                if item.isProperNoun {
+                    Circle()
+                        .fill(palette.hlProperDot)
+                        .frame(width: 7, height: 7)
+                        .alignmentGuide(.firstTextBaseline) { d in d[.bottom] + 1 }
+                } else if let kind = item.userEntryKind, kind != .ignored {
                     statusDot(entryKind: kind, familiarity: item.familiarity)
                         .alignmentGuide(.firstTextBaseline) { d in d[.bottom] + 1 }
                 }
@@ -857,27 +863,33 @@ extension VocabLibraryView {
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(palette.inkPrimary)
 
-                if !item.zhBrief.isEmpty {
-                    Text(item.zhBrief)
-                        .font(.system(size: 13))
-                        .foregroundStyle(palette.inkSecondary)
-                }
+                if item.isProperNoun {
+                    Text("專有名詞")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(palette.inkMuted)
+                } else {
+                    if !item.zhBrief.isEmpty {
+                        Text(item.zhBrief)
+                            .font(.system(size: 13))
+                            .foregroundStyle(palette.inkSecondary)
+                    }
 
-                if !item.pos.isEmpty {
-                    Text(item.pos)
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(item.isProperNoun ? palette.hlProperDot : palette.accent)
+                    if !item.pos.isEmpty {
+                        Text(item.pos)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(palette.accent)
+                    }
                 }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(item.isProperNoun ? palette.hlProperSurface : palette.bgSurfaceSoft)
+                    .fill(palette.bgSurfaceSoft)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .stroke(item.isProperNoun ? palette.hlProperBorder : palette.borderHairline, lineWidth: 1)
+                    .stroke(palette.borderHairline, lineWidth: 1)
             )
             .contentShape(Rectangle())
         }

@@ -25,6 +25,8 @@ public final class AppState {
     }
     public var sidebarCollapsed: Bool = false
     public var preferences: AppPreferences
+    public var aiSettings: AISettingsConfig = AISettingsConfig()
+    public var aiRuntimeRevision: Int = 0
     public var articles: [Article] = []
     public var vocabCounts: VocabFilterCounts = .init(
         all: 0,
@@ -95,12 +97,16 @@ public final class AppState {
 
         let sysDict = SystemDictionaryService()
         let webFetcher = URLSessionWebFetcher()
+        let aiTransport = URLSessionAITransport()
+        let apiKeyStore = KeychainAPIKeyStore()
         do {
             self.service = try ReadingService(
                 userDBPath: userDBPath,
                 referenceDBPath: refDBPath,
                 systemDictionary: sysDict,
-                webFetcher: webFetcher
+                webFetcher: webFetcher,
+                aiTransport: aiTransport,
+                apiKeyStore: apiKeyStore
             )
         } catch {
             // Fall back to in-memory DB if disk path fails unexpectedly.
@@ -108,11 +114,14 @@ public final class AppState {
                 userDBPath: ":memory:",
                 referenceDBPath: refDBPath,
                 systemDictionary: sysDict,
-                webFetcher: webFetcher
+                webFetcher: webFetcher,
+                aiTransport: aiTransport,
+                apiKeyStore: apiKeyStore
             )
         }
 
         self.preferences = (try? service.getPreferences()) ?? AppPreferences()
+        self.aiSettings = (try? service.getAISettingsConfig()) ?? AISettingsConfig()
         self.speechService.speechRate = self.preferences.speechRate
         self.reloadAll()
     }
@@ -126,6 +135,7 @@ public final class AppState {
         self.speechService = speechService
         self.systemDictionarySheetPresenter = systemDictionarySheetPresenter
         self.preferences = (try? service.getPreferences()) ?? AppPreferences()
+        self.aiSettings = (try? service.getAISettingsConfig()) ?? AISettingsConfig()
         self.speechService.speechRate = self.preferences.speechRate
         self.reloadAll()
     }
@@ -134,6 +144,7 @@ public final class AppState {
         if let fetchedPrefs = try? service.getPreferences() {
             preferences = fetchedPrefs
         }
+        aiSettings = (try? service.getAISettingsConfig()) ?? AISettingsConfig()
         speechService.speechRate = preferences.speechRate
         articles = (try? service.listArticles()) ?? []
         reloadVocabState(includeTags: true, includeQuizSummary: true, now: now)
