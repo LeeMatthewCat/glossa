@@ -3,13 +3,29 @@ import Foundation
 import NaturalLanguage
 #endif
 
-/// Read-only access to the bundled offline reference dictionary SQLite database.
+/// Read-only access to the bundled offline reference dictionary SQLite database with in-memory caching and batch lookups.
 public final class ReferenceDictionary: @unchecked Sendable {
+    public struct BriefRecord: Sendable {
+        public let zhBrief: String
+        public let primaryPos: String
+        public let definitions: [DictionaryDefinition]
+    }
+
     private let db: SQLiteDatabase
     private let decoder = JSONDecoder()
     private let cacheLock = NSLock()
     private var resolveCache: [String: (lemma: String, inflectionLabel: String?)] = [:]
+    private var entryCache: [String: DictionaryEntry?] = [:]
+    private var briefCache: [String: BriefRecord?] = [:]
+    private var wordFreqCache: [String: Double?] = [:]
+    private var relatedCache: [String: RelatedWordGroups] = [:]
     private var cachedPhraseSet: Set<String>? = nil
+    var maxCacheEntries = 6_000
+    var cacheCounts: (resolve: Int, entry: Int, brief: Int, wordFreq: Int, related: Int) {
+        cacheLock.withLock {
+            (resolveCache.count, entryCache.count, briefCache.count, wordFreqCache.count, relatedCache.count)
+        }
+    }
     #if canImport(NaturalLanguage)
     private let lemmaTagger = NLTagger(tagSchemes: [.lemma])
     #endif
@@ -18,7 +34,6 @@ public final class ReferenceDictionary: @unchecked Sendable {
         self.db = try SQLiteDatabase(path: path, readOnly: true)
     }
 
-    /// Initializes with an already-opened database (useful for in-memory test fixtures).
     public init(database: SQLiteDatabase) {
         self.db = database
     }
@@ -28,47 +43,125 @@ public final class ReferenceDictionary: @unchecked Sendable {
     public func resolveSurfaceForm(_ surfaceForm: String) -> (lemma: String, inflectionLabel: String?) {
         let normalized = WordTokenizer.normalizeSurfaceWord(surfaceForm)
         guard !normalized.isEmpty else { return ("", nil) }
-
         if let cached = cacheLock.withLock({ resolveCache[normalized] }) {
             return cached
         }
-
         let resolved = resolveSurfaceFormUncached(normalized)
         cacheLock.withLock {
+            evictIfNeeded(&resolveCache)
             resolveCache[normalized] = resolved
         }
         return resolved
     }
 
-    private func resolveSurfaceFormUncached(_ normalized: String) -> (lemma: String, inflectionLabel: String?) {
-        if let resolved = resolveExactOrInflection(normalized) {
-            return resolved
+    /// Batch-resolves many normalized surface forms with chunked SQLite `IN (...)` queries before falling back to NLTagger.
+    public func resolveSurfaceForms(_ surfaceForms: [String]) -> [String: (lemma: String, inflectionLabel: String?)] {
+        var result: [String: (lemma: String, inflectionLabel: String?)] = [:]
+        var uncached: [String] = []
+        var seenUncached: Set<String> = []
+
+        cacheLock.withLock {
+            for raw in surfaceForms {
+                let norm = WordTokenizer.normalizeSurfaceWord(raw)
+                guard !norm.isEmpty else { continue }
+                if let hit = resolveCache[norm] {
+                    result[norm] = hit
+                } else if seenUncached.insert(norm).inserted {
+                    uncached.append(norm)
+                }
+            }
+        }
+        guard !uncached.isEmpty else { return result }
+
+        // 1. Batch exact match in `entries`
+        var remaining: [String] = []
+        var exactHits: Set<String> = []
+        SQLiteDatabase.forEachChunk(uncached, size: 250) { chunk, ph in
+            if let rows = try? db.query("SELECT lemma FROM entries WHERE lemma IN (\(ph));", bindings: chunk.map(SQLiteValue.text)) {
+                for row in rows { exactHits.insert(row.text(0).lowercased()) }
+            }
+        }
+        var newlyResolved: [String: (lemma: String, inflectionLabel: String?)] = [:]
+        for w in uncached {
+            if exactHits.contains(w) {
+                newlyResolved[w] = (w, nil)
+            } else {
+                remaining.append(w)
+            }
         }
 
-        // Strip trailing possessive "'s" (e.g. "model's" -> "model")
+        // 2. Batch inflection match in `inflections`
+        if !remaining.isEmpty {
+            var inflBest: [String: (lemma: String, label: String?, freq: Double)] = [:]
+            SQLiteDatabase.forEachChunk(remaining, size: 250) { chunk, ph in
+                let sql = """
+                    SELECT i.form, i.lemma, i.form_label, COALESCE(e.word_freq, 0)
+                    FROM inflections i
+                    LEFT JOIN entries e ON e.lemma = i.lemma
+                    WHERE i.form IN (\(ph));
+                    """
+                if let rows = try? db.query(sql, bindings: chunk.map(SQLiteValue.text)) {
+                    for row in rows {
+                        let form = row.text(0).lowercased()
+                        let lemma = row.text(1)
+                        let rawLabel = row.text(2)
+                        let label: String? = rawLabel.isEmpty ? nil : rawLabel
+                        let freq = row.double(3)
+                        if let existing = inflBest[form] {
+                            if freq > existing.freq || (freq == existing.freq && lemma < existing.lemma) {
+                                inflBest[form] = (lemma, label, freq)
+                            }
+                        } else {
+                            inflBest[form] = (lemma, label, freq)
+                        }
+                    }
+                }
+            }
+            var stillRemaining: [String] = []
+            for w in remaining {
+                if let hit = inflBest[w] {
+                    newlyResolved[w] = (hit.lemma, hit.label)
+                } else {
+                    stillRemaining.append(w)
+                }
+            }
+            // 3. Possessive + system lemmatizer fallback for remaining misses
+            for w in stillRemaining {
+                newlyResolved[w] = resolveAfterDirectMiss(w)
+            }
+        }
+
+        cacheLock.withLock {
+            evictIfNeeded(&resolveCache, incoming: newlyResolved.count)
+            for (k, v) in newlyResolved {
+                resolveCache[k] = v
+                result[k] = v
+            }
+        }
+        return result
+    }
+
+    private func resolveSurfaceFormUncached(_ normalized: String) -> (lemma: String, inflectionLabel: String?) {
+        if let resolved = resolveExactOrInflection(normalized) { return resolved }
+        return resolveAfterDirectMiss(normalized)
+    }
+
+    private func resolveAfterDirectMiss(_ normalized: String) -> (lemma: String, inflectionLabel: String?) {
         if normalized.hasSuffix("'s"), normalized.count > 2 {
             let base = String(normalized.dropLast(2))
-            if let resolved = resolveExactOrInflection(base) {
-                return resolved
-            }
-            if let nlResolved = resolveWithSystemLemmatizer(base) {
-                return nlResolved
-            }
+            if let resolved = resolveExactOrInflection(base) { return resolved }
+            if let nlResolved = resolveWithSystemLemmatizer(base) { return nlResolved }
             return (base, nil)
         }
-
-        if let nlResolved = resolveWithSystemLemmatizer(normalized) {
-            return nlResolved
-        }
-
+        if let nlResolved = resolveWithSystemLemmatizer(normalized) { return nlResolved }
         return (normalized, nil)
     }
 
     private func resolveWithSystemLemmatizer(_ word: String) -> (lemma: String, inflectionLabel: String?)? {
-        guard !word.contains(" "), !word.contains("-") else { return nil }
+        guard word.count > 1, !word.contains(" "), !word.contains("-"),
+              !word.utf8.contains(where: { $0 >= 48 && $0 <= 57 }) else { return nil }
         #if canImport(NaturalLanguage)
         let candidate: String? = cacheLock.withLock {
-            // Try bare word first, then light verb context if bare word stays unchanged.
             func tagLemma(_ text: String, targetRange: Range<String.Index>) -> String? {
                 lemmaTagger.string = text
                 lemmaTagger.setLanguage(.english, range: text.startIndex..<text.endIndex)
@@ -104,40 +197,162 @@ public final class ReferenceDictionary: @unchecked Sendable {
         return "詞形變化"
     }
 
-    /// Fetches the full dictionary entry including definitions, examples, inflections, and related words.
+    /// Fetches the full dictionary entry including definitions, examples, inflections, and related words (cached).
     public func entry(forLemma lemma: String) -> DictionaryEntry? {
         let key = lemma.lowercased()
-        guard let rows = try? db.query(
+        if let cached = cacheLock.withLock({ entryCache[key] }) {
+            return cached
+        }
+        guard let row = try? db.query(
             """
             SELECT lemma, ipa, primary_pos, zh_brief, definitions_json, examples_json, inflections_json, word_freq
-            FROM entries
-            WHERE lemma = ?
-            LIMIT 1;
+            FROM entries WHERE lemma = ? LIMIT 1;
             """,
             bindings: [.text(key)]
-        ), let row = rows.first else {
+        ).first else {
+            cacheLock.withLock {
+                evictIfNeeded(&entryCache)
+                entryCache[key] = nil
+            }
             return nil
         }
 
-        let definitions = decodeJSON([DictionaryDefinition].self, from: row.text(4)) ?? []
-        let examples = decodeJSON([DictionaryExample].self, from: row.text(5)) ?? []
-        let inflections = decodeJSON([DictionaryInflection].self, from: row.text(6)) ?? []
         let related = relatedGroups(forLemma: key)
+        let entry = mapEntry(row, related: related)
+        cacheLock.withLock {
+            evictIfNeeded(&entryCache)
+            evictIfNeeded(&briefCache)
+            evictIfNeeded(&wordFreqCache)
+            entryCache[key] = entry
+            briefCache[key] = BriefRecord(zhBrief: entry.zhBrief, primaryPos: entry.primaryPos, definitions: entry.definitions)
+            wordFreqCache[key] = entry.wordFreq
+        }
+        return entry
+    }
 
-        return DictionaryEntry(
+    /// Batch-fetches full dictionary entries with chunked `IN (...)` queries and populates the cache.
+    public func entries(forLemmas lemmas: [String]) -> [String: DictionaryEntry] {
+        let unique = Array(Set(lemmas.map { $0.lowercased() }.filter { !$0.isEmpty }))
+        guard !unique.isEmpty else { return [:] }
+        var result: [String: DictionaryEntry] = [:]
+        result.reserveCapacity(unique.count)
+        var misses: [String] = []
+
+        cacheLock.withLock {
+            for k in unique {
+                if let cached = entryCache[k] {
+                    if let e = cached { result[k] = e }
+                } else {
+                    misses.append(k)
+                }
+            }
+        }
+        guard !misses.isEmpty else { return result }
+
+        let relMap = relatedGroups(forLemmas: misses)
+        var fetched: [String: DictionaryEntry] = [:]
+        SQLiteDatabase.forEachChunk(misses) { chunk, ph in
+            if let rows = try? db.query(
+                """
+                SELECT lemma, ipa, primary_pos, zh_brief, definitions_json, examples_json, inflections_json, word_freq
+                FROM entries WHERE lemma IN (\(ph));
+                """,
+                bindings: chunk.map(SQLiteValue.text)
+            ) {
+                for row in rows {
+                    let key = row.text(0).lowercased()
+                    let entry = mapEntry(row, related: relMap[key] ?? RelatedWordGroups())
+                    fetched[key] = entry
+                }
+            }
+        }
+
+        cacheLock.withLock {
+            evictIfNeeded(&entryCache, incoming: misses.count)
+            evictIfNeeded(&briefCache, incoming: fetched.count)
+            evictIfNeeded(&wordFreqCache, incoming: fetched.count)
+            for k in misses {
+                if let e = fetched[k] {
+                    entryCache[k] = e
+                    briefCache[k] = BriefRecord(zhBrief: e.zhBrief, primaryPos: e.primaryPos, definitions: e.definitions)
+                    wordFreqCache[k] = e.wordFreq
+                    result[k] = e
+                } else {
+                    entryCache[k] = nil
+                }
+            }
+        }
+        return result
+    }
+
+    private func mapEntry(_ row: SQLiteRow, related: RelatedWordGroups) -> DictionaryEntry {
+        DictionaryEntry(
             lemma: row.text(0),
             ipa: row.text(1),
             primaryPos: row.text(2),
             zhBrief: row.text(3),
-            definitions: definitions,
-            examples: examples,
-            inflections: inflections,
+            definitions: decodeJSON([DictionaryDefinition].self, from: row.text(4)) ?? [],
+            examples: decodeJSON([DictionaryExample].self, from: row.text(5)) ?? [],
+            inflections: decodeJSON([DictionaryInflection].self, from: row.text(6)) ?? [],
             wordFreq: row.double(7),
             relatedGroups: related
         )
     }
 
-    /// Returns true if the offline reference dictionary explicitly contains the multi-word phrase/idiom.
+    /// Lightweight batch fetch for Vocab Library lists (avoids loading relations, examples, and inflections).
+    public func briefRecords(forLemmas lemmas: [String], includeDefinitions: Bool = false) -> [String: BriefRecord] {
+        let unique = Array(Set(lemmas.map { $0.lowercased() }.filter { !$0.isEmpty }))
+        guard !unique.isEmpty else { return [:] }
+        var result: [String: BriefRecord] = [:]
+        result.reserveCapacity(unique.count)
+        var misses: [String] = []
+
+        cacheLock.withLock {
+            for k in unique {
+                if let cached = briefCache[k] {
+                    if let rec = cached {
+                        if !includeDefinitions || !rec.definitions.isEmpty {
+                            result[k] = rec
+                        } else {
+                            misses.append(k)
+                        }
+                    }
+                } else {
+                    misses.append(k)
+                }
+            }
+        }
+        guard !misses.isEmpty else { return result }
+
+        var fetched: [String: BriefRecord] = [:]
+        SQLiteDatabase.forEachChunk(misses) { chunk, ph in
+            let sql = includeDefinitions
+                ? "SELECT lemma, zh_brief, primary_pos, definitions_json FROM entries WHERE lemma IN (\(ph));"
+                : "SELECT lemma, zh_brief, primary_pos, CASE WHEN zh_brief = '' THEN definitions_json ELSE '' END FROM entries WHERE lemma IN (\(ph));"
+            if let rows = try? db.query(sql, bindings: chunk.map(SQLiteValue.text)) {
+                for row in rows {
+                    let key = row.text(0).lowercased()
+                    let defsRaw = row.text(3)
+                    let defs = defsRaw.isEmpty ? [] : (decodeJSON([DictionaryDefinition].self, from: defsRaw) ?? [])
+                    fetched[key] = BriefRecord(zhBrief: row.text(1), primaryPos: row.text(2), definitions: defs)
+                }
+            }
+        }
+
+        cacheLock.withLock {
+            evictIfNeeded(&briefCache, incoming: misses.count)
+            for k in misses {
+                if let rec = fetched[k] {
+                    briefCache[k] = rec
+                    result[k] = rec
+                } else {
+                    briefCache[k] = nil
+                }
+            }
+        }
+        return result
+    }
+
     public func containsPhrase(_ phrase: String) -> Bool {
         let key = phrase.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard key.contains(" ") else { return false }
@@ -149,16 +364,11 @@ public final class ReferenceDictionary: @unchecked Sendable {
         }
         var loaded: Set<String> = []
         loaded.reserveCapacity(rows.count)
-        for row in rows {
-            loaded.insert(row.text(0).lowercased())
-        }
-        cacheLock.withLock {
-            cachedPhraseSet = loaded
-        }
+        for row in rows { loaded.insert(row.text(0).lowercased()) }
+        cacheLock.withLock { cachedPhraseSet = loaded }
         return loaded.contains(key)
     }
 
-    /// Returns base-lemma links for an independent-meaning inflected form (e.g. "building" -> "build").
     public func baseLemmaLinks(forSurfaceForm surfaceForm: String, excludingLemma: String) -> [InflectionBaseLink] {
         let form = WordTokenizer.normalizeSurfaceWord(surfaceForm)
         let excluded = excludingLemma.lowercased()
@@ -173,75 +383,78 @@ public final class ReferenceDictionary: @unchecked Sendable {
             LIMIT 1;
             """,
             bindings: [.text(form), .text(excluded)]
-        ) else {
-            return []
-        }
-        return rows.map { row in
-            InflectionBaseLink(
-                lemma: row.text(0),
-                formLabel: row.text(1),
-                primaryPos: row.text(2),
-                zhBrief: row.text(3)
-            )
+        ) else { return [] }
+        return rows.map {
+            InflectionBaseLink(lemma: $0.text(0), formLabel: $0.text(1), primaryPos: $0.text(2), zhBrief: $0.text(3))
         }
     }
 
-    /// Lightweight word frequency lookup for a lemma (nil if absent from offline dictionary).
     public func wordFreq(forLemma lemma: String) -> Double? {
         let key = lemma.lowercased()
-        guard let rows = try? db.query(
-            "SELECT word_freq FROM entries WHERE lemma = ? LIMIT 1;",
-            bindings: [.text(key)]
-        ), let row = rows.first else {
-            return nil
+        if let cached = cacheLock.withLock({ wordFreqCache[key] }) { return cached }
+        let val = (try? db.query("SELECT word_freq FROM entries WHERE lemma = ? LIMIT 1;", bindings: [.text(key)]).first)?.double(0)
+        cacheLock.withLock {
+            evictIfNeeded(&wordFreqCache)
+            wordFreqCache[key] = val
         }
-        return row.double(0)
+        return val
     }
 
-    /// Batch word frequency lookup for a set of lemmas (missing lemmas are omitted).
     public func wordFreqs(forLemmas lemmas: [String]) -> [String: Double] {
         let unique = Array(Set(lemmas.map { $0.lowercased() }.filter { !$0.isEmpty }))
         guard !unique.isEmpty else { return [:] }
-
         var result: [String: Double] = [:]
         result.reserveCapacity(unique.count)
-        let chunkSize = 200
-        var offset = 0
-        while offset < unique.count {
-            let end = min(offset + chunkSize, unique.count)
-            let chunk = Array(unique[offset..<end])
-            let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
-            let bindings: [SQLiteValue] = chunk.map { .text($0) }
-            if let rows = try? db.query(
-                "SELECT lemma, word_freq FROM entries WHERE lemma IN (\(placeholders));",
-                bindings: bindings
-            ) {
-                for row in rows {
-                    result[row.text(0).lowercased()] = row.double(1)
+        var misses: [String] = []
+        cacheLock.withLock {
+            for k in unique {
+                if let cached = wordFreqCache[k] {
+                    if let f = cached { result[k] = f }
+                } else {
+                    misses.append(k)
                 }
             }
-            offset = end
+        }
+        guard !misses.isEmpty else { return result }
+        var fetched: [String: Double] = [:]
+        SQLiteDatabase.forEachChunk(misses) { chunk, ph in
+            if let rows = try? db.query("SELECT lemma, word_freq FROM entries WHERE lemma IN (\(ph));", bindings: chunk.map(SQLiteValue.text)) {
+                for row in rows { fetched[row.text(0).lowercased()] = row.double(1) }
+            }
+        }
+        cacheLock.withLock {
+            evictIfNeeded(&wordFreqCache, incoming: misses.count)
+            for k in misses {
+                wordFreqCache[k] = fetched[k]
+                if let f = fetched[k] { result[k] = f }
+            }
         }
         return result
     }
 
-    /// Lightweight summary lookup for a lemma (`zhBrief` and `primaryPos`).
     public func briefSummary(forLemma lemma: String) -> (zhBrief: String, primaryPos: String)? {
         let key = lemma.lowercased()
-        guard let rows = try? db.query(
-            "SELECT zh_brief, primary_pos FROM entries WHERE lemma = ? LIMIT 1;",
-            bindings: [.text(key)]
-        ), let row = rows.first else {
+        if let cached = cacheLock.withLock({ briefCache[key] }) {
+            return cached.map { ($0.zhBrief, $0.primaryPos) }
+        }
+        guard let row = try? db.query("SELECT zh_brief, primary_pos FROM entries WHERE lemma = ? LIMIT 1;", bindings: [.text(key)]).first else {
+            cacheLock.withLock {
+                evictIfNeeded(&briefCache)
+                briefCache[key] = nil
+            }
             return nil
         }
-        return (row.text(0), row.text(1))
+        let rec = BriefRecord(zhBrief: row.text(0), primaryPos: row.text(1), definitions: [])
+        cacheLock.withLock {
+            evictIfNeeded(&briefCache)
+            briefCache[key] = rec
+        }
+        return (rec.zhBrief, rec.primaryPos)
     }
 
-    /// Prefix search over offline reference entries ordered by exact match first, then word frequency (#27).
     public func searchEntries(prefix: String, limit: Int = 8) -> [(lemma: String, zhBrief: String, primaryPos: String)] {
         let normalized = prefix.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !normalized.isEmpty, limit > 0 else { return [] }
-
         let rows: [SQLiteRow]?
         if let upperBound = Self.prefixUpperBound(normalized) {
             rows = try? db.query(
@@ -280,86 +493,80 @@ public final class ReferenceDictionary: @unchecked Sendable {
         return nil
     }
 
-    /// Returns grouped related words for a lemma directly from the reference database.
     public func relatedGroups(forLemma lemma: String) -> RelatedWordGroups {
         let key = lemma.lowercased()
-        guard let rows = try? db.query(
-            """
-            SELECT r.target_lemma, r.relation_type, e.zh_brief, e.primary_pos
-            FROM relations r
-            JOIN entries e ON e.lemma = r.target_lemma
-            WHERE r.source_lemma = ?
-            ORDER BY r.relation_type ASC, r.rank ASC, r.target_lemma ASC;
-            """,
-            bindings: [.text(key)]
-        ) else {
-            return RelatedWordGroups()
+        if let cached = cacheLock.withLock({ relatedCache[key] }) { return cached }
+        let groups = relatedGroups(forLemmas: [key])[key] ?? RelatedWordGroups()
+        return groups
+    }
+
+    private func relatedGroups(forLemmas lemmas: [String]) -> [String: RelatedWordGroups] {
+        let unique = Array(Set(lemmas.map { $0.lowercased() }.filter { !$0.isEmpty }))
+        guard !unique.isEmpty else { return [:] }
+        var result: [String: RelatedWordGroups] = [:]
+        var misses: [String] = []
+        cacheLock.withLock {
+            for k in unique {
+                if let cached = relatedCache[k] { result[k] = cached } else { misses.append(k) }
+            }
         }
+        guard !misses.isEmpty else { return result }
 
-        var posFamily: [RelatedWordItem] = []
-        var synonyms: [RelatedWordItem] = []
-        var confusables: [RelatedWordItem] = []
-
-        for row in rows {
-            let target = row.text(0)
-            guard let type = RelationType(rawValue: row.text(1)) else { continue }
-            let item = RelatedWordItem(
-                lemma: target,
-                english: target,
-                zhBrief: row.text(2),
-                pos: row.text(3),
-                relationType: type
-            )
-            switch type {
-            case .posFamily:
-                posFamily.append(item)
-            case .synonym:
-                if synonyms.count < 3 {
-                    synonyms.append(item)
+        var buckets: [String: (pos: [RelatedWordItem], syn: [RelatedWordItem], conf: [RelatedWordItem])] = [:]
+        SQLiteDatabase.forEachChunk(misses) { chunk, ph in
+            if let rows = try? db.query(
+                """
+                SELECT r.source_lemma, r.target_lemma, r.relation_type, e.zh_brief, e.primary_pos
+                FROM relations r
+                JOIN entries e ON e.lemma = r.target_lemma
+                WHERE r.source_lemma IN (\(ph))
+                ORDER BY r.source_lemma ASC, r.relation_type ASC, r.rank ASC, r.target_lemma ASC;
+                """,
+                bindings: chunk.map(SQLiteValue.text)
+            ) {
+                for row in rows {
+                    let source = row.text(0).lowercased()
+                    let target = row.text(1)
+                    guard let type = RelationType(rawValue: row.text(2)) else { continue }
+                    let item = RelatedWordItem(lemma: target, english: target, zhBrief: row.text(3), pos: row.text(4), relationType: type)
+                    var b = buckets[source] ?? ([], [], [])
+                    switch type {
+                    case .posFamily: b.pos.append(item)
+                    case .synonym: if b.syn.count < 3 { b.syn.append(item) }
+                    case .confusable: if b.conf.count < 3 { b.conf.append(item) }
+                    case .properCounterpart: break
+                    }
+                    buckets[source] = b
                 }
-            case .confusable:
-                if confusables.count < 3 {
-                    confusables.append(item)
-                }
-            case .properCounterpart:
-                break
             }
         }
 
-        return RelatedWordGroups(
-            posFamily: posFamily,
-            synonyms: synonyms,
-            confusables: confusables,
-            properCounterparts: []
-        )
-    }
-
-    /// Reads a value from the `metadata` table.
-    public func metadata(forKey key: String) -> String? {
-        guard let rows = try? db.query(
-            "SELECT value FROM metadata WHERE key = ? LIMIT 1;",
-            bindings: [.text(key)]
-        ) else {
-            return nil
+        cacheLock.withLock {
+            evictIfNeeded(&relatedCache, incoming: misses.count)
+            for k in misses {
+                let b = buckets[k]
+                let g = RelatedWordGroups(posFamily: b?.pos ?? [], synonyms: b?.syn ?? [], confusables: b?.conf ?? [], properCounterparts: [])
+                relatedCache[k] = g
+                result[k] = g
+            }
         }
-        return rows.first?.text(0)
+        return result
     }
 
-    /// Parses open-source dictionary attributions stored under metadata key `"licenses"`.
+    public func metadata(forKey key: String) -> String? {
+        (try? db.query("SELECT value FROM metadata WHERE key = ? LIMIT 1;", bindings: [.text(key)]).first)?.text(0)
+    }
+
     public func licenses() -> [LicenseAttribution] {
         guard let raw = metadata(forKey: "licenses") else { return [] }
         return decodeJSON([LicenseAttribution].self, from: raw) ?? []
     }
 
     private func resolveExactOrInflection(_ lowercased: String) -> (lemma: String, inflectionLabel: String?)? {
-        if let exactRows = try? db.query(
-            "SELECT lemma FROM entries WHERE lemma = ? LIMIT 1;",
-            bindings: [.text(lowercased)]
-        ), let exact = exactRows.first {
+        if let exact = try? db.query("SELECT lemma FROM entries WHERE lemma = ? LIMIT 1;", bindings: [.text(lowercased)]).first {
             return (exact.text(0), nil)
         }
-
-        if let inflRows = try? db.query(
+        if let match = try? db.query(
             """
             SELECT i.lemma, i.form_label
             FROM inflections i
@@ -369,16 +576,21 @@ public final class ReferenceDictionary: @unchecked Sendable {
             LIMIT 1;
             """,
             bindings: [.text(lowercased)]
-        ), let match = inflRows.first {
+        ).first {
             let label = match.text(1)
             return (match.text(0), label.isEmpty ? nil : label)
         }
-
         return nil
     }
 
+    private func evictIfNeeded<V>(_ cache: inout [String: V], incoming: Int = 1) {
+        if cache.count + incoming > maxCacheEntries {
+            cache.removeAll(keepingCapacity: true)
+        }
+    }
+
     private func decodeJSON<T: Decodable>(_ type: T.Type, from raw: String) -> T? {
-        guard let data = raw.data(using: .utf8) else { return nil }
+        guard !raw.isEmpty, let data = raw.data(using: .utf8) else { return nil }
         return try? decoder.decode(type, from: data)
     }
 }

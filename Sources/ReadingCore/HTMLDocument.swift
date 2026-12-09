@@ -20,19 +20,36 @@ public final class HTMLNode {
 
     func descendants(where predicate: (HTMLNode) -> Bool) -> [HTMLNode] {
         var out: [HTMLNode] = []
-        for c in children {
-            if predicate(c) { out.append(c) }
-            out.append(contentsOf: c.descendants(where: predicate))
-        }
+        collectDescendants(where: predicate, into: &out)
         return out
     }
 
+    private func collectDescendants(where predicate: (HTMLNode) -> Bool, into out: inout [HTMLNode]) {
+        for c in children {
+            if predicate(c) { out.append(c) }
+            c.collectDescendants(where: predicate, into: &out)
+        }
+    }
+
     func first(tag name: String) -> HTMLNode? {
-        descendants(where: { $0.tag == name }).first
+        for c in children {
+            if c.tag == name { return c }
+            if let hit = c.first(tag: name) { return hit }
+        }
+        return nil
     }
 
     var textContent: String {
-        isText ? text : children.map(\.textContent).joined()
+        if isText { return text }
+        var out = ""
+        appendTextContent(into: &out)
+        return out
+    }
+
+    private func appendTextContent(into out: inout String) {
+        for c in children {
+            if c.isText { out += c.text } else { c.appendTextContent(into: &out) }
+        }
     }
 }
 
@@ -40,109 +57,131 @@ public enum HTMLParser {
     private static let voidTags: Set<String> = ["br", "img", "hr", "input", "meta", "link", "source", "area", "base", "col", "embed", "wbr", "track", "param"]
     private static let rawTextTags: Set<String> = ["script", "style", "noscript", "template", "iframe", "svg", "head"]
 
+    @inline(__always) private static func isASCIIWhitespace(_ b: UInt8) -> Bool {
+        b == 32 || b == 9 || b == 10 || b == 13 || b == 12
+    }
+    @inline(__always) private static func isASCIILetter(_ b: UInt8) -> Bool {
+        (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+    }
+    @inline(__always) private static func lowerASCII(_ b: UInt8) -> UInt8 {
+        (b >= 65 && b <= 90) ? (b &+ 32) : b
+    }
+
     public static func parse(_ html: String) -> HTMLNode {
         let root = HTMLNode(tag: "#root")
         var stack: [HTMLNode] = [root]
-        let chars = Array(html)
-        let n = chars.count
+        let bytes = Array(html.utf8)
+        let n = bytes.count
         var i = 0
-        var textBuf = ""
+        var textStart = 0
 
-        func flushText() {
-            if !textBuf.isEmpty {
-                let node = HTMLNode(tag: "", text: decodeEntities(textBuf))
-                node.parent = stack.last
-                stack.last?.children.append(node)
-                textBuf = ""
-            }
+        func flushText(upTo end: Int) {
+            guard end > textStart else { return }
+            let raw = String(decoding: bytes[textStart..<end], as: UTF8.self)
+            let node = HTMLNode(tag: "", text: decodeEntities(raw))
+            node.parent = stack.last
+            stack.last?.children.append(node)
         }
 
-        func hasPrefix(_ s: String, at idx: Int, caseInsensitive: Bool = true) -> Bool {
-            let p = Array(s)
-            guard idx + p.count <= n else { return false }
-            for k in 0..<p.count {
-                let a = chars[idx + k], b = p[k]
-                if caseInsensitive ? (String(a).lowercased() != String(b).lowercased()) : (a != b) { return false }
+        func matchesLower(_ needle: [UInt8], at idx: Int) -> Bool {
+            guard idx + needle.count <= n else { return false }
+            for k in 0..<needle.count {
+                if lowerASCII(bytes[idx + k]) != needle[k] { return false }
             }
             return true
         }
 
-        while i < n {
-            let c = chars[i]
-            if c != "<" { textBuf.append(c); i += 1; continue }
+        let commentOpen: [UInt8] = [60, 33, 45, 45] // "<!--"
+        let commentClose: [UInt8] = [45, 45, 62]    // "-->"
 
-            if hasPrefix("<!--", at: i) {
-                flushText()
+        while i < n {
+            if bytes[i] != 60 { i += 1; continue } // '<'
+
+            if matchesLower(commentOpen, at: i) {
+                flushText(upTo: i)
                 var j = i + 4
-                while j < n, !hasPrefix("-->", at: j) { j += 1 }
-                i = min(n, j + 3)
+                while j + 2 < n && !(bytes[j] == 45 && bytes[j + 1] == 45 && bytes[j + 2] == 62) { j += 1 }
+                i = (j + 2 < n) ? (j + 3) : n
+                textStart = i
                 continue
             }
-            if i + 1 < n, chars[i + 1] == "!" || chars[i + 1] == "?" {
-                flushText()
-                while i < n, chars[i] != ">" { i += 1 }
-                i += 1
+
+            if i + 1 < n && (bytes[i + 1] == 33 || bytes[i + 1] == 63) { // '!' or '?'
+                flushText(upTo: i)
+                while i < n && bytes[i] != 62 { i += 1 }
+                i = min(n, i + 1)
+                textStart = i
                 continue
             }
 
             // Closing tag
-            if i + 1 < n, chars[i + 1] == "/" {
+            if i + 1 < n && bytes[i + 1] == 47 { // '/'
+                flushText(upTo: i)
                 var j = i + 2
-                var name = ""
-                while j < n, chars[j] != ">", !chars[j].isWhitespace { name.append(chars[j]); j += 1 }
-                while j < n, chars[j] != ">" { j += 1 }
-                flushText()
-                name = name.lowercased()
+                let nameStart = j
+                while j < n && bytes[j] != 62 && !isASCIIWhitespace(bytes[j]) { j += 1 }
+                let name = String(decoding: bytes[nameStart..<j], as: UTF8.self).lowercased()
+                while j < n && bytes[j] != 62 { j += 1 }
                 if let idx = stack.lastIndex(where: { $0.tag == name }), idx > 0 {
                     stack.removeSubrange(idx...)
                 }
-                i = j + 1
+                i = min(n, j + 1)
+                textStart = i
                 continue
             }
 
             // Opening tag
-            guard i + 1 < n, chars[i + 1].isLetter else { textBuf.append(c); i += 1; continue }
+            guard i + 1 < n && isASCIILetter(bytes[i + 1]) else { i += 1; continue }
+            flushText(upTo: i)
             var j = i + 1
-            var name = ""
-            while j < n, !chars[j].isWhitespace, chars[j] != ">", chars[j] != "/" { name.append(chars[j]); j += 1 }
-            name = name.lowercased()
+            let nameStart = j
+            while j < n && !isASCIIWhitespace(bytes[j]) && bytes[j] != 62 && bytes[j] != 47 { j += 1 }
+            let name = String(decoding: bytes[nameStart..<j], as: UTF8.self).lowercased()
+
             var attrs: [String: String] = [:]
             var selfClosing = false
-            while j < n, chars[j] != ">" {
-                if chars[j].isWhitespace { j += 1; continue }
-                if chars[j] == "/" { selfClosing = true; j += 1; continue }
+            while j < n && bytes[j] != 62 {
+                if isASCIIWhitespace(bytes[j]) { j += 1; continue }
+                if bytes[j] == 47 { selfClosing = true; j += 1; continue }
                 selfClosing = false
-                var key = ""
-                while j < n, !chars[j].isWhitespace, chars[j] != "=", chars[j] != ">", chars[j] != "/" { key.append(chars[j]); j += 1 }
+                let keyStart = j
+                while j < n && !isASCIIWhitespace(bytes[j]) && bytes[j] != 61 && bytes[j] != 62 && bytes[j] != 47 { j += 1 }
+                let key = String(decoding: bytes[keyStart..<j], as: UTF8.self)
                 var value = ""
-                while j < n, chars[j].isWhitespace { j += 1 }
-                if j < n, chars[j] == "=" {
+                while j < n && isASCIIWhitespace(bytes[j]) { j += 1 }
+                if j < n && bytes[j] == 61 { // '='
                     j += 1
-                    while j < n, chars[j].isWhitespace { j += 1 }
-                    if j < n, chars[j] == "\"" || chars[j] == "'" {
-                        let q = chars[j]
+                    while j < n && isASCIIWhitespace(bytes[j]) { j += 1 }
+                    if j < n && (bytes[j] == 34 || bytes[j] == 39) { // '"' or '\''
+                        let q = bytes[j]
                         j += 1
-                        while j < n, chars[j] != q { value.append(chars[j]); j += 1 }
-                        j += 1
+                        let vStart = j
+                        while j < n && bytes[j] != q { j += 1 }
+                        value = String(decoding: bytes[vStart..<j], as: UTF8.self)
+                        if j < n { j += 1 }
                     } else {
-                        while j < n, !chars[j].isWhitespace, chars[j] != ">" { value.append(chars[j]); j += 1 }
+                        let vStart = j
+                        while j < n && !isASCIIWhitespace(bytes[j]) && bytes[j] != 62 { j += 1 }
+                        value = String(decoding: bytes[vStart..<j], as: UTF8.self)
                     }
                 }
                 if !key.isEmpty { attrs[key.lowercased()] = decodeEntities(value) }
             }
-            j += 1
-            flushText()
+            j = min(n, j + 1)
 
             if rawTextTags.contains(name), !selfClosing {
-                // Skip everything up to the matching close tag.
+                let closeNeedle: [UInt8] = [60, 47] + Array(name.utf8) // "</" + lowercased name
                 var k = j
-                while k < n, !hasPrefix("</" + name, at: k) { k += 1 }
-                while k < n, chars[k] != ">" { k += 1 }
-                i = k + 1
+                while k < n {
+                    if bytes[k] == 60 && matchesLower(closeNeedle, at: k) { break }
+                    k += 1
+                }
+                while k < n && bytes[k] != 62 { k += 1 }
+                i = min(n, k + 1)
+                textStart = i
                 continue
             }
 
-            // Implicit closes
             if name == "p", stack.last?.tag == "p" { stack.removeLast() }
             if name == "li", let idx = stack.lastIndex(where: { $0.tag == "li" || $0.tag == "ul" || $0.tag == "ol" }), stack[idx].tag == "li" {
                 stack.removeSubrange(idx...)
@@ -153,8 +192,9 @@ public enum HTMLParser {
             stack.last?.children.append(node)
             if !voidTags.contains(name), !selfClosing { stack.append(node) }
             i = j
+            textStart = i
         }
-        flushText()
+        flushText(upTo: n)
         return root
     }
 
@@ -167,6 +207,7 @@ public enum HTMLParser {
     public static func decodeEntities(_ s: String) -> String {
         guard s.contains("&") else { return s }
         var out = ""
+        out.reserveCapacity(s.count)
         let chars = Array(s)
         var i = 0
         while i < chars.count {
@@ -174,12 +215,9 @@ public enum HTMLParser {
                 let body = String(chars[(i + 1)..<semi])
                 if body.hasPrefix("#") {
                     let numeric = body.dropFirst()
-                    let value: UInt32?
-                    if numeric.hasPrefix("x") || numeric.hasPrefix("X") {
-                        value = UInt32(numeric.dropFirst(), radix: 16)
-                    } else {
-                        value = UInt32(numeric)
-                    }
+                    let value = (numeric.hasPrefix("x") || numeric.hasPrefix("X"))
+                        ? UInt32(numeric.dropFirst(), radix: 16)
+                        : UInt32(numeric)
                     if let v = value, let scalar = Unicode.Scalar(v) {
                         out.append(Character(scalar)); i = semi + 1; continue
                     }
@@ -202,17 +240,17 @@ public enum HTMLToMarkdown {
     }
 
     public static func convert(root: HTMLNode, baseURL: URL? = nil) -> String {
-        let emitter = Emitter(baseURL: baseURL)
-        let raw = emitter.block(root)
-        return normalize(raw)
+        normalize(Emitter(baseURL: baseURL).block(root))
     }
 
+    private static let horizontalSpace = CharacterSet(charactersIn: " \t")
+
     static func normalize(_ s: String) -> String {
-        var lines = s.components(separatedBy: "\n").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \t")) }
         var out: [String] = []
         var blank = 0
         var inFence = false
-        for l in lines {
+        for raw in s.components(separatedBy: "\n") {
+            let l = raw.trimmingCharacters(in: horizontalSpace)
             if l.hasPrefix("```") { inFence.toggle() }
             if l.isEmpty && !inFence {
                 blank += 1
@@ -222,8 +260,7 @@ public enum HTMLToMarkdown {
                 out.append(l)
             }
         }
-        lines = out
-        return lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return out.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static let blockTags: Set<String> = [
@@ -245,6 +282,7 @@ public enum HTMLToMarkdown {
 
         func escape(_ s: String) -> String {
             var out = ""
+            out.reserveCapacity(s.count)
             for ch in s {
                 if "\\`*_~$".contains(ch) { out.append("\\") }
                 out.append(ch)
@@ -252,7 +290,6 @@ public enum HTMLToMarkdown {
             return out
         }
 
-        /// Renders block-level content: children wrapped so that every block is separated by a blank line.
         func block(_ node: HTMLNode) -> String {
             var out = ""
             var inlineBuf = ""
@@ -270,13 +307,8 @@ public enum HTMLToMarkdown {
                     if child.tag == "img" {
                         flushInline()
                         out += imageLine(child)
-                    } else if child.tag == "span" || child.tag == "div", let math = mathText(child) {
-                        if math.hasPrefix("\n\n$$") {
-                            flushInline()
-                            out += math
-                        } else {
-                            inlineBuf += math
-                        }
+                    } else if (child.tag == "span" || child.tag == "div"), let math = mathText(child) {
+                        if math.hasPrefix("\n\n$$") { flushInline(); out += math } else { inlineBuf += math }
                     } else {
                         inlineBuf += inline(child)
                     }
@@ -295,23 +327,19 @@ public enum HTMLToMarkdown {
                 let level = min(Int(String(node.tag.dropFirst())) ?? 3, 3)
                 let text = collapse(node.children.map(inline).joined())
                 return text.isEmpty ? "" : "\n\n" + String(repeating: "#", count: level) + " " + text + "\n\n"
-            case "hr":
-                return "\n\n---\n\n"
-            case "pre":
-                return preBlock(node)
+            case "hr": return "\n\n---\n\n"
+            case "pre": return preBlock(node)
             case "blockquote":
                 let inner = HTMLToMarkdown.normalize(block(node))
                 guard !inner.isEmpty else { return "" }
                 let quoted = inner.components(separatedBy: "\n").map { $0.isEmpty ? ">" : "> " + $0 }.joined(separator: "\n")
                 return "\n\n" + quoted + "\n\n"
-            case "ul", "ol":
-                return list(node, ordered: node.tag == "ol")
-            case "table":
-                return table(node)
-            case "figure", "div", "section", "article", "main", "body", "html", "header", "footer", "aside", "nav", "form", "details", "summary", "dl", "dt", "dd", "fieldset", "figcaption":
-                if node.tag == "div", let math = mathText(node) { return math }
+            case "ul", "ol": return list(node, ordered: node.tag == "ol")
+            case "table": return table(node)
+            case "div":
+                if let math = mathText(node) { return math }
                 return block(node)
-            default: // p, li outside list, etc.
+            default:
                 return block(node)
             }
         }
@@ -357,7 +385,7 @@ public enum HTMLToMarkdown {
                 if part.hasPrefix("lang-") { lang = String(part.dropFirst(5)); break }
                 if part == "mermaid" { lang = "mermaid"; break }
             }
-            let text = (codeNode ?? node).textContent.trimmingCharacters(in: CharacterSet.newlines)
+            let text = (codeNode ?? node).textContent.trimmingCharacters(in: .newlines)
             return "\n\n```" + lang + "\n" + text + "\n```\n\n"
         }
 
@@ -374,7 +402,6 @@ public enum HTMLToMarkdown {
             return "\n\n![\(alt)](\(resolve(src)))\n\n"
         }
 
-        /// KaTeX / MathJax output carries the original TeX in an annotation element.
         func mathText(_ node: HTMLNode) -> String? {
             let cls = node.classes
             guard cls.contains("katex") || cls.contains("math") else { return nil }
@@ -408,15 +435,10 @@ public enum HTMLToMarkdown {
                 let text = inner()
                 guard let href = node.attrs["href"], !href.hasPrefix("#"), !href.lowercased().hasPrefix("javascript:") else { return text }
                 let label = collapse(text)
-                if label.isEmpty { return "" }
-                return "[" + label.replacingOccurrences(of: "]", with: "\\]") + "](" + resolve(href).replacingOccurrences(of: ")", with: "%29") + ")"
-            case "img":
-                return imageLine(node)
-            case "sup", "sub", "span", "small", "mark", "u", "abbr", "time", "label", "font", "bdi", "bdo", "q", "var", "dfn":
-                return inner()
+                return label.isEmpty ? "" : "[" + label.replacingOccurrences(of: "]", with: "\\]") + "](" + resolve(href).replacingOccurrences(of: ")", with: "%29") + ")"
+            case "img": return imageLine(node)
             default:
-                if HTMLToMarkdown.blockTags.contains(node.tag) { return "\n" + inner() + "\n" }
-                return inner()
+                return HTMLToMarkdown.blockTags.contains(node.tag) ? "\n" + inner() + "\n" : inner()
             }
         }
 
@@ -428,6 +450,7 @@ public enum HTMLToMarkdown {
 
         func collapse(_ s: String) -> String {
             var out = ""
+            out.reserveCapacity(s.count)
             var lastSpace = false
             for ch in s {
                 if ch == "\u{00A0}" || ch.isWhitespace {

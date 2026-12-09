@@ -453,17 +453,8 @@ struct LookupTrayView: View {
 
                 moreActionsMenu
 
-                Button {
-                    onClose()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(palette.inkMuted)
-                        .frame(width: 28, height: 28)
-                        .background(palette.bgHover, in: RoundedRectangle(cornerRadius: 7))
-                }
-                .buttonStyle(.plain)
-                .help("關閉查詞區 (Esc)")
+                CloseIconButton(palette: palette, action: onClose)
+                    .help("關閉查詞區 (Esc)")
             }
         }
     }
@@ -472,51 +463,15 @@ struct LookupTrayView: View {
         if result.showingProperNoun {
             return result.properNounEntry != nil
         }
-        if let general = result.generalEntry, general.entryKind != .ignored {
-            return true
-        }
-        return false
+        return result.generalEntry.map { $0.entryKind != .ignored } ?? false
     }
 
     private func familiaritySegmentControl(current: Familiarity) -> some View {
-        SlidingSegmentedControl(
-            items: Familiarity.allCases,
-            selection: current,
-            palette: palette,
-            tone: { level in
-                switch level {
-                case .unknown: return .unknown
-                case .learning: return .learning
-                case .mastered: return .mastered
-                }
-            },
-            onSelect: { level in
-                guard level != current else { return }
-                setFamiliarity(level)
-            }
-        ) { level, isSelected, ink in
-            Text(level.displayTitle)
-                .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
-                .foregroundStyle(ink)
-                .frame(height: 24)
+        FamiliaritySegmentedControl(current: current, palette: palette, compact: true) { level in
+            guard level != current else { return }
+            setFamiliarity(level)
         }
         .frame(width: 196)
-    }
-
-    private func shortcutDigit(for familiarity: Familiarity) -> String {
-        switch familiarity {
-        case .unknown: return "1"
-        case .learning: return "2"
-        case .mastered: return "3"
-        }
-    }
-
-    private func familiarityColor(_ familiarity: Familiarity) -> Color {
-        switch familiarity {
-        case .unknown: return palette.hlUnknownDot
-        case .learning: return palette.hlLearningDot
-        case .mastered: return palette.hlMasteredDot
-        }
     }
 
     private var moreActionsMenu: some View {
@@ -1005,108 +960,74 @@ struct LookupTrayView: View {
         return .manual
     }
 
-    private func collectActiveWord() {
+    private func performLookupMutation(
+        preferProperNoun: Bool,
+        successToast: String? = nil,
+        errorToast: String,
+        action: () throws -> Void
+    ) {
         do {
-            let display = result.dictionaryEntry?.lemma ?? result.lemma
-            try appState.service.collectActiveWord(
-                lemma: result.lemma,
-                displayForm: display,
-                origin: currentCollectionOrigin
-            )
-            appState.reloadAll()
-            onRefreshLookup(false)
-            appState.showToast("已將 \(display) 加入單字庫")
+            try action()
+            appState.reloadVocabState()
+            onRefreshLookup(preferProperNoun)
+            if let successToast { appState.showToast(successToast) }
         } catch {
-            appState.showToast("加入單字庫失敗")
+            appState.showToast(errorToast)
+        }
+    }
+
+    private func collectActiveWord() {
+        let display = result.dictionaryEntry?.lemma ?? result.lemma
+        performLookupMutation(preferProperNoun: false, successToast: "已將 \(display) 加入單字庫", errorToast: "加入單字庫失敗") {
+            try appState.service.collectActiveWord(lemma: result.lemma, displayForm: display, origin: currentCollectionOrigin)
         }
     }
 
     private func setFamiliarity(_ familiarity: Familiarity) {
-        do {
-            try appState.service.setFamiliarity(
-                lemma: result.lemma,
-                familiarity: familiarity,
-                origin: currentCollectionOrigin
-            )
-            appState.reloadAll()
-            onRefreshLookup(false)
-        } catch {
-            appState.showToast("更新熟練度失敗")
+        performLookupMutation(preferProperNoun: false, errorToast: "更新熟練度失敗") {
+            try appState.service.setFamiliarity(lemma: result.lemma, familiarity: familiarity, origin: currentCollectionOrigin)
         }
     }
 
     private func markAsProperNoun() {
-        do {
-            let display = result.surfaceForm.isEmpty ? result.lemma : result.surfaceForm
-            try appState.service.markAsProperNoun(
-                lemma: result.lemma,
-                displayForm: display,
-                origin: currentCollectionOrigin
-            )
-            appState.reloadAll()
-            onRefreshLookup(true)
-            appState.showToast("已標記為專有名詞")
-        } catch {
-            appState.showToast("標記專有名詞失敗")
+        let display = result.surfaceForm.isEmpty ? result.lemma : result.surfaceForm
+        performLookupMutation(preferProperNoun: true, successToast: "已標記為專有名詞", errorToast: "標記專有名詞失敗") {
+            try appState.service.markAsProperNoun(lemma: result.lemma, displayForm: display, origin: currentCollectionOrigin)
         }
     }
 
     private func removeProperNoun() {
-        do {
+        performLookupMutation(preferProperNoun: false, successToast: "已取消專有名詞", errorToast: "取消專有名詞失敗") {
             try appState.service.removeProperNoun(lemma: result.lemma)
-            appState.reloadAll()
-            onRefreshLookup(false)
-            appState.showToast("已取消專有名詞")
-        } catch {
-            appState.showToast("取消專有名詞失敗")
         }
     }
 
     private func saveProperNote() {
-        do {
+        performLookupMutation(preferProperNoun: true, errorToast: "儲存專有名詞筆記失敗") {
             try appState.service.updateProperNounNote(lemma: result.lemma, note: properNoteDraft)
-            appState.reloadAll()
-            onRefreshLookup(true)
             noteSavedFeedback = true
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
                 noteSavedFeedback = false
             }
-        } catch {
-            appState.showToast("儲存專有名詞筆記失敗")
         }
     }
 
     private func markAsIgnored() {
-        do {
+        performLookupMutation(preferProperNoun: false, successToast: "已標記為已忽略", errorToast: "標記已忽略失敗") {
             try appState.service.markAsIgnored(lemma: result.lemma)
-            appState.reloadAll()
-            onRefreshLookup(false)
-            appState.showToast("已標記為已忽略")
-        } catch {
-            appState.showToast("標記已忽略失敗")
         }
     }
 
     private func unignoreWord() {
-        do {
+        performLookupMutation(preferProperNoun: false, successToast: "已取消忽略", errorToast: "取消忽略失敗") {
             try appState.service.unignore(lemma: result.lemma)
-            appState.reloadAll()
-            onRefreshLookup(false)
-            appState.showToast("已取消忽略")
-        } catch {
-            appState.showToast("取消忽略失敗")
         }
     }
 
     private func removeGeneralEntry() {
-        do {
+        performLookupMutation(preferProperNoun: false, successToast: "已移出單字庫", errorToast: "移出單字庫失敗") {
             try appState.service.removeGeneralEntry(lemma: result.lemma)
-            appState.reloadAll()
-            onRefreshLookup(false)
-            appState.showToast("已移出單字庫")
-        } catch {
-            appState.showToast("移出單字庫失敗")
         }
     }
 }

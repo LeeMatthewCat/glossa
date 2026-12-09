@@ -679,10 +679,10 @@ final class ReaderPerfAndUITests: XCTestCase {
         XCTAssertEqual(ReaderKeyboardRouter.route(keyCode: 18, charactersIgnoringModifiers: "1", modifiers: .command, state: openLookupState), .passthrough)
 
         // Responder type guard detects NSTextField and NSTextView
-        XCTAssertTrue(ReaderKeyboardRouter.isTextInputResponder(NSTextField()))
-        XCTAssertTrue(ReaderKeyboardRouter.isTextInputResponder(NSTextView()))
-        XCTAssertFalse(ReaderKeyboardRouter.isTextInputResponder(NSView()))
-        XCTAssertFalse(ReaderKeyboardRouter.isTextInputResponder(nil))
+        XCTAssertTrue(isTextInputResponder(NSTextField()))
+        XCTAssertTrue(isTextInputResponder(NSTextView()))
+        XCTAssertFalse(isTextInputResponder(NSView()))
+        XCTAssertFalse(isTextInputResponder(nil))
 
         // End-to-end AppState lookup shortcut behavior: uncollected word direct collect + FSRS sync + remove
         let service = try ReadingService(userDBPath: ":memory:", referenceDBPath: nil)

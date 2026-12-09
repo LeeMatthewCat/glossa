@@ -413,4 +413,34 @@ final class VocabTagsAndCramAppStateTests: XCTestCase {
             assertRenders(appState)
         }
     }
+
+    // MARK: - #55 Sync Vocab Tag Counts When Leaving Quiz Mid-Session
+
+    func testSwitchingFromQuizMidSessionToVocabSyncsTagCramCounts() throws {
+        let appState = try makeAppState()
+        let now = Date(timeIntervalSince1970: 1_760_000_000)
+
+        _ = appState.batchImportCramWords(rawText: "adapt\nreshape", tagName: "期中考", now: now)
+        appState.handOffTagToLongTermReview(tagName: "期中考", now: now)
+        appState.destination = .quiz
+        appState.startQuiz(now: now)
+        XCTAssertEqual(appState.quizRoundTotal, 2)
+        XCTAssertEqual(appState.vocabTags.first(where: { $0.name == "期中考" })?.cramCount, 2)
+
+        // Rate only the first card (promotes 1 cram-staged word -> active); tag counts stay deferred while in quiz
+        _ = appState.rateCurrentQuizCard(.good, now: now)
+        XCTAssertEqual(appState.quizStage, .card)
+        XCTAssertEqual(appState.vocabTags.first(where: { $0.name == "期中考" })?.cramCount, 2)
+
+        // Switching mid-quiz to .vocab must immediately sync vocabTags counts
+        appState.openVocabLibrary()
+        XCTAssertEqual(appState.destination, .vocab)
+        XCTAssertEqual(appState.vocabTags.first(where: { $0.name == "期中考" })?.cramCount, 1)
+
+        // Also works when destination is assigned directly after rating the second card
+        appState.destination = .quiz
+        _ = appState.rateCurrentQuizCard(.good, now: now)
+        appState.destination = .vocab
+        XCTAssertEqual(appState.vocabTags.first(where: { $0.name == "期中考" })?.cramCount, 0)
+    }
 }

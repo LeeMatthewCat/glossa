@@ -90,7 +90,27 @@ public enum ArticleBlocks {
     }
 
     public static func sentenceCount(blocks: [ArticleBlock]) -> Int {
-        focusUnits(title: "", blocks: blocks).count - 1
+        func isNonEmpty(_ raw: String) -> Bool {
+            let trimmed = raw.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { return false }
+            // Fast path: plain sentence without inline markup delimiters.
+            if !trimmed.contains(where: { $0 == "*" || $0 == "_" || $0 == "`" || $0 == "$" || $0 == "[" || $0 == "~" || $0 == "\\" }) {
+                return true
+            }
+            return !InlineParser.plainText(trimmed).trimmingCharacters(in: .whitespaces).isEmpty
+        }
+        var count = 0
+        for block in blocks {
+            switch block {
+            case .heading(_, let text): if isNonEmpty(text) { count += 1 }
+            case .paragraph(let s), .blockquote(let s):
+                for line in s where isNonEmpty(line) { count += 1 }
+            case .list(_, let items):
+                for item in items { for line in item where isNonEmpty(line) { count += 1 } }
+            default: break
+            }
+        }
+        return count
     }
 
     public static func imageCount(blocks: [ArticleBlock]) -> Int {

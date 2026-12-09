@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import ReadingCore
 
-/// Mechanically enforces core architecture invariants from ADR-0001 and ADR-0002.
+/// Mechanically enforces core architecture invariants from ADR-0001, ADR-0002, ADR-0004, and ADR-0006.
 final class ArchitectureGuardTests: XCTestCase {
     func testReadingCoreDoesNotImportUIFrameworks() throws {
         let repoRoot = try resolveRepoRoot()
@@ -55,6 +55,51 @@ final class ArchitectureGuardTests: XCTestCase {
                     "Table '\(table)' must keep sync column '\(required)' (ADR-0002)"
                 )
             }
+        }
+    }
+
+    func testOfflineRichRendererHasNoExternalCDNDependencies() throws {
+        let repoRoot = try resolveRepoRoot()
+        let webViewFile = repoRoot.appendingPathComponent("Sources/ReadingApp/Views/Reader/OfflineRichBlockWebView.swift")
+        let content = try String(contentsOf: webViewFile, encoding: .utf8).lowercased()
+
+        let forbiddenRemotePatterns = [
+            "src=\"http://",
+            "src=\"https://",
+            "src='http://",
+            "src='https://",
+            "href=\"http://",
+            "href=\"https://",
+            "href='http://",
+            "href='https://",
+            "cdn.jsdelivr.net",
+            "unpkg.com",
+            "cdnjs.cloudflare.com"
+        ]
+        for pattern in forbiddenRemotePatterns {
+            XCTAssertFalse(
+                content.contains(pattern),
+                "OfflineRichBlockWebView.swift must not reference external CDN/asset '\(pattern)' (ADR-0006)"
+            )
+        }
+
+        let katexDir = repoRoot.appendingPathComponent("Sources/ReadingApp/Resources/WebRenderer/katex", isDirectory: true)
+        let mermaidDir = repoRoot.appendingPathComponent("Sources/ReadingApp/Resources/WebRenderer/mermaid", isDirectory: true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: katexDir.path), "Bundled local KaTeX assets must exist (ADR-0006)")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: mermaidDir.path), "Bundled local Mermaid assets must exist (ADR-0006)")
+    }
+
+    func testDictBuilderExcludesForbiddenSources() throws {
+        let repoRoot = try resolveRepoRoot()
+        let builderFile = repoRoot.appendingPathComponent("tools/dict-builder/build_dict.py")
+        let content = try String(contentsOf: builderFile, encoding: .utf8).lowercased()
+
+        let forbiddenSources = ["oxford3000", "oxford5000", "ecdict", "catvar"]
+        for source in forbiddenSources {
+            XCTAssertFalse(
+                content.contains(source),
+                "build_dict.py must not include forbidden/copyrighted source '\(source)' (ADR-0004)"
+            )
         }
     }
 

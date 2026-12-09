@@ -52,18 +52,11 @@ struct QuickPreviewSheetView: View {
                 .monospacedDigit()
                 .foregroundStyle(palette.inkSecondary)
 
-            Button {
+            CloseIconButton(palette: palette) {
                 let tag = session.tagName
                 appState.finishQuickPreview()
                 onFinish(tag)
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(palette.inkMuted)
-                    .frame(width: 28, height: 28)
-                    .background(palette.bgHover, in: RoundedRectangle(cornerRadius: 7))
             }
-            .buttonStyle(.plain)
             .help("關閉快速預覽")
         }
         .padding(.horizontal, 22)
@@ -84,22 +77,15 @@ struct QuickPreviewSheetView: View {
                         .foregroundStyle(palette.inkPrimary)
                         .textSelection(.enabled)
 
-                    let isWordSpeaking = appState.isSpeaking && appState.speakingText == card.displayForm
-                    Button {
+                    SpeakerToggleButton(
+                        isActive: appState.isSpeaking && appState.speakingText == card.displayForm,
+                        palette: palette,
+                        iconSize: 14,
+                        buttonSize: 30,
+                        helpText: "朗讀單字發音"
+                    ) {
                         appState.toggleSpeak(card.displayForm)
-                    } label: {
-                        Image(systemName: isWordSpeaking ? "speaker.wave.2.fill" : "speaker.wave.2")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(isWordSpeaking ? palette.accent : palette.inkSecondary)
-                            .frame(width: 30, height: 30)
-                            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .stroke(palette.borderHairline, lineWidth: 1)
-                            )
                     }
-                    .buttonStyle(.plain)
-                    .help("朗讀單字發音")
                 }
 
                 if !card.ipa.isEmpty {

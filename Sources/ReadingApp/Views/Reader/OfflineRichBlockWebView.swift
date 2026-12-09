@@ -11,46 +11,32 @@ public struct OfflineWebRendererAssets: Sendable, Equatable {
     public static let baseURL = URL(string: "reading-offline://renderer/")!
 
     public let rootDirectory: URL
+    public let hasCompleteAssets: Bool
 
     public init(rootDirectory: URL) {
         self.rootDirectory = rootDirectory
+        let fm = FileManager.default
+        let katexJS = rootDirectory.appendingPathComponent("katex/katex.min.js")
+        let katexCSS = rootDirectory.appendingPathComponent("katex/katex.min.css")
+        let mermaidJS = rootDirectory.appendingPathComponent("mermaid/mermaid.min.js")
+        let fontsDir = rootDirectory.appendingPathComponent("katex/fonts", isDirectory: true)
+        let hasFonts = ((try? fm.contentsOfDirectory(at: fontsDir, includingPropertiesForKeys: nil)) ?? [])
+            .contains { $0.pathExtension.lowercased() == "woff2" }
+        self.hasCompleteAssets = fm.fileExists(atPath: katexJS.path)
+            && fm.fileExists(atPath: katexCSS.path)
+            && fm.fileExists(atPath: mermaidJS.path)
+            && hasFonts
     }
 
-    public var katexJSURL: URL {
-        rootDirectory.appendingPathComponent("katex/katex.min.js")
-    }
-
-    public var katexCSSURL: URL {
-        rootDirectory.appendingPathComponent("katex/katex.min.css")
-    }
-
-    public var katexFontsDirectory: URL {
-        rootDirectory.appendingPathComponent("katex/fonts", isDirectory: true)
-    }
-
-    public var mermaidJSURL: URL {
-        rootDirectory.appendingPathComponent("mermaid/mermaid.min.js")
-    }
+    public var katexJSURL: URL { rootDirectory.appendingPathComponent("katex/katex.min.js") }
+    public var katexCSSURL: URL { rootDirectory.appendingPathComponent("katex/katex.min.css") }
+    public var katexFontsDirectory: URL { rootDirectory.appendingPathComponent("katex/fonts", isDirectory: true) }
+    public var mermaidJSURL: URL { rootDirectory.appendingPathComponent("mermaid/mermaid.min.js") }
 
     public var woff2FontURLs: [URL] {
-        let fm = FileManager.default
-        guard let entries = try? fm.contentsOfDirectory(
-            at: katexFontsDirectory,
-            includingPropertiesForKeys: nil
-        ) else {
-            return []
-        }
-        return entries
+        ((try? FileManager.default.contentsOfDirectory(at: katexFontsDirectory, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.pathExtension.lowercased() == "woff2" }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
-    }
-
-    public var hasCompleteAssets: Bool {
-        let fm = FileManager.default
-        return fm.fileExists(atPath: katexJSURL.path)
-            && fm.fileExists(atPath: katexCSSURL.path)
-            && fm.fileExists(atPath: mermaidJSURL.path)
-            && !woff2FontURLs.isEmpty
     }
 
     public static let sharedDefault: OfflineWebRendererAssets? = locateDefault()
@@ -307,160 +293,50 @@ public enum OfflineRichHTMLBuilder {
             ? "display: block; width: 100%; text-align: center;"
             : "display: inline-flex; align-items: baseline; white-space: nowrap;"
 
-        return """
-        <!DOCTYPE html>
-        <html data-theme="\(palette.themeName)">
-        <head>
-          <meta charset="utf-8">
-          <meta http-equiv="Content-Security-Policy" content="\(contentSecurityPolicy)">
-          <link rel="stylesheet" href="katex/katex.min.css">
-          <style>
-            :root {
-              --fg: \(palette.textPrimary);
-              --fg-secondary: \(palette.textSecondary);
-              --fg-muted: \(palette.textMuted);
-              --bg: \(bgCSS);
-              --surface-soft: \(palette.surfaceSoft);
-              --border: \(palette.borderColor);
-              --err-bg: \(palette.errorBackground);
-              --err-border: \(palette.errorBorder);
-              --err-fg: \(palette.errorText);
-            }
-            * { box-sizing: border-box; }
-            html, body {
-              margin: 0;
-              padding: 0;
-              background: var(--bg);
-              color: var(--fg);
-              font-size: \(String(format: "%.1f", fontSize))px;
-              line-height: 1.45;
-              -webkit-font-smoothing: antialiased;
-              \(overflowCSS)
-            }
-            #root {
-              \(rootDisplayCSS)
-              padding: \(paddingCSS);
-            }
+        let extraCSS = """
+            html, body { line-height: 1.45; \(overflowCSS) }
+            #root { \(rootDisplayCSS) padding: \(paddingCSS); }
             .katex { color: var(--fg); font-size: 1.05em; }
             .katex-display { margin: 0.25em 0; overflow-x: auto; overflow-y: hidden; }
-            .fallback-card {
-              text-align: left;
-              background: var(--err-bg);
-              border: 1px solid var(--err-border);
-              border-radius: 8px;
-              padding: 10px 12px;
-              font-family: -apple-system, BlinkMacSystemFont, sans-serif;
-            }
-            .fallback-title {
-              font-size: 12px;
-              font-weight: 600;
-              color: var(--err-fg);
-              margin-bottom: 6px;
-            }
-            .fallback-code {
-              margin: 0;
-              white-space: pre-wrap;
-              word-break: break-word;
-              font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-              font-size: 13px;
-              color: var(--fg);
-            }
             .inline-fallback {
-              display: inline-block;
-              font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-              font-size: 0.88em;
-              color: var(--err-fg);
-              background: var(--err-bg);
-              border: 1px solid var(--err-border);
-              border-radius: 4px;
-              padding: 1px 5px;
+              display: inline-block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+              font-size: 0.88em; color: var(--err-fg); background: var(--err-bg);
+              border: 1px solid var(--err-border); border-radius: 4px; padding: 1px 5px;
             }
-          </style>
-        </head>
-        <body>
-          <div id="root"></div>
-          <script src="katex/katex.min.js"></script>
-          <script>
-            (function() {
-              const source = \(escapedSource);
-              const displayMode = \(displayMode ? "true" : "false");
-              const fallbackTitle = \(escapedFallbackTitle);
-              const root = document.getElementById('root');
-              let lastFailed = false;
-              let lastError = "";
-
-              function report(failed, errorMessage) {
-                lastFailed = !!failed;
-                lastError = errorMessage || "";
-                const send = () => {
-                  const rect = root.getBoundingClientRect();
-                  const height = Math.ceil(Math.max(rect.height, displayMode ? document.body.scrollHeight : rect.height));
-                  const width = Math.ceil(Math.max(rect.width, root.scrollWidth));
-                  if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.\(messageHandlerName)) {
-                    window.webkit.messageHandlers.\(messageHandlerName).postMessage({
-                      height: height,
-                      width: width,
-                      failed: lastFailed,
-                      errorMessage: lastError
-                    });
-                  }
-                };
-                setTimeout(send, 0);
-                requestAnimationFrame(() => {
-                  send();
-                  if (document.fonts && document.fonts.ready) {
-                    document.fonts.ready.then(send);
-                  }
-                });
+            """
+        let renderScript = """
+            const displayMode = \(displayMode ? "true" : "false");
+            function heightExpr(rect) { return Math.ceil(Math.max(rect.height, displayMode ? document.body.scrollHeight : rect.height)); }
+            function showFallback(err) {
+              root.innerHTML = "";
+              const msg = (err && err.message) ? String(err.message) : "Syntax error";
+              if (displayMode) { appendFallbackCard(); }
+              else {
+                const span = document.createElement('span');
+                span.className = 'inline-fallback';
+                span.textContent = source;
+                root.appendChild(span);
               }
-
-              function showFallback(err) {
-                root.innerHTML = "";
-                const msg = (err && err.message) ? String(err.message) : "Syntax error";
-                if (displayMode) {
-                  const card = document.createElement('div');
-                  card.className = 'fallback-card';
-                  const title = document.createElement('div');
-                  title.className = 'fallback-title';
-                  title.textContent = fallbackTitle;
-                  const pre = document.createElement('pre');
-                  pre.className = 'fallback-code';
-                  pre.textContent = source;
-                  card.appendChild(title);
-                  card.appendChild(pre);
-                  root.appendChild(card);
-                } else {
-                  const span = document.createElement('span');
-                  span.className = 'inline-fallback';
-                  span.textContent = source;
-                  root.appendChild(span);
-                }
-                report(true, msg);
-              }
-
-              try {
-                if (typeof katex === 'undefined') {
-                  throw new Error('KaTeX engine unavailable');
-                }
-                katex.render(source, root, {
-                  displayMode: displayMode,
-                  throwOnError: true,
-                  strict: 'ignore',
-                  trust: false
-                });
-                report(false, "");
-              } catch (err) {
-                showFallback(err);
-              }
-
-              if (typeof ResizeObserver !== 'undefined') {
-                new ResizeObserver(() => report(lastFailed, lastError)).observe(root);
-              }
-            })();
-          </script>
-        </body>
-        </html>
-        """
+              report(true, msg);
+            }
+            try {
+              if (typeof katex === 'undefined') { throw new Error('KaTeX engine unavailable'); }
+              katex.render(source, root, { displayMode: displayMode, throwOnError: true, strict: 'ignore', trust: false });
+              report(false, "");
+            } catch (err) { showFallback(err); }
+            """
+        return buildHTMLShell(
+            palette: palette,
+            bgCSS: bgCSS,
+            fontSize: fontSize,
+            headExtra: #"<link rel="stylesheet" href="katex/katex.min.css">"#,
+            extraCSS: extraCSS,
+            scriptSrc: "katex/katex.min.js",
+            escapedSource: escapedSource,
+            escapedFallbackTitle: escapedFallbackTitle,
+            waitFontsReady: true,
+            renderBodyJS: renderScript
+        )
     }
 
     private static func buildMermaidHTML(
@@ -471,78 +347,134 @@ public enum OfflineRichHTMLBuilder {
     ) -> String {
         let escapedSource = jsStringLiteral(source)
         let escapedFallbackTitle = jsStringLiteral(fallbackTitle)
+        let extraCSS = """
+            html, body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; overflow-x: auto; overflow-y: hidden; }
+            #root { padding: 16px 18px; width: 100%; display: flex; justify-content: center; align-items: center; }
+            #root svg { max-width: 100%; height: auto; display: block; }
+            .fallback-card { width: 100%; padding: 12px 14px; }
+            .fallback-title { font-size: 12.5px; }
+            .fallback-code { line-height: 1.5; }
+            """
+        let renderScript = """
+            function heightExpr(rect) { return Math.ceil(Math.max(rect.height, document.body.scrollHeight, 60)); }
+            function showFallback(err) {
+              root.innerHTML = "";
+              const msg = (err && err.message) ? String(err.message) : "Diagram syntax error";
+              appendFallbackCard();
+              report(true, msg);
+            }
+            async function renderDiagram() {
+              try {
+                if (typeof mermaid === 'undefined') { throw new Error('Mermaid engine unavailable'); }
+                mermaid.initialize({
+                  startOnLoad: false,
+                  securityLevel: 'strict',
+                  theme: 'base',
+                  darkMode: \(palette.isDark ? "true" : "false"),
+                  fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif',
+                  themeVariables: {
+                    darkMode: \(palette.isDark ? "true" : "false"),
+                    background: '\(palette.cardBackground)',
+                    primaryColor: '\(palette.mermaidNodeBackground)',
+                    primaryTextColor: '\(palette.textPrimary)',
+                    primaryBorderColor: '\(palette.mermaidNodeBorder)',
+                    secondaryColor: '\(palette.surfaceSoft)',
+                    secondaryTextColor: '\(palette.textPrimary)',
+                    secondaryBorderColor: '\(palette.borderColor)',
+                    tertiaryColor: '\(palette.mermaidClusterBackground)',
+                    tertiaryTextColor: '\(palette.textPrimary)',
+                    lineColor: '\(palette.mermaidLineColor)',
+                    textColor: '\(palette.textPrimary)',
+                    mainBkg: '\(palette.mermaidNodeBackground)',
+                    nodeBorder: '\(palette.mermaidNodeBorder)',
+                    clusterBkg: '\(palette.mermaidClusterBackground)',
+                    clusterBorder: '\(palette.borderColor)',
+                    edgeLabelBackground: '\(palette.cardBackground)',
+                    actorBkg: '\(palette.mermaidNodeBackground)',
+                    actorBorder: '\(palette.mermaidNodeBorder)',
+                    actorTextColor: '\(palette.textPrimary)',
+                    actorLineColor: '\(palette.mermaidLineColor)',
+                    signalColor: '\(palette.mermaidLineColor)',
+                    signalTextColor: '\(palette.textPrimary)',
+                    noteBkgColor: '\(palette.surfaceSoft)',
+                    noteTextColor: '\(palette.textPrimary)',
+                    noteBorderColor: '\(palette.borderColor)',
+                    labelTextColor: '\(palette.textPrimary)'
+                  }
+                });
+                await mermaid.parse(source);
+                const id = 'mmd-' + Math.random().toString(36).slice(2, 10);
+                const result = await mermaid.render(id, source);
+                root.innerHTML = result.svg;
+                if (typeof result.bindFunctions === 'function') { result.bindFunctions(root); }
+                report(false, "");
+              } catch (err) { showFallback(err); }
+            }
+            renderDiagram();
+            """
+        return buildHTMLShell(
+            palette: palette,
+            bgCSS: palette.cardBackground,
+            fontSize: fontSize,
+            headExtra: "",
+            extraCSS: extraCSS,
+            scriptSrc: "mermaid/mermaid.min.js",
+            escapedSource: escapedSource,
+            escapedFallbackTitle: escapedFallbackTitle,
+            waitFontsReady: false,
+            renderBodyJS: renderScript
+        )
+    }
 
+    private static func buildHTMLShell(
+        palette: OfflineRichRendererTheme,
+        bgCSS: String,
+        fontSize: CGFloat,
+        headExtra: String,
+        extraCSS: String,
+        scriptSrc: String,
+        escapedSource: String,
+        escapedFallbackTitle: String,
+        waitFontsReady: Bool,
+        renderBodyJS: String
+    ) -> String {
+        let rafHook = waitFontsReady
+            ? "requestAnimationFrame(() => { send(); if (document.fonts && document.fonts.ready) { document.fonts.ready.then(send); } });"
+            : "requestAnimationFrame(send);"
         return """
         <!DOCTYPE html>
         <html data-theme="\(palette.themeName)">
         <head>
           <meta charset="utf-8">
           <meta http-equiv="Content-Security-Policy" content="\(contentSecurityPolicy)">
+          \(headExtra)
           <style>
             :root {
-              --fg: \(palette.textPrimary);
-              --fg-secondary: \(palette.textSecondary);
-              --fg-muted: \(palette.textMuted);
-              --bg: \(palette.cardBackground);
-              --surface-soft: \(palette.surfaceSoft);
-              --border: \(palette.borderColor);
-              --accent: \(palette.accentColor);
-              --err-bg: \(palette.errorBackground);
-              --err-border: \(palette.errorBorder);
-              --err-fg: \(palette.errorText);
+              --fg: \(palette.textPrimary); --fg-secondary: \(palette.textSecondary); --fg-muted: \(palette.textMuted);
+              --bg: \(bgCSS); --surface-soft: \(palette.surfaceSoft); --border: \(palette.borderColor);
+              --accent: \(palette.accentColor); --err-bg: \(palette.errorBackground);
+              --err-border: \(palette.errorBorder); --err-fg: \(palette.errorText);
             }
             * { box-sizing: border-box; }
             html, body {
-              margin: 0;
-              padding: 0;
-              background: var(--bg);
-              color: var(--fg);
-              font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-              font-size: \(String(format: "%.1f", fontSize))px;
-              overflow-x: auto;
-              overflow-y: hidden;
-              -webkit-font-smoothing: antialiased;
-            }
-            #root {
-              padding: 16px 18px;
-              width: 100%;
-              display: flex;
-              justify-content: center;
-              align-items: center;
-            }
-            #root svg {
-              max-width: 100%;
-              height: auto;
-              display: block;
+              margin: 0; padding: 0; background: var(--bg); color: var(--fg);
+              font-size: \(String(format: "%.1f", fontSize))px; -webkit-font-smoothing: antialiased;
             }
             .fallback-card {
-              width: 100%;
-              text-align: left;
-              background: var(--err-bg);
-              border: 1px solid var(--err-border);
-              border-radius: 8px;
-              padding: 12px 14px;
+              text-align: left; background: var(--err-bg); border: 1px solid var(--err-border);
+              border-radius: 8px; padding: 10px 12px; font-family: -apple-system, BlinkMacSystemFont, sans-serif;
             }
-            .fallback-title {
-              font-size: 12.5px;
-              font-weight: 600;
-              color: var(--err-fg);
-              margin-bottom: 6px;
-            }
+            .fallback-title { font-size: 12px; font-weight: 600; color: var(--err-fg); margin-bottom: 6px; }
             .fallback-code {
-              margin: 0;
-              white-space: pre-wrap;
-              word-break: break-word;
-              font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-              font-size: 13px;
-              line-height: 1.5;
-              color: var(--fg);
+              margin: 0; white-space: pre-wrap; word-break: break-word;
+              font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; color: var(--fg);
             }
+            \(extraCSS)
           </style>
         </head>
         <body>
           <div id="root"></div>
-          <script src="mermaid/mermaid.min.js"></script>
+          <script src="\(scriptSrc)"></script>
           <script>
             (function() {
               const source = \(escapedSource);
@@ -550,100 +482,29 @@ public enum OfflineRichHTMLBuilder {
               const root = document.getElementById('root');
               let lastFailed = false;
               let lastError = "";
-
               function report(failed, errorMessage) {
                 lastFailed = !!failed;
                 lastError = errorMessage || "";
                 const send = () => {
                   const rect = root.getBoundingClientRect();
-                  const height = Math.ceil(Math.max(rect.height, document.body.scrollHeight, 60));
+                  const height = heightExpr(rect);
                   const width = Math.ceil(Math.max(rect.width, root.scrollWidth));
                   if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.\(messageHandlerName)) {
                     window.webkit.messageHandlers.\(messageHandlerName).postMessage({
-                      height: height,
-                      width: width,
-                      failed: lastFailed,
-                      errorMessage: lastError
+                      height: height, width: width, failed: lastFailed, errorMessage: lastError
                     });
                   }
                 };
                 setTimeout(send, 0);
-                requestAnimationFrame(send);
+                \(rafHook)
               }
-
-              function showFallback(err) {
-                root.innerHTML = "";
-                const msg = (err && err.message) ? String(err.message) : "Diagram syntax error";
-                const card = document.createElement('div');
-                card.className = 'fallback-card';
-                const title = document.createElement('div');
-                title.className = 'fallback-title';
-                title.textContent = fallbackTitle;
-                const pre = document.createElement('pre');
-                pre.className = 'fallback-code';
-                pre.textContent = source;
-                card.appendChild(title);
-                card.appendChild(pre);
-                root.appendChild(card);
-                report(true, msg);
+              function appendFallbackCard() {
+                const card = document.createElement('div'); card.className = 'fallback-card';
+                const title = document.createElement('div'); title.className = 'fallback-title'; title.textContent = fallbackTitle;
+                const pre = document.createElement('pre'); pre.className = 'fallback-code'; pre.textContent = source;
+                card.appendChild(title); card.appendChild(pre); root.appendChild(card);
               }
-
-              async function renderDiagram() {
-                try {
-                  if (typeof mermaid === 'undefined') {
-                    throw new Error('Mermaid engine unavailable');
-                  }
-                  mermaid.initialize({
-                    startOnLoad: false,
-                    securityLevel: 'strict',
-                    theme: 'base',
-                    darkMode: \(palette.isDark ? "true" : "false"),
-                    fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif',
-                    themeVariables: {
-                      darkMode: \(palette.isDark ? "true" : "false"),
-                      background: '\(palette.cardBackground)',
-                      primaryColor: '\(palette.mermaidNodeBackground)',
-                      primaryTextColor: '\(palette.textPrimary)',
-                      primaryBorderColor: '\(palette.mermaidNodeBorder)',
-                      secondaryColor: '\(palette.surfaceSoft)',
-                      secondaryTextColor: '\(palette.textPrimary)',
-                      secondaryBorderColor: '\(palette.borderColor)',
-                      tertiaryColor: '\(palette.mermaidClusterBackground)',
-                      tertiaryTextColor: '\(palette.textPrimary)',
-                      lineColor: '\(palette.mermaidLineColor)',
-                      textColor: '\(palette.textPrimary)',
-                      mainBkg: '\(palette.mermaidNodeBackground)',
-                      nodeBorder: '\(palette.mermaidNodeBorder)',
-                      clusterBkg: '\(palette.mermaidClusterBackground)',
-                      clusterBorder: '\(palette.borderColor)',
-                      edgeLabelBackground: '\(palette.cardBackground)',
-                      actorBkg: '\(palette.mermaidNodeBackground)',
-                      actorBorder: '\(palette.mermaidNodeBorder)',
-                      actorTextColor: '\(palette.textPrimary)',
-                      actorLineColor: '\(palette.mermaidLineColor)',
-                      signalColor: '\(palette.mermaidLineColor)',
-                      signalTextColor: '\(palette.textPrimary)',
-                      noteBkgColor: '\(palette.surfaceSoft)',
-                      noteTextColor: '\(palette.textPrimary)',
-                      noteBorderColor: '\(palette.borderColor)',
-                      labelTextColor: '\(palette.textPrimary)'
-                    }
-                  });
-                  await mermaid.parse(source);
-                  const id = 'mmd-' + Math.random().toString(36).slice(2, 10);
-                  const result = await mermaid.render(id, source);
-                  root.innerHTML = result.svg;
-                  if (typeof result.bindFunctions === 'function') {
-                    result.bindFunctions(root);
-                  }
-                  report(false, "");
-                } catch (err) {
-                  showFallback(err);
-                }
-              }
-
-              renderDiagram();
-
+              \(renderBodyJS)
               if (typeof ResizeObserver !== 'undefined') {
                 new ResizeObserver(() => report(lastFailed, lastError)).observe(root);
               }
@@ -659,16 +520,26 @@ public enum OfflineRichHTMLBuilder {
 
 final class OfflineRendererURLSchemeHandler: NSObject, WKURLSchemeHandler {
     private let assets: OfflineWebRendererAssets
+    private static let cacheLock = NSLock()
+    private static var assetDataCache: [String: Data] = [:]
 
     init(assets: OfflineWebRendererAssets) {
         self.assets = assets
+    }
+
+    private static func cachedData(for fileURL: URL) -> Data? {
+        let key = fileURL.path
+        if let hit = cacheLock.withLock({ assetDataCache[key] }) { return hit }
+        guard let data = try? Data(contentsOf: fileURL) else { return nil }
+        cacheLock.withLock { assetDataCache[key] = data }
+        return data
     }
 
     func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
         guard let url = urlSchemeTask.request.url,
               url.scheme == OfflineWebRendererAssets.scheme,
               let fileURL = assets.resolveAssetFile(relativePath: url.path),
-              let data = try? Data(contentsOf: fileURL) else {
+              let data = Self.cachedData(for: fileURL) else {
             let error = NSError(
                 domain: NSURLErrorDomain,
                 code: NSURLErrorFileDoesNotExist,
@@ -861,23 +732,12 @@ struct OfflineRichBlockWebView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(title)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(palette.inkMuted)
-                Spacer()
-                Text(renderFailed ? "語法降級 · 方向鍵自動跳過" : "方向鍵自動跳過")
-                    .font(.system(size: 12))
-                    .foregroundStyle(renderFailed ? palette.hlUnknownDot : palette.inkMuted)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(palette.bgSurfaceSoft)
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(palette.borderHairline).frame(height: 1)
-            }
-
+        SkippedVisualBlockContainer(
+            title: title,
+            statusText: renderFailed ? "語法降級 · 方向鍵自動跳過" : "方向鍵自動跳過",
+            isErrorStatus: renderFailed,
+            palette: palette
+        ) {
             if let assets, assets.hasCompleteAssets {
                 OfflineWebRendererRepresentable(
                     assets: assets,
@@ -887,12 +747,8 @@ struct OfflineRichBlockWebView: View {
                     fontSize: baseBodySize
                 ) { _, height, failed in
                     let clamped = max(56, min(height + 4, 2400))
-                    if abs(clamped - renderedHeight) > 1 {
-                        renderedHeight = clamped
-                    }
-                    if renderFailed != failed {
-                        renderFailed = failed
-                    }
+                    if abs(clamped - renderedHeight) > 1 { renderedHeight = clamped }
+                    if renderFailed != failed { renderFailed = failed }
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: renderedHeight)
@@ -901,12 +757,6 @@ struct OfflineRichBlockWebView: View {
                 missingAssetsFallbackView
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(palette.borderHairline, lineWidth: 1)
-        )
-        .padding(.vertical, 16)
     }
 
     private var missingAssetsFallbackView: some View {

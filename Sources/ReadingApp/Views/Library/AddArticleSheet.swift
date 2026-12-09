@@ -18,13 +18,13 @@ struct AddArticleSheet: View {
     @State private var urlText: String = ""
     @State private var previewTitleText: String = ""
     @State private var errorMessage: String? = nil
+    @State private var detectedSentenceCount: Int = 0
 
     private var palette: ThemePalette { appState.palette }
 
-    private var detectedSentenceCount: Int {
+    private func recomputeSentenceCount() {
         let trimmed = bodyText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return 0 }
-        return appState.service.countSentences(rawBody: trimmed)
+        detectedSentenceCount = trimmed.isEmpty ? 0 : appState.service.countSentences(rawBody: trimmed)
     }
 
     private var canSubmitPaste: Bool {
@@ -54,18 +54,10 @@ struct AddArticleSheet: View {
                     .font(.system(size: 19, weight: .bold))
                     .foregroundStyle(palette.inkPrimary)
                 Spacer()
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(palette.inkMuted)
-                        .frame(width: 28, height: 28)
-                        .background(palette.bgHover, in: RoundedRectangle(cornerRadius: 7))
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.cancelAction)
+                CloseIconButton(palette: palette) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
             }
+            .onChange(of: bodyText) { _, _ in recomputeSentenceCount() }
 
             importTabPicker
 

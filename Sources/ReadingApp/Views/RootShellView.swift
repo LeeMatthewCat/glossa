@@ -97,8 +97,7 @@ public struct RootShellView: View {
                     count: appState.vocabCounts.all,
                     isActive: appState.destination == .vocab
                 ) {
-                    appState.stopSpeaking()
-                    appState.destination = .vocab
+                    appState.openVocabLibrary()
                 }
 
                 sidebarNavButton(
@@ -111,7 +110,7 @@ public struct RootShellView: View {
                     appState.stopSpeaking()
                     if appState.quizStage == .done {
                         appState.returnToQuizHome()
-                    } else {
+                    } else if appState.destination == .quiz {
                         appState.refreshQuizSummary()
                     }
                     appState.destination = .quiz
@@ -199,34 +198,31 @@ public struct RootShellView: View {
 
     // MARK: - Main Workspace
 
-    @ViewBuilder
-    private var mainWorkspace: some View {
+    private var showFloatingSidebarRestore: Bool {
+        guard appState.sidebarCollapsed else { return false }
         switch appState.destination {
-        case .articles:
-            ArticleLibraryView(appState: appState)
-        case .reader(let articleId):
-            FocusedReaderView(appState: appState, articleId: articleId)
-                .id(articleId)
-        case .vocab:
-            ZStack(alignment: .topLeading) {
+        case .vocab, .quiz, .settings: return true
+        case .articles, .reader: return false
+        }
+    }
+
+    private var mainWorkspace: some View {
+        ZStack(alignment: .topLeading) {
+            switch appState.destination {
+            case .articles:
+                ArticleLibraryView(appState: appState)
+            case .reader(let articleId):
+                FocusedReaderView(appState: appState, articleId: articleId)
+                    .id(articleId)
+            case .vocab:
                 VocabLibraryView(appState: appState)
-                if appState.sidebarCollapsed {
-                    floatingSidebarRestoreButton
-                }
-            }
-        case .quiz:
-            ZStack(alignment: .topLeading) {
+            case .quiz:
                 QuizView(appState: appState)
-                if appState.sidebarCollapsed {
-                    floatingSidebarRestoreButton
-                }
-            }
-        case .settings:
-            ZStack(alignment: .topLeading) {
+            case .settings:
                 SettingsView(appState: appState)
-                if appState.sidebarCollapsed {
-                    floatingSidebarRestoreButton
-                }
+            }
+            if showFloatingSidebarRestore {
+                floatingSidebarRestoreButton
             }
         }
     }

@@ -9,7 +9,7 @@ public final class SystemSpeechService {
     public private(set) var currentText: String? = nil
     public var speechRate: SpeechRate = .standard
 
-    private let synthesizer = AVSpeechSynthesizer()
+    private var synthesizer: AVSpeechSynthesizer?
     private let delegateProxy: SpeechDelegateProxy
     private var activeUtteranceID: ObjectIdentifier? = nil
 
@@ -21,7 +21,6 @@ public final class SystemSpeechService {
     public init() {
         let proxy = SpeechDelegateProxy()
         self.delegateProxy = proxy
-        self.synthesizer.delegate = proxy
         proxy.onFinished = { [weak self] utteranceID in
             Task { @MainActor in
                 guard let self, self.activeUtteranceID == utteranceID else { return }
@@ -30,6 +29,14 @@ public final class SystemSpeechService {
                 self.currentText = nil
             }
         }
+    }
+
+    private func ensureSynthesizer() -> AVSpeechSynthesizer {
+        if let synthesizer { return synthesizer }
+        let created = AVSpeechSynthesizer()
+        created.delegate = delegateProxy
+        self.synthesizer = created
+        return created
     }
 
     public func speak(_ text: String) {
@@ -44,27 +51,24 @@ public final class SystemSpeechService {
         currentText = trimmed
         isSpeaking = true
 
-        if synthesizer.isSpeaking {
-            synthesizer.stopSpeaking(at: .immediate)
-        }
-        synthesizer.speak(utterance)
+        let synth = ensureSynthesizer()
+        if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
+        synth.speak(utterance)
     }
 
     public func toggleSpeak(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-
-        if isSpeaking && currentText == trimmed {
-            stop()
-        } else {
-            speak(trimmed)
-        }
+        if isSpeaking && currentText == trimmed { stop() } else { speak(trimmed) }
     }
 
     public func stop() {
+        guard isSpeaking || currentText != nil || activeUtteranceID != nil || (synthesizer?.isSpeaking == true) else {
+            return
+        }
         activeUtteranceID = nil
-        if synthesizer.isSpeaking {
-            synthesizer.stopSpeaking(at: .immediate)
+        if let synth = synthesizer, synth.isSpeaking {
+            synth.stopSpeaking(at: .immediate)
         }
         isSpeaking = false
         currentText = nil

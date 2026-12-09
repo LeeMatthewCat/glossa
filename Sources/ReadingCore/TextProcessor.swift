@@ -12,37 +12,27 @@ public enum ArticleSplitter {
         "e.g", "i.e", "u.s", "u.s.a", "u.k", "e.u", "ph.d", "m.d", "b.a", "m.a", "a.m", "p.m"
     ]
 
-    private static let closingPunctuation: Set<Character> = [
-        "\"", "”", "'", "’", ")", "]", "}"
-    ]
+    private static let closingPunctuation: Set<Character> = ["\"", "”", "'", "’", ")", "]", "}"]
 
     /// Splits raw article body into paragraphs, each containing an array of sentences.
     public static func splitArticle(rawBody: String) -> [[String]] {
         let normalized = rawBody
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
-
-        let rawParagraphs = normalized
-            .split(separator: "\n", omittingEmptySubsequences: true)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-
         var result: [[String]] = []
-        for paragraph in rawParagraphs {
-            let sentences = splitParagraphIntoSentences(paragraph)
-            if !sentences.isEmpty {
-                result.append(sentences)
-            }
+        for raw in normalized.split(separator: "\n", omittingEmptySubsequences: true) {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let sentences = splitParagraphIntoSentences(trimmed)
+            if !sentences.isEmpty { result.append(sentences) }
         }
         return result
     }
 
-    /// Fast count of body sentences for the Add Article modal.
     public static func countSentences(rawBody: String) -> Int {
         splitArticle(rawBody: rawBody).reduce(0) { $0 + $1.count }
     }
 
-    /// Auto-extracts a title from the first sentence when the user leaves title blank.
     public static func extractTitle(from rawBody: String, paragraphs: [[String]]? = nil, maxLength: Int = 80) -> String {
         let parsed = paragraphs ?? splitArticle(rawBody: rawBody)
         let candidate = (parsed.first?.first ?? rawBody.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -57,13 +47,9 @@ public enum ArticleSplitter {
         return prefix.trimmingCharacters(in: .whitespaces) + "…"
     }
 
-    /// Produces a clean ~2-line snippet for the article library list.
     public static func makePreview(rawBody: String, paragraphs: [[String]]? = nil, maxLength: Int = 160) -> String {
         let parsed = paragraphs ?? splitArticle(rawBody: rawBody)
-        let joined = parsed
-            .flatMap { $0 }
-            .joined(separator: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let joined = parsed.flatMap { $0 }.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         let source = joined.isEmpty ? rawBody.trimmingCharacters(in: .whitespacesAndNewlines) : joined
         guard source.count > maxLength else { return source }
         let prefix = String(source.prefix(maxLength))
@@ -83,44 +69,20 @@ public enum ArticleSplitter {
         while i < count {
             let ch = chars[i]
             if ch == "." || ch == "!" || ch == "?" {
-                // Skip ellipsis runs like "..."
-                if ch == "." && i + 1 < count && chars[i + 1] == "." {
-                    i += 1
-                    continue
-                }
+                if ch == "." && i + 1 < count && chars[i + 1] == "." { i += 1; continue }
+                if ch == "." && i > 0 && i + 1 < count && chars[i - 1].isNumber && chars[i + 1].isNumber { i += 1; continue }
 
-                // Do not split decimal numbers like 3.14 or version numbers like 15.0
-                if ch == "." && i > 0 && i + 1 < count && chars[i - 1].isNumber && chars[i + 1].isNumber {
-                    i += 1
-                    continue
-                }
-
-                // Consume trailing closing quotes/brackets directly following punctuation
                 var endIdx = i
-                while endIdx + 1 < count && closingPunctuation.contains(chars[endIdx + 1]) {
-                    endIdx += 1
-                }
+                while endIdx + 1 < count && closingPunctuation.contains(chars[endIdx + 1]) { endIdx += 1 }
 
                 let isAtEnd = (endIdx + 1 >= count)
-                let followedByWhitespace = !isAtEnd && chars[endIdx + 1].isWhitespace
-
-                if isAtEnd || followedByWhitespace {
-                    let shouldSuppressSplit: Bool
-                    if ch == "." && !isAtEnd {
-                        shouldSuppressSplit = isAbbreviationEnding(at: i, in: chars)
-                    } else {
-                        shouldSuppressSplit = false
-                    }
-
-                    if !shouldSuppressSplit {
+                if isAtEnd || chars[endIdx + 1].isWhitespace {
+                    let suppress = ch == "." && !isAtEnd && isAbbreviationEnding(at: i, in: chars)
+                    if !suppress {
                         let slice = String(chars[start...endIdx]).trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !slice.isEmpty {
-                            sentences.append(slice)
-                        }
+                        if !slice.isEmpty { sentences.append(slice) }
                         i = endIdx + 1
-                        while i < count && chars[i].isWhitespace {
-                            i += 1
-                        }
+                        while i < count && chars[i].isWhitespace { i += 1 }
                         start = i
                         continue
                     }
@@ -131,46 +93,25 @@ public enum ArticleSplitter {
 
         if start < count {
             let tail = String(chars[start..<count]).trimmingCharacters(in: .whitespacesAndNewlines)
-            if !tail.isEmpty {
-                sentences.append(tail)
-            }
+            if !tail.isEmpty { sentences.append(tail) }
         }
-
         return sentences
     }
 
     private static func isAbbreviationEnding(at dotIndex: Int, in chars: [Character]) -> Bool {
-        // Walk back to find the token immediately preceding the dot (including internal dots like U.S. or e.g.)
         var tokenStart = dotIndex
-        while tokenStart > 0 {
-            let prev = chars[tokenStart - 1]
-            if prev.isLetter || prev == "." {
-                tokenStart -= 1
-            } else {
-                break
-            }
+        while tokenStart > 0 && (chars[tokenStart - 1].isLetter || chars[tokenStart - 1] == ".") {
+            tokenStart -= 1
         }
         guard tokenStart < dotIndex else { return false }
 
         let tokenWithoutFinalDot = String(chars[tokenStart..<dotIndex]).lowercased()
-        if nonTerminalAbbreviations.contains(tokenWithoutFinalDot) {
-            return true
-        }
-
-        // Dotted initialisms like "U.S." / "A.I." / "e.g." (contains internal dot with 1-char segments)
+        if nonTerminalAbbreviations.contains(tokenWithoutFinalDot) { return true }
         if tokenWithoutFinalDot.contains(".") {
             let parts = tokenWithoutFinalDot.split(separator: ".")
-            if !parts.isEmpty && parts.allSatisfy({ $0.count == 1 }) {
-                return true
-            }
+            if !parts.isEmpty && parts.allSatisfy({ $0.count == 1 }) { return true }
         }
-
-        // Single uppercase letter initial like "J." in "J. K. Rowling"
-        if dotIndex - tokenStart == 1 && chars[tokenStart].isUppercase {
-            return true
-        }
-
-        return false
+        return dotIndex - tokenStart == 1 && chars[tokenStart].isUppercase
     }
 }
 
@@ -179,14 +120,77 @@ public enum ArticleSplitter {
 public enum WordTokenizer {
     /// Splits text into alternating word and non-word tokens while preserving exact characters.
     public static func tokenize(_ text: String) -> [TextToken] {
+        guard !text.isEmpty else { return [] }
+        // Fast UTF-8 path for pure-ASCII strings (99%+ of English sentences).
+        if text.utf8.allSatisfy({ $0 < 128 }) {
+            return tokenizeASCII(text)
+        }
+        return tokenizeUnicode(text)
+    }
+
+    private static func tokenizeASCII(_ text: String) -> [TextToken] {
+        var tokens: [TextToken] = []
+        tokens.reserveCapacity(max(8, text.utf8.count / 3))
+        let utf8 = text.utf8
+        var i = utf8.startIndex
+        let end = utf8.endIndex
+        var nextId = 0
+
+        @inline(__always)
+        func isASCIILetter(_ b: UInt8) -> Bool {
+            (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+        }
+
+        while i < end {
+            if isASCIILetter(utf8[i]) {
+                let start = i
+                var needsLower = utf8[i] <= 90
+                i = utf8.index(after: i)
+                while i < end {
+                    let b = utf8[i]
+                    if isASCIILetter(b) {
+                        if b <= 90 { needsLower = true }
+                        i = utf8.index(after: i)
+                    } else if (b == 39 || b == 45) { // '\'' or '-'
+                        let next = utf8.index(after: i)
+                        if next < end && isASCIILetter(utf8[next]) {
+                            i = next
+                            if utf8[i] <= 90 { needsLower = true }
+                            i = utf8.index(after: i)
+                        } else {
+                            break
+                        }
+                    } else {
+                        break
+                    }
+                }
+                let word = String(text[start..<i])
+                let normalized = needsLower ? word.lowercased() : word
+                tokens.append(TextToken(id: nextId, text: word, isWord: true, normalizedWord: normalized))
+                nextId += 1
+            } else {
+                let start = i
+                i = utf8.index(after: i)
+                while i < end && !isASCIILetter(utf8[i]) {
+                    i = utf8.index(after: i)
+                }
+                tokens.append(TextToken(id: nextId, text: String(text[start..<i]), isWord: false, normalizedWord: nil))
+                nextId += 1
+            }
+        }
+        return tokens
+    }
+
+    private static func tokenizeUnicode(_ text: String) -> [TextToken] {
         let chars = Array(text)
         let count = chars.count
         var tokens: [TextToken] = []
+        tokens.reserveCapacity(max(8, count / 3))
         var i = 0
         var nextId = 0
 
         while i < count {
-            if isWordStart(chars[i]) {
+            if isWordLetter(chars[i]) {
                 let start = i
                 i += 1
                 while i < count {
@@ -200,21 +204,16 @@ public enum WordTokenizer {
                     }
                 }
                 let word = String(chars[start..<i])
-                let normalized = normalizeSurfaceWord(word)
-                tokens.append(TextToken(id: nextId, text: word, isWord: true, normalizedWord: normalized))
+                tokens.append(TextToken(id: nextId, text: word, isWord: true, normalizedWord: normalizeSurfaceWord(word)))
                 nextId += 1
             } else {
                 let start = i
                 i += 1
-                while i < count && !isWordStart(chars[i]) {
-                    i += 1
-                }
-                let punct = String(chars[start..<i])
-                tokens.append(TextToken(id: nextId, text: punct, isWord: false, normalizedWord: nil))
+                while i < count && !isWordLetter(chars[i]) { i += 1 }
+                tokens.append(TextToken(id: nextId, text: String(chars[start..<i]), isWord: false, normalizedWord: nil))
                 nextId += 1
             }
         }
-
         return tokens
     }
 
@@ -239,20 +238,33 @@ public enum WordTokenizer {
     }
 
     public static func normalizeSurfaceWord(_ surface: String) -> String {
+        // Fast path for already-trimmed ASCII words.
+        let utf8 = surface.utf8
+        if !utf8.isEmpty && utf8.allSatisfy({ $0 > 32 && $0 < 127 }) {
+            return utf8.contains(where: { $0 >= 65 && $0 <= 90 }) ? surface.lowercased() : surface
+        }
         let trimmed = surface.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "’", with: "'")
-        return trimmed.lowercased()
+        let normalized = trimmed.contains("’") ? trimmed.replacingOccurrences(of: "’", with: "'") : trimmed
+        return normalized.lowercased()
     }
 
-    private static func isWordStart(_ c: Character) -> Bool {
-        isWordLetter(c)
+    static func containsCJK(_ text: String) -> Bool {
+        text.unicodeScalars.contains { s in
+            (0x4E00...0x9FFF).contains(s.value) ||
+            (0x3400...0x4DBF).contains(s.value) ||
+            (0xF900...0xFAFF).contains(s.value)
+        }
+    }
+
+    static func containsASCIILetter(_ text: String) -> Bool {
+        text.utf8.contains { ($0 >= 65 && $0 <= 90) || ($0 >= 97 && $0 <= 122) }
     }
 
     private static func isWordLetter(_ c: Character) -> Bool {
-        c.isLetter && c.unicodeScalars.allSatisfy { scalar in
-            (scalar.value >= 65 && scalar.value <= 90) ||
-            (scalar.value >= 97 && scalar.value <= 122) ||
-            (scalar.value >= 0x00C0 && scalar.value <= 0x024F)
+        c.isLetter && c.unicodeScalars.allSatisfy { s in
+            (s.value >= 65 && s.value <= 90) ||
+            (s.value >= 97 && s.value <= 122) ||
+            (s.value >= 0x00C0 && s.value <= 0x024F)
         }
     }
 }
@@ -261,7 +273,6 @@ public enum WordTokenizer {
 
 public struct LookupHistory: Hashable, Sendable {
     public static let capacity = 5
-
     public private(set) var entries: [LookupItem] = []
     public private(set) var trimmed: Bool = false
 
@@ -274,13 +285,8 @@ public struct LookupHistory: Hashable, Sendable {
     public var canGoBack: Bool { entries.count > 1 }
     public var isEmpty: Bool { entries.isEmpty }
 
-    /// Pushes a new lookup step.
-    /// - Skips duplicates when `entries.last == item`.
-    /// - When full (5 items), drops index 0 and sets `trimmed = true`.
     public mutating func push(_ item: LookupItem) {
-        if entries.last == item {
-            return
-        }
+        if entries.last == item { return }
         if entries.count >= Self.capacity {
             entries.removeFirst()
             trimmed = true
@@ -288,7 +294,6 @@ public struct LookupHistory: Hashable, Sendable {
         entries.append(item)
     }
 
-    /// Steps back by one entry and returns the new current item (or nil if unable to pop).
     @discardableResult
     public mutating func pop() -> LookupItem? {
         guard entries.count > 1 else { return entries.last }
@@ -296,7 +301,6 @@ public struct LookupHistory: Hashable, Sendable {
         return entries.last
     }
 
-    /// Jumps back to the given index (`0..<entries.count`), truncating anything after it.
     @discardableResult
     public mutating func jumpTo(index: Int) -> LookupItem? {
         guard index >= 0 && index < entries.count else { return nil }

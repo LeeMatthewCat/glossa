@@ -43,7 +43,7 @@ struct VocabTagEditorView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            VocabFlowLayout(horizontalSpacing: 6, verticalSpacing: 6) {
+            WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 6) {
                 ForEach(tags, id: \.self) { tag in
                     tagCapsule(tag)
                 }

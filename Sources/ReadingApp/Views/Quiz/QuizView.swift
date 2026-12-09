@@ -76,11 +76,6 @@ public enum QuizKeyboardRouter {
 
         return .passthrough
     }
-
-    public static func isTextInputResponder(_ responder: NSResponder?) -> Bool {
-        guard let responder else { return false }
-        return responder is NSTextView || responder is NSTextField
-    }
 }
 
 // MARK: - Flashcard Quiz View (#36)
@@ -1227,7 +1222,7 @@ public struct QuizView: View {
         removeKeyboardMonitor()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             guard appState.destination == .quiz else { return event }
-            let isEditing = QuizKeyboardRouter.isTextInputResponder(NSApp.keyWindow?.firstResponder)
+            let isEditing = isTextInputFirstResponder()
             let isExtended = !appState.isTagCramMode && (appState.currentQuizCard?.usesThreeKeyInitialRating ?? false)
             let action = QuizKeyboardRouter.route(
                 keyCode: event.keyCode,

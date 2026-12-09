@@ -410,9 +410,9 @@ struct RichInlineSentenceView: View {
                     ForEach(cluster.pieces) { piece in
                         switch piece {
                         case .word(let token, let style):
-                            RichWordTokenView(
+                            WordTokenView(
                                 token: token,
-                                highlight: highlightStyles[token.id] ?? .none,
+                                style: highlightStyles[token.id] ?? .none,
                                 isSelected: selectedTokenIds.contains(token.id),
                                 font: font(for: style),
                                 strike: style.strike,
@@ -458,76 +458,6 @@ struct RichInlineSentenceView: View {
     }
 }
 
-private struct RichWordTokenView: View {
-    let token: TextToken
-    let highlight: HighlightStyle
-    let isSelected: Bool
-    let font: Font
-    let strike: Bool
-    let palette: ThemePalette
-    let onTap: () -> Void
-
-    @State private var isHovered: Bool = false
-
-    private var backgroundFill: Color {
-        switch highlight {
-        case .cramStaged: return palette.hlCramBg
-        case .unknown: return palette.hlUnknownBg
-        case .learning: return palette.hlLearningBg
-        case .properNoun: return palette.hlProperBg
-        case .mastered, .posFamily, .related, .none:
-            return isHovered ? palette.wordHoverBg : Color.clear
-        }
-    }
-
-    private var dashedUnderlineColor: Color? {
-        switch highlight {
-        case .posFamily: return palette.hlPosFamilyLine
-        case .related: return palette.hlRelatedLine
-        default: return nil
-        }
-    }
-
-    var body: some View {
-        Text(token.text)
-            .font(font)
-            .strikethrough(strike)
-            .foregroundStyle(palette.inkPrimary)
-            .padding(.horizontal, 2)
-            .padding(.vertical, 1)
-            .background(RoundedRectangle(cornerRadius: 5).fill(backgroundFill))
-            .overlay(alignment: .bottom) {
-                if let underlineColor = dashedUnderlineColor {
-                    RichDashedUnderlineShape()
-                        .stroke(
-                            underlineColor,
-                            style: StrokeStyle(lineWidth: 1.6, dash: [4, 2.5])
-                        )
-                        .frame(height: 2)
-                        .padding(.horizontal, 1)
-                }
-            }
-            .overlay {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 5)
-                        .stroke(palette.wordSelectedRing, lineWidth: 1.8)
-                }
-            }
-            .contentShape(Rectangle())
-            .onHover { hovering in
-                isHovered = hovering
-                if hovering { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
-            }
-            .onDisappear {
-                if isHovered {
-                    isHovered = false
-                    NSCursor.arrow.set()
-                }
-            }
-            .onTapGesture(perform: onTap)
-    }
-}
-
 private struct RichInlineLinkPieceView: View {
     let label: String
     let font: Font
@@ -544,26 +474,8 @@ private struct RichInlineLinkPieceView: View {
             .underline(true, color: color.opacity(isHovered ? 1.0 : 0.72))
             .foregroundStyle(color)
             .contentShape(Rectangle())
-            .onHover { hovering in
-                isHovered = hovering
-                if hovering { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
-            }
-            .onDisappear {
-                if isHovered {
-                    isHovered = false
-                    NSCursor.arrow.set()
-                }
-            }
+            .pointingHandHover { isHovered = $0 }
             .onTapGesture(perform: onOpen)
-    }
-}
-
-private struct RichDashedUnderlineShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.midY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
-        return path
     }
 }
 
@@ -628,23 +540,7 @@ struct RichVisualBlockView: View, Equatable {
 
     private func codeBlockView(language: String?, code: String) -> some View {
         let label = (language?.isEmpty == false) ? "程式碼區塊 · \(language!)" : "程式碼區塊"
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(label)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(palette.inkMuted)
-                Spacer()
-                Text("方向鍵自動跳過")
-                    .font(.system(size: 12))
-                    .foregroundStyle(palette.inkMuted)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(palette.bgSurfaceSoft)
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(palette.borderHairline).frame(height: 1)
-            }
-
+        return SkippedVisualBlockContainer(title: label, palette: palette) {
             ScrollView(.horizontal, showsIndicators: true) {
                 Text(code)
                     .font(.system(size: max(13, baseBodySize * 0.72), design: .monospaced))
@@ -657,33 +553,11 @@ struct RichVisualBlockView: View, Equatable {
             }
             .background(theme.richCodeBackground)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(palette.borderHairline, lineWidth: 1)
-        )
-        .padding(.vertical, 16)
     }
 
     private func tableBlockView(header: [String], rows: [[String]]) -> some View {
         let colCount = max(header.count, rows.map(\.count).max() ?? 0)
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("表格")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(palette.inkMuted)
-                Spacer()
-                Text("方向鍵自動跳過")
-                    .font(.system(size: 12))
-                    .foregroundStyle(palette.inkMuted)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(palette.bgSurfaceSoft)
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(palette.borderHairline).frame(height: 1)
-            }
-
+        return SkippedVisualBlockContainer(title: "表格", palette: palette) {
             ScrollView(.horizontal, showsIndicators: true) {
                 Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
                     if !header.isEmpty {
@@ -719,12 +593,6 @@ struct RichVisualBlockView: View, Equatable {
                 }
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(palette.borderHairline, lineWidth: 1)
-        )
-        .padding(.vertical, 16)
     }
 
     private func tableCellAttributedText(_ raw: String) -> AttributedString {
@@ -786,7 +654,7 @@ struct RichVisualBlockView: View, Equatable {
         // Left-aligned, NO white outer frame or border (per spec & #33).
         VStack(alignment: .leading, spacing: 8) {
             if let fileURL = imageFileURL,
-               let nsImage = NSImage(contentsOf: fileURL) {
+               let nsImage = ArticleNSImageCache.image(at: fileURL) {
                 Image(nsImage: nsImage)
                     .resizable()
                     .scaledToFit()
@@ -812,6 +680,23 @@ struct RichVisualBlockView: View, Equatable {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 16)
+    }
+}
+
+@MainActor
+private enum ArticleNSImageCache {
+    private static let cache: NSCache<NSURL, NSImage> = {
+        let c = NSCache<NSURL, NSImage>()
+        c.countLimit = 48
+        return c
+    }()
+
+    static func image(at url: URL) -> NSImage? {
+        let key = url as NSURL
+        if let hit = cache.object(forKey: key) { return hit }
+        guard let loaded = NSImage(contentsOf: url) else { return nil }
+        cache.setObject(loaded, forKey: key)
+        return loaded
     }
 }
 

@@ -18,15 +18,21 @@ public enum ArticlePreparer {
         return MarkdownBlockParser.parse(text)
     }
 
+    private static let htmlTagRegex = try! NSRegularExpression(
+        pattern: #"<(p|div|h[1-6]|ul|ol|li|blockquote|pre|table|img|a|br|strong|em|b|i|code|hr|span|figure)(\s[^>]*)?/?>"#,
+        options: [.caseInsensitive]
+    )
+
     public static func looksLikeHTML(_ raw: String) -> Bool {
+        guard raw.contains("<") else { return false }
         var outsideFences = ""
         var inFence = false
         for line in raw.components(separatedBy: "\n") {
             if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") { inFence.toggle(); continue }
             if !inFence { outsideFences += line + "\n" }
         }
-        let pattern = #"<(p|div|h[1-6]|ul|ol|li|blockquote|pre|table|img|a|br|strong|em|b|i|code|hr|span|figure)(\s[^>]*)?/?>"#
-        return outsideFences.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+        let nsLen = (outsideFences as NSString).length
+        return htmlTagRegex.firstMatch(in: outsideFences, range: NSRange(location: 0, length: nsLen)) != nil
     }
 
     /// Resolves the title (blank → first H1 or first sentence) and drops an H1 that merely repeats the title.

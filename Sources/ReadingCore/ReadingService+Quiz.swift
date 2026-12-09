@@ -5,14 +5,13 @@ import Foundation
 extension ReadingService {
     public static let defaultQuizRoundLimit: Int = 20
     public static let defaultQuizMaxExtendedPerRound: Int = 5
+    public static let defaultQuizMaxCarryOverPerRound: Int = 5
 
     /// Counts due `active` vocabulary entries plus handed-off cram-staged entries (capped at 0–2 per daily session).
-    /// Extended (`pos_family` / `related`), proper nouns, and ignored words are excluded.
     public func dueActiveQuizCount(now: Date = Date()) throws -> Int {
         let entries = try userDB.fetchAllVocabEntries(includeIgnored: false)
         let activeDue = entries.reduce(0) { count, entry in
-            guard !entry.isProperNoun, entry.entryKind == .active else { return count }
-            return isActiveEntryDue(entry, at: now) ? count + 1 : count
+            (!entry.isProperNoun && entry.entryKind == .active && isActiveEntryDue(entry, at: now)) ? count + 1 : count
         }
         let handedOffCram = try handedOffCramEntries(from: entries, now: now)
         return activeDue + min(Self.maxHandedOffCramPerDailyRound, handedOffCram.count)
@@ -25,38 +24,38 @@ extension ReadingService {
         now: Date = Date()
     ) throws -> QuizHomeSummary {
         let entries = try userDB.fetchAllVocabEntries(includeIgnored: false)
-        let dueActive = entries.filter { !$0.isProperNoun && $0.entryKind == .active && isActiveEntryDue($0, at: now) }.count
-        let handedOffCramTotal = try handedOffCramEntries(from: entries, now: now).count
-        let handedOffCramCapped = min(Self.maxHandedOffCramPerDailyRound, handedOffCramTotal)
-        let posCount = entries.filter { !$0.isProperNoun && $0.entryKind == .posFamily && isExtendedEntryEligible($0, at: now) }.count
-        let relCount = entries.filter { !$0.isProperNoun && $0.entryKind == .related && isExtendedEntryEligible($0, at: now) }.count
+        var dueActive = 0, posCount = 0, relCount = 0
+        var eligibleLemmas: [String] = []
+        eligibleLemmas.reserveCapacity(entries.count)
+        for entry in entries where !entry.isProperNoun && entry.entryKind != .ignored {
+            eligibleLemmas.append(entry.lemma)
+            if entry.entryKind == .active && isActiveEntryDue(entry, at: now) { dueActive += 1 }
+            else if entry.entryKind == .posFamily && isExtendedEntryEligible(entry, at: now) { posCount += 1 }
+            else if entry.entryKind == .related && isExtendedEntryEligible(entry, at: now) { relCount += 1 }
+        }
+
+        let handedOffCram = try handedOffCramEntries(from: entries, now: now)
+        let freqMap = referenceDictionary?.wordFreqs(forLemmas: eligibleLemmas) ?? [:]
+        let relationMap = try userDB.fetchAllNonProperRelationLemmaMap()
 
         let nextRound = try selectQuizRoundEntries(
-            entries: entries,
-            scope: scope,
-            limit: roundLimit,
+            entries: entries, scope: scope, limit: roundLimit,
             maxExtendedPerRound: Self.defaultQuizMaxExtendedPerRound,
-            excludingLemmas: [],
-            blockedClusters: [],
-            blockedLemmas: [],
-            earlyPractice: false,
-            now: now
+            excludingLemmas: [], blockedClusters: [], blockedLemmas: [],
+            earlyPractice: false, now: now,
+            precomputedFreqMap: freqMap, precomputedRelationMap: relationMap, precomputedHandedOffCram: handedOffCram
         )
         let earlyRound = try selectQuizRoundEntries(
-            entries: entries,
-            scope: scope,
-            limit: roundLimit,
+            entries: entries, scope: scope, limit: roundLimit,
             maxExtendedPerRound: Self.defaultQuizMaxExtendedPerRound,
-            excludingLemmas: [],
-            blockedClusters: [],
-            blockedLemmas: [],
-            earlyPractice: true,
-            now: now
+            excludingLemmas: [], blockedClusters: [], blockedLemmas: [],
+            earlyPractice: true, now: now,
+            precomputedFreqMap: freqMap, precomputedRelationMap: relationMap, precomputedHandedOffCram: []
         )
 
         return QuizHomeSummary(
             dueActiveCount: dueActive,
-            handedOffCramCount: handedOffCramCapped,
+            handedOffCramCount: min(Self.maxHandedOffCramPerDailyRound, handedOffCram.count),
             posFamilyAvailableCount: posCount,
             relatedAvailableCount: relCount,
             nextRoundCount: nextRound.count,
@@ -64,10 +63,6 @@ extension ReadingService {
         )
     }
 
-    /// Builds a due flashcard round (up to `limit`, default 20) with:
-    /// - Descending Retrievability $R(t, S)$ ordering for due active words, tie-broken by offline `wordFreq` descending.
-    /// - Extended words (`pos_family` / `related`) capped at 5 per round unless due active words are fewer than `limit - 5`.
-    /// - Sibling dispersion: words from the same parent cluster never appear together in the same round.
     public func buildQuizRound(
         scope: QuizScopeOptions = QuizScopeOptions(),
         limit: Int = ReadingService.defaultQuizRoundLimit,
@@ -77,23 +72,13 @@ extension ReadingService {
         blockedLemmas: Set<String> = [],
         now: Date = Date()
     ) throws -> [QuizCardItem] {
-        let entries = try userDB.fetchAllVocabEntries(includeIgnored: false)
-        let selected = try selectQuizRoundEntries(
-            entries: entries,
-            scope: scope,
-            limit: limit,
-            maxExtendedPerRound: maxExtendedPerRound,
-            excludingLemmas: excludingLemmas,
-            blockedClusters: blockedClusters,
-            blockedLemmas: blockedLemmas,
-            earlyPractice: false,
-            now: now
+        try buildStandardRound(
+            scope: scope, limit: limit, maxExtendedPerRound: maxExtendedPerRound,
+            excludingLemmas: excludingLemmas, blockedClusters: blockedClusters,
+            blockedLemmas: blockedLemmas, earlyPractice: false, now: now
         )
-        return try selected.map { try makeQuizCard(for: $0, isAnchor: false) }
     }
 
-    /// Builds an early-practice round from not-yet-due entries ordered by nearest `fsrs_due_at` ascending,
-    /// while respecting the same extended word cap and sibling dispersion rules.
     public func buildEarlyPracticeRound(
         scope: QuizScopeOptions = QuizScopeOptions(),
         limit: Int = ReadingService.defaultQuizRoundLimit,
@@ -101,52 +86,104 @@ extension ReadingService {
         excludingLemmas: Set<String> = [],
         now: Date = Date()
     ) throws -> [QuizCardItem] {
+        try buildStandardRound(
+            scope: scope, limit: limit, maxExtendedPerRound: maxExtendedPerRound,
+            excludingLemmas: excludingLemmas, blockedClusters: [], blockedLemmas: [],
+            earlyPractice: true, now: now
+        )
+    }
+
+    private func buildStandardRound(
+        scope: QuizScopeOptions,
+        limit: Int,
+        maxExtendedPerRound: Int,
+        excludingLemmas: Set<String>,
+        blockedClusters: Set<String>,
+        blockedLemmas: Set<String>,
+        earlyPractice: Bool,
+        now: Date
+    ) throws -> [QuizCardItem] {
         let entries = try userDB.fetchAllVocabEntries(includeIgnored: false)
         let selected = try selectQuizRoundEntries(
-            entries: entries,
-            scope: scope,
-            limit: limit,
-            maxExtendedPerRound: maxExtendedPerRound,
-            excludingLemmas: excludingLemmas,
-            blockedClusters: [],
-            blockedLemmas: [],
-            earlyPractice: true,
-            now: now
+            entries: entries, scope: scope, limit: limit, maxExtendedPerRound: maxExtendedPerRound,
+            excludingLemmas: excludingLemmas, blockedClusters: blockedClusters,
+            blockedLemmas: blockedLemmas, earlyPractice: earlyPractice, now: now
         )
-        return try selected.map { try makeQuizCard(for: $0, isAnchor: false) }
+        return try makeQuizCards(for: selected.map { ($0, false) })
     }
 
-    /// Hydrates a single `VocabEntry` into a display-ready `QuizCardItem` with dictionary info and sentence hint.
+    /// Hydrates a single `VocabEntry` into a display-ready `QuizCardItem`.
     public func makeQuizCard(for entry: VocabEntry, isAnchor: Bool = false) throws -> QuizCardItem {
-        let normalized = entry.lemma.lowercased()
-        let refEntry = referenceDictionary?.entry(forLemma: normalized)
-        let fallback = try userDB.fetchFallbackEntry(lemma: normalized)
-        let dictEntry = mergeDictionaryEntry(reference: refEntry, fallback: fallback)
-        let hint = try resolveQuizHintSentence(forLemma: normalized, displayForm: entry.displayForm, dictionaryEntry: dictEntry)
-        return QuizCardItem(
-            entry: entry,
-            dictionaryEntry: dictEntry,
-            hintSentence: hint,
-            isAnchor: isAnchor
-        )
+        try makeQuizCards(for: [(entry, isAnchor)]).first!
     }
 
-    /// Computes a human-readable FSRS preview label for extended word 3-key ratings (`#41`).
+    /// Batch-hydrates quiz cards using chunked dictionary/fallback lookups, cached corpus index, and a single translation batch query.
+    func makeQuizCards(for pairs: [(entry: VocabEntry, isAnchor: Bool)]) throws -> [QuizCardItem] {
+        guard !pairs.isEmpty else { return [] }
+        let lemmas = pairs.map { $0.entry.lemma.lowercased() }
+        let refMap = referenceDictionary?.entries(forLemmas: lemmas) ?? [:]
+        let fbMap = try userDB.fetchFallbackEntries(forLemmas: lemmas)
+
+        var firstSources: [SourceSentenceMatch?] = []
+        firstSources.reserveCapacity(pairs.count)
+        var neededArticleIds: Set<String> = []
+
+        for (entry, _) in pairs {
+            let match = try findSourceSentences(forLemma: entry.lemma.lowercased()).first
+            firstSources.append(match)
+            if let match { neededArticleIds.insert(match.articleId) }
+        }
+
+        let translationMap = neededArticleIds.isEmpty
+            ? [:]
+            : try userDB.fetchTranslationTexts(forArticleIds: neededArticleIds)
+
+        var cards: [QuizCardItem] = []
+        cards.reserveCapacity(pairs.count)
+        for (idx, (entry, isAnchor)) in pairs.enumerated() {
+            let normalized = entry.lemma.lowercased()
+            let dictEntry = mergeDictionaryEntry(reference: refMap[normalized], fallback: fbMap[normalized])
+            let hint: QuizHintSentence?
+            if let firstSource = firstSources[idx] {
+                let cachedZh = translationMap[firstSource.articleId]?[firstSource.focusIndex]
+                hint = QuizHintSentence(
+                    sentence: firstSource.sentenceText,
+                    sourceLabel: "出處文章：\(firstSource.articleTitle)",
+                    isFromArticle: true,
+                    matchedSurfaceForms: firstSource.matchedSurfaceForms,
+                    translationZh: cachedZh,
+                    articleId: firstSource.articleId,
+                    focusIndex: firstSource.focusIndex
+                )
+            } else if let firstExample = dictEntry?.examples.first,
+                      !firstExample.en.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let zh = firstExample.zh.trimmingCharacters(in: .whitespacesAndNewlines)
+                hint = QuizHintSentence(
+                    sentence: firstExample.en,
+                    sourceLabel: "離線詞典例句提示",
+                    isFromArticle: false,
+                    matchedSurfaceForms: [entry.displayForm.isEmpty ? normalized : entry.displayForm],
+                    translationZh: zh.isEmpty ? nil : zh
+                )
+            } else {
+                hint = nil
+            }
+            cards.append(QuizCardItem(entry: entry, dictionaryEntry: dictEntry, hintSentence: hint, isAnchor: isAnchor))
+        }
+        return cards
+    }
+
     public func previewExtendedIntervalLabel(
         for rating: ExtendedInitialRating,
         desiredRetention: Double? = nil
     ) -> String {
         switch rating {
-        case .unknown:
-            return "進收尾 · 明天到期"
-        case .learning:
-            return "1～3 天後"
-        case .mastered:
-            return "30 天後"
+        case .unknown: return "進收尾 · 明天到期"
+        case .learning: return "1～3 天後"
+        case .mastered: return "30 天後"
         }
     }
 
-    /// Computes a human-readable FSRS preview label shown beneath the `1 不會` / `2 會` buttons.
     public func previewQuizIntervalLabel(
         for card: QuizCardItem,
         rating: FSRSRating,
@@ -154,39 +191,18 @@ extension ReadingService {
         desiredRetention: Double? = nil,
         now: Date = Date()
     ) -> String {
-        if card.isAnchor && rating == .good {
-            return "熟詞陪考（不變動排程）"
-        }
-        if rating == .again {
-            return "留待重考"
-        }
-        if failedToday {
-            return "1 天後驗證"
-        }
-        let retention = desiredRetention ?? ((try? userDB.fetchPreferences().desiredRetention) ?? FSRSEngine.defaultDesiredRetention)
+        if card.isAnchor && rating == .good { return "熟詞陪考（不變動排程）" }
+        if rating == .again { return "留待重考" }
+        if failedToday { return "1 天後驗證" }
+        let retention = desiredRetention ?? ((try? cachedPreferences().desiredRetention) ?? FSRSEngine.defaultDesiredRetention)
         let outcome = FSRSEngine.review(
-            card: FSRSCardState(entry: card.entry),
-            rating: .good,
-            desiredRetention: retention,
-            failedToday: false,
-            now: now
+            card: FSRSCardState(entry: card.entry), rating: .good, desiredRetention: retention, failedToday: false, now: now
         )
-        let days = max(1, Int(outcome.intervalDays.rounded()))
-        return "\(days) 天後"
+        return "\(max(1, Int(outcome.intervalDays.rounded()))) 天後"
     }
 
     // MARK: - Round 2+ Continuation & Wrong-Card Wrapup (#37)
 
-    public static let defaultQuizMaxCarryOverPerRound: Int = 5
-
-    /// Builds the next 20-card continuation round:
-    /// - Selects up to `maxCarryOver` (default 5) wrong words prioritized by highest FSRS difficulty `D`
-    ///   (drawing from the just-finished round's wrong words first, then any overflow wrong words still
-    ///   waiting in `accumulatedWrongLemmas`).
-    /// - Fills the remaining `roundLimit - carryOver.count` slots with fresh due words (excluding words
-    ///   already answered Good or already in the wrong pool, and enforcing sibling dispersion).
-    /// - Never pulls not-yet-due words if fresh due words are fewer than needed.
-    /// - Evenly interleaves carry-over cards into the fresh due list.
     public func buildContinuationRound(
         roundWrongLemmas: [String],
         accumulatedWrongLemmas: [String] = [],
@@ -211,12 +227,9 @@ extension ReadingService {
         let roundWrongSet = Set(normalizedRoundWrong)
         let normalizedOverflowWrong = orderedUniqueLowercased(accumulatedWrongLemmas).filter { !roundWrongSet.contains($0) }
 
-        let sortedRoundWrongEntries = normalizedRoundWrong
-            .compactMap { generalByLemma[$0] }
-            .sorted(by: Self.sortByDifficultyDescThenLemma)
-        let sortedOverflowEntries = normalizedOverflowWrong
-            .compactMap { generalByLemma[$0] }
-            .sorted(by: Self.sortByDifficultyDescThenLemma)
+        let sortedRoundWrongEntries = normalizedRoundWrong.compactMap { generalByLemma[$0] }.sorted(by: Self.sortByDifficultyDescThenLemma)
+        let sortedOverflowEntries = normalizedOverflowWrong.compactMap { generalByLemma[$0] }.sorted(by: Self.sortByDifficultyDescThenLemma)
+        let relationMap = try userDB.fetchAllNonProperRelationLemmaMap()
 
         let carryCap = max(0, min(maxCarryOver, roundLimit))
         var carryOverEntries: [VocabEntry] = []
@@ -231,14 +244,9 @@ extension ReadingService {
             guard !carryLemmaSet.contains(lemma),
                   !carryBlockedLemmas.contains(lemma),
                   !carryClusters.contains(cluster),
-                  !carryClusters.contains(lemma) else {
-                return false
-            }
-            let rels = (try? userDB.fetchRelatedEntries(forEntryId: entry.id)) ?? []
-            let relLemmas = Set(rels.filter { $0.relationType != .properCounterpart }.map { $0.entry.lemma.lowercased() })
-            guard relLemmas.isDisjoint(with: carryLemmaSet) else {
-                return false
-            }
+                  !carryClusters.contains(lemma) else { return false }
+            let relLemmas = relationMap[entry.id] ?? []
+            guard relLemmas.isDisjoint(with: carryLemmaSet) else { return false }
 
             carryOverEntries.append(entry)
             carryLemmaSet.insert(lemma)
@@ -248,54 +256,38 @@ extension ReadingService {
             return true
         }
 
-        for entry in sortedRoundWrongEntries {
-            _ = trySelectCarryOver(entry)
-        }
-        for entry in sortedOverflowEntries {
-            _ = trySelectCarryOver(entry)
-        }
+        for entry in sortedRoundWrongEntries { _ = trySelectCarryOver(entry) }
+        for entry in sortedOverflowEntries { _ = trySelectCarryOver(entry) }
 
         let allWrongOrdered = (sortedRoundWrongEntries + sortedOverflowEntries).map { $0.lemma.lowercased() }
         let deferredWrongLemmas = allWrongOrdered.filter { !carryLemmaSet.contains($0) }
 
-        // Exclude session-good lemmas AND all wrong lemmas (both selected carry-overs and deferred overflow)
-        // from the fresh due pool so overflow wrong cards stay in the accumulated pool instead of leaking as fresh.
         var freshExclusions = Set(sessionGoodLemmas.map { $0.lowercased() })
         freshExclusions.formUnion(allWrongOrdered)
 
         let needFresh = max(0, roundLimit - carryOverEntries.count)
         let freshEntries = try selectQuizRoundEntries(
-            entries: allEntries,
-            scope: scope,
-            limit: needFresh,
+            entries: allEntries, scope: scope, limit: needFresh,
             maxExtendedPerRound: min(maxExtendedPerRound, needFresh),
             maxHandedOffCramPerRound: min(maxHandedOffCramPerRound, needFresh),
-            excludingLemmas: freshExclusions,
-            blockedClusters: carryClusters,
-            blockedLemmas: carryBlockedLemmas,
-            earlyPractice: false,
-            now: now
+            excludingLemmas: freshExclusions, blockedClusters: carryClusters,
+            blockedLemmas: carryBlockedLemmas, earlyPractice: false, now: now,
+            precomputedRelationMap: relationMap
         )
 
-        let freshCards = try freshEntries.map { try makeQuizCard(for: $0, isAnchor: false) }
-        let carryCards = try carryOverEntries.map { try makeQuizCard(for: $0, isAnchor: false) }
-
-        let interleaved = Self.evenlyInterleave(carryCards, into: freshCards)
+        let allHydrated = try makeQuizCards(for: (freshEntries + carryOverEntries).map { ($0, false) })
+        let freshCards = Array(allHydrated.prefix(freshEntries.count))
+        let carryCards = Array(allHydrated.dropFirst(freshEntries.count))
 
         return QuizContinuationPlan(
-            cards: interleaved,
+            cards: Self.evenlyInterleave(carryCards, into: freshCards),
             carryOverLemmas: carryOverEntries.map(\.lemma),
             freshDueLemmas: freshEntries.map(\.lemma),
             deferredWrongLemmas: deferredWrongLemmas
         )
     }
 
-    /// Builds the wrapup queue for unresolved wrong words, interleaving 1 familiar anchor card
-    /// after every 2 wrong cards (when familiar anchor words from earlier in the session exist).
-    public func buildWrapupQueue(
-        wrongLemmas: [String],
-        anchorLemmas: [String]
-    ) throws -> [QuizCardItem] {
+    public func buildWrapupQueue(wrongLemmas: [String], anchorLemmas: [String]) throws -> [QuizCardItem] {
         let uniqueWrongs = orderedUniqueLowercased(wrongLemmas)
         guard !uniqueWrongs.isEmpty else { return [] }
 
@@ -305,29 +297,23 @@ extension ReadingService {
             generalByLemma[entry.lemma.lowercased()] = entry
         }
 
-        let wrongEntries = uniqueWrongs
-            .compactMap { generalByLemma[$0] }
-            .sorted(by: Self.sortByDifficultyDescThenLemma)
+        let wrongEntries = uniqueWrongs.compactMap { generalByLemma[$0] }.sorted(by: Self.sortByDifficultyDescThenLemma)
         guard !wrongEntries.isEmpty else { return [] }
 
         let wrongSet = Set(wrongEntries.map { $0.lemma.lowercased() })
-        let anchorEntries = orderedUniqueLowercased(anchorLemmas)
-            .filter { !wrongSet.contains($0) }
-            .compactMap { generalByLemma[$0] }
+        let anchorEntries = orderedUniqueLowercased(anchorLemmas).filter { !wrongSet.contains($0) }.compactMap { generalByLemma[$0] }
 
-        var queue: [QuizCardItem] = []
-        queue.reserveCapacity(wrongEntries.count + anchorEntries.count)
+        var orderedPairs: [(VocabEntry, Bool)] = []
+        orderedPairs.reserveCapacity(wrongEntries.count + anchorEntries.count)
         var anchorIdx = 0
-
         for (idx, wrongEntry) in wrongEntries.enumerated() {
-            queue.append(try makeQuizCard(for: wrongEntry, isAnchor: false))
+            orderedPairs.append((wrongEntry, false))
             if (idx + 1) % 2 == 0, anchorIdx < anchorEntries.count {
-                queue.append(try makeQuizCard(for: anchorEntries[anchorIdx], isAnchor: true))
+                orderedPairs.append((anchorEntries[anchorIdx], true))
                 anchorIdx += 1
             }
         }
-
-        return queue
+        return try makeQuizCards(for: orderedPairs)
     }
 
     private static func sortByDifficultyDescThenLemma(_ lhs: VocabEntry, _ rhs: VocabEntry) -> Bool {
@@ -342,9 +328,7 @@ extension ReadingService {
         var result: [String] = []
         for raw in items {
             let norm = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if !norm.isEmpty && seen.insert(norm).inserted {
-                result.append(norm)
-            }
+            if !norm.isEmpty && seen.insert(norm).inserted { result.append(norm) }
         }
         return result
     }
@@ -352,14 +336,12 @@ extension ReadingService {
     private static func evenlyInterleave(_ carry: [QuizCardItem], into base: [QuizCardItem]) -> [QuizCardItem] {
         guard !carry.isEmpty else { return base }
         guard !base.isEmpty else { return carry }
-
         var result = base
         let baseCount = base.count
         let carryCount = carry.count
         for (idx, item) in carry.enumerated() {
             let rawPos = Int(floor(Double(idx + 1) * Double(baseCount) / Double(carryCount + 1))) + idx
-            let clampedPos = min(max(0, rawPos), result.count)
-            result.insert(item, at: clampedPos)
+            result.insert(item, at: min(max(0, rawPos), result.count))
         }
         return result
     }
@@ -368,18 +350,13 @@ extension ReadingService {
 
     func isActiveEntryDue(_ entry: VocabEntry, at now: Date) -> Bool {
         guard !entry.isProperNoun, entry.entryKind == .active else { return false }
-        if let dueAt = entry.fsrsDueAt {
-            return dueAt <= now
-        }
-        // Legacy Phase 1 active entries without fsrs_due_at: treat non-mastered entries as due.
+        if let dueAt = entry.fsrsDueAt { return dueAt <= now }
         return entry.familiarity != .mastered
     }
 
     func isExtendedEntryEligible(_ entry: VocabEntry, at now: Date) -> Bool {
         guard !entry.isProperNoun, entry.entryKind.isExtended else { return false }
-        if let dueAt = entry.fsrsDueAt {
-            return dueAt <= now
-        }
+        if let dueAt = entry.fsrsDueAt { return dueAt <= now }
         return true
     }
 
@@ -398,8 +375,7 @@ extension ReadingService {
     }
 
     func parentClusterKey(for entry: VocabEntry) -> String {
-        if let source = entry.extendedSourceLemma?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-           !source.isEmpty {
+        if let source = entry.extendedSourceLemma?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !source.isEmpty {
             return source
         }
         return entry.lemma.lowercased()
@@ -415,7 +391,10 @@ extension ReadingService {
         blockedClusters: Set<String>,
         blockedLemmas: Set<String>,
         earlyPractice: Bool,
-        now: Date
+        now: Date,
+        precomputedFreqMap: [String: Double]? = nil,
+        precomputedRelationMap: [String: Set<String>]? = nil,
+        precomputedHandedOffCram: [VocabEntry]? = nil
     ) throws -> [VocabEntry] {
         guard limit > 0 else { return [] }
         let normalizedExclusions = Set(excludingLemmas.map { $0.lowercased() })
@@ -423,119 +402,83 @@ extension ReadingService {
         let eligibleEntries = entries.filter { entry in
             !entry.isProperNoun && entry.entryKind != .ignored && !normalizedExclusions.contains(entry.lemma.lowercased())
         }
-        let freqMap = referenceDictionary?.wordFreqs(forLemmas: eligibleEntries.map(\.lemma)) ?? [:]
-        func freq(for entry: VocabEntry) -> Double {
-            freqMap[entry.lemma.lowercased()] ?? -1.0
-        }
+        let freqMap = precomputedFreqMap ?? (referenceDictionary?.wordFreqs(forLemmas: eligibleEntries.map(\.lemma)) ?? [:])
+        let relationMap = try precomputedRelationMap ?? userDB.fetchAllNonProperRelationLemmaMap()
 
-        // 1. Active candidate pool
+        // 1. Active candidate pool (Schwartzian precomputed sort keys)
         let activeCandidates: [VocabEntry]
         if earlyPractice {
             activeCandidates = eligibleEntries
                 .filter { $0.entryKind == .active && !isActiveEntryDue($0, at: now) }
+                .map { ($0, $0.fsrsDueAt ?? .distantFuture, freqMap[$0.lemma.lowercased()] ?? -1.0) }
                 .sorted { lhs, rhs in
-                    let lhsDue = lhs.fsrsDueAt ?? .distantFuture
-                    let rhsDue = rhs.fsrsDueAt ?? .distantFuture
-                    if lhsDue != rhsDue {
-                        return lhsDue < rhsDue
-                    }
-                    let lhsFreq = freq(for: lhs)
-                    let rhsFreq = freq(for: rhs)
-                    if abs(lhsFreq - rhsFreq) > 1e-6 {
-                        return lhsFreq > rhsFreq
-                    }
-                    return lhs.lemma < rhs.lemma
+                    if lhs.1 != rhs.1 { return lhs.1 < rhs.1 }
+                    if abs(lhs.2 - rhs.2) > 1e-6 { return lhs.2 > rhs.2 }
+                    return lhs.0.lemma < rhs.0.lemma
                 }
+                .map(\.0)
         } else {
             activeCandidates = eligibleEntries
                 .filter { $0.entryKind == .active && isActiveEntryDue($0, at: now) }
+                .map { ($0, retrievabilityScore(for: $0, at: now), freqMap[$0.lemma.lowercased()] ?? -1.0) }
                 .sorted { lhs, rhs in
-                    let lhsR = retrievabilityScore(for: lhs, at: now)
-                    let rhsR = retrievabilityScore(for: rhs, at: now)
-                    if abs(lhsR - rhsR) > 1e-6 {
-                        return lhsR > rhsR
-                    }
-                    let lhsFreq = freq(for: lhs)
-                    let rhsFreq = freq(for: rhs)
-                    if abs(lhsFreq - rhsFreq) > 1e-6 {
-                        return lhsFreq > rhsFreq
-                    }
-                    return lhs.lemma < rhs.lemma
+                    if abs(lhs.1 - rhs.1) > 1e-6 { return lhs.1 > rhs.1 }
+                    if abs(lhs.2 - rhs.2) > 1e-6 { return lhs.2 > rhs.2 }
+                    return lhs.0.lemma < rhs.0.lemma
                 }
+                .map(\.0)
         }
 
-        // 2. Extended candidate pool (pos_family / related)
+        // 2. Extended candidate pool
         let extendedCandidates: [VocabEntry] = eligibleEntries
             .filter { entry in
                 guard isExtendedEntryEligible(entry, at: now) else { return false }
-                if entry.entryKind == .posFamily && scope.includePosFamily { return true }
-                if entry.entryKind == .related && scope.includeRelated { return true }
-                return false
+                return (entry.entryKind == .posFamily && scope.includePosFamily)
+                    || (entry.entryKind == .related && scope.includeRelated)
             }
+            .map { ($0, freqMap[$0.lemma.lowercased()] ?? -1.0) }
             .sorted { lhs, rhs in
-                let lhsFreq = freq(for: lhs)
-                let rhsFreq = freq(for: rhs)
-                if abs(lhsFreq - rhsFreq) > 1e-6 {
-                    return lhsFreq > rhsFreq
-                }
-                if lhs.entryKind != rhs.entryKind {
-                    return lhs.entryKind == .posFamily
-                }
-                return lhs.lemma < rhs.lemma
+                if abs(lhs.1 - rhs.1) > 1e-6 { return lhs.1 > rhs.1 }
+                if lhs.0.entryKind != rhs.0.entryKind { return lhs.0.entryKind == .posFamily }
+                return lhs.0.lemma < rhs.0.lemma
             }
+            .map(\.0)
 
-        // 2b. Handed-off cram-staged candidate pool (daily review only, capped at 0–2 per session after dispersion, #53)
+        // 2b. Handed-off cram-staged candidate pool
         let effectiveMaxCram = earlyPractice ? 0 : max(0, min(maxHandedOffCramPerRound, limit))
-        let handedOffCramCandidates: [VocabEntry] = effectiveMaxCram == 0
-            ? []
-            : try handedOffCramEntries(from: entries, excludingLemmas: normalizedExclusions, now: now)
+        let handedOffCramCandidates: [VocabEntry]
+        if effectiveMaxCram == 0 {
+            handedOffCramCandidates = []
+        } else if let precomputed = precomputedHandedOffCram {
+            handedOffCramCandidates = normalizedExclusions.isEmpty
+                ? precomputed
+                : precomputed.filter { !normalizedExclusions.contains($0.lemma.lowercased()) }
+        } else {
+            handedOffCramCandidates = try handedOffCramEntries(from: entries, excludingLemmas: normalizedExclusions, now: now)
+        }
 
-        // 3. Sibling-dispersed selection:
-        //    Reserve up to 2 slots for handed-off cram-staged words and up to `maxExtendedPerRound` for extended words.
+        // 3. Sibling-dispersed selection using single-query relationMap
         var chosen: [VocabEntry] = []
         var chosenLemmas: Set<String> = normalizedExclusions
         var usedClusters: Set<String> = Set(blockedClusters.map { $0.lowercased() })
         var forbiddenLemmas: Set<String> = Set(blockedLemmas.map { $0.lowercased() })
 
-        var relationCache: [String: Set<String>] = [:]
-        func relatedSiblingLemmas(for entry: VocabEntry) -> Set<String> {
-            if let cached = relationCache[entry.id] {
-                return cached
-            }
-            let rels = (try? userDB.fetchRelatedEntries(forEntryId: entry.id)) ?? []
-            let lemmas = Set(
-                rels
-                    .filter { $0.relationType != .properCounterpart }
-                    .map { $0.entry.lemma.lowercased() }
-            )
-            relationCache[entry.id] = lemmas
-            return lemmas
-        }
-
         func canSelect(_ entry: VocabEntry) -> Bool {
             let lemma = entry.lemma.lowercased()
             guard !chosenLemmas.contains(lemma), !forbiddenLemmas.contains(lemma) else { return false }
             let cluster = parentClusterKey(for: entry)
-            if usedClusters.contains(cluster) || usedClusters.contains(lemma) {
-                return false
-            }
-            let rels = relatedSiblingLemmas(for: entry)
-            if !rels.isDisjoint(with: chosenLemmas) {
-                return false
-            }
+            if usedClusters.contains(cluster) || usedClusters.contains(lemma) { return false }
+            if let rels = relationMap[entry.id], !rels.isDisjoint(with: chosenLemmas) { return false }
             return true
         }
 
         func commit(_ entry: VocabEntry) {
             let lemma = entry.lemma.lowercased()
-            let cluster = parentClusterKey(for: entry)
             chosen.append(entry)
             chosenLemmas.insert(lemma)
-            usedClusters.insert(cluster)
+            usedClusters.insert(parentClusterKey(for: entry))
             usedClusters.insert(lemma)
-            for relLemma in relatedSiblingLemmas(for: entry) {
-                forbiddenLemmas.insert(relLemma)
-            }
+            if let rels = relationMap[entry.id] { forbiddenLemmas.formUnion(rels) }
         }
 
         let effectiveMaxExt = max(0, min(maxExtendedPerRound, limit))
@@ -543,82 +486,28 @@ extension ReadingService {
         let reservedExt = extendedCandidates.isEmpty ? 0 : min(effectiveMaxExt, min(extendedCandidates.count, max(0, limit - reservedCram)))
         let initialActiveTarget = max(0, limit - reservedExt - reservedCram)
 
-        // Pass 1: Active priority up to initialActiveTarget
         for entry in activeCandidates {
             if chosen.count >= initialActiveTarget { break }
             if canSelect(entry) { commit(entry) }
         }
-
-        // Pass 1b: Handed-off cram-staged entries (0–2 max per daily session, evaluating dispersion across full pool)
         var cramAdded = 0
         for entry in handedOffCramCandidates {
             if chosen.count >= limit || cramAdded >= effectiveMaxCram { break }
-            if canSelect(entry) {
-                commit(entry)
-                cramAdded += 1
-            }
+            if canSelect(entry) { commit(entry); cramAdded += 1 }
         }
-
-        // Pass 2: Extended words up to effectiveMaxExt
         var extendedAdded = 0
         for entry in extendedCandidates {
             if chosen.count >= limit || extendedAdded >= effectiveMaxExt { break }
-            if canSelect(entry) {
-                commit(entry)
-                extendedAdded += 1
-            }
+            if canSelect(entry) { commit(entry); extendedAdded += 1 }
         }
-
-        // Pass 3: Remaining active words up to limit
         for entry in activeCandidates {
             if chosen.count >= limit { break }
             if canSelect(entry) { commit(entry) }
         }
-
-        // Pass 4: Active exhausted (< limit - effectiveMaxExt); top up with remaining extended words
         for entry in extendedCandidates {
             if chosen.count >= limit { break }
-            if canSelect(entry) {
-                commit(entry)
-                extendedAdded += 1
-            }
+            if canSelect(entry) { commit(entry); extendedAdded += 1 }
         }
-
         return chosen
-    }
-
-    private func resolveQuizHintSentence(
-        forLemma lemma: String,
-        displayForm: String,
-        dictionaryEntry: DictionaryEntry?
-    ) throws -> QuizHintSentence? {
-        if let firstSource = try findSourceSentences(forLemma: lemma).first {
-            let cachedArticleZh = try? userDB.fetchTranslation(
-                articleId: firstSource.articleId,
-                focusIndex: firstSource.focusIndex
-            )?.translatedZh
-            let trimmedZh = cachedArticleZh?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return QuizHintSentence(
-                sentence: firstSource.sentenceText,
-                sourceLabel: "出處文章：\(firstSource.articleTitle)",
-                isFromArticle: true,
-                matchedSurfaceForms: firstSource.matchedSurfaceForms,
-                translationZh: (trimmedZh?.isEmpty == false) ? trimmedZh : nil,
-                articleId: firstSource.articleId,
-                focusIndex: firstSource.focusIndex
-            )
-        }
-        if let firstExample = dictionaryEntry?.examples.first,
-           !firstExample.en.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let zh = firstExample.zh.trimmingCharacters(in: .whitespacesAndNewlines)
-            return QuizHintSentence(
-                sentence: firstExample.en,
-                sourceLabel: "離線詞典例句提示",
-                isFromArticle: false,
-                matchedSurfaceForms: [displayForm.isEmpty ? lemma : displayForm],
-                translationZh: zh.isEmpty ? nil : zh
-            )
-        }
-        return nil
     }
 }

@@ -130,7 +130,7 @@ final class Phase25HighlightAndVocabTests: XCTestCase {
 
         let probeView = VStack(alignment: .leading, spacing: 16) {
             // Case 1: Active word (familiarity segmented control + origin badge)
-            VocabFlowLayout(horizontalSpacing: 12, verticalSpacing: 8) {
+            WrappingFlowLayout(horizontalSpacing: 12, verticalSpacing: 8) {
                 SlidingSegmentedControl(
                     items: Familiarity.allCases,
                     selection: Familiarity.unknown,
@@ -164,7 +164,7 @@ final class Phase25HighlightAndVocabTests: XCTestCase {
             }
 
             // Case 2: Extended word (+ 加入單字庫 + origin badge)
-            VocabFlowLayout(horizontalSpacing: 12, verticalSpacing: 8) {
+            WrappingFlowLayout(horizontalSpacing: 12, verticalSpacing: 8) {
                 Label("加入單字庫", systemImage: "plus")
                     .font(.system(size: 13, weight: .semibold))
                     .padding(.horizontal, 14)
@@ -189,7 +189,7 @@ final class Phase25HighlightAndVocabTests: XCTestCase {
             }
 
             // Case 3: Flow layout vertically centers items of different heights on the same row
-            VocabFlowLayout(horizontalSpacing: 12, verticalSpacing: 8) {
+            WrappingFlowLayout(horizontalSpacing: 12, verticalSpacing: 8) {
                 Color.clear
                     .frame(width: 80, height: 36)
                     .background(GeometryReader { geo in

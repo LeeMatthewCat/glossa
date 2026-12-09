@@ -41,7 +41,6 @@ public enum WebImportError: Error, LocalizedError, Equatable, Sendable {
     }
 }
 
-/// Preview generated from a fetched web page before downloading images and saving into the library.
 public struct ArticleImportPreview: Sendable, Equatable {
     public var title: String
     public let rawBody: String
@@ -66,9 +65,7 @@ public struct ArticleImportPreview: Sendable, Equatable {
         self.sourceURL = sourceURL
         self.sentenceCount = sentenceCount ?? ArticleBlocks.sentenceCount(blocks: blocks)
         self.imageURLs = imageURLs ?? blocks.compactMap { block in
-            if case .image(let source, _, _) = block, !source.isEmpty {
-                return source
-            }
+            if case .image(let source, _, _) = block, !source.isEmpty { return source }
             return nil
         }
     }
@@ -81,11 +78,9 @@ public enum WebArticleExtractor {
         "nav", "footer", "aside", "form", "button", "dialog", "menu",
         "select", "textarea", "input", "canvas", "audio", "video", "object", "embed"
     ]
-
     private static let noiseRoles: Set<String> = [
         "navigation", "banner", "contentinfo", "complementary", "search", "dialog", "alertdialog", "menu", "menubar"
     ]
-
     private static let noiseTokens: [String] = [
         "sidebar", "side-bar", "navbar", "nav-bar", "topbar", "top-bar", "site-header", "site-footer",
         "page-footer", "global-nav", "breadcrumb", "breadcrumbs", "cookie", "consent", "newsletter",
@@ -95,13 +90,20 @@ public enum WebArticleExtractor {
         "comment-section", "disqus", "table-of-contents", "toc-container", "modal", "popup", "paywall",
         "widget", "masthead"
     ]
-
     private static let protectedContentTokens: [String] = [
         "article-body", "article-content", "post-content", "post-body",
         "entry-content", "markdown-body", "prose", "story-body", "main-content"
     ]
 
-    /// Normalises and validates a user-entered URL string (auto-prepends `https://` when scheme is omitted).
+    private static let metaTitleRegexes: [NSRegularExpression] = [
+        #"<meta\b[^>]*\b(?:property|name)\s*=\s*["']og:title["'][^>]*\bcontent\s*=\s*["']([^"']+)["'][^>]*>"#,
+        #"<meta\b[^>]*\bcontent\s*=\s*["']([^"']+)["'][^>]*\b(?:property|name)\s*=\s*["']og:title["'][^>]*>"#,
+        #"<meta\b[^>]*\b(?:property|name)\s*=\s*["']twitter:title["'][^>]*\bcontent\s*=\s*["']([^"']+)["'][^>]*>"#,
+        #"<meta\b[^>]*\bcontent\s*=\s*["']([^"']+)["'][^>]*\b(?:property|name)\s*=\s*["']twitter:title["'][^>]*>"#
+    ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
+
+    private static let docTitleRegex = try! NSRegularExpression(pattern: #"<title\b[^>]*>([\s\S]*?)</title>"#, options: [.caseInsensitive])
+
     public static func normalizeURL(_ raw: String) throws -> URL {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw WebImportError.invalidURL }
@@ -117,16 +119,14 @@ public enum WebArticleExtractor {
             throw WebImportError.invalidURL
         }
         let scheme = url.scheme?.lowercased() ?? ""
-        guard scheme == "http" || scheme == "https" else {
-            throw WebImportError.unsupportedScheme
-        }
+        guard scheme == "http" || scheme == "https" else { throw WebImportError.unsupportedScheme }
         return url
     }
 
-    /// Extracts clean article title, structured blocks, and pending image URLs from public web HTML.
     public static func extract(html: String, sourceURL: URL) throws -> ArticleImportPreview {
-        let metaTitle = extractMetaTitle(from: html)
-        let docTitle = extractDocumentTitle(from: html)
+        let headSlice = extractHeadSlice(from: html)
+        let metaTitle = extractMetaTitle(from: headSlice)
+        let docTitle = extractDocumentTitle(from: headSlice)
 
         let root = HTMLParser.parse(html)
         pruneBoilerplate(in: root, insideArticle: false)
@@ -137,12 +137,11 @@ public enum WebArticleExtractor {
         let markdown = HTMLToMarkdown.convert(root: mainContainer, baseURL: sourceURL)
         let rawBlocks = MarkdownBlockParser.parse(markdown)
 
-        let chosenTitle = firstNonEmpty([h1Title, metaTitle, docTitle])
+        let chosenTitle = [h1Title, metaTitle, docTitle]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first(where: { !$0.isEmpty })
         let prepared = ArticlePreparer.prepare(
-            title: chosenTitle,
-            rawBody: markdown,
-            blocks: rawBlocks,
-            sourceURL: sourceURL.absoluteString
+            title: chosenTitle, rawBody: markdown, blocks: rawBlocks, sourceURL: sourceURL.absoluteString
         )
 
         let focusableCount = prepared.sentenceCount
@@ -152,25 +151,23 @@ public enum WebArticleExtractor {
         }
 
         return ArticleImportPreview(
-            title: prepared.title,
-            rawBody: prepared.rawBody,
-            blocks: prepared.blocks,
-            sourceURL: sourceURL.absoluteString,
-            sentenceCount: focusableCount
+            title: prepared.title, rawBody: prepared.rawBody, blocks: prepared.blocks,
+            sourceURL: sourceURL.absoluteString, sentenceCount: focusableCount
         )
     }
 
     // MARK: - Title Extraction
 
+    private static func extractHeadSlice(from html: String) -> String {
+        if let closeHead = html.range(of: "</head>", options: [.caseInsensitive]) {
+            return String(html[..<closeHead.upperBound])
+        }
+        return html.count > 32_768 ? String(html.prefix(32_768)) : html
+    }
+
     private static func extractMetaTitle(from html: String) -> String? {
-        let patterns = [
-            #"<meta\b[^>]*\b(?:property|name)\s*=\s*["']og:title["'][^>]*\bcontent\s*=\s*["']([^"']+)["'][^>]*>"#,
-            #"<meta\b[^>]*\bcontent\s*=\s*["']([^"']+)["'][^>]*\b(?:property|name)\s*=\s*["']og:title["'][^>]*>"#,
-            #"<meta\b[^>]*\b(?:property|name)\s*=\s*["']twitter:title["'][^>]*\bcontent\s*=\s*["']([^"']+)["'][^>]*>"#,
-            #"<meta\b[^>]*\bcontent\s*=\s*["']([^"']+)["'][^>]*\b(?:property|name)\s*=\s*["']twitter:title["'][^>]*>"#
-        ]
-        for pattern in patterns {
-            if let value = firstCapture(pattern: pattern, in: html) {
+        for regex in metaTitleRegexes {
+            if let value = firstCapture(regex: regex, in: html) {
                 let decoded = cleanTitle(HTMLParser.decodeEntities(value))
                 if !decoded.isEmpty { return decoded }
             }
@@ -179,18 +176,13 @@ public enum WebArticleExtractor {
     }
 
     private static func extractDocumentTitle(from html: String) -> String? {
-        guard let raw = firstCapture(pattern: #"<title\b[^>]*>([\s\S]*?)</title>"#, in: html) else {
-            return nil
-        }
+        guard let raw = firstCapture(regex: docTitleRegex, in: html) else { return nil }
         let decoded = cleanTitle(HTMLParser.decodeEntities(raw))
         guard !decoded.isEmpty else { return nil }
-        // Strip common " | Site Name" or " - Site Name" suffix when the leading part looks like a title.
         for sep in [" | ", " — ", " – ", " - "] {
             if let range = decoded.range(of: sep) {
                 let prefix = decoded[..<range.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
-                if prefix.count >= 8 {
-                    return String(prefix)
-                }
+                if prefix.count >= 8 { return String(prefix) }
             }
         }
         return decoded
@@ -202,45 +194,23 @@ public enum WebArticleExtractor {
         return text.count >= 3 ? text : nil
     }
 
-    private static func firstCapture(pattern: String, in text: String) -> String? {
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
-            return nil
-        }
+    private static func firstCapture(regex: NSRegularExpression, in text: String) -> String? {
         let ns = text as NSString
         guard let match = regex.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)),
-              match.numberOfRanges > 1,
-              match.range(at: 1).location != NSNotFound else {
-            return nil
-        }
+              match.numberOfRanges > 1, match.range(at: 1).location != NSNotFound else { return nil }
         return ns.substring(with: match.range(at: 1))
     }
 
     private static func cleanTitle(_ s: String) -> String {
-        s.components(separatedBy: .whitespacesAndNewlines)
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static func firstNonEmpty(_ candidates: [String?]) -> String? {
-        for candidate in candidates {
-            if let c = candidate?.trimmingCharacters(in: .whitespacesAndNewlines), !c.isEmpty {
-                return c
-            }
-        }
-        return nil
+        s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     // MARK: - Boilerplate Pruning
 
     private static func pruneBoilerplate(in node: HTMLNode, insideArticle: Bool) {
         let nowInsideArticle = insideArticle || node.tag == "article" || node.tag == "main"
-        node.children.removeAll { child in
-            shouldDrop(child, insideArticle: nowInsideArticle)
-        }
-        for child in node.children {
-            pruneBoilerplate(in: child, insideArticle: nowInsideArticle)
-        }
+        node.children.removeAll { shouldDrop($0, insideArticle: nowInsideArticle) }
+        for child in node.children { pruneBoilerplate(in: child, insideArticle: nowInsideArticle) }
     }
 
     private static func shouldDrop(_ node: HTMLNode, insideArticle: Bool) -> Bool {
@@ -248,109 +218,109 @@ public enum WebArticleExtractor {
         let tag = node.tag
         if tag == "html" || tag == "body" || tag == "#root" { return false }
         if alwaysDropTags.contains(tag) { return true }
-
-        // Keep `<header>` inside `<article>`/`<main>` if it carries the article headline (`<h1>`),
-        // otherwise drop site chrome headers.
-        if tag == "header" {
-            if insideArticle && node.first(tag: "h1") != nil {
-                return false
-            }
-            return true
-        }
-
-        if node.attrs["hidden"] != nil { return true }
-        if node.attrs["aria-hidden"]?.lowercased() == "true" { return true }
+        if tag == "header" { return !(insideArticle && node.first(tag: "h1") != nil) }
+        if node.attrs["hidden"] != nil || node.attrs["aria-hidden"]?.lowercased() == "true" { return true }
         if let style = node.attrs["style"]?.lowercased().replacingOccurrences(of: " ", with: ""),
-           style.contains("display:none") || style.contains("visibility:hidden") {
-            return true
-        }
-        if let role = node.attrs["role"]?.lowercased(), noiseRoles.contains(role) {
-            return true
-        }
-
-        // Never drop explicit main semantic containers solely by class heuristics.
+           style.contains("display:none") || style.contains("visibility:hidden") { return true }
+        if let role = node.attrs["role"]?.lowercased(), noiseRoles.contains(role) { return true }
         if tag == "article" || tag == "main" { return false }
 
         let marker = ((node.attrs["class"] ?? "") + " " + (node.attrs["id"] ?? "")).lowercased()
         guard !marker.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
-
-        if protectedContentTokens.contains(where: { marker.contains($0) }) {
-            return false
-        }
+        if protectedContentTokens.contains(where: { marker.contains($0) }) { return false }
 
         let words = marker.split { ch in !(ch.isLetter || ch.isNumber || ch == "-" || ch == "_") }.map(String.init)
-        for token in noiseTokens {
-            if words.contains(token) || marker.contains(token) {
-                return true
-            }
-        }
-        if words.contains("ad") || words.contains("ads") {
-            return true
-        }
-        return false
+        for token in noiseTokens where words.contains(token) || marker.contains(token) { return true }
+        return words.contains("ad") || words.contains("ads")
     }
 
-    // MARK: - Main Content Selection
+    // MARK: - Single-Pass O(N) Main Content Selection
+
+    private struct NodeStats {
+        var textLen: Int = 0
+        var pTextLen: Int = 0
+        var pCount: Int = 0
+        var linkChars: Int = 0
+        var headings: Int = 0
+        var codeOrList: Int = 0
+        var childDivs: Int = 0
+
+        var score: Double {
+            guard textLen > 0 else { return 0 }
+            let tl = Double(textLen)
+            let linkDensity = min(1.0, Double(linkChars) / max(1.0, tl))
+            var total = tl * 0.45 + Double(pTextLen) * 0.85 + Double(pCount) * 35.0
+                + Double(headings) * 20.0 + Double(codeOrList) * 25.0
+            if linkDensity > 0.45 { total *= max(0.15, 1.0 - linkDensity) }
+            if childDivs > 4 { total *= 0.88 }
+            return total
+        }
+    }
 
     private static func selectMainContainer(from root: HTMLNode) -> HTMLNode {
-        let articles = root.descendants { $0.tag == "article" }
-        if let bestArticle = bestScoredNode(from: articles), meaningfulTextLength(bestArticle) >= 60 {
-            return bestArticle
+        var statsByNode: [ObjectIdentifier: NodeStats] = [:]
+        var articles: [HTMLNode] = []
+        var mains: [HTMLNode] = []
+        var containers: [HTMLNode] = []
+
+        @discardableResult
+        func computeStats(_ node: HTMLNode) -> NodeStats {
+            if node.isText {
+                return NodeStats(textLen: collapsedLength(node.text))
+            }
+            var agg = NodeStats()
+            for child in node.children {
+                let cs = computeStats(child)
+                agg.textLen += cs.textLen
+                agg.pTextLen += cs.pTextLen
+                agg.pCount += cs.pCount
+                agg.linkChars += cs.linkChars
+                agg.headings += cs.headings
+                agg.codeOrList += cs.codeOrList
+                if child.tag == "div" || child.tag == "section" { agg.childDivs += 1 }
+                if child.tag == "p" { agg.pCount += 1; agg.pTextLen += cs.textLen }
+                else if child.tag == "a" { agg.linkChars += cs.textLen }
+                else if child.tag == "h1" || child.tag == "h2" || child.tag == "h3" { agg.headings += 1 }
+                else if child.tag == "pre" || child.tag == "ul" || child.tag == "ol" || child.tag == "blockquote" || child.tag == "table" {
+                    agg.codeOrList += 1
+                }
+            }
+            statsByNode[ObjectIdentifier(node)] = agg
+            if node.tag == "article" { articles.append(node) }
+            else if node.tag == "main" || node.attrs["role"]?.lowercased() == "main" { mains.append(node) }
+            else if node.tag == "div" || node.tag == "section" { containers.append(node) }
+            return agg
         }
 
-        let mains = root.descendants { $0.tag == "main" || $0.attrs["role"]?.lowercased() == "main" }
-        if let bestMain = bestScoredNode(from: mains), meaningfulTextLength(bestMain) >= 60 {
-            return bestMain
+        computeStats(root)
+
+        func best(from nodes: [HTMLNode]) -> (node: HTMLNode, stats: NodeStats)? {
+            var winner: (HTMLNode, NodeStats)?
+            var bestScore = -Double.infinity
+            for node in nodes {
+                let s = statsByNode[ObjectIdentifier(node)] ?? NodeStats()
+                let sc = s.score
+                if sc > bestScore { bestScore = sc; winner = (node, s) }
+            }
+            return winner
         }
 
-        let containers = root.descendants { $0.tag == "div" || $0.tag == "section" }
-        if let bestContainer = bestScoredNode(from: containers), score(bestContainer) >= 80 {
-            return bestContainer
-        }
-
+        if let hit = best(from: articles), hit.stats.textLen >= 60 { return hit.node }
+        if let hit = best(from: mains), hit.stats.textLen >= 60 { return hit.node }
+        if let hit = best(from: containers), hit.stats.score >= 80 { return hit.node }
         return root.first(tag: "body") ?? root
     }
 
-    private static func bestScoredNode(from nodes: [HTMLNode]) -> HTMLNode? {
-        var best: HTMLNode?
-        var bestScore = -Double.infinity
-        for node in nodes {
-            let s = score(node)
-            if s > bestScore {
-                bestScore = s
-                best = node
+    private static func collapsedLength(_ s: String) -> Int {
+        var count = 0
+        var inSpace = true
+        for scalar in s.unicodeScalars {
+            if CharacterSet.whitespacesAndNewlines.contains(scalar) {
+                if !inSpace { count += 1; inSpace = true }
+            } else {
+                count += 1; inSpace = false
             }
         }
-        return best
-    }
-
-    private static func score(_ node: HTMLNode) -> Double {
-        let textLen = Double(meaningfulTextLength(node))
-        guard textLen > 0 else { return 0 }
-        let paragraphs = node.descendants { $0.tag == "p" }
-        let pTextLen = Double(paragraphs.reduce(0) { $0 + meaningfulTextLength($1) })
-        let linkChars = Double(node.descendants { $0.tag == "a" }.reduce(0) { $0 + meaningfulTextLength($1) })
-        let linkDensity = min(1.0, linkChars / max(1.0, textLen))
-        let headings = Double(node.descendants { ["h1", "h2", "h3"].contains($0.tag) }.count)
-        let codeOrList = Double(node.descendants { ["pre", "ul", "ol", "blockquote", "table"].contains($0.tag) }.count)
-
-        var total = textLen * 0.45 + pTextLen * 0.85 + Double(paragraphs.count) * 35.0 + headings * 20.0 + codeOrList * 25.0
-        if linkDensity > 0.45 {
-            total *= max(0.15, 1.0 - linkDensity)
-        }
-        // Slight preference for tighter containers over huge wrapper divs when content is similar.
-        let childDivs = node.children.filter { $0.tag == "div" || $0.tag == "section" }.count
-        if childDivs > 4 {
-            total *= 0.88
-        }
-        return total
-    }
-
-    private static func meaningfulTextLength(_ node: HTMLNode) -> Int {
-        node.textContent
-            .components(separatedBy: .whitespacesAndNewlines)
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-            .count
+        return (inSpace && count > 0) ? count - 1 : count
     }
 }

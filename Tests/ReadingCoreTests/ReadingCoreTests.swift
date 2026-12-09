@@ -1220,4 +1220,51 @@ final class ReadingCoreTests: XCTestCase {
         XCTAssertEqual(secondPass, firstPass)
         XCTAssertEqual(translator.callCount, 2)
     }
+
+    // MARK: - 16. SQLite Chunking & ReferenceDictionary Cache Caps (#56, #57)
+
+    func testSQLiteChunkingHelperSplitsBatchesAndPlaceholders() {
+        XCTAssertEqual(SQLiteDatabase.placeholders(count: 0), "")
+        XCTAssertEqual(SQLiteDatabase.placeholders(count: 3), "?, ?, ?")
+
+        var chunks: [([Int], String)] = []
+        SQLiteDatabase.forEachChunk([1, 2, 3, 4, 5], size: 2) { slice, ph in
+            chunks.append((Array(slice), ph))
+        }
+        XCTAssertEqual(chunks.count, 3)
+        XCTAssertEqual(chunks[0].0, [1, 2])
+        XCTAssertEqual(chunks[0].1, "?, ?")
+        XCTAssertEqual(chunks[2].0, [5])
+        XCTAssertEqual(chunks[2].1, "?")
+    }
+
+    func testReferenceDictionaryCacheCapsBoundWordFreqAndBriefCaches() throws {
+        let dict = try TestFixtureBuilder.makeSampleReferenceDictionary()
+        dict.maxCacheEntries = 2
+
+        // Single-item wordFreq lookups stay bounded
+        XCTAssertNotNil(dict.wordFreq(forLemma: "adapt"))
+        XCTAssertNotNil(dict.wordFreq(forLemma: "reshape"))
+        XCTAssertNotNil(dict.wordFreq(forLemma: "go"))
+        XCTAssertLessThanOrEqual(dict.cacheCounts.wordFreq, 2)
+
+        // Batch wordFreqs lookups evict old entries before inserting
+        let freqs = dict.wordFreqs(forLemmas: ["adopt", "building"])
+        XCTAssertEqual(freqs.count, 2)
+        XCTAssertLessThanOrEqual(dict.cacheCounts.wordFreq, 2)
+
+        // briefSummary hits and misses stay bounded
+        XCTAssertNotNil(dict.briefSummary(forLemma: "adapt"))
+        XCTAssertNotNil(dict.briefSummary(forLemma: "reshape"))
+        XCTAssertNil(dict.briefSummary(forLemma: "nonexistent_word_xyz"))
+        XCTAssertLessThanOrEqual(dict.cacheCounts.brief, 2)
+
+        // entry(forLemma:) also respects briefCache & wordFreqCache bounds
+        XCTAssertNotNil(dict.entry(forLemma: "go"))
+        XCTAssertNotNil(dict.entry(forLemma: "adopt"))
+        XCTAssertNotNil(dict.entry(forLemma: "building"))
+        XCTAssertLessThanOrEqual(dict.cacheCounts.entry, 2)
+        XCTAssertLessThanOrEqual(dict.cacheCounts.brief, 2)
+        XCTAssertLessThanOrEqual(dict.cacheCounts.wordFreq, 2)
+    }
 }

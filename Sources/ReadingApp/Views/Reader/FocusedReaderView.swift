@@ -829,13 +829,11 @@ struct FocusedReaderView: View {
     private func installKeyboardMonitor() {
         removeKeyboardMonitor()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            if let keyWindow = NSApp.keyWindow {
-                if !keyWindow.sheets.isEmpty {
-                    return event
-                }
-                if ReaderKeyboardRouter.isTextInputResponder(keyWindow.firstResponder) {
-                    return event
-                }
+            if let keyWindow = NSApp.keyWindow, !keyWindow.sheets.isEmpty {
+                return event
+            }
+            if isTextInputFirstResponder() {
+                return event
             }
 
             guard case .reader(let currentId) = appState.destination, currentId == articleId else {
@@ -847,7 +845,7 @@ struct FocusedReaderView: View {
                 hasActiveSpan: activeSpan != nil,
                 isChainedLookup: lookupHistory.entries.count > 1,
                 hasExamplesInActiveLookup: !(activeLookupResult?.dictionaryEntry?.examples.isEmpty ?? true),
-                isEditingTextInput: ReaderKeyboardRouter.isTextInputResponder(NSApp.keyWindow?.firstResponder)
+                isEditingTextInput: isTextInputFirstResponder()
             )
             let action = ReaderKeyboardRouter.route(
                 keyCode: event.keyCode,
@@ -976,11 +974,6 @@ struct ReaderKeyboardState: Equatable {
 }
 
 enum ReaderKeyboardRouter {
-    static func isTextInputResponder(_ responder: NSResponder?) -> Bool {
-        guard let responder else { return false }
-        return responder is NSTextView || responder is NSTextField
-    }
-
     static func route(
         keyCode: UInt16,
         charactersIgnoringModifiers: String?,
@@ -1469,100 +1462,6 @@ struct InteractiveSentenceTokensView: View {
     }
 }
 
-private struct WordTokenView: View {
-    let token: TextToken
-    let style: HighlightStyle
-    let isSelected: Bool
-    var isAccentHighlighted: Bool = false
-    let font: Font
-    let palette: ThemePalette
-    let onTap: () -> Void
-
-    @State private var isHovered: Bool = false
-
-    private var backgroundFill: Color {
-        if isAccentHighlighted && style == .none {
-            return palette.accentSoft
-        }
-        switch style {
-        case .cramStaged:
-            return palette.hlCramBg
-        case .unknown:
-            return palette.hlUnknownBg
-        case .learning:
-            return palette.hlLearningBg
-        case .properNoun:
-            return palette.hlProperBg
-        case .mastered, .posFamily, .related, .none:
-            return isHovered ? palette.wordHoverBg : Color.clear
-        }
-    }
-
-    private var dashedUnderlineColor: Color? {
-        switch style {
-        case .posFamily: return palette.hlPosFamilyLine
-        case .related: return palette.hlRelatedLine
-        default: return nil
-        }
-    }
-
-    var body: some View {
-        Text(token.text)
-            .font(isAccentHighlighted && style == .none ? font.weight(.semibold) : font)
-            .foregroundStyle(isAccentHighlighted && style == .none ? palette.accent : palette.inkPrimary)
-            .padding(.horizontal, 2)
-            .padding(.vertical, 1)
-            .background(
-                RoundedRectangle(cornerRadius: 5)
-                    .fill(backgroundFill)
-            )
-            .overlay(alignment: .bottom) {
-                if let underlineColor = dashedUnderlineColor {
-                    DashedUnderlineShape()
-                        .stroke(
-                            underlineColor,
-                            style: StrokeStyle(lineWidth: 1.6, dash: [4, 2.5])
-                        )
-                        .frame(height: 2)
-                        .padding(.horizontal, 1)
-                }
-            }
-            .overlay {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 5)
-                        .stroke(palette.wordSelectedRing, lineWidth: 1.8)
-                }
-            }
-            .contentShape(Rectangle())
-            .onHover { hovering in
-                isHovered = hovering
-                if hovering {
-                    NSCursor.pointingHand.set()
-                } else {
-                    NSCursor.arrow.set()
-                }
-            }
-            .onDisappear {
-                if isHovered {
-                    isHovered = false
-                    NSCursor.arrow.set()
-                }
-            }
-            .onTapGesture {
-                onTap()
-            }
-    }
-}
-
-private struct DashedUnderlineShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.midY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
-        return path
-    }
-}
-
 enum TokenPiece: Identifiable, Equatable {
     case word(TextToken)
     case punctuation(id: String, text: String)
@@ -1618,77 +1517,5 @@ struct TokenCluster: Identifiable, Equatable {
         }
         flush()
         return clusters
-    }
-}
-
-struct WrappingFlowLayout: Layout {
-    var horizontalSpacing: CGFloat = 6
-    var verticalSpacing: CGFloat = 6
-
-    struct Cache {
-        var sizes: [CGSize] = []
-    }
-
-    func makeCache(subviews: Subviews) -> Cache {
-        Cache(sizes: subviews.map { $0.sizeThatFits(.unspecified) })
-    }
-
-    func updateCache(_ cache: inout Cache, subviews: Subviews) {
-        cache.sizes = subviews.map { $0.sizeThatFits(.unspecified) }
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
-        if cache.sizes.count != subviews.count {
-            cache.sizes = subviews.map { $0.sizeThatFits(.unspecified) }
-        }
-        let maxWidth = proposal.width ?? .infinity
-        var currentX: CGFloat = 0
-        var currentY: CGFloat = 0
-        var lineHeight: CGFloat = 0
-        var totalWidth: CGFloat = 0
-
-        for size in cache.sizes {
-            if currentX > 0 && currentX + horizontalSpacing + size.width > maxWidth {
-                currentY += lineHeight + verticalSpacing
-                currentX = 0
-                lineHeight = 0
-            }
-            if currentX > 0 {
-                currentX += horizontalSpacing
-            }
-            currentX += size.width
-            lineHeight = max(lineHeight, size.height)
-            totalWidth = max(totalWidth, currentX)
-        }
-
-        return CGSize(width: min(totalWidth, maxWidth), height: currentY + lineHeight)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
-        if cache.sizes.count != subviews.count {
-            cache.sizes = subviews.map { $0.sizeThatFits(.unspecified) }
-        }
-        let maxWidth = bounds.width
-        var currentX: CGFloat = 0
-        var currentY: CGFloat = 0
-        var lineHeight: CGFloat = 0
-
-        for (index, subview) in subviews.enumerated() {
-            let size = cache.sizes[index]
-            if currentX > 0 && currentX + horizontalSpacing + size.width > maxWidth {
-                currentY += lineHeight + verticalSpacing
-                currentX = 0
-                lineHeight = 0
-            }
-            if currentX > 0 {
-                currentX += horizontalSpacing
-            }
-            subview.place(
-                at: CGPoint(x: bounds.minX + currentX, y: bounds.minY + currentY),
-                proposal: ProposedViewSize(size)
-            )
-            currentX += size.width
-            lineHeight = max(lineHeight, size.height)
-        }
     }
 }

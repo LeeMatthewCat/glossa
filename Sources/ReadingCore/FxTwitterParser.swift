@@ -127,62 +127,37 @@ public enum FxTwitterParser {
         var blocks: [ArticleBlock] = []
         var rawLines: [String] = []
 
-        // Cover image
-        if let coverMedia = articleDict["cover_media"] as? [String: Any],
-           let coverImage = extractMediaImage(from: coverMedia) {
-            blocks.append(.image(source: coverImage.url, fileName: nil, caption: coverImage.caption))
-            rawLines.append("![\(coverImage.caption ?? "")](\(coverImage.url))")
+        func appendImage(_ img: MediaImageInfo) {
+            blocks.append(.image(source: img.url, fileName: nil, caption: img.caption))
+            rawLines.append("![\(img.caption ?? "")](\(img.url))")
         }
 
-        // DraftJS content blocks
+        if let coverMedia = articleDict["cover_media"] as? [String: Any],
+           let coverImage = extractMediaImage(from: coverMedia) {
+            appendImage(coverImage)
+        }
+
         if let content = articleDict["content"] as? [String: Any],
            let draftBlocks = content["blocks"] as? [[String: Any]],
            !draftBlocks.isEmpty {
             let entityMap = extractEntityMap(from: content["entityMap"])
-            let converted = convertDraftJSBlocks(
-                draftBlocks,
-                entityMap: entityMap,
-                mediaLookup: mediaLookup
-            )
+            let converted = convertDraftJSBlocks(draftBlocks, entityMap: entityMap, mediaLookup: mediaLookup)
             blocks.append(contentsOf: converted.blocks)
             rawLines.append(contentsOf: converted.rawLines)
         }
 
-        // Fallback to preview_text or tweet text if DraftJS content was absent/empty
-        let hasTextualBlocks = blocks.contains { $0.isFocusable }
-        if !hasTextualBlocks {
-            let fallbackText = trimmedString(articleDict["preview_text"]) ?? extractTweetText(from: tweet)
-            if let fallbackText, !fallbackText.isEmpty {
-                let fallbackBlocks = MarkdownBlockParser.parse(fallbackText)
-                blocks.append(contentsOf: fallbackBlocks)
-                rawLines.append(fallbackText)
-            }
+        if !blocks.contains(where: { $0.isFocusable }),
+           let fallbackText = trimmedString(articleDict["preview_text"]) ?? extractTweetText(from: tweet),
+           !fallbackText.isEmpty {
+            blocks.append(contentsOf: MarkdownBlockParser.parse(fallbackText))
+            rawLines.append(fallbackText)
         }
 
-        let fallbackTitle = author.displayLabel.map { "\($0) — X Article" }
-        let chosenTitle = articleTitle ?? fallbackTitle
-        let rawBody = rawLines.joined(separator: "\n\n")
-        let prepared = ArticlePreparer.prepare(
-            title: chosenTitle,
-            rawBody: rawBody,
-            blocks: blocks,
-            sourceURL: sourceURL
-        )
-
-        guard prepared.sentenceCount > 0 || prepared.imageCount > 0 else {
-            throw WebImportError.emptyContent
-        }
-
-        return ArticleImportPreview(
-            title: prepared.title,
-            rawBody: prepared.rawBody,
-            blocks: prepared.blocks,
-            sourceURL: sourceURL,
-            sentenceCount: prepared.sentenceCount
+        return try finalizePreview(
+            title: articleTitle ?? author.displayLabel.map { "\($0) — X Article" },
+            rawLines: rawLines, blocks: blocks, sourceURL: sourceURL
         )
     }
-
-    // MARK: - Standard Public Tweet
 
     private static func parseStandardTweet(
         tweet: [String: Any],
@@ -190,79 +165,63 @@ public enum FxTwitterParser {
         sourceURL: String
     ) throws -> ArticleImportPreview {
         let tweetText = extractTweetText(from: tweet) ?? ""
-        let photos = extractTweetPhotos(from: tweet)
-
         var blocks: [ArticleBlock] = []
         var rawLines: [String] = []
 
+        func appendImage(_ img: MediaImageInfo) {
+            blocks.append(.image(source: img.url, fileName: nil, caption: img.caption))
+            rawLines.append("![\(img.caption ?? "")](\(img.url))")
+        }
+
         if !tweetText.isEmpty {
-            let parsed = MarkdownBlockParser.parse(tweetText)
-            blocks.append(contentsOf: parsed)
+            blocks.append(contentsOf: MarkdownBlockParser.parse(tweetText))
             rawLines.append(tweetText)
         }
+        for photo in extractTweetPhotos(from: tweet) { appendImage(photo) }
 
-        for photo in photos {
-            blocks.append(.image(source: photo.url, fileName: nil, caption: photo.caption))
-            rawLines.append("![\(photo.caption ?? "")](\(photo.url))")
-        }
-
-        // Quoted tweet -> blockquote (and any quoted photos)
         if let quote = tweet["quote"] as? [String: Any] {
-            let quoteAuthor = extractAuthor(from: quote)
+            let quoteLabel = extractAuthor(from: quote).displayLabel
             let quoteText = extractTweetText(from: quote) ?? ""
-            var quoteSentences: [String] = []
-
-            if let label = quoteAuthor.displayLabel, !quoteText.isEmpty {
+            if !quoteText.isEmpty {
                 let quoteLines = quoteText
                     .replacingOccurrences(of: "\r\n", with: "\n")
                     .components(separatedBy: "\n")
                     .map { $0.trimmingCharacters(in: .whitespaces) }
                     .filter { !$0.isEmpty }
+                var quoteSentences: [String] = []
                 for (idx, line) in quoteLines.enumerated() {
-                    let prefixed = idx == 0 ? "\(label): \(line)" : line
+                    let prefixed = (idx == 0 && quoteLabel != nil) ? "\(quoteLabel!): \(line)" : line
                     quoteSentences.append(contentsOf: InlineSentenceSplitter.split(prefixed))
                 }
-            } else if !quoteText.isEmpty {
-                let quoteLines = quoteText
-                    .replacingOccurrences(of: "\r\n", with: "\n")
-                    .components(separatedBy: "\n")
-                    .map { $0.trimmingCharacters(in: .whitespaces) }
-                    .filter { !$0.isEmpty }
-                for line in quoteLines {
-                    quoteSentences.append(contentsOf: InlineSentenceSplitter.split(line))
+                if !quoteSentences.isEmpty {
+                    blocks.append(.blockquote(sentences: quoteSentences))
+                    rawLines.append(quoteSentences.map { "> \($0)" }.joined(separator: "\n"))
                 }
             }
-
-            if !quoteSentences.isEmpty {
-                blocks.append(.blockquote(sentences: quoteSentences))
-                rawLines.append(quoteSentences.map { "> \($0)" }.joined(separator: "\n"))
-            }
-
-            for qPhoto in extractTweetPhotos(from: quote) {
-                blocks.append(.image(source: qPhoto.url, fileName: nil, caption: qPhoto.caption))
-                rawLines.append("![\(qPhoto.caption ?? "")](\(qPhoto.url))")
-            }
+            for qPhoto in extractTweetPhotos(from: quote) { appendImage(qPhoto) }
         }
 
-        let title = makeTweetTitle(author: author, blocks: blocks, rawText: tweetText)
-        let rawBody = rawLines.joined(separator: "\n\n")
-        let prepared = ArticlePreparer.prepare(
-            title: title,
-            rawBody: rawBody,
-            blocks: blocks,
-            sourceURL: sourceURL
+        return try finalizePreview(
+            title: makeTweetTitle(author: author, blocks: blocks, rawText: tweetText),
+            rawLines: rawLines, blocks: blocks, sourceURL: sourceURL
         )
+    }
 
+    private static func finalizePreview(
+        title: String?,
+        rawLines: [String],
+        blocks: [ArticleBlock],
+        sourceURL: String
+    ) throws -> ArticleImportPreview {
+        let prepared = ArticlePreparer.prepare(
+            title: title, rawBody: rawLines.joined(separator: "\n\n"), blocks: blocks, sourceURL: sourceURL
+        )
         guard prepared.sentenceCount > 0 || prepared.imageCount > 0 else {
             throw WebImportError.emptyContent
         }
-
         return ArticleImportPreview(
-            title: prepared.title,
-            rawBody: prepared.rawBody,
-            blocks: prepared.blocks,
-            sourceURL: sourceURL,
-            sentenceCount: prepared.sentenceCount
+            title: prepared.title, rawBody: prepared.rawBody, blocks: prepared.blocks,
+            sourceURL: sourceURL, sentenceCount: prepared.sentenceCount
         )
     }
 
@@ -330,14 +289,15 @@ public enum FxTwitterParser {
                 flushCode()
             }
 
+            func styledText() -> String {
+                applyDraftInlineFormatting(
+                    text: rawText, styleRanges: styleRanges, entityRanges: entityRanges, entityMap: entityMap
+                ).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+
             switch type {
             case "header-one", "header-two", "header-three":
-                let styled = applyDraftInlineFormatting(
-                    text: rawText,
-                    styleRanges: styleRanges,
-                    entityRanges: entityRanges,
-                    entityMap: entityMap
-                ).trimmingCharacters(in: .whitespacesAndNewlines)
+                let styled = styledText()
                 guard !styled.isEmpty else { continue }
                 let level = type == "header-one" ? 1 : (type == "header-two" ? 2 : 3)
                 blocks.append(.heading(level: level, text: styled))
@@ -345,31 +305,18 @@ public enum FxTwitterParser {
 
             case "unordered-list-item", "ordered-list-item":
                 let isOrdered = (type == "ordered-list-item")
-                if let current = pendingListOrdered, current != isOrdered {
-                    flushList()
-                }
+                if let current = pendingListOrdered, current != isOrdered { flushList() }
                 pendingListOrdered = isOrdered
-                let styled = applyDraftInlineFormatting(
-                    text: rawText,
-                    styleRanges: styleRanges,
-                    entityRanges: entityRanges,
-                    entityMap: entityMap
-                ).trimmingCharacters(in: .whitespacesAndNewlines)
+                let styled = styledText()
                 guard !styled.isEmpty else { continue }
                 let sentences = InlineSentenceSplitter.split(styled)
                 if !sentences.isEmpty {
                     pendingListItems.append(sentences)
-                    let prefix = isOrdered ? "\(pendingListItems.count)." : "-"
-                    pendingListRaw.append("\(prefix) \(styled)")
+                    pendingListRaw.append("\(isOrdered ? "\(pendingListItems.count)." : "-") \(styled)")
                 }
 
             case "blockquote":
-                let styled = applyDraftInlineFormatting(
-                    text: rawText,
-                    styleRanges: styleRanges,
-                    entityRanges: entityRanges,
-                    entityMap: entityMap
-                ).trimmingCharacters(in: .whitespacesAndNewlines)
+                let styled = styledText()
                 guard !styled.isEmpty else { continue }
                 let sentences = InlineSentenceSplitter.split(styled)
                 if !sentences.isEmpty {
@@ -378,40 +325,23 @@ public enum FxTwitterParser {
                 }
 
             case "code-block":
-                if pendingCodeLang == nil {
-                    pendingCodeLang = trimmedString(blockData["language"])
-                }
+                if pendingCodeLang == nil { pendingCodeLang = trimmedString(blockData["language"]) }
                 pendingCodeLines.append(rawText)
 
             case "atomic":
-                let atomicBlocks = resolveAtomicBlocks(
-                    entityRanges: entityRanges,
-                    entityMap: entityMap,
-                    mediaLookup: mediaLookup
-                )
-                for ab in atomicBlocks {
+                for ab in resolveAtomicBlocks(entityRanges: entityRanges, entityMap: entityMap, mediaLookup: mediaLookup) {
                     blocks.append(ab)
                     switch ab {
-                    case .image(let src, _, let cap):
-                        rawLines.append("![\(cap ?? "")](\(src))")
-                    case .thematicBreak:
-                        rawLines.append("---")
-                    case .linkBlock(let url):
-                        rawLines.append(url)
-                    case .codeBlock(let lang, let code):
-                        rawLines.append("```\(lang ?? "")\n\(code)\n```")
-                    default:
-                        break
+                    case .image(let src, _, let cap): rawLines.append("![\(cap ?? "")](\(src))")
+                    case .thematicBreak: rawLines.append("---")
+                    case .linkBlock(let url): rawLines.append(url)
+                    case .codeBlock(let lang, let code): rawLines.append("```\(lang ?? "")\n\(code)\n```")
+                    default: break
                     }
                 }
 
             default:
-                let styled = applyDraftInlineFormatting(
-                    text: rawText,
-                    styleRanges: styleRanges,
-                    entityRanges: entityRanges,
-                    entityMap: entityMap
-                ).trimmingCharacters(in: .whitespacesAndNewlines)
+                let styled = styledText()
                 guard !styled.isEmpty else { continue }
                 let sentences = InlineSentenceSplitter.split(styled)
                 if !sentences.isEmpty {

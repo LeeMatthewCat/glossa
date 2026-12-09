@@ -9,23 +9,15 @@ public enum SQLiteValue: Sendable {
 
     public static func int(_ value: Int) -> SQLiteValue { .integer(Int64(value)) }
     public static func bool(_ value: Bool) -> SQLiteValue { .integer(value ? 1 : 0) }
-    public static func optionalText(_ value: String?) -> SQLiteValue {
-        value.map { .text($0) } ?? .null
-    }
-    public static func optionalReal(_ value: Double?) -> SQLiteValue {
-        value.map { .real($0) } ?? .null
-    }
-    public static func optionalDate(_ value: Date?) -> SQLiteValue {
-        value.map { .real($0.timeIntervalSince1970) } ?? .null
-    }
+    public static func optionalText(_ value: String?) -> SQLiteValue { value.map(SQLiteValue.text) ?? .null }
+    public static func optionalReal(_ value: Double?) -> SQLiteValue { value.map(SQLiteValue.real) ?? .null }
+    public static func optionalDate(_ value: Date?) -> SQLiteValue { value.map { .real($0.timeIntervalSince1970) } ?? .null }
 }
 
 public struct SQLiteRow: Sendable {
     private let values: [SQLiteValue]
 
-    init(values: [SQLiteValue]) {
-        self.values = values
-    }
+    init(values: [SQLiteValue]) { self.values = values }
 
     public func text(_ index: Int) -> String {
         switch values[index] {
@@ -37,21 +29,15 @@ public struct SQLiteRow: Sendable {
     }
 
     public func optionalText(_ index: Int) -> String? {
-        switch values[index] {
-        case .null: return nil
-        default: return text(index)
-        }
+        if case .null = values[index] { return nil }
+        return text(index)
     }
 
-    public func int(_ index: Int) -> Int {
-        Int(int64(index))
-    }
+    public func int(_ index: Int) -> Int { Int(int64(index)) }
 
     public func optionalInt(_ index: Int) -> Int? {
-        switch values[index] {
-        case .null: return nil
-        default: return Int(int64(index))
-        }
+        if case .null = values[index] { return nil }
+        return Int(int64(index))
     }
 
     public func int64(_ index: Int) -> Int64 {
@@ -73,52 +59,51 @@ public struct SQLiteRow: Sendable {
     }
 
     public func optionalDouble(_ index: Int) -> Double? {
-        switch values[index] {
-        case .null: return nil
-        default: return double(index)
-        }
+        if case .null = values[index] { return nil }
+        return double(index)
     }
 
-    public func bool(_ index: Int) -> Bool {
-        int64(index) != 0
-    }
-
-    public func date(_ index: Int) -> Date {
-        Date(timeIntervalSince1970: double(index))
-    }
-
-    public func optionalDate(_ index: Int) -> Date? {
-        optionalDouble(index).map { Date(timeIntervalSince1970: $0) }
-    }
+    public func bool(_ index: Int) -> Bool { int64(index) != 0 }
+    public func date(_ index: Int) -> Date { Date(timeIntervalSince1970: double(index)) }
+    public func optionalDate(_ index: Int) -> Date? { optionalDouble(index).map { Date(timeIntervalSince1970: $0) } }
 }
 
 private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
-/// Thin, thread-safe SQLite3 wrapper with zero external dependencies.
+/// Thin, thread-safe SQLite3 wrapper with prepared statement caching and zero external dependencies.
 public final class SQLiteDatabase: @unchecked Sendable {
     public let path: String
     public let readOnly: Bool
     private var handle: OpaquePointer?
     private var transactionDepth = 0
     private let lock = NSRecursiveLock()
+    private var stmtCache: [String: OpaquePointer] = [:]
+    private static let maxCachedStatements = 128
 
-    public var isInMemory: Bool {
-        path == ":memory:"
-    }
+    public var isInMemory: Bool { path == ":memory:" }
 
     public init(path: String, readOnly: Bool = false) throws {
         self.path = path
         self.readOnly = readOnly
-
         if !readOnly && path != ":memory:" {
-            let parent = URL(fileURLWithPath: path).deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(
+                at: URL(fileURLWithPath: path).deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
         }
+        try openHandle()
+    }
 
+    deinit {
+        lock.lock()
+        defer { lock.unlock() }
+        closeHandle()
+    }
+
+    private func openHandle() throws {
         let flags: Int32 = readOnly
             ? (SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX)
             : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX)
-
         var db: OpaquePointer?
         let rc = sqlite3_open_v2(path, &db, flags, nil)
         guard rc == SQLITE_OK, let opened = db else {
@@ -127,23 +112,61 @@ public final class SQLiteDatabase: @unchecked Sendable {
             throw ReadingCoreError.sqliteError(code: rc, message: message)
         }
         self.handle = opened
-
         sqlite3_busy_timeout(opened, 5_000)
-        if !readOnly {
+        if readOnly {
+            try? execute("PRAGMA query_only = ON;")
+            try? execute("PRAGMA temp_store = MEMORY;")
+            try? execute("PRAGMA cache_size = -32000;")
+            if !isInMemory { try? execute("PRAGMA mmap_size = 134217728;") }
+        } else {
             try execute("PRAGMA foreign_keys = ON;")
+            try? execute("PRAGMA temp_store = MEMORY;")
+            try? execute("PRAGMA cache_size = -16000;")
             if !isInMemory {
                 try execute("PRAGMA journal_mode = WAL;")
                 try execute("PRAGMA synchronous = NORMAL;")
+                try? execute("PRAGMA mmap_size = 67108864;")
             }
         }
     }
 
-    deinit {
-        lock.lock()
-        defer { lock.unlock() }
+    private func closeHandle() {
+        for stmt in stmtCache.values { sqlite3_finalize(stmt) }
+        stmtCache.removeAll()
         if let handle {
             sqlite3_close_v2(handle)
             self.handle = nil
+        }
+    }
+
+    private func withStatement<T>(_ sql: String, db: OpaquePointer, _ body: (OpaquePointer) throws -> T) throws -> T {
+        let cacheable = sql.utf8.count <= 900 && !sql.contains(" IN (")
+        if cacheable, let cached = stmtCache[sql] {
+            defer {
+                sqlite3_reset(cached)
+                sqlite3_clear_bindings(cached)
+            }
+            return try body(cached)
+        }
+
+        var stmt: OpaquePointer?
+        let prepRC = cacheable
+            ? sqlite3_prepare_v3(db, sql, -1, UInt32(SQLITE_PREPARE_PERSISTENT), &stmt, nil)
+            : sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
+        guard prepRC == SQLITE_OK, let statement = stmt else {
+            throw ReadingCoreError.sqliteError(code: prepRC, message: String(cString: sqlite3_errmsg(db)))
+        }
+
+        if cacheable && stmtCache.count < Self.maxCachedStatements {
+            stmtCache[sql] = statement
+            defer {
+                sqlite3_reset(statement)
+                sqlite3_clear_bindings(statement)
+            }
+            return try body(statement)
+        } else {
+            defer { sqlite3_finalize(statement) }
+            return try body(statement)
         }
     }
 
@@ -165,18 +188,12 @@ public final class SQLiteDatabase: @unchecked Sendable {
             return
         }
 
-        var stmt: OpaquePointer?
-        let prepRC = sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
-        guard prepRC == SQLITE_OK, let statement = stmt else {
-            throw ReadingCoreError.sqliteError(code: prepRC, message: String(cString: sqlite3_errmsg(db)))
-        }
-        defer { sqlite3_finalize(statement) }
-
-        try bind(bindings, to: statement, db: db)
-
-        let stepRC = sqlite3_step(statement)
-        guard stepRC == SQLITE_DONE || stepRC == SQLITE_ROW else {
-            throw ReadingCoreError.sqliteError(code: stepRC, message: String(cString: sqlite3_errmsg(db)))
+        try withStatement(sql, db: db) { statement in
+            try bind(bindings, to: statement, db: db)
+            let stepRC = sqlite3_step(statement)
+            guard stepRC == SQLITE_DONE || stepRC == SQLITE_ROW else {
+                throw ReadingCoreError.sqliteError(code: stepRC, message: String(cString: sqlite3_errmsg(db)))
+            }
         }
     }
 
@@ -187,49 +204,67 @@ public final class SQLiteDatabase: @unchecked Sendable {
             throw ReadingCoreError.sqliteError(code: SQLITE_MISUSE, message: "Database is closed")
         }
 
-        var stmt: OpaquePointer?
-        let prepRC = sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
-        guard prepRC == SQLITE_OK, let statement = stmt else {
-            throw ReadingCoreError.sqliteError(code: prepRC, message: String(cString: sqlite3_errmsg(db)))
-        }
-        defer { sqlite3_finalize(statement) }
+        return try withStatement(sql, db: db) { statement in
+            if !bindings.isEmpty {
+                try bind(bindings, to: statement, db: db)
+            }
 
-        try bind(bindings, to: statement, db: db)
+            let columnCount = Int(sqlite3_column_count(statement))
+            var rows: [SQLiteRow] = []
 
-        let columnCount = Int(sqlite3_column_count(statement))
-        var rows: [SQLiteRow] = []
-
-        while true {
-            let rc = sqlite3_step(statement)
-            if rc == SQLITE_ROW {
-                var values: [SQLiteValue] = []
-                values.reserveCapacity(columnCount)
-                for col in 0..<columnCount {
-                    let colIdx = Int32(col)
-                    switch sqlite3_column_type(statement, colIdx) {
-                    case SQLITE_NULL:
-                        values.append(.null)
-                    case SQLITE_INTEGER:
-                        values.append(.integer(sqlite3_column_int64(statement, colIdx)))
-                    case SQLITE_FLOAT:
-                        values.append(.real(sqlite3_column_double(statement, colIdx)))
-                    default:
-                        if let cStr = sqlite3_column_text(statement, colIdx) {
-                            values.append(.text(String(cString: cStr)))
-                        } else {
-                            values.append(.text(""))
+            while true {
+                let rc = sqlite3_step(statement)
+                if rc == SQLITE_ROW {
+                    var values: [SQLiteValue] = []
+                    values.reserveCapacity(columnCount)
+                    for col in 0..<columnCount {
+                        let colIdx = Int32(col)
+                        switch sqlite3_column_type(statement, colIdx) {
+                        case SQLITE_NULL:
+                            values.append(.null)
+                        case SQLITE_INTEGER:
+                            values.append(.integer(sqlite3_column_int64(statement, colIdx)))
+                        case SQLITE_FLOAT:
+                            values.append(.real(sqlite3_column_double(statement, colIdx)))
+                        default:
+                            if let ptr = sqlite3_column_text(statement, colIdx) {
+                                let len = Int(sqlite3_column_bytes(statement, colIdx))
+                                let buf = UnsafeBufferPointer(start: ptr, count: len)
+                                values.append(.text(String(decoding: buf, as: UTF8.self)))
+                            } else {
+                                values.append(.text(""))
+                            }
                         }
                     }
+                    rows.append(SQLiteRow(values: values))
+                } else if rc == SQLITE_DONE {
+                    break
+                } else {
+                    throw ReadingCoreError.sqliteError(code: rc, message: String(cString: sqlite3_errmsg(db)))
                 }
-                rows.append(SQLiteRow(values: values))
-            } else if rc == SQLITE_DONE {
-                break
-            } else {
-                throw ReadingCoreError.sqliteError(code: rc, message: String(cString: sqlite3_errmsg(db)))
             }
+            return rows
         }
+    }
 
-        return rows
+    public static func placeholders(count: Int) -> String {
+        guard count > 0 else { return "" }
+        return Array(repeating: "?", count: count).joined(separator: ", ")
+    }
+
+    public static func forEachChunk<T>(
+        _ items: [T],
+        size: Int = 200,
+        _ body: (ArraySlice<T>, String) throws -> Void
+    ) rethrows {
+        let chunkSize = max(1, size)
+        var offset = 0
+        while offset < items.count {
+            let end = min(offset + chunkSize, items.count)
+            let slice = items[offset..<end]
+            try body(slice, placeholders(count: slice.count))
+            offset = end
+        }
     }
 
     public func inTransaction<T>(_ body: () throws -> T) throws -> T {
@@ -276,43 +311,13 @@ public final class SQLiteDatabase: @unchecked Sendable {
 
         let fm = FileManager.default
         try fm.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        for suffix in ["", "-wal", "-shm"] {
-            let candidate = URL(fileURLWithPath: destinationURL.path + suffix)
-            if fm.fileExists(atPath: candidate.path) {
-                try fm.removeItem(at: candidate)
-            }
-        }
+        try removeSQLiteFiles(atPath: destinationURL.path, fm: fm)
 
-        var destDB: OpaquePointer?
-        let openRC = sqlite3_open_v2(
-            destinationURL.path,
-            &destDB,
-            SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX,
-            nil
-        )
-        guard openRC == SQLITE_OK, let openedDest = destDB else {
-            let message = destDB.flatMap { String(cString: sqlite3_errmsg($0)) } ?? "Unable to create backup file"
-            if let destDB { sqlite3_close(destDB) }
-            throw ReadingCoreError.sqliteError(code: openRC, message: message)
-        }
+        let openedDest = try Self.openRaw(path: destinationURL.path, readOnly: false)
         defer { sqlite3_close_v2(openedDest) }
 
-        guard let backup = sqlite3_backup_init(openedDest, "main", srcDB, "main") else {
-            throw ReadingCoreError.sqliteError(
-                code: sqlite3_errcode(openedDest),
-                message: String(cString: sqlite3_errmsg(openedDest))
-            )
-        }
-
-        let stepRC = sqlite3_backup_step(backup, -1)
-        let finishRC = sqlite3_backup_finish(backup)
-        guard stepRC == SQLITE_DONE && finishRC == SQLITE_OK else {
-            let errCode = finishRC != SQLITE_OK ? finishRC : stepRC
-            throw ReadingCoreError.sqliteError(code: errCode, message: String(cString: sqlite3_errmsg(openedDest)))
-        }
-
-        // Convert backup header from WAL to DELETE journal mode so the exported file is a
-        // clean, self-contained single-file SQLite database readable even in read-only mode.
+        try Self.copyDatabase(from: srcDB, to: openedDest)
+        // Convert backup header from WAL to DELETE journal mode for single-file portability.
         _ = sqlite3_exec(openedDest, "PRAGMA journal_mode = DELETE;", nil, nil, nil)
     }
 
@@ -323,122 +328,92 @@ public final class SQLiteDatabase: @unchecked Sendable {
         guard handle != nil else {
             throw ReadingCoreError.sqliteError(code: SQLITE_MISUSE, message: "Database is closed")
         }
-
         guard FileManager.default.fileExists(atPath: sourceURL.path) else {
             throw ReadingCoreError.invalidBackupFile("Backup file does not exist.")
         }
 
-        // 1. Validate source SQLite file in an isolated scope so the validator handle closes immediately.
         do {
             let validator = try SQLiteDatabase(path: sourceURL.path, readOnly: true)
-            let checkRows = try validator.query("PRAGMA quick_check;")
-            guard checkRows.first?.text(0).lowercased() == "ok" else {
+            guard try validator.query("PRAGMA quick_check;").first?.text(0).lowercased() == "ok" else {
                 throw ReadingCoreError.invalidBackupFile("SQLite integrity check failed.")
             }
-
-            let tableRows = try validator.query(
-                "SELECT name FROM sqlite_master WHERE type = 'table';"
-            )
-            let existingTables = Set(tableRows.map { $0.text(0) })
+            let existingTables = Set(try validator.query("SELECT name FROM sqlite_master WHERE type = 'table';").map { $0.text(0) })
             for required in requiredTables where !existingTables.contains(required) {
                 throw ReadingCoreError.invalidBackupFile("Missing required table '\(required)'.")
             }
         } catch let error as ReadingCoreError {
-            if case .invalidBackupFile = error {
-                throw error
-            }
+            if case .invalidBackupFile = error { throw error }
             throw ReadingCoreError.invalidBackupFile(error.localizedDescription)
         } catch {
             throw ReadingCoreError.invalidBackupFile("Unable to validate backup schema: \(error.localizedDescription)")
         }
 
-        // 2. Restore into either an in-memory DB or a file-backed DB (closing & reopening cleanly).
         if isInMemory {
             guard let destDB = handle else {
                 throw ReadingCoreError.sqliteError(code: SQLITE_MISUSE, message: "Database is closed")
             }
-            var srcDB: OpaquePointer?
-            let openRC = sqlite3_open_v2(
-                sourceURL.path,
-                &srcDB,
-                SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX,
-                nil
-            )
-            guard openRC == SQLITE_OK, let openedSrc = srcDB else {
-                if let srcDB { sqlite3_close(srcDB) }
+            for stmt in stmtCache.values { sqlite3_finalize(stmt) }
+            stmtCache.removeAll()
+            let openedSrc: OpaquePointer
+            do {
+                openedSrc = try Self.openRaw(path: sourceURL.path, readOnly: true)
+            } catch {
                 throw ReadingCoreError.invalidBackupFile("Unable to open backup file for restore.")
             }
             defer { sqlite3_close_v2(openedSrc) }
-
-            guard let backup = sqlite3_backup_init(destDB, "main", openedSrc, "main") else {
-                throw ReadingCoreError.sqliteError(
-                    code: sqlite3_errcode(destDB),
-                    message: String(cString: sqlite3_errmsg(destDB))
-                )
-            }
-            let stepRC = sqlite3_backup_step(backup, -1)
-            let finishRC = sqlite3_backup_finish(backup)
-            guard stepRC == SQLITE_DONE && finishRC == SQLITE_OK else {
-                let errCode = finishRC != SQLITE_OK ? finishRC : stepRC
-                throw ReadingCoreError.sqliteError(code: errCode, message: String(cString: sqlite3_errmsg(destDB)))
-            }
+            try Self.copyDatabase(from: openedSrc, to: destDB)
             return
         }
 
-        // File-backed database: close current connection, replace file cleanly, and reopen.
-        if let current = handle {
-            sqlite3_close_v2(current)
-            handle = nil
-        }
+        closeHandle()
 
         let fm = FileManager.default
         let targetURL = URL(fileURLWithPath: path)
-        let stagedURL = targetURL.deletingLastPathComponent()
-            .appendingPathComponent(".restore-\(UUID().uuidString).sqlite")
-
-        defer {
-            try? fm.removeItem(at: stagedURL)
-        }
+        let stagedURL = targetURL.deletingLastPathComponent().appendingPathComponent(".restore-\(UUID().uuidString).sqlite")
+        defer { try? fm.removeItem(at: stagedURL) }
 
         do {
-            // Snapshot backup into staged file via SQLite backup API so WAL/page state is clean.
-            let srcSnapshot = try SQLiteDatabase(path: sourceURL.path, readOnly: true)
-            try srcSnapshot.backup(to: stagedURL)
-
-            for suffix in ["", "-wal", "-shm"] {
-                let existing = URL(fileURLWithPath: path + suffix)
-                if fm.fileExists(atPath: existing.path) {
-                    try fm.removeItem(at: existing)
-                }
-            }
+            try SQLiteDatabase(path: sourceURL.path, readOnly: true).backup(to: stagedURL)
+            try removeSQLiteFiles(atPath: path, fm: fm)
             try fm.moveItem(at: stagedURL, to: targetURL)
         } catch {
-            // Attempt to reopen original file if staging failed.
-            try? reopenFileHandle()
+            try? openHandle()
             throw error
         }
-
-        try reopenFileHandle()
+        try openHandle()
     }
 
-    private func reopenFileHandle() throws {
+    private func removeSQLiteFiles(atPath basePath: String, fm: FileManager) throws {
+        for suffix in ["", "-wal", "-shm"] {
+            let p = basePath + suffix
+            if fm.fileExists(atPath: p) { try fm.removeItem(atPath: p) }
+        }
+    }
+
+    private static func openRaw(path: String, readOnly: Bool) throws -> OpaquePointer {
+        let flags: Int32 = readOnly
+            ? (SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX)
+            : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX)
         var db: OpaquePointer?
-        let rc = sqlite3_open_v2(
-            path,
-            &db,
-            SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX,
-            nil
-        )
+        let rc = sqlite3_open_v2(path, &db, flags, nil)
         guard rc == SQLITE_OK, let opened = db else {
-            let message = db.flatMap { String(cString: sqlite3_errmsg($0)) } ?? "Unable to reopen SQLite database"
+            let message = db.flatMap { String(cString: sqlite3_errmsg($0)) } ?? "Unable to open SQLite file"
             if let db { sqlite3_close(db) }
             throw ReadingCoreError.sqliteError(code: rc, message: message)
         }
-        self.handle = opened
-        sqlite3_busy_timeout(opened, 5_000)
-        try execute("PRAGMA foreign_keys = ON;")
-        try execute("PRAGMA journal_mode = WAL;")
-        try execute("PRAGMA synchronous = NORMAL;")
+        return opened
+    }
+
+    private static func copyDatabase(from srcDB: OpaquePointer, to destDB: OpaquePointer) throws {
+        guard let backup = sqlite3_backup_init(destDB, "main", srcDB, "main") else {
+            throw ReadingCoreError.sqliteError(code: sqlite3_errcode(destDB), message: String(cString: sqlite3_errmsg(destDB)))
+        }
+        let stepRC = sqlite3_backup_step(backup, -1)
+        let finishRC = sqlite3_backup_finish(backup)
+        guard stepRC == SQLITE_DONE && finishRC == SQLITE_OK else {
+            let errCode = finishRC != SQLITE_OK ? finishRC : stepRC
+            throw ReadingCoreError.sqliteError(code: errCode, message: String(cString: sqlite3_errmsg(destDB)))
+        }
     }
 
     private func bind(_ bindings: [SQLiteValue], to statement: OpaquePointer, db: OpaquePointer) throws {
@@ -446,14 +421,10 @@ public final class SQLiteDatabase: @unchecked Sendable {
             let bindIndex = Int32(idx + 1)
             let rc: Int32
             switch value {
-            case .null:
-                rc = sqlite3_bind_null(statement, bindIndex)
-            case let .integer(i):
-                rc = sqlite3_bind_int64(statement, bindIndex, i)
-            case let .real(d):
-                rc = sqlite3_bind_double(statement, bindIndex, d)
-            case let .text(s):
-                rc = sqlite3_bind_text(statement, bindIndex, s, -1, sqliteTransient)
+            case .null: rc = sqlite3_bind_null(statement, bindIndex)
+            case let .integer(i): rc = sqlite3_bind_int64(statement, bindIndex, i)
+            case let .real(d): rc = sqlite3_bind_double(statement, bindIndex, d)
+            case let .text(s): rc = sqlite3_bind_text(statement, bindIndex, s, -1, sqliteTransient)
             }
             if rc != SQLITE_OK {
                 throw ReadingCoreError.sqliteError(code: rc, message: String(cString: sqlite3_errmsg(db)))

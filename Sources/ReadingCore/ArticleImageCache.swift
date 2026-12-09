@@ -56,45 +56,59 @@ public final class ArticleImageCache: @unchecked Sendable {
         }
     }
 
-    /// Downloads remote images referenced by `.image` blocks into the local article folder.
+    /// Downloads remote images referenced by `.image` blocks concurrently (bounded at 6 workers) into the local folder.
     /// Individual image failures degrade gracefully (leaving `fileName = nil`) so article import still succeeds.
     public func cacheImages(
         for blocks: [ArticleBlock],
         articleId: String,
         fetcher: any WebContentFetching
     ) async -> [ArticleBlock] {
-        var updated: [ArticleBlock] = []
-        updated.reserveCapacity(blocks.count)
-        var imageIndex = 1
+        struct PendingImage: Sendable {
+            let blockIndex: Int
+            let source: String
+            let url: URL
+            let caption: String?
+        }
 
-        for block in blocks {
-            guard case .image(let source, let existingFileName, let caption) = block else {
-                updated.append(block)
-                continue
-            }
-            if existingFileName != nil {
-                updated.append(block)
-                continue
-            }
-            guard let url = URL(string: source),
+        var pending: [PendingImage] = []
+        for (idx, block) in blocks.enumerated() {
+            guard case .image(let source, let existingFileName, let caption) = block,
+                  existingFileName == nil,
+                  let url = URL(string: source),
                   let scheme = url.scheme?.lowercased(),
-                  scheme == "http" || scheme == "https" else {
-                updated.append(block)
-                continue
+                  scheme == "http" || scheme == "https" else { continue }
+            pending.append(PendingImage(blockIndex: idx, source: source, url: url, caption: caption))
+        }
+        guard !pending.isEmpty else { return blocks }
+
+        var fetchedByBlock: [Int: WebFetchResponse] = [:]
+        let maxConcurrency = 6
+        await withTaskGroup(of: (Int, WebFetchResponse?).self) { group in
+            var nextIdx = 0
+            while nextIdx < min(maxConcurrency, pending.count) {
+                let job = pending[nextIdx]
+                nextIdx += 1
+                group.addTask { (job.blockIndex, try? await fetcher.fetch(url: job.url)) }
             }
-            do {
-                let response = try await fetcher.fetch(url: url)
-                let savedName = try saveImage(
-                    data: response.data,
-                    articleId: articleId,
-                    sourceURL: source,
-                    index: imageIndex,
-                    mimeType: response.mimeType
-                )
+            while let (blockIdx, response) = await group.next() {
+                if let response { fetchedByBlock[blockIdx] = response }
+                if nextIdx < pending.count {
+                    let job = pending[nextIdx]
+                    nextIdx += 1
+                    group.addTask { (job.blockIndex, try? await fetcher.fetch(url: job.url)) }
+                }
+            }
+        }
+
+        var updated = blocks
+        var imageIndex = 1
+        for job in pending {
+            guard let response = fetchedByBlock[job.blockIndex] else { continue }
+            if let savedName = try? saveImage(
+                data: response.data, articleId: articleId, sourceURL: job.source, index: imageIndex, mimeType: response.mimeType
+            ) {
                 imageIndex += 1
-                updated.append(.image(source: source, fileName: savedName, caption: caption))
-            } catch {
-                updated.append(block)
+                updated[job.blockIndex] = .image(source: job.source, fileName: savedName, caption: job.caption)
             }
         }
         return updated

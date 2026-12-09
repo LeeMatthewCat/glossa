@@ -7,6 +7,7 @@ struct SettingsView: View {
     let appState: AppState
 
     @State private var showLicenses: Bool = false
+    @State private var loadedLicenses: [LicenseAttribution] = []
     @State private var pendingImportURL: URL? = nil
     @State private var showImportConfirmation: Bool = false
 
@@ -293,22 +294,28 @@ struct SettingsView: View {
         .buttonStyle(.plain)
     }
 
-    private var retentionSelector: some View {
-        HStack(spacing: 3) {
-            ForEach(Self.retentionOptions, id: \.value) { option in
-                let isSelected = abs(appState.preferences.desiredRetention - option.value) < 0.005
-                Button {
-                    appState.updatePreferences { $0.desiredRetention = option.value }
-                } label: {
-                    Text(option.title)
-                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected ? palette.inkPrimary : palette.inkSecondary)
-                        .padding(.horizontal, 11)
+    private func settingsSegmentedControl<Item: Hashable>(
+        items: [Item],
+        spacing: CGFloat = 3,
+        fontSize: CGFloat = 13,
+        horizontalPadding: CGFloat = 11,
+        label: @escaping (Item) -> String,
+        isSelected: @escaping (Item) -> Bool,
+        onSelect: @escaping (Item) -> Void
+    ) -> some View {
+        HStack(spacing: spacing) {
+            ForEach(items, id: \.self) { item in
+                let selected = isSelected(item)
+                Button { onSelect(item) } label: {
+                    Text(label(item))
+                        .font(.system(size: fontSize, weight: selected ? .semibold : .medium))
+                        .foregroundStyle(selected ? palette.inkPrimary : palette.inkSecondary)
+                        .padding(.horizontal, horizontalPadding)
                         .padding(.vertical, 5)
                         .background(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(isSelected ? palette.bgSurface : Color.clear)
-                                .shadow(color: isSelected ? Color.black.opacity(0.06) : .clear, radius: 2, y: 1)
+                                .fill(selected ? palette.bgSurface : Color.clear)
+                                .shadow(color: selected ? Color.black.opacity(0.06) : .clear, radius: 2, y: 1)
                         )
                         .contentShape(Rectangle())
                 }
@@ -316,71 +323,39 @@ struct SettingsView: View {
             }
         }
         .padding(3)
-        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(palette.borderHairline, lineWidth: 1)
+        .themedSurface(fill: palette.bgSurfaceSoft, border: palette.borderHairline, cornerRadius: 8)
+    }
+
+    private var retentionSelector: some View {
+        settingsSegmentedControl(
+            items: Self.retentionOptions.map(\.value),
+            label: { val in Self.retentionOptions.first(where: { $0.value == val })?.title ?? "" },
+            isSelected: { abs(appState.preferences.desiredRetention - $0) < 0.005 },
+            onSelect: { val in appState.updatePreferences { $0.desiredRetention = val } }
         )
     }
 
     private var fontSizeSelector: some View {
-        HStack(spacing: 3) {
-            ForEach(ReaderFontSize.allCases, id: \.self) { size in
-                let isSelected = appState.preferences.fontSize == size
-                Button {
-                    appState.updatePreferences { $0.fontSize = size }
-                } label: {
-                    Text(size.labelZh)
-                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected ? palette.inkPrimary : palette.inkSecondary)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 5)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(isSelected ? palette.bgSurface : Color.clear)
-                                .shadow(color: isSelected ? Color.black.opacity(0.06) : .clear, radius: 2, y: 1)
-                        )
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(3)
-        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(palette.borderHairline, lineWidth: 1)
+        settingsSegmentedControl(
+            items: ReaderFontSize.allCases,
+            label: \.labelZh,
+            isSelected: { appState.preferences.fontSize == $0 },
+            onSelect: { size in appState.updatePreferences { $0.fontSize = size } }
         )
     }
 
     private var speechRateSelector: some View {
-        HStack(spacing: 2) {
-            ForEach(SpeechRate.allCases, id: \.self) { rate in
-                let isSelected = appState.preferences.speechRate == rate
-                Button {
-                    appState.updatePreferences { $0.speechRate = rate }
-                    appState.speak(Self.speechPreviewSentence)
-                } label: {
-                    Text(rate.displayTitle)
-                        .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected ? palette.inkPrimary : palette.inkSecondary)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(isSelected ? palette.bgSurface : Color.clear)
-                                .shadow(color: isSelected ? Color.black.opacity(0.06) : .clear, radius: 2, y: 1)
-                        )
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+        settingsSegmentedControl(
+            items: SpeechRate.allCases,
+            spacing: 2,
+            fontSize: 12.5,
+            horizontalPadding: 9,
+            label: \.displayTitle,
+            isSelected: { appState.preferences.speechRate == $0 },
+            onSelect: { rate in
+                appState.updatePreferences { $0.speechRate = rate }
+                appState.speak(Self.speechPreviewSentence)
             }
-        }
-        .padding(3)
-        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(palette.borderHairline, lineWidth: 1)
         )
     }
 
@@ -510,8 +485,7 @@ struct SettingsView: View {
     // MARK: - Open-Source Dictionary Licenses Section
 
     private var licensesSection: some View {
-        let dbLicenses = appState.service.dictionaryLicenses()
-        let licenses = dbLicenses.isEmpty ? Self.fallbackLicenses : dbLicenses
+        let licenses = loadedLicenses.isEmpty ? Self.fallbackLicenses : loadedLicenses
 
         return settingsGroup(title: "開源詞典資料與授權鳴謝") {
             DisclosureGroup(isExpanded: $showLicenses) {
@@ -558,6 +532,11 @@ struct SettingsView: View {
             .tint(palette.inkSecondary)
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
+            .onAppear {
+                if loadedLicenses.isEmpty {
+                    loadedLicenses = appState.service.dictionaryLicenses()
+                }
+            }
         }
     }
 

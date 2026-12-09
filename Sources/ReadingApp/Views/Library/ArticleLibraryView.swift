@@ -6,7 +6,6 @@ struct ArticleLibraryView: View {
 
     @State private var showingAddSheet: Bool = false
     @State private var pendingDeleteArticle: Article? = nil
-    @State private var hoveredArticleId: String? = nil
 
     private var palette: ThemePalette { appState.palette }
 
@@ -165,82 +164,13 @@ struct ArticleLibraryView: View {
     }
 
     private func articleRow(_ article: Article) -> some View {
-        let isHovered = hoveredArticleId == article.id
-
-        return HStack(alignment: .top, spacing: 20) {
-            VStack(alignment: .leading, spacing: 7) {
-                Text(article.title)
-                    .font(.system(size: 20, weight: .semibold, design: .serif))
-                    .foregroundStyle(palette.inkPrimary)
-                    .lineLimit(2)
-
-                Text(article.previewText)
-                    .font(.system(size: 14.5))
-                    .foregroundStyle(palette.inkSecondary)
-                    .lineSpacing(3)
-                    .lineLimit(2)
-
-                HStack(spacing: 14) {
-                    Text(Self.dateFormatter.string(from: article.createdAt))
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(palette.inkMuted)
-                        .monospacedDigit()
-
-                    Text("共 \(article.sentenceCount) 句")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(palette.inkMuted)
-                        .monospacedDigit()
-
-                    HStack(spacing: 8) {
-                        ZStack(alignment: .leading) {
-                            Capsule()
-                                .fill(palette.borderHairline)
-                                .frame(width: 76, height: 4)
-
-                            Capsule()
-                                .fill(palette.accent)
-                                .frame(
-                                    width: max(0, min(76, 76 * CGFloat(article.progressPercent) / 100.0)),
-                                    height: 4
-                                )
-                        }
-
-                        Text("\(article.progressPercent)%")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(palette.inkMuted)
-                            .monospacedDigit()
-                    }
-                }
-                .padding(.top, 4)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Button {
-                pendingDeleteArticle = article
-            } label: {
-                Image(systemName: "trash")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(palette.inkMuted)
-                    .frame(width: 32, height: 32)
-                    .background(palette.bgHover, in: RoundedRectangle(cornerRadius: 7))
-            }
-            .buttonStyle(.plain)
-            .opacity(isHovered ? 1 : 0)
-            .help("刪除文章")
-        }
-        .padding(.vertical, 18)
-        .padding(.horizontal, 14)
-        .background(
-            isHovered ? palette.bgHover : Color.clear,
-            in: RoundedRectangle(cornerRadius: 10)
+        ArticleLibraryRowView(
+            article: article,
+            dateText: Self.dateFormatter.string(from: article.createdAt),
+            palette: palette,
+            onOpen: { appState.openArticle(id: article.id) },
+            onDelete: { pendingDeleteArticle = article }
         )
-        .contentShape(Rectangle())
-        .onHover { hovering in
-            hoveredArticleId = hovering ? article.id : (hoveredArticleId == article.id ? nil : hoveredArticleId)
-        }
-        .onTapGesture {
-            appState.openArticle(id: article.id)
-        }
     }
 
     private func deleteArticle(_ article: Article) {
@@ -272,4 +202,77 @@ struct ArticleLibraryView: View {
         f.dateFormat = "yyyy/MM/dd HH:mm"
         return f
     }()
+}
+
+private struct ArticleLibraryRowView: View {
+    let article: Article
+    let dateText: String
+    let palette: ThemePalette
+    let onOpen: () -> Void
+    let onDelete: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 20) {
+            VStack(alignment: .leading, spacing: 7) {
+                Text(article.title)
+                    .font(.system(size: 20, weight: .semibold, design: .serif))
+                    .foregroundStyle(palette.inkPrimary)
+                    .lineLimit(2)
+
+                Text(article.previewText)
+                    .font(.system(size: 14.5))
+                    .foregroundStyle(palette.inkSecondary)
+                    .lineSpacing(3)
+                    .lineLimit(2)
+
+                HStack(spacing: 14) {
+                    Text(dateText)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(palette.inkMuted)
+                        .monospacedDigit()
+
+                    Text("共 \(article.sentenceCount) 句")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(palette.inkMuted)
+                        .monospacedDigit()
+
+                    HStack(spacing: 8) {
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(palette.borderHairline)
+                                .frame(width: 76, height: 4)
+                            Capsule()
+                                .fill(palette.accent)
+                                .frame(width: max(0, min(76, 76 * CGFloat(article.progressPercent) / 100.0)), height: 4)
+                        }
+                        Text("\(article.progressPercent)%")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(palette.inkMuted)
+                            .monospacedDigit()
+                    }
+                }
+                .padding(.top, 4)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button(action: onDelete) {
+                Image(systemName: "trash")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(palette.inkMuted)
+                    .frame(width: 32, height: 32)
+                    .background(palette.bgHover, in: RoundedRectangle(cornerRadius: 7))
+            }
+            .buttonStyle(.plain)
+            .opacity(isHovered ? 1 : 0)
+            .help("刪除文章")
+        }
+        .padding(.vertical, 18)
+        .padding(.horizontal, 14)
+        .background(isHovered ? palette.bgHover : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+        .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
+        .onTapGesture(perform: onOpen)
+    }
 }

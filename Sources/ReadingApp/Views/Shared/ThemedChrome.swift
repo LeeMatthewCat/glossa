@@ -1,0 +1,347 @@
+import AppKit
+import ReadingCore
+import SwiftUI
+
+// MARK: - Shared Themed Chrome & Utilities
+
+extension View {
+    func themedSurface(
+        fill: Color,
+        border: Color,
+        cornerRadius: CGFloat = 10,
+        lineWidth: CGFloat = 1
+    ) -> some View {
+        self
+            .background(fill, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .stroke(border, lineWidth: lineWidth)
+            )
+    }
+
+    func pointingHandHover(_ onChange: ((Bool) -> Void)? = nil) -> some View {
+        modifier(PointingHandHoverModifier(onChange: onChange))
+    }
+}
+
+private struct PointingHandHoverModifier: ViewModifier {
+    let onChange: ((Bool) -> Void)?
+    @State private var isHovered = false
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { hovering in
+                isHovered = hovering
+                onChange?(hovering)
+                if hovering { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
+            }
+            .onDisappear {
+                if isHovered {
+                    isHovered = false
+                    onChange?(false)
+                    NSCursor.arrow.set()
+                }
+            }
+    }
+}
+
+func isTextInputResponder(_ responder: NSResponder?) -> Bool {
+    guard let responder else { return false }
+    return responder is NSTextView || responder is NSTextField
+}
+
+@MainActor
+func isTextInputFirstResponder() -> Bool {
+    isTextInputResponder(NSApp.keyWindow?.firstResponder)
+}
+
+// MARK: - Reusable Buttons & Controls
+
+struct CloseIconButton: View {
+    let palette: ThemePalette
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(palette.inkMuted)
+                .frame(width: 28, height: 28)
+                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct SpeakerToggleButton: View {
+    let isActive: Bool
+    let palette: ThemePalette
+    var iconSize: CGFloat = 13
+    var buttonSize: CGFloat = 28
+    var cornerRadius: CGFloat = 7
+    var helpText: String = "朗讀"
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: isActive ? "speaker.wave.2.fill" : "speaker.wave.2")
+                .font(.system(size: iconSize, weight: .medium))
+                .foregroundStyle(isActive ? palette.accent : palette.inkMuted)
+                .frame(width: buttonSize, height: buttonSize)
+                .background(
+                    isActive ? palette.accentSoft : palette.bgSurfaceSoft,
+                    in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                )
+        }
+        .buttonStyle(.plain)
+        .help(helpText)
+    }
+}
+
+struct FamiliaritySegmentedControl: View {
+    let current: Familiarity?
+    let palette: ThemePalette
+    var compact: Bool = false
+    let onSelect: (Familiarity) -> Void
+
+    var body: some View {
+        SlidingSegmentedControl(
+            items: Familiarity.allCases,
+            selection: current,
+            palette: palette,
+            tone: { fam in
+                switch fam {
+                case .unknown: return .unknown
+                case .learning: return .learning
+                case .mastered: return .mastered
+                }
+            },
+            onSelect: onSelect
+        ) { fam, isSelected, ink in
+            Text(fam.displayTitle)
+                .font(.system(size: compact ? 12 : 12.5, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(ink)
+                .lineLimit(1)
+                .frame(height: compact ? 24 : 26)
+        }
+    }
+}
+
+struct SkippedVisualBlockContainer<Content: View>: View {
+    let title: String
+    var statusText: String = "方向鍵自動跳過"
+    var isErrorStatus: Bool = false
+    let palette: ThemePalette
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(title)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(palette.inkMuted)
+                Spacer()
+                Text(statusText)
+                    .font(.system(size: 12))
+                    .foregroundStyle(isErrorStatus ? palette.hlUnknownDot : palette.inkMuted)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(palette.bgSurfaceSoft)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(palette.borderHairline).frame(height: 1)
+            }
+
+            content()
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
+        .padding(.vertical, 16)
+    }
+}
+
+// MARK: - Shared Interactive Word Token & Dashed Underline
+
+struct WordTokenView: View {
+    let token: TextToken
+    let style: HighlightStyle
+    let isSelected: Bool
+    var isAccentHighlighted: Bool = false
+    let font: Font
+    var strike: Bool = false
+    let palette: ThemePalette
+    let onTap: () -> Void
+
+    @State private var isHovered: Bool = false
+
+    private var backgroundFill: Color {
+        if isAccentHighlighted && style == .none { return palette.accentSoft }
+        switch style {
+        case .cramStaged: return palette.hlCramBg
+        case .unknown: return palette.hlUnknownBg
+        case .learning: return palette.hlLearningBg
+        case .properNoun: return palette.hlProperBg
+        case .mastered, .posFamily, .related, .none:
+            return isHovered ? palette.wordHoverBg : Color.clear
+        }
+    }
+
+    private var dashedUnderlineColor: Color? {
+        switch style {
+        case .posFamily: return palette.hlPosFamilyLine
+        case .related: return palette.hlRelatedLine
+        default: return nil
+        }
+    }
+
+    var body: some View {
+        Text(token.text)
+            .font(isAccentHighlighted && style == .none ? font.weight(.semibold) : font)
+            .strikethrough(strike)
+            .foregroundStyle(isAccentHighlighted && style == .none ? palette.accent : palette.inkPrimary)
+            .padding(.horizontal, 2)
+            .padding(.vertical, 1)
+            .background(RoundedRectangle(cornerRadius: 5).fill(backgroundFill))
+            .overlay(alignment: .bottom) {
+                if let underlineColor = dashedUnderlineColor {
+                    DashedUnderlineShape()
+                        .stroke(underlineColor, style: StrokeStyle(lineWidth: 1.6, dash: [4, 2.5]))
+                        .frame(height: 2)
+                        .padding(.horizontal, 1)
+                }
+            }
+            .overlay {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 5)
+                        .stroke(palette.wordSelectedRing, lineWidth: 1.8)
+                }
+            }
+            .contentShape(Rectangle())
+            .pointingHandHover { isHovered = $0 }
+            .onTapGesture(perform: onTap)
+    }
+}
+
+/// Leaf button that isolates hover state so hovering list rows never invalidates the parent view tree.
+struct HoverHighlightButton<Content: View>: View {
+    let isSelected: Bool
+    let activeFill: Color
+    let hoverFill: Color
+    var cornerRadius: CGFloat = 7
+    let action: () -> Void
+    @ViewBuilder let label: () -> Content
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            label()
+                .background(
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(isSelected ? activeFill : (isHovered ? hoverFill : Color.clear))
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+    }
+}
+
+struct DashedUnderlineShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        return path
+    }
+}
+
+/// Wrapping horizontal flow layout with cached child sizing and configurable vertical row alignment.
+struct WrappingFlowLayout: Layout {
+    var horizontalSpacing: CGFloat = 6
+    var verticalSpacing: CGFloat = 6
+    var verticalAlignment: VerticalAlignment = .center
+
+    struct Cache {
+        var lastProposalWidth: CGFloat = -1
+        var sizes: [CGSize] = []
+    }
+
+    private struct Row {
+        var indices: [Int] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+
+    func updateCache(_ cache: inout Cache, subviews: Subviews) {
+        cache.lastProposalWidth = -1
+        cache.sizes.removeAll(keepingCapacity: true)
+    }
+
+    private func ensureSizes(maxWidth: CGFloat, subviews: Subviews, cache: inout Cache) {
+        let normalizedWidth = maxWidth.isFinite ? maxWidth : -2
+        if cache.sizes.count == subviews.count && cache.lastProposalWidth == normalizedWidth {
+            return
+        }
+        let childProposal = ProposedViewSize(width: maxWidth.isFinite ? maxWidth : nil, height: nil)
+        cache.sizes = subviews.map { $0.sizeThatFits(childProposal) }
+        cache.lastProposalWidth = normalizedWidth
+    }
+
+    private func computeRows(maxWidth: CGFloat, sizes: [CGSize]) -> [Row] {
+        var rows: [Row] = []
+        var current = Row()
+        for (idx, size) in sizes.enumerated() {
+            let nextWidth = current.indices.isEmpty ? size.width : current.width + horizontalSpacing + size.width
+            if !current.indices.isEmpty && nextWidth > maxWidth {
+                rows.append(current)
+                current = Row()
+            }
+            let addedWidth = current.indices.isEmpty ? size.width : horizontalSpacing + size.width
+            current.indices.append(idx)
+            current.width += addedWidth
+            current.height = max(current.height, size.height)
+        }
+        if !current.indices.isEmpty { rows.append(current) }
+        return rows
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        ensureSizes(maxWidth: maxWidth, subviews: subviews, cache: &cache)
+        let rows = computeRows(maxWidth: maxWidth, sizes: cache.sizes)
+        let usedWidth = rows.map(\.width).max() ?? 0
+        let totalHeight = rows.reduce(0) { $0 + $1.height } + verticalSpacing * CGFloat(max(rows.count - 1, 0))
+        return CGSize(width: maxWidth.isFinite ? maxWidth : usedWidth, height: totalHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        ensureSizes(maxWidth: bounds.width, subviews: subviews, cache: &cache)
+        let rows = computeRows(maxWidth: bounds.width, sizes: cache.sizes)
+        var currentY = bounds.minY
+
+        for row in rows {
+            var currentX = bounds.minX
+            for idx in row.indices {
+                let size = cache.sizes[idx]
+                let yOffset: CGFloat = switch verticalAlignment {
+                case .top: 0
+                case .bottom: row.height - size.height
+                default: (row.height - size.height) / 2
+                }
+                subviews[idx].place(
+                    at: CGPoint(x: currentX, y: currentY + yOffset),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: min(size.width, bounds.width), height: size.height)
+                )
+                currentX += size.width + horizontalSpacing
+            }
+            currentY += row.height + verticalSpacing
+        }
+    }
+}
