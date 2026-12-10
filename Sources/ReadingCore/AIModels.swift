@@ -188,15 +188,35 @@ public struct AISettingsConfig: Codable, Hashable, Sendable {
     public var queue: [AIModelConfig]
     public var customOpenAIBaseURL: String
     public var properNounDetectionMode: ProperNounDetectionMode
+    public var phraseDetectionEnabled: Bool
 
     public init(
         queue: [AIModelConfig] = [],
         customOpenAIBaseURL: String = AIProviderKind.openaiCompatible.defaultBaseURL,
-        properNounDetectionMode: ProperNounDetectionMode = .geminiDecision1
+        properNounDetectionMode: ProperNounDetectionMode = .geminiDecision1,
+        phraseDetectionEnabled: Bool = true
     ) {
         self.queue = queue
         self.customOpenAIBaseURL = customOpenAIBaseURL
         self.properNounDetectionMode = properNounDetectionMode
+        self.phraseDetectionEnabled = phraseDetectionEnabled
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case queue
+        case customOpenAIBaseURL
+        case properNounDetectionMode
+        case phraseDetectionEnabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.queue = try container.decodeIfPresent([AIModelConfig].self, forKey: .queue) ?? []
+        self.customOpenAIBaseURL = try container.decodeIfPresent(String.self, forKey: .customOpenAIBaseURL)
+            ?? AIProviderKind.openaiCompatible.defaultBaseURL
+        self.properNounDetectionMode = try container.decodeIfPresent(ProperNounDetectionMode.self, forKey: .properNounDetectionMode)
+            ?? .geminiDecision1
+        self.phraseDetectionEnabled = try container.decodeIfPresent(Bool.self, forKey: .phraseDetectionEnabled) ?? true
     }
 }
 

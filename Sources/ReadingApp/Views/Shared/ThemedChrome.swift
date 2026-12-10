@@ -170,6 +170,8 @@ struct WordTokenView: View {
     let style: HighlightStyle
     let isSelected: Bool
     var isAccentHighlighted: Bool = false
+    var suppressBoxDecoration: Bool = false
+    var dimmedOpacity: Double = 1.0
     let font: Font
     var strike: Bool = false
     let palette: ThemePalette
@@ -178,6 +180,7 @@ struct WordTokenView: View {
     @State private var isHovered: Bool = false
 
     private var backgroundFill: Color {
+        if suppressBoxDecoration { return Color.clear }
         if isAccentHighlighted && style == .none { return palette.accentSoft }
         switch style {
         case .cramStaged: return palette.hlCramBg
@@ -214,11 +217,12 @@ struct WordTokenView: View {
                 }
             }
             .overlay {
-                if isSelected {
+                if isSelected && !suppressBoxDecoration {
                     RoundedRectangle(cornerRadius: 5)
                         .stroke(palette.wordSelectedRing, lineWidth: 1.8)
                 }
             }
+            .opacity(dimmedOpacity)
             .contentShape(Rectangle())
             .pointingHandHover { isHovered = $0 }
             .onTapGesture(perform: onTap)

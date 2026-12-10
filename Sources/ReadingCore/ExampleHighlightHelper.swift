@@ -37,6 +37,33 @@ public enum ExampleHighlightHelper {
     private static let regularSuffixes = ["s", "es", "ed", "ing", "er", "est", "ly"]
     private static let dropESuffixes = ["ed", "ing", "er", "est"]
     private static let yToISuffixes = ["ies", "ied", "ier", "iest"]
+    /// Common irregular English verb inflections -> base lemma for resilient phrase highlighting without a dictionary resolver.
+    private static let irregularVerbToBase: [String: String] = [
+        "took": "take", "taken": "take", "taking": "take",
+        "came": "come", "coming": "come",
+        "gave": "give", "given": "give", "giving": "give",
+        "made": "make", "making": "make",
+        "kept": "keep", "brought": "bring", "held": "hold", "paid": "pay", "laid": "lay",
+        "got": "get", "gotten": "get", "getting": "get",
+        "went": "go", "gone": "go", "going": "go",
+        "ran": "run", "running": "run",
+        "saw": "see", "seen": "see", "seeing": "see",
+        "did": "do", "done": "do", "doing": "do",
+        "had": "have", "has": "have", "having": "have",
+        "was": "be", "were": "be", "been": "be", "being": "be", "is": "be", "are": "be", "am": "be",
+        "broke": "break", "broken": "break",
+        "fell": "fall", "fallen": "fall",
+        "found": "find", "told": "tell", "left": "leave", "felt": "feel", "stood": "stand",
+        "bore": "bear", "borne": "bear", "caught": "catch", "drew": "draw", "drawn": "draw",
+        "drove": "drive", "driven": "drive", "grew": "grow", "grown": "grow", "hung": "hang",
+        "heard": "hear", "knew": "know", "known": "know", "led": "lead", "lost": "lose",
+        "met": "meet", "sent": "send", "shown": "show", "sat": "sit", "spoke": "speak",
+        "spoken": "speak", "spent": "spend", "struck": "strike", "threw": "throw", "thrown": "throw",
+        "wore": "wear", "worn": "wear", "won": "win", "wrote": "write", "written": "write",
+        "putting": "put", "setting": "set", "letting": "let", "cutting": "cut", "shutting": "shut",
+        "built": "build", "thought": "think", "taught": "teach", "sought": "seek", "sold": "sell",
+        "chosen": "choose", "chose": "choose", "begun": "begin", "began": "begin", "sung": "sing", "sang": "sing"
+    ]
 
     // MARK: - English Target Matching
 
@@ -47,10 +74,20 @@ public enum ExampleHighlightHelper {
         inflections: [String] = [],
         resolveLemma: ((String) -> String)? = nil
     ) -> [Range<String.Index>] {
-        let normalizedLemma = normalizePhrase(lemma)
-        guard !normalizedLemma.isEmpty, !sentence.isEmpty else { return [] }
+        guard !sentence.isEmpty else { return [] }
         let words = extractIndexedWords(from: sentence)
         guard !words.isEmpty else { return [] }
+
+        // Support discontinuous phrases normalized with `...` or `…` (e.g. "take ... for granted")
+        if PhraseNormalizer.isDiscontinuousPattern(lemma) {
+            let segmentTargets = PhraseNormalizer.discontinuousSegments(of: PhraseNormalizer.normalize(lemma))
+            if segmentTargets.count >= 2 {
+                return matchDiscontinuousRanges(in: sentence, words: words, segmentTargets: segmentTargets, resolveLemma: resolveLemma)
+            }
+        }
+
+        let normalizedLemma = normalizePhrase(lemma)
+        guard !normalizedLemma.isEmpty else { return [] }
 
         let lemmaWords = normalizedLemma.split(separator: " ").map(String.init)
         if lemmaWords.count >= 2 {
@@ -94,10 +131,18 @@ public enum ExampleHighlightHelper {
         inflections: [String] = [],
         resolveLemma: ((String) -> String)? = nil
     ) -> Set<Int> {
-        let normalizedLemma = normalizePhrase(lemma)
-        guard !normalizedLemma.isEmpty else { return [] }
         let wordTokens = tokens.filter(\.isWord)
         guard !wordTokens.isEmpty else { return [] }
+
+        if PhraseNormalizer.isDiscontinuousPattern(lemma) {
+            let segmentTargets = PhraseNormalizer.discontinuousSegments(of: PhraseNormalizer.normalize(lemma))
+            if segmentTargets.count >= 2 {
+                return matchDiscontinuousTokenIds(wordTokens: wordTokens, segmentTargets: segmentTargets, resolveLemma: resolveLemma)
+            }
+        }
+
+        let normalizedLemma = normalizePhrase(lemma)
+        guard !normalizedLemma.isEmpty else { return [] }
 
         let lemmaWords = normalizedLemma.split(separator: " ").map(String.init)
         if lemmaWords.count >= 2 {
@@ -335,10 +380,120 @@ public enum ExampleHighlightHelper {
         return matchesInflectionHeuristic(normalizedWord, targetLemma: targetLemma)
     }
 
+    /// Shared ordered multi-segment chain finder for discontinuous phrases (e.g. `take ... for granted`).
+    private static func matchDiscontinuousChains(
+        totalCount: Int,
+        segmentTargets: [[String]],
+        maxBridgeWords: Int = 10,
+        findSegment: (_ from: Int, _ maxStart: Int, _ target: [String]) -> (start: Int, end: Int)?
+    ) -> [(start: Int, end: Int)] {
+        var matchedSlices: [(start: Int, end: Int)] = []
+        var searchStart = 0
+
+        while searchStart < totalCount {
+            guard let firstMatch = findSegment(searchStart, totalCount - 1, segmentTargets[0]) else {
+                break
+            }
+
+            var chain: [(start: Int, end: Int)] = [firstMatch]
+            var validChain = true
+            for segIdx in 1..<segmentTargets.count {
+                let prevEnd = chain.last!.end
+                let nextMin = prevEnd + 1
+                let nextMax = min(totalCount - 1, prevEnd + 1 + maxBridgeWords)
+                guard nextMin <= nextMax,
+                      let nextMatch = findSegment(nextMin, nextMax, segmentTargets[segIdx]) else {
+                    validChain = false
+                    break
+                }
+                chain.append(nextMatch)
+            }
+
+            if validChain {
+                matchedSlices.append(contentsOf: chain)
+                searchStart = chain.last!.end + 1
+            } else {
+                searchStart = firstMatch.start + 1
+            }
+        }
+        return matchedSlices
+    }
+
+    private static func matchDiscontinuousRanges(
+        in sentence: String,
+        words: [IndexedWord],
+        segmentTargets: [[String]],
+        resolveLemma: ((String) -> String)?
+    ) -> [Range<String.Index>] {
+        let chains = matchDiscontinuousChains(totalCount: words.count, segmentTargets: segmentTargets) { from, maxIdx, target in
+            findContiguousSegment(in: sentence, words: words, fromIndex: from, maxIndex: maxIdx, targetWords: target, resolveLemma: resolveLemma)
+        }
+        return chains.map { words[$0.start].range.lowerBound..<words[$0.end].range.upperBound }
+    }
+
+    private static func findContiguousSegment(
+        in sentence: String,
+        words: [IndexedWord],
+        fromIndex: Int,
+        maxIndex: Int,
+        targetWords: [String],
+        resolveLemma: ((String) -> String)?
+    ) -> (start: Int, end: Int)? {
+        let len = targetWords.count
+        guard len > 0, fromIndex <= maxIndex, fromIndex + len - 1 < words.count else { return nil }
+        let lastStart = min(maxIndex, words.count - len)
+        guard fromIndex <= lastStart else { return nil }
+        for idx in fromIndex...lastStart {
+            var contiguous = true
+            for j in 0..<(len - 1) {
+                let between = sentence[words[idx + j].range.upperBound..<words[idx + j + 1].range.lowerBound]
+                if between.contains(where: { !$0.isWhitespace && $0 != "-" }) {
+                    contiguous = false
+                    break
+                }
+            }
+            if !contiguous { continue }
+            let sliceNorms = words[idx..<(idx + len)].map(\.normalized)
+            if matchesPhraseSlice(sliceNorms, targetWords: targetWords, resolveLemma: resolveLemma) {
+                return (idx, idx + len - 1)
+            }
+        }
+        return nil
+    }
+
+    private static func matchDiscontinuousTokenIds(
+        wordTokens: [TextToken],
+        segmentTargets: [[String]],
+        resolveLemma: ((String) -> String)?
+    ) -> Set<Int> {
+        let norms = wordTokens.map { $0.normalizedWord ?? WordTokenizer.normalizeSurfaceWord($0.text) }
+        let chains = matchDiscontinuousChains(totalCount: norms.count, segmentTargets: segmentTargets) { from, maxStart, target in
+            let len = target.count
+            guard len > 0, from <= maxStart, from + len - 1 < norms.count else { return nil }
+            let upper = min(maxStart, norms.count - len)
+            guard from <= upper else { return nil }
+            for idx in from...upper {
+                let slice = Array(norms[idx..<(idx + len)])
+                if matchesPhraseSlice(slice, targetWords: target, resolveLemma: resolveLemma) {
+                    return (idx, idx + len - 1)
+                }
+            }
+            return nil
+        }
+        var matchedIds: Set<Int> = []
+        for seg in chains {
+            for pos in seg.start...seg.end {
+                matchedIds.insert(wordTokens[pos].id)
+            }
+        }
+        return matchedIds
+    }
+
     private static func matchesInflectionHeuristic(_ word: String, targetLemma: String) -> Bool {
+        if irregularVerbToBase[word] == targetLemma { return true }
         let wordLen = word.utf8.count
         let targetLen = targetLemma.utf8.count
-        guard targetLen >= 4, wordLen > targetLen else { return false }
+        guard targetLen >= 3, wordLen > targetLen else { return false }
         if word.hasPrefix(targetLemma) {
             let tailLen = wordLen - targetLen
             for suffix in regularSuffixes where suffix.utf8.count == tailLen && word.hasSuffix(suffix) { return true }

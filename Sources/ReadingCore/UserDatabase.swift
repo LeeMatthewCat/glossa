@@ -29,7 +29,7 @@ public final class UserDatabase: @unchecked Sendable {
         }
     }
 
-    private static let currentSchemaVersion = 3
+    private static let currentSchemaVersion = 4
 
     private static let articleSelectColumns = """
         id, title, raw_body, paragraphs_json, sentence_count,
@@ -46,7 +46,7 @@ public final class UserDatabase: @unchecked Sendable {
         proper_note, extended_source_lemma, fsrs_stability, fsrs_difficulty,
         fsrs_due_at, fsrs_reps, fsrs_lapses, fsrs_last_review_at,
         origin_kind, origin_article_id, origin_focus_index, origin_source_lemma,
-        created_at, updated_at, lang, last_fsrs_upgrade_at
+        created_at, updated_at, lang, last_fsrs_upgrade_at, entry_form
         """
 
     private static let vocabSelectColumnsAliased = """
@@ -54,7 +54,7 @@ public final class UserDatabase: @unchecked Sendable {
         e.proper_note, e.extended_source_lemma, e.fsrs_stability, e.fsrs_difficulty,
         e.fsrs_due_at, e.fsrs_reps, e.fsrs_lapses, e.fsrs_last_review_at,
         e.origin_kind, e.origin_article_id, e.origin_focus_index, e.origin_source_lemma,
-        e.created_at, e.updated_at, e.lang, e.last_fsrs_upgrade_at
+        e.created_at, e.updated_at, e.lang, e.last_fsrs_upgrade_at, e.entry_form
         """
 
     public init(path: String) throws {
@@ -130,6 +130,43 @@ public final class UserDatabase: @unchecked Sendable {
                 deleted_at REAL,
                 lang TEXT NOT NULL DEFAULT 'en'
             );
+
+            CREATE TABLE IF NOT EXISTS article_phrase_cache (
+                id TEXT PRIMARY KEY,
+                article_id TEXT NOT NULL,
+                chunk_start_index INTEGER NOT NULL,
+                chunk_end_index INTEGER NOT NULL,
+                phrases_json TEXT NOT NULL,
+                provider TEXT NOT NULL DEFAULT '',
+                model_id TEXT NOT NULL DEFAULT '',
+                updated_at REAL NOT NULL,
+                deleted_at REAL,
+                lang TEXT NOT NULL DEFAULT 'en',
+                UNIQUE(article_id, chunk_start_index, chunk_end_index)
+            );
+            CREATE INDEX IF NOT EXISTS idx_article_phrase_cache_article
+                ON article_phrase_cache(article_id, chunk_start_index, chunk_end_index);
+
+            CREATE TABLE IF NOT EXISTS article_coreference_cache (
+                id TEXT PRIMARY KEY,
+                article_id TEXT NOT NULL,
+                focus_index INTEGER NOT NULL,
+                token_index INTEGER NOT NULL,
+                pronoun_word TEXT NOT NULL,
+                target_kind TEXT NOT NULL,
+                target_focus_index INTEGER NOT NULL,
+                target_word_positions_json TEXT NOT NULL,
+                target_text TEXT NOT NULL,
+                summary_zh TEXT NOT NULL,
+                provider TEXT NOT NULL DEFAULT '',
+                model_id TEXT NOT NULL DEFAULT '',
+                updated_at REAL NOT NULL,
+                deleted_at REAL,
+                lang TEXT NOT NULL DEFAULT 'en',
+                UNIQUE(article_id, focus_index, token_index)
+            );
+            CREATE INDEX IF NOT EXISTS idx_article_coreference_cache_unit
+                ON article_coreference_cache(article_id, focus_index);
 
             CREATE TABLE IF NOT EXISTS vocab_entries (
                 id TEXT PRIMARY KEY,
@@ -247,8 +284,19 @@ public final class UserDatabase: @unchecked Sendable {
             ("origin_article_id", "TEXT"),
             ("origin_focus_index", "INTEGER"),
             ("origin_source_lemma", "TEXT"),
-            ("last_fsrs_upgrade_at", "REAL")
+            ("last_fsrs_upgrade_at", "REAL"),
+            ("entry_form", "TEXT NOT NULL DEFAULT 'word'")
         ])
+
+        try db.execute(
+            """
+            UPDATE vocab_entries
+            SET entry_form = 'phrase'
+            WHERE is_proper_noun = 0
+              AND entry_form = 'word'
+              AND (lemma LIKE '% %' OR lemma LIKE '%...%' OR lemma LIKE '%…%');
+            """
+        )
 
         // Painless migration of legacy `extended` rows to `pos_family` or `related`.
         try db.execute(
@@ -338,6 +386,8 @@ public final class UserDatabase: @unchecked Sendable {
             try db.execute("DELETE FROM sentence_translations WHERE article_id = ?;", bindings: [.text(id)])
             try db.execute("DELETE FROM contextual_word_senses WHERE article_id = ?;", bindings: [.text(id)])
             try db.execute("DELETE FROM article_proper_noun_detections WHERE article_id = ?;", bindings: [.text(id)])
+            try db.execute("DELETE FROM article_phrase_cache WHERE article_id = ?;", bindings: [.text(id)])
+            try db.execute("DELETE FROM article_coreference_cache WHERE article_id = ?;", bindings: [.text(id)])
             try db.execute("DELETE FROM articles WHERE id = ?;", bindings: [.text(id)])
         }
         bumpArticlesVersion()
@@ -529,6 +579,151 @@ public final class UserDatabase: @unchecked Sendable {
         return try fetchProperNounDetectionCache(articleId: cache.articleId) ?? cache
     }
 
+    // MARK: - Article Phrase Scan Cache (#66, #67)
+
+    public func fetchPhraseScanChunks(articleId: String) throws -> [ArticlePhraseScanChunk] {
+        try db.query(
+            """
+            SELECT id, article_id, chunk_start_index, chunk_end_index, phrases_json, provider, model_id, updated_at, lang
+            FROM article_phrase_cache
+            WHERE article_id = ? AND deleted_at IS NULL
+            ORDER BY chunk_start_index ASC, chunk_end_index ASC;
+            """,
+            bindings: [.text(articleId)]
+        ).map(mapPhraseScanChunk)
+    }
+
+    public func fetchPhraseScanChunk(articleId: String, coveringFocusIndex focusIndex: Int) throws -> ArticlePhraseScanChunk? {
+        try db.query(
+            """
+            SELECT id, article_id, chunk_start_index, chunk_end_index, phrases_json, provider, model_id, updated_at, lang
+            FROM article_phrase_cache
+            WHERE article_id = ? AND chunk_start_index <= ? AND chunk_end_index >= ? AND deleted_at IS NULL
+            LIMIT 1;
+            """,
+            bindings: [.text(articleId), .int(focusIndex), .int(focusIndex)]
+        ).first.map(mapPhraseScanChunk)
+    }
+
+    @discardableResult
+    public func upsertPhraseScanChunk(_ chunk: ArticlePhraseScanChunk) throws -> ArticlePhraseScanChunk {
+        try db.execute(
+            """
+            INSERT INTO article_phrase_cache (
+                id, article_id, chunk_start_index, chunk_end_index, phrases_json,
+                provider, model_id, updated_at, deleted_at, lang
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+            ON CONFLICT(article_id, chunk_start_index, chunk_end_index) DO UPDATE SET
+                phrases_json = excluded.phrases_json,
+                provider = excluded.provider,
+                model_id = excluded.model_id,
+                updated_at = excluded.updated_at,
+                deleted_at = NULL,
+                lang = excluded.lang;
+            """,
+            bindings: [
+                .text(chunk.id), .text(chunk.articleId),
+                .int(chunk.chunkStartIndex), .int(chunk.chunkEndIndex),
+                .text(try encodeJSON(chunk.phrases)),
+                .text(chunk.provider), .text(chunk.modelId),
+                .real(chunk.updatedAt.timeIntervalSince1970), .text(chunk.lang)
+            ]
+        )
+        return try fetchPhraseScanChunk(articleId: chunk.articleId, coveringFocusIndex: chunk.chunkStartIndex) ?? chunk
+    }
+
+    private func mapPhraseScanChunk(_ row: SQLiteRow) -> ArticlePhraseScanChunk {
+        ArticlePhraseScanChunk(
+            id: row.text(0),
+            articleId: row.text(1),
+            chunkStartIndex: row.int(2),
+            chunkEndIndex: row.int(3),
+            phrases: decodeJSON([DetectedPhrase].self, from: row.text(4)) ?? [],
+            provider: row.text(5),
+            modelId: row.text(6),
+            updatedAt: row.date(7),
+            lang: row.text(8)
+        )
+    }
+
+    // MARK: - Article Coreference Cache (#68)
+
+    public func fetchCoreferenceResolution(
+        articleId: String,
+        focusIndex: Int,
+        tokenIndex: Int
+    ) throws -> CoreferenceResolution? {
+        try db.query(
+            """
+            SELECT id, article_id, focus_index, token_index, pronoun_word, target_kind,
+                   target_focus_index, target_word_positions_json, target_text, summary_zh,
+                   provider, model_id, updated_at, lang
+            FROM article_coreference_cache
+            WHERE article_id = ? AND focus_index = ? AND token_index = ? AND deleted_at IS NULL
+            LIMIT 1;
+            """,
+            bindings: [.text(articleId), .int(focusIndex), .int(tokenIndex)]
+        ).first.map(mapCoreferenceResolution)
+    }
+
+    @discardableResult
+    public func upsertCoreferenceResolution(_ resolution: CoreferenceResolution) throws -> CoreferenceResolution {
+        try db.execute(
+            """
+            INSERT INTO article_coreference_cache (
+                id, article_id, focus_index, token_index, pronoun_word, target_kind,
+                target_focus_index, target_word_positions_json, target_text, summary_zh,
+                provider, model_id, updated_at, deleted_at, lang
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+            ON CONFLICT(article_id, focus_index, token_index) DO UPDATE SET
+                pronoun_word = excluded.pronoun_word,
+                target_kind = excluded.target_kind,
+                target_focus_index = excluded.target_focus_index,
+                target_word_positions_json = excluded.target_word_positions_json,
+                target_text = excluded.target_text,
+                summary_zh = excluded.summary_zh,
+                provider = excluded.provider,
+                model_id = excluded.model_id,
+                updated_at = excluded.updated_at,
+                deleted_at = NULL,
+                lang = excluded.lang;
+            """,
+            bindings: [
+                .text(resolution.id), .text(resolution.articleId),
+                .int(resolution.focusIndex), .int(resolution.tokenIndex),
+                .text(resolution.pronounWord), .text(resolution.kind.rawValue),
+                .int(resolution.targetFocusIndex), .text(try encodeJSON(resolution.targetWordPositions)),
+                .text(resolution.targetText), .text(resolution.summaryZh),
+                .text(resolution.provider), .text(resolution.modelId),
+                .real(resolution.updatedAt.timeIntervalSince1970), .text(resolution.lang)
+            ]
+        )
+        return try fetchCoreferenceResolution(
+            articleId: resolution.articleId,
+            focusIndex: resolution.focusIndex,
+            tokenIndex: resolution.tokenIndex
+        ) ?? resolution
+    }
+
+    private func mapCoreferenceResolution(_ row: SQLiteRow) -> CoreferenceResolution {
+        CoreferenceResolution(
+            id: row.text(0),
+            articleId: row.text(1),
+            focusIndex: row.int(2),
+            tokenIndex: row.int(3),
+            pronounWord: row.text(4),
+            kind: CoreferenceTargetKind(rawValue: row.text(5)) ?? .span,
+            targetFocusIndex: row.int(6),
+            targetWordPositions: decodeJSON([Int].self, from: row.text(7)) ?? [],
+            targetText: row.text(8),
+            summaryZh: row.text(9),
+            provider: row.text(10),
+            modelId: row.text(11),
+            updatedAt: row.date(12),
+            lang: row.text(13)
+        )
+    }
+
     // MARK: - Vocab Entries
 
     public func fetchVocabEntry(lemma: String, isProperNoun: Bool) throws -> VocabEntry? {
@@ -597,15 +792,16 @@ public final class UserDatabase: @unchecked Sendable {
         let rows = try db.query(
             """
             INSERT INTO vocab_entries (
-                id, lemma, display_form, is_proper_noun, entry_kind, familiarity,
+                id, lemma, display_form, is_proper_noun, entry_kind, entry_form, familiarity,
                 proper_note, extended_source_lemma, fsrs_stability, fsrs_difficulty,
                 fsrs_due_at, fsrs_reps, fsrs_lapses, fsrs_last_review_at, last_fsrs_upgrade_at,
                 origin_kind, origin_article_id, origin_focus_index, origin_source_lemma,
                 created_at, updated_at, deleted_at, lang
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
             ON CONFLICT(lemma, is_proper_noun) DO UPDATE SET
                 display_form = excluded.display_form,
                 entry_kind = excluded.entry_kind,
+                entry_form = excluded.entry_form,
                 familiarity = excluded.familiarity,
                 proper_note = excluded.proper_note,
                 extended_source_lemma = excluded.extended_source_lemma,
@@ -627,6 +823,7 @@ public final class UserDatabase: @unchecked Sendable {
             bindings: [
                 .text(entry.id), .text(lowerLemma), .text(entry.displayForm),
                 .bool(entry.isProperNoun), .text(entry.entryKind.rawValue),
+                .text(entry.entryForm.rawValue),
                 .optionalText(entry.familiarity?.rawValue), .text(entry.properNote),
                 .optionalText(entry.extendedSourceLemma), .real(entry.fsrsStability),
                 .real(entry.fsrsDifficulty), .optionalDate(entry.fsrsDueAt),
@@ -649,6 +846,7 @@ public final class UserDatabase: @unchecked Sendable {
             displayForm: entry.displayForm,
             isProperNoun: entry.isProperNoun,
             entryKind: entry.entryKind,
+            entryForm: entry.entryForm,
             familiarity: entry.familiarity,
             properNote: entry.properNote,
             extendedSourceLemma: entry.extendedSourceLemma,
@@ -682,12 +880,16 @@ public final class UserDatabase: @unchecked Sendable {
     }
 
     private func mapVocabEntry(_ row: SQLiteRow) -> VocabEntry {
-        VocabEntry(
+        let lemma = row.text(1)
+        let isProperNoun = row.bool(3)
+        let storedForm = row.optionalText(22).flatMap(VocabEntryForm.init(rawValue:))
+        return VocabEntry(
             id: row.text(0),
-            lemma: row.text(1),
+            lemma: lemma,
             displayForm: row.text(2),
-            isProperNoun: row.bool(3),
+            isProperNoun: isProperNoun,
             entryKind: VocabEntryKind(rawValue: row.text(4)) ?? .active,
+            entryForm: storedForm ?? VocabEntryForm.infer(fromLemma: lemma, isProperNoun: isProperNoun),
             familiarity: row.optionalText(5).flatMap { Familiarity(rawValue: $0) },
             properNote: row.text(6),
             extendedSourceLemma: row.optionalText(7),

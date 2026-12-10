@@ -40,6 +40,7 @@ struct VocabLibraryView: View {
     @State var pickingRangeStart: Date? = nil
     @State var calendarYear: Int
     @State var calendarMonth: Int
+    @State var formFilter: VocabFormFilter = .all
     @State var originFilter: VocabOriginFilter = .all
     @State var articleFilter: VocabArticleFilter = .all
     @State var tagFilter: VocabTagFilter = .all
@@ -138,6 +139,7 @@ struct VocabLibraryView: View {
     private struct FilterQueryKey: Equatable {
         let selectedFilter: VocabFilter
         let searchQuery: String
+        let form: VocabFormFilter
         let datePreset: DateFilterPreset
         let customFrom: Date?
         let customTo: Date?
@@ -150,6 +152,7 @@ struct VocabLibraryView: View {
         FilterQueryKey(
             selectedFilter: selectedFilter,
             searchQuery: searchQuery,
+            form: formFilter,
             datePreset: dateFilterPreset,
             customFrom: dateFilterPreset == .custom ? customDateFrom : nil,
             customTo: dateFilterPreset == .custom ? customDateTo : nil,
@@ -165,12 +168,14 @@ struct VocabLibraryView: View {
             dateFilter: dateFilterPreset.vocabDateFilter(customFrom: customDateFrom, customTo: customDateTo),
             originFilter: originFilter,
             articleFilter: articleFilter,
-            tagFilter: tagFilter
+            tagFilter: tagFilter,
+            formFilter: formFilter
         )
     }
 
     var activeSecondaryFilterCount: Int {
-        (dateFilterPreset != .all ? 1 : 0)
+        (formFilter != .all ? 1 : 0)
+            + (dateFilterPreset != .all ? 1 : 0)
             + (originFilter != .all ? 1 : 0)
             + (articleFilter != .all ? 1 : 0)
             + (tagFilter != .all ? 1 : 0)

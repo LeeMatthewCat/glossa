@@ -97,10 +97,14 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
     }
 
     public func hasAnyEligibleModel(in config: AISettingsConfig) -> Bool {
+        firstEligibleModel(in: config) != nil
+    }
+
+    public func firstEligibleModel(in config: AISettingsConfig) -> AIModelConfig? {
         let (transport, store) = lock.withLock { (_transport, _keyStore) }
-        guard transport != nil else { return false }
+        guard transport != nil else { return nil }
         let now = currentDate
-        return !eligibleModels(in: config, skipModelId: nil, estimatedTokens: 0, now: now, keyStore: store).isEmpty
+        return eligibleModels(in: config, skipModelId: nil, estimatedTokens: 0, now: now, keyStore: store).first
     }
 
     // MARK: - Dynamic Model Discovery

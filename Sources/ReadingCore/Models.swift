@@ -530,12 +530,48 @@ public struct VocabOrigin: Hashable, Sendable {
     public static let manual = VocabOrigin(kind: .manual)
 }
 
+public enum VocabEntryForm: String, Codable, CaseIterable, Hashable, Sendable {
+    case word
+    case phrase
+
+    public var displayTitle: String {
+        switch self {
+        case .word: return "單字"
+        case .phrase: return "片語"
+        }
+    }
+
+    public static func infer(fromLemma lemma: String, isProperNoun: Bool = false) -> VocabEntryForm {
+        if isProperNoun { return .word }
+        let trimmed = lemma.trimmingCharacters(in: .whitespacesAndNewlines)
+        if PhraseNormalizer.isDiscontinuousPattern(trimmed) || trimmed.contains(where: \.isWhitespace) {
+            return .phrase
+        }
+        return .word
+    }
+}
+
+public enum VocabFormFilter: String, CaseIterable, Hashable, Sendable {
+    case all
+    case word
+    case phrase
+
+    public var displayTitle: String {
+        switch self {
+        case .all: return "全部"
+        case .word: return "單字"
+        case .phrase: return "片語"
+        }
+    }
+}
+
 public struct VocabEntry: Identifiable, Hashable, Sendable {
     public let id: String
     public let lemma: String
     public let displayForm: String
     public let isProperNoun: Bool
     public let entryKind: VocabEntryKind
+    public let entryForm: VocabEntryForm
     public let familiarity: Familiarity?
     public let properNote: String
     public let extendedSourceLemma: String?
@@ -560,6 +596,7 @@ public struct VocabEntry: Identifiable, Hashable, Sendable {
         displayForm: String,
         isProperNoun: Bool,
         entryKind: VocabEntryKind,
+        entryForm: VocabEntryForm? = nil,
         familiarity: Familiarity?,
         properNote: String,
         extendedSourceLemma: String?,
@@ -583,6 +620,7 @@ public struct VocabEntry: Identifiable, Hashable, Sendable {
         self.displayForm = displayForm
         self.isProperNoun = isProperNoun
         self.entryKind = entryKind
+        self.entryForm = entryForm ?? VocabEntryForm.infer(fromLemma: lemma, isProperNoun: isProperNoun)
         self.familiarity = familiarity
         self.properNote = properNote
         self.extendedSourceLemma = extendedSourceLemma
@@ -876,6 +914,7 @@ public struct VocabSummaryItem: Identifiable, Hashable, Sendable {
     public let displayForm: String
     public let isProperNoun: Bool
     public let entryKind: VocabEntryKind
+    public let entryForm: VocabEntryForm
     public let familiarity: Familiarity?
     public let zhBrief: String
     public let primaryPos: String
@@ -895,6 +934,7 @@ public struct VocabSummaryItem: Identifiable, Hashable, Sendable {
         displayForm: String,
         isProperNoun: Bool,
         entryKind: VocabEntryKind,
+        entryForm: VocabEntryForm? = nil,
         familiarity: Familiarity?,
         zhBrief: String,
         primaryPos: String,
@@ -913,6 +953,7 @@ public struct VocabSummaryItem: Identifiable, Hashable, Sendable {
         self.displayForm = displayForm
         self.isProperNoun = isProperNoun
         self.entryKind = entryKind
+        self.entryForm = entryForm ?? VocabEntryForm.infer(fromLemma: lemma, isProperNoun: isProperNoun)
         self.familiarity = familiarity
         self.zhBrief = zhBrief
         self.primaryPos = primaryPos
@@ -1071,23 +1112,26 @@ public struct VocabListCriteria: Hashable, Sendable {
     public var originFilter: VocabOriginFilter
     public var articleFilter: VocabArticleFilter
     public var tagFilter: VocabTagFilter
+    public var formFilter: VocabFormFilter
 
     public init(
         searchQuery: String = "",
         dateFilter: VocabDateFilter = .all,
         originFilter: VocabOriginFilter = .all,
         articleFilter: VocabArticleFilter = .all,
-        tagFilter: VocabTagFilter = .all
+        tagFilter: VocabTagFilter = .all,
+        formFilter: VocabFormFilter = .all
     ) {
         self.searchQuery = searchQuery
         self.dateFilter = dateFilter
         self.originFilter = originFilter
         self.articleFilter = articleFilter
         self.tagFilter = tagFilter
+        self.formFilter = formFilter
     }
 
     public var isSecondaryFilterActive: Bool {
-        dateFilter != .all || originFilter != .all || articleFilter != .all || tagFilter != .all
+        formFilter != .all || dateFilter != .all || originFilter != .all || articleFilter != .all || tagFilter != .all
     }
 }
 

@@ -105,7 +105,7 @@ extension AppState {
         aiRuntimeRevision += 1
     }
 
-    private func runAITask<T>(
+    func runAITask<T>(
         fallback: T,
         invalidProviders: (T) -> [AIProviderKind],
         operation: () async throws -> T

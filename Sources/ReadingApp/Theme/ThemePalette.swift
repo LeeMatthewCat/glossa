@@ -41,6 +41,15 @@ public struct ThemePalette: Sendable {
     public let hlProperDot: Color
     public let hlProperSurface: Color
     public let hlProperBorder: Color
+    public let phraseBg: Color
+    public let phraseBorder: Color
+    public let phraseLine: Color
+    public let phraseInk: Color
+    public let corefBg: Color
+    public let corefClauseBg: Color
+    public let corefBorder: Color
+    public let corefLine: Color
+    public let corefInk: Color
     public let wordHoverBg: Color
     public let wordSelectedRing: Color
     public let cardShadow: Color
@@ -84,6 +93,15 @@ public struct ThemePalette: Sendable {
         hlProperDot: Color(hex: 0x2563EB),
         hlProperSurface: Color(r: 37, g: 99, b: 235, a: 0.065),
         hlProperBorder: Color(r: 37, g: 99, b: 235, a: 0.22),
+        phraseBg: Color(r: 180, g: 106, b: 32, a: 0.16),
+        phraseBorder: Color(r: 180, g: 106, b: 32, a: 0.45),
+        phraseLine: Color(r: 164, g: 92, b: 24, a: 0.72),
+        phraseInk: Color(hex: 0x7F4212),
+        corefBg: Color(r: 29, g: 118, b: 130, a: 0.15),
+        corefClauseBg: Color(r: 29, g: 118, b: 130, a: 0.10),
+        corefBorder: Color(r: 29, g: 118, b: 130, a: 0.45),
+        corefLine: Color(r: 29, g: 118, b: 130, a: 0.68),
+        corefInk: Color(hex: 0x175C66),
         wordHoverBg: Color(r: 36, g: 31, b: 27, a: 0.08),
         wordSelectedRing: Color(r: 140, g: 74, b: 39, a: 0.45),
         cardShadow: Color(r: 35, g: 30, b: 26, a: 0.06)
@@ -128,6 +146,15 @@ public struct ThemePalette: Sendable {
         hlProperDot: Color(hex: 0x2563EB),
         hlProperSurface: Color(r: 59, g: 130, b: 246, a: 0.06),
         hlProperBorder: Color(r: 59, g: 130, b: 246, a: 0.22),
+        phraseBg: Color(r: 217, g: 119, b: 6, a: 0.15),
+        phraseBorder: Color(r: 217, g: 119, b: 6, a: 0.45),
+        phraseLine: Color(r: 180, g: 83, b: 9, a: 0.72),
+        phraseInk: Color(hex: 0x92400E),
+        corefBg: Color(r: 13, g: 148, b: 136, a: 0.14),
+        corefClauseBg: Color(r: 13, g: 148, b: 136, a: 0.09),
+        corefBorder: Color(r: 13, g: 148, b: 136, a: 0.42),
+        corefLine: Color(r: 15, g: 118, b: 110, a: 0.68),
+        corefInk: Color(hex: 0x0F766E),
         wordHoverBg: Color(r: 29, g: 29, b: 31, a: 0.07),
         wordSelectedRing: Color(r: 37, g: 99, b: 235, a: 0.45),
         cardShadow: Color(r: 15, g: 23, b: 42, a: 0.05)
@@ -172,6 +199,15 @@ public struct ThemePalette: Sendable {
         hlProperDot: Color(hex: 0x60A5FA),
         hlProperSurface: Color(r: 96, g: 165, b: 250, a: 0.09),
         hlProperBorder: Color(r: 96, g: 165, b: 250, a: 0.28),
+        phraseBg: Color(r: 245, g: 158, b: 11, a: 0.22),
+        phraseBorder: Color(r: 251, g: 191, b: 36, a: 0.50),
+        phraseLine: Color(r: 251, g: 191, b: 36, a: 0.78),
+        phraseInk: Color(hex: 0xFCD34D),
+        corefBg: Color(r: 45, g: 212, b: 191, a: 0.20),
+        corefClauseBg: Color(r: 45, g: 212, b: 191, a: 0.12),
+        corefBorder: Color(r: 45, g: 212, b: 191, a: 0.50),
+        corefLine: Color(r: 45, g: 212, b: 191, a: 0.76),
+        corefInk: Color(hex: 0x5EEAD4),
         wordHoverBg: Color(r: 255, g: 255, b: 255, a: 0.10),
         wordSelectedRing: Color(r: 96, g: 165, b: 250, a: 0.65),
         cardShadow: Color(r: 0, g: 0, b: 0, a: 0.28)

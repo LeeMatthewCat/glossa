@@ -31,6 +31,13 @@ struct FocusedReaderView: View {
     @State private var aiBackfillTask: Task<Void, Never>? = nil
     @State private var properNounDetectionTask: Task<Void, Never>? = nil
     @State private var properNounArrivalTask: Task<Void, Never>? = nil
+    @State private var phraseScanTask: Task<Void, Never>? = nil
+    @State private var corefResolveTask: Task<Void, Never>? = nil
+    @State private var stageGeometries: [ReaderGeomAnchor: CGRect] = [:]
+    @State private var corefFlashActive: Bool = false
+    @State private var corefFlashTask: Task<Void, Never>? = nil
+    @State private var lastAutoCenteredCorefId: String? = nil
+    @State private var visibleUnitIndices: Set<Int> = []
 
     @State private var lookupHistory = LookupHistory()
     @State private var activeLookupResult: WordLookupResult? = nil
@@ -76,96 +83,185 @@ struct FocusedReaderView: View {
 
             if hasArticle {
                 GeometryReader { proxy in
-                    let columnWidth = min(1120, max(320, proxy.size.width - 96))
+                    let columnWidth = min(960, max(320, proxy.size.width - 136))
                     let baseBodySize = appState.preferences.fontSize.bodyFontSize
                     let baseTitleSize = appState.preferences.fontSize.titleFontSize
                     let theme = appState.preferences.theme
                     let showEnglishDefinitions = appState.preferences.showEnglishDefinitions
 
                     ScrollViewReader { scrollProxy in
-                        ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 0) {
-                                ForEach(readerItems) { item in
-                                    switch item {
-                                    case .unit(let unit):
-                                        let isFocused = unit.index == focusedIndex
-                                        let isTranslationOpen = expandedTranslations.contains(unit.index)
-                                        let isSpeakingUnit = isFocused && appState.isSpeaking && appState.speakingText == unit.text
+                        let currentSel = activeReaderSelection
+                        let phraseConnectorPlan = computeDiscontinuousPhrasePlan(for: currentSel, stageHeight: proxy.size.height)
+                        let corefOverlayPlan = computeCoreferenceOverlayPlan(for: currentSel, stageHeight: proxy.size.height)
 
-                                        FocusUnitRowView(
-                                            appState: appState,
-                                            unit: unit,
-                                            isFocused: isFocused,
-                                            needsParagraphGap: paragraphGapIndices.contains(unit.index),
-                                            tokens: unitTokens[unit.index] ?? [],
-                                            clusters: unitClusters[unit.index] ?? [],
-                                            highlightStyles: unitHighlights[unit.index] ?? [:],
-                                            selectedTokenIds: isFocused ? selectedTokenIds : [],
-                                            isTranslationOpen: isTranslationOpen,
-                                            isTranslationLoading: isTranslationOpen && loadingTranslations.contains(unit.index),
-                                            isAITranslationLoading: isTranslationOpen && aiLoadingTranslations.contains(unit.index),
-                                            isAITranslationFailed: isTranslationOpen && aiFailedTranslations.contains(unit.index),
-                                            translationRecord: isTranslationOpen ? cachedTranslations[unit.index] : nil,
-                                            translationError: isTranslationOpen ? translationErrors[unit.index] : nil,
-                                            isSpeakingUnit: isSpeakingUnit,
-                                            activeLookupResult: isFocused ? activeLookupResult : nil,
-                                            contextualSense: isFocused ? activeContextualSense(for: unit.index) : nil,
-                                            isContextualSenseLoading: isFocused && activeContextualSenseIsLoading(for: unit.index),
-                                            lookupHistory: isFocused ? lookupHistory : LookupHistory(),
-                                            isFallbackLoading: isFocused && isLoadingFallback,
-                                            fallbackNotice: isFocused ? fallbackTranslationNotice : nil,
-                                            phraseToggleTitle: isFocused ? currentPhraseToggleTitle : nil,
-                                            canExpandLeft: isFocused && canExpandLeft,
-                                            canExpandRight: isFocused && canExpandRight,
-                                            showEnglishDefinitions: showEnglishDefinitions,
-                                            exampleTranslation: isFocused ? exampleTranslation : .hidden,
-                                            baseBodySize: baseBodySize,
-                                            baseTitleSize: baseTitleSize,
-                                            lookupColumnWidth: isFocused && activeLookupResult != nil ? columnWidth : 0,
-                                            theme: theme,
-                                            palette: palette,
-                                            onFocus: { moveFocus(to: unit.index) },
-                                            onTapWord: { token in handleTapWord(token: token, in: unit) },
-                                            onOpenURL: { url in ExternalLinkOpener.open(url) },
-                                            onToggleTranslation: { toggleTranslation(for: unit) },
-                                            onRetryTranslation: { requestOfflineTranslation(for: unit) },
-                                            onRetryAITranslation: { requestAITranslation(for: unit, skipModelId: nil, forceRefresh: false) },
-                                            onRetranslateWithNextModel: { retranslateWithNextModel(for: unit) },
-                                            onRetryContextualSense: { retryActiveContextualSense() },
-                                            onToggleSpeak: { appState.toggleSpeak(unit.text) },
-                                            onSelectHistoryIndex: { index in jumpLookupHistory(to: index) },
-                                            onGoBackLookup: { popLookupHistory() },
-                                            onLookupChained: { item in pushChainedLookup(item) },
-                                            onRefreshLookup: { preferProper in refreshActiveLookup(preferProperNoun: preferProper) },
-                                            onTogglePhraseDowngrade: { togglePhraseDowngrade() },
-                                            onExpandSelection: { dir in expandActiveSpan(dir) },
-                                            onCloseLookup: { closeLookupTray() }
-                                        )
-                                        .equatable()
-                                        .id(unit.index)
-                                    case .visual(_, let block):
-                                        RichVisualBlockView(
-                                            block: block,
-                                            articleId: articleId,
-                                            baseBodySize: baseBodySize,
-                                            theme: theme,
-                                            palette: palette,
-                                            imageFileURL: resolvedImageURL(for: block),
-                                            onOpenURL: { url in ExternalLinkOpener.open(url) }
-                                        )
-                                        .equatable()
+                        ZStack(alignment: .topLeading) {
+                            ScrollView {
+                                LazyVStack(alignment: .leading, spacing: 0) {
+                                    ForEach(readerItems) { item in
+                                        switch item {
+                                        case .unit(let unit):
+                                            let isFocused = unit.index == focusedIndex
+                                            let isTranslationOpen = expandedTranslations.contains(unit.index)
+                                            let isSpeakingUnit = isFocused && appState.isSpeaking && appState.speakingText == unit.text
+                                            let spanSpec = buildSpanHighlightSpec(for: unit.index, selection: currentSel)
+                                            let isCorefTargetUnit = !spanSpec.corefAntecedentTokenIds.isEmpty
+
+                                            FocusUnitRowView(
+                                                appState: appState,
+                                                unit: unit,
+                                                isFocused: isFocused,
+                                                needsParagraphGap: paragraphGapIndices.contains(unit.index),
+                                                tokens: unitTokens[unit.index] ?? [],
+                                                clusters: unitClusters[unit.index] ?? [],
+                                                highlightStyles: unitHighlights[unit.index] ?? [:],
+                                                selectedTokenIds: isFocused ? selectedTokenIds : [],
+                                                spanHighlight: spanSpec,
+                                                isCorefTargetUnit: isCorefTargetUnit,
+                                                isTranslationOpen: isTranslationOpen,
+                                                isTranslationLoading: isTranslationOpen && loadingTranslations.contains(unit.index),
+                                                isAITranslationLoading: isTranslationOpen && aiLoadingTranslations.contains(unit.index),
+                                                isAITranslationFailed: isTranslationOpen && aiFailedTranslations.contains(unit.index),
+                                                translationRecord: isTranslationOpen ? cachedTranslations[unit.index] : nil,
+                                                translationError: isTranslationOpen ? translationErrors[unit.index] : nil,
+                                                isSpeakingUnit: isSpeakingUnit,
+                                                activeLookupResult: isFocused ? activeLookupResult : nil,
+                                                contextualSense: isFocused ? resolvedContextualSense(for: unit.index, selection: currentSel) : nil,
+                                                isContextualSenseLoading: isFocused && activeContextualSenseIsLoading(for: unit.index),
+                                                selectionMode: isFocused ? (currentSel?.mode ?? .word) : .word,
+                                                matchedPhrase: isFocused ? currentSel?.matchedPhrase : nil,
+                                                clickedWordText: isFocused ? currentSel?.singleWordSpan.surfaceText : nil,
+                                                coreferenceResolution: isFocused ? currentSel?.coreferenceResolution : nil,
+                                                isCoreferenceLoading: isFocused && (currentSel?.isCoreferenceLoading ?? false),
+                                                isManualExpandPending: isFocused && (currentSel?.isManualExpandPending ?? false),
+                                                lookupHistory: isFocused ? lookupHistory : LookupHistory(),
+                                                isFallbackLoading: isFocused && isLoadingFallback,
+                                                fallbackNotice: isFocused ? fallbackTranslationNotice : nil,
+                                                phraseToggleTitle: isFocused ? currentPhraseToggleTitle : nil,
+                                                canExpandLeft: isFocused && canExpandLeft,
+                                                canExpandRight: isFocused && canExpandRight,
+                                                showEnglishDefinitions: showEnglishDefinitions,
+                                                exampleTranslation: isFocused ? exampleTranslation : .hidden,
+                                                baseBodySize: baseBodySize,
+                                                baseTitleSize: baseTitleSize,
+                                                lookupColumnWidth: isFocused && activeLookupResult != nil ? columnWidth : 0,
+                                                theme: theme,
+                                                palette: palette,
+                                                onFocus: { moveFocus(to: unit.index) },
+                                                onTapWord: { token in handleTapWord(token: token, in: unit) },
+                                                onOpenURL: { url in ExternalLinkOpener.open(url) },
+                                                onToggleTranslation: { toggleTranslation(for: unit) },
+                                                onRetryTranslation: { requestOfflineTranslation(for: unit) },
+                                                onRetryAITranslation: { requestAITranslation(for: unit, skipModelId: nil, forceRefresh: false) },
+                                                onRetranslateWithNextModel: { retranslateWithNextModel(for: unit) },
+                                                onRetryContextualSense: { retryActiveContextualSense() },
+                                                onToggleSpeak: { appState.toggleSpeak(unit.text) },
+                                                onSelectHistoryIndex: { index in jumpLookupHistory(to: index) },
+                                                onGoBackLookup: { popLookupHistory() },
+                                                onLookupChained: { item in pushChainedLookup(item) },
+                                                onRefreshLookup: { preferProper in refreshActiveLookup(preferProperNoun: preferProper) },
+                                                onSwitchSelectionMode: { mode in switchSelectionMode(to: mode) },
+                                                onJumpToCoreferenceTarget: { jumpToCorefEndpoint(.target, scrollProxy: scrollProxy) },
+                                                onTogglePhraseDowngrade: { togglePhraseDowngrade() },
+                                                onExpandSelection: { dir in expandActiveSpan(dir) },
+                                                onCloseLookup: { closeLookupTray() }
+                                            )
+                                            .equatable()
+                                            .background {
+                                                if isFocused || isCorefTargetUnit {
+                                                    GeometryReader { geo in
+                                                        Color.clear.preference(
+                                                            key: ReaderGeometryPreferenceKey.self,
+                                                            value: [.unitCard(unit.index): geo.frame(in: .named("readerStage"))]
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            .onAppear { visibleUnitIndices.insert(unit.index) }
+                                            .onDisappear { visibleUnitIndices.remove(unit.index) }
+                                            .id(unit.index)
+                                        case .visual(_, let block):
+                                            RichVisualBlockView(
+                                                block: block,
+                                                articleId: articleId,
+                                                baseBodySize: baseBodySize,
+                                                theme: theme,
+                                                palette: palette,
+                                                imageFileURL: resolvedImageURL(for: block),
+                                                onOpenURL: { url in ExternalLinkOpener.open(url) }
+                                            )
+                                            .equatable()
+                                        }
                                     }
                                 }
+                                .frame(maxWidth: 960, alignment: .leading)
+                                .background {
+                                    GeometryReader { geo in
+                                        Color.clear.preference(
+                                            key: ReaderGeometryPreferenceKey.self,
+                                            value: [.columnFrame: geo.frame(in: .named("readerStage"))]
+                                        )
+                                    }
+                                }
+                                .padding(.horizontal, 68)
+                                .padding(.top, 32)
+                                .padding(.bottom, 140)
+                                .frame(maxWidth: .infinity)
                             }
-                            .frame(maxWidth: 1120, alignment: .leading)
-                            .padding(.horizontal, 48)
-                            .padding(.top, 32)
-                            .padding(.bottom, 140)
-                            .frame(maxWidth: .infinity)
+
+                            if phraseConnectorPlan != nil || corefOverlayPlan != nil {
+                                ReaderConnectorOverlayCanvas(
+                                    phrasePlan: phraseConnectorPlan,
+                                    corefPlan: corefOverlayPlan,
+                                    palette: palette
+                                )
+                                .frame(width: proxy.size.width, height: proxy.size.height)
+                            }
+
+                            if let topBtn = corefOverlayPlan?.topEdgeButton {
+                                ReaderCorefEdgeArrowButton(
+                                    model: topBtn,
+                                    palette: palette,
+                                    onTap: { jumpToCorefEndpoint(topBtn.kind, scrollProxy: scrollProxy) }
+                                )
+                                .padding(.top, 10)
+                            }
+
+                            if let bottomBtn = corefOverlayPlan?.bottomEdgeButton {
+                                VStack {
+                                    Spacer()
+                                    ReaderCorefEdgeArrowButton(
+                                        model: bottomBtn,
+                                        palette: palette,
+                                        onTap: { jumpToCorefEndpoint(bottomBtn.kind, scrollProxy: scrollProxy) }
+                                    )
+                                    .padding(.bottom, 12)
+                                }
+                                .frame(height: proxy.size.height, alignment: .bottomLeading)
+                            }
+                        }
+                        .coordinateSpace(name: "readerStage")
+                        .onPreferenceChange(ReaderGeometryPreferenceKey.self) { updated in
+                            if stageGeometries != updated {
+                                stageGeometries = updated
+                                performCorefAutoCenterIfNeeded(
+                                    selection: activeReaderSelection,
+                                    stageHeight: proxy.size.height,
+                                    scrollProxy: scrollProxy
+                                )
+                            }
                         }
                         .onChange(of: focusedIndex) { _, newIndex in
                             withAnimation(.easeOut(duration: 0.2)) {
                                 scrollProxy.scrollTo(newIndex, anchor: .center)
+                            }
+                        }
+                        .onChange(of: appState.readerSelection?.coreferenceResolution?.id) { _, _ in
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                                performCorefAutoCenterIfNeeded(
+                                    selection: activeReaderSelection,
+                                    stageHeight: proxy.size.height,
+                                    scrollProxy: scrollProxy
+                                )
                             }
                         }
                         .onAppear {
@@ -212,6 +308,12 @@ struct FocusedReaderView: View {
         .onChange(of: appState.dataRevision) { _, _ in
             refreshHighlights()
             refreshActiveLookupIfOpen()
+        }
+        .onChange(of: appState.aiSettings.phraseDetectionEnabled) { _, enabled in
+            if !enabled, let sel = appState.readerSelection, sel.articleId == articleId {
+                syncLocalSelectionMirror(from: sel)
+                openLookupForSelection(sel)
+            }
         }
         .onChange(of: appState.pendingReaderFocusIndex) { _, newPending in
             if let target = newPending, hasArticle {
@@ -382,6 +484,7 @@ struct FocusedReaderView: View {
 
         refreshHighlights()
         scheduleProperNounDetectionAndArrival(initialFocus: initialFocus)
+        schedulePhraseScan(focusIndex: initialFocus)
 
         if initialFocus != fetched.lastFocusIndex {
             scheduleFocusPersistence(initialFocus)
@@ -438,6 +541,237 @@ struct FocusedReaderView: View {
         properNounArrivalTask?.cancel()
         properNounArrivalTask = Task { @MainActor in
             await runProperNounFocusArrival(focusIndex: clamped)
+        }
+        schedulePhraseScan(focusIndex: clamped)
+    }
+
+    private func schedulePhraseScan(focusIndex: Int) {
+        guard appState.aiSettings.phraseDetectionEnabled else { return }
+        phraseScanTask?.cancel()
+        phraseScanTask = Task { @MainActor in
+            _ = await appState.scanPhrasesForProgressIfNeeded(articleId: articleId, focusIndex: focusIndex)
+        }
+    }
+
+    private var activeReaderSelection: ReaderSelectionState? {
+        guard let sel = appState.readerSelection,
+              sel.articleId == articleId,
+              sel.focusIndex == focusedIndex,
+              activeLookupResult != nil else {
+            return nil
+        }
+        return sel
+    }
+
+    private func resolvedContextualSense(for unitIndex: Int, selection: ReaderSelectionState?) -> ContextualWordSense? {
+        if let manualSense = selection?.manualContextualSense,
+           selection?.isManualMultiWordSpan == true {
+            return manualSense
+        }
+        return activeContextualSense(for: unitIndex)
+    }
+
+    private func buildSpanHighlightSpec(for unitIndex: Int, selection: ReaderSelectionState?) -> SentenceSpanHighlightSpec {
+        guard let sel = selection else { return .empty }
+
+        var phraseSegments: [[Int]] = []
+        var bridgeIds: Set<Int> = []
+        var manualIds: Set<Int> = []
+        var properIds: Set<Int> = []
+        var corefPronounId: Int? = nil
+        var corefTargetIds: Set<Int> = []
+        var isCorefClause = false
+
+        if sel.focusIndex == unitIndex {
+            switch sel.mode {
+            case .phrase:
+                if let phrase = sel.matchedPhrase, let tokens = unitTokens[unitIndex] {
+                    let words = tokens.filter(\.isWord)
+                    phraseSegments = phrase.contiguousSegments.map { seg in
+                        seg.compactMap { pos in (pos >= 0 && pos < words.count) ? words[pos].id : nil }
+                    }.filter { !$0.isEmpty }
+                    bridgeIds = sel.activeBridgeTokenIds
+                }
+            case .word:
+                if sel.activeSpan.wordTokenIds.count > 1 {
+                    manualIds = Set(sel.activeSpan.wordTokenIds)
+                }
+            case .properNoun:
+                properIds = sel.selectedTokenIds
+            case .coreference:
+                corefPronounId = sel.tappedTokenId
+            }
+        }
+
+        if sel.mode == .coreference,
+           let coref = sel.coreferenceResolution,
+           coref.targetFocusIndex == unitIndex,
+           let targetTokens = unitTokens[unitIndex] {
+            let targetWords = targetTokens.filter(\.isWord)
+            let resolvedIds = coref.targetWordPositions.compactMap { pos in
+                (pos >= 0 && pos < targetWords.count) ? targetWords[pos].id : nil
+            }
+            corefTargetIds = Set(resolvedIds)
+            isCorefClause = (coref.kind == .clause)
+        }
+
+        return SentenceSpanHighlightSpec(
+            phraseSegmentGroups: phraseSegments,
+            bridgeTokenIds: bridgeIds,
+            manualSpanTokenIds: manualIds,
+            properSelectedTokenIds: properIds,
+            corefPronounTokenId: corefPronounId,
+            corefAntecedentTokenIds: corefTargetIds,
+            isCorefClause: isCorefClause,
+            isCorefFlashing: !corefTargetIds.isEmpty && corefFlashActive
+        )
+    }
+
+    private func computeDiscontinuousPhrasePlan(
+        for selection: ReaderSelectionState?,
+        stageHeight: CGFloat
+    ) -> DiscontinuousPhraseConnectorPlan? {
+        guard let sel = selection,
+              sel.mode == .phrase,
+              let phrase = sel.matchedPhrase,
+              phrase.isDiscontinuous else {
+            return nil
+        }
+
+        var rectsBySegment: [Int: [CGRect]] = [:]
+        for (anchor, rect) in stageGeometries {
+            if case .phraseSegmentToken(let segIdx, _) = anchor, rect.width > 0.5 && rect.height > 0.5 {
+                rectsBySegment[segIdx, default: []].append(rect)
+            }
+        }
+        guard let leftRects = rectsBySegment[0], let rightRects = rectsBySegment[1],
+              !leftRects.isEmpty, !rightRects.isEmpty else {
+            return nil
+        }
+
+        let leftUnion = leftRects.dropFirst().reduce(leftRects[0]) { $0.union($1) }
+        let rightUnion = rightRects.dropFirst().reduce(rightRects[0]) { $0.union($1) }
+        guard leftUnion.maxY >= 0 && rightUnion.minY <= stageHeight else { return nil }
+        return DiscontinuousPhraseConnectorPlanner.plan(leftRect: leftUnion, rightRect: rightUnion)
+    }
+
+    private func computeCoreferenceOverlayPlan(
+        for selection: ReaderSelectionState?,
+        stageHeight: CGFloat
+    ) -> CoreferenceOverlayPlan? {
+        guard let sel = selection,
+              sel.mode == .coreference,
+              let coref = sel.coreferenceResolution else {
+            return nil
+        }
+
+        let colMinX = stageGeometries[.columnFrame]?.minX ?? 68
+        let leftGutterX = max(22, colMinX - 16)
+
+        let targetRects: [CGRect] = stageGeometries.compactMap { anchor, rect in
+            if case .corefTargetToken = anchor, rect.width > 0.5 && rect.height > 0.5 {
+                return rect
+            }
+            return nil
+        }.sorted { lhs, rhs in
+            if abs(lhs.midY - rhs.midY) > 12 { return lhs.midY < rhs.midY }
+            return lhs.minX < rhs.minX
+        }
+
+        let minVisibleUnit = visibleUnitIndices.min()
+        let maxVisibleUnit = visibleUnitIndices.max()
+
+        func offscreenY(for unitIndex: Int, fallbackAbove: Bool) -> CGFloat {
+            if let minV = minVisibleUnit, unitIndex < minV { return -200 }
+            if let maxV = maxVisibleUnit, unitIndex > maxV { return stageHeight + 200 }
+            return fallbackAbove ? -200 : stageHeight + 200
+        }
+
+        let pronRect: CGRect
+        if let measuredPron = stageGeometries[.corefPronoun], measuredPron.width > 0.5 && measuredPron.height > 0.5 {
+            pronRect = measuredPron
+        } else {
+            let pronOffY = offscreenY(for: sel.focusIndex, fallbackAbove: sel.focusIndex < coref.targetFocusIndex)
+            pronRect = CGRect(x: colMinX + 40, y: pronOffY, width: 32, height: 24)
+        }
+
+        let targetFirstLineRect: CGRect
+        let targetBoundingRect: CGRect
+        let isSingleLineTarget: Bool
+
+        if let first = targetRects.first {
+            let firstLineGroup = targetRects.filter { abs($0.midY - first.midY) <= 12 }
+            targetFirstLineRect = firstLineGroup.dropFirst().reduce(first) { $0.union($1) }
+            targetBoundingRect = targetRects.dropFirst().reduce(first) { $0.union($1) }
+            isSingleLineTarget = (firstLineGroup.count == targetRects.count)
+        } else {
+            let offY = offscreenY(for: coref.targetFocusIndex, fallbackAbove: coref.targetFocusIndex <= sel.focusIndex)
+            let synthetic = CGRect(x: colMinX + 40, y: offY, width: 120, height: 24)
+            targetFirstLineRect = synthetic
+            targetBoundingRect = synthetic
+            isSingleLineTarget = true
+        }
+
+        return CoreferenceOverlayPlanner.plan(
+            pronounRect: pronRect,
+            targetFirstLineRect: targetFirstLineRect,
+            targetBoundingRect: targetBoundingRect,
+            isSingleLineTarget: isSingleLineTarget,
+            sameUnit: coref.targetFocusIndex == sel.focusIndex,
+            stageHeight: stageHeight,
+            leftGutterX: leftGutterX,
+            pronounWord: coref.pronounWord,
+            targetText: coref.targetText
+        )
+    }
+
+    private func performCorefAutoCenterIfNeeded(
+        selection: ReaderSelectionState?,
+        stageHeight: CGFloat,
+        scrollProxy: ScrollViewProxy
+    ) {
+        guard let sel = selection,
+              sel.mode == .coreference,
+              !sel.isCoreferenceLoading,
+              let coref = sel.coreferenceResolution,
+              lastAutoCenteredCorefId != coref.id,
+              let focusCard = stageGeometries[.unitCard(sel.focusIndex)],
+              let targetCard = stageGeometries[.unitCard(coref.targetFocusIndex)] else {
+            return
+        }
+        lastAutoCenteredCorefId = coref.id
+        let decision = CoreferenceScrollPlanner.evaluate(
+            focusCardRect: focusCard,
+            targetCardRect: targetCard,
+            stageHeight: stageHeight
+        )
+        if case .coFrameCenter(let focusAnchorY) = decision {
+            withAnimation(.easeInOut(duration: 0.3)) {
+                scrollProxy.scrollTo(sel.focusIndex, anchor: UnitPoint(x: 0.5, y: focusAnchorY))
+            }
+        }
+    }
+
+    private func jumpToCorefEndpoint(_ kind: CoreferenceEdgeActionKind, scrollProxy: ScrollViewProxy) {
+        guard let sel = activeReaderSelection, let coref = sel.coreferenceResolution else { return }
+        switch kind {
+        case .target:
+            withAnimation(.easeInOut(duration: 0.32)) {
+                scrollProxy.scrollTo(coref.targetFocusIndex, anchor: .center)
+            }
+            corefFlashTask?.cancel()
+            corefFlashActive = true
+            corefFlashTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(900))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.25)) {
+                    corefFlashActive = false
+                }
+            }
+        case .origin:
+            withAnimation(.easeInOut(duration: 0.32)) {
+                scrollProxy.scrollTo(sel.focusIndex, anchor: .center)
+            }
         }
     }
 
@@ -599,41 +933,98 @@ struct FocusedReaderView: View {
         }
 
         let tokens = unitTokens[unit.index] ?? appState.service.tokenize(unit: unit)
-        let extraProperPhrases = appState.service.activeDetectedMultiWordProperNouns(
+        if let selection = appState.selectReaderToken(
             articleId: articleId,
-            focusIndex: unit.index
-        )
-        if let resolution = try? appState.service.resolveTapInSentence(
+            focusIndex: unit.index,
             tokens: tokens,
-            tappedTokenId: token.id,
-            extraMultiWordLemmas: extraProperPhrases
+            tokenId: token.id
         ) {
-            activeSpan = resolution.selectedSpan
-            originSingleSpan = resolution.singleWordSpan
-            autoPhraseSpan = resolution.autoPhraseSpan
-            canExpandLeft = resolution.canExpandLeft
-            canExpandRight = resolution.canExpandRight
-            selectedTokenIds = Set(resolution.selectedSpan.wordTokenIds)
-            lastSpanByUnit[unit.index] = SavedUnitSpan(
-                active: resolution.selectedSpan,
-                single: resolution.singleWordSpan,
-                autoPhrase: resolution.autoPhraseSpan
+            lastAutoCenteredCorefId = nil
+            syncLocalSelectionMirror(from: selection)
+            openLookupForSelection(selection)
+            if selection.mode == .coreference {
+                corefResolveTask?.cancel()
+                let wordIdx = selection.tappedWordIndex
+                let unitIdx = unit.index
+                corefResolveTask = Task { @MainActor in
+                    let resolved = await appState.resolveActiveCoreference(
+                        articleId: articleId,
+                        focusIndex: unitIdx,
+                        wordIndex: wordIdx
+                    )
+                    guard !Task.isCancelled else { return }
+                    if resolved == nil, let updated = appState.readerSelection {
+                        syncLocalSelectionMirror(from: updated)
+                        openLookupForSelection(updated)
+                    }
+                }
+            }
+            return
+        }
+
+        activeSpan = nil
+        originSingleSpan = nil
+        autoPhraseSpan = nil
+        canExpandLeft = false
+        canExpandRight = false
+        selectedTokenIds = [token.id]
+        let isDetectedProper = unitHighlights[unit.index]?[token.id] == .properNoun
+        openFreshLookup(surfaceForm: token.text, preferProperNoun: isDetectedProper ? true : nil, unitIndex: unit.index)
+    }
+
+    private func syncLocalSelectionMirror(from selection: ReaderSelectionState) {
+        activeSpan = selection.activeSpan
+        originSingleSpan = selection.singleWordSpan
+        autoPhraseSpan = selection.matchedPhrase.map { phrase in
+            TokenSpan(
+                startTokenId: selection.matchedPhraseTokenIds.first ?? selection.singleWordSpan.startTokenId,
+                endTokenId: selection.matchedPhraseTokenIds.last ?? selection.singleWordSpan.endTokenId,
+                wordTokenIds: selection.matchedPhraseTokenIds,
+                surfaceText: phrase.displayForm,
+                matchedLemma: phrase.lemma
             )
-            let isDetectedProper = unitHighlights[unit.index]?[token.id] == .properNoun
-            openFreshLookup(surfaceForm: resolution.selectedSpan.surfaceText, preferProperNoun: isDetectedProper ? true : nil, unitIndex: unit.index)
-        } else {
-            activeSpan = nil
-            originSingleSpan = nil
-            autoPhraseSpan = nil
-            canExpandLeft = false
-            canExpandRight = false
-            selectedTokenIds = [token.id]
-            let isDetectedProper = unitHighlights[unit.index]?[token.id] == .properNoun
-            openFreshLookup(surfaceForm: token.text, preferProperNoun: isDetectedProper ? true : nil, unitIndex: unit.index)
+        }
+        canExpandLeft = selection.canExpandLeft
+        canExpandRight = selection.canExpandRight
+        selectedTokenIds = selection.selectedTokenIds
+        lastSpanByUnit[selection.focusIndex] = SavedUnitSpan(
+            active: selection.activeSpan,
+            single: selection.singleWordSpan,
+            autoPhrase: autoPhraseSpan
+        )
+    }
+
+    private func openLookupForSelection(_ selection: ReaderSelectionState) {
+        switch selection.mode {
+        case .properNoun:
+            openFreshLookup(surfaceForm: selection.activeSpan.surfaceText, preferProperNoun: true, unitIndex: selection.focusIndex)
+        case .phrase:
+            openFreshLookup(surfaceForm: selection.activeSpan.surfaceText, preferProperNoun: false, unitIndex: selection.focusIndex)
+        case .coreference:
+            // Avoid wasting an extra contextual-word-sense / AI backfill request while showing the coreference card.
+            openFreshLookup(
+                surfaceForm: selection.activeSpan.surfaceText,
+                preferProperNoun: false,
+                unitIndex: selection.focusIndex,
+                suppressAIEnrichment: true
+            )
+        case .word:
+            openFreshLookup(surfaceForm: selection.activeSpan.surfaceText, preferProperNoun: nil, unitIndex: selection.focusIndex)
         }
     }
 
+    private func switchSelectionMode(to newMode: ReadingTapMode) {
+        appState.switchReaderSelectionMode(to: newMode)
+        guard let updated = appState.readerSelection else { return }
+        syncLocalSelectionMirror(from: updated)
+        openLookupForSelection(updated)
+    }
+
     private func togglePhraseDowngrade() {
+        if let sel = activeReaderSelection, sel.matchedPhrase != nil {
+            switchSelectionMode(to: sel.mode == .phrase ? .word : .phrase)
+            return
+        }
         guard let active = activeSpan,
               let single = originSingleSpan,
               focusedIndex >= 0 && focusedIndex < focusUnits.count else {
@@ -660,12 +1051,46 @@ struct FocusedReaderView: View {
     }
 
     private func expandActiveSpan(_ direction: SpanExpansionDirection) {
-        guard let current = activeSpan,
-              focusedIndex >= 0 && focusedIndex < focusUnits.count else {
-            return
-        }
+        guard focusedIndex >= 0 && focusedIndex < focusUnits.count else { return }
         let unit = focusUnits[focusedIndex]
         let tokens = unitTokens[unit.index] ?? appState.service.tokenize(unit: unit)
+
+        if activeReaderSelection != nil {
+            contextualSenseTask?.cancel()
+            loadingContextualSenseKey = nil
+            appState.expandReaderManualSelection(
+                articleId: articleId,
+                focusIndex: unit.index,
+                tokens: tokens,
+                direction: direction
+            ) { sense in
+                if let sense {
+                    let key = contextualSenseKey(unitIndex: unit.index, lemma: sense.lemma)
+                    contextualSenseCache[key] = sense
+                }
+            }
+            if let updated = appState.readerSelection {
+                syncLocalSelectionMirror(from: updated)
+                // Immediately refresh local dictionary view without triggering non-debounced AI request
+                resetExampleTranslationsState()
+                if let localResult = try? appState.service.lookupWord(
+                    surfaceForm: updated.activeSpan.surfaceText,
+                    preferProperNoun: false
+                ) {
+                    let item = LookupItem(
+                        surfaceForm: localResult.surfaceForm,
+                        lemma: localResult.lemma,
+                        preferProperNoun: false
+                    )
+                    lookupHistory = LookupHistory(entries: [item])
+                    activeLookupResult = localResult
+                    lastLookupItemByUnit[unit.index] = item
+                }
+            }
+            return
+        }
+
+        guard let current = activeSpan else { return }
         guard let expanded = appState.service.expandSpan(tokens: tokens, currentSpan: current, direction: direction) else {
             return
         }
@@ -679,10 +1104,25 @@ struct FocusedReaderView: View {
         openFreshLookup(surfaceForm: expanded.span.surfaceText, preferProperNoun: nil, unitIndex: focusedIndex)
     }
 
-    private func openFreshLookup(surfaceForm: String, preferProperNoun: Bool?, unitIndex: Int) {
+    private func openFreshLookup(
+        surfaceForm: String,
+        preferProperNoun: Bool?,
+        unitIndex: Int,
+        suppressAIEnrichment: Bool = false
+    ) {
         resetExampleTranslationsState()
         do {
-            let result = try lookupWithSilentFallback(surfaceForm: surfaceForm, preferProperNoun: preferProperNoun)
+            let result: WordLookupResult
+            if suppressAIEnrichment {
+                isLoadingFallback = false
+                fallbackTranslationNotice = nil
+                aiBackfillTask?.cancel()
+                contextualSenseTask?.cancel()
+                loadingContextualSenseKey = nil
+                result = try appState.service.lookupWord(surfaceForm: surfaceForm, preferProperNoun: preferProperNoun)
+            } else {
+                result = try lookupWithSilentFallback(surfaceForm: surfaceForm, preferProperNoun: preferProperNoun)
+            }
             let item = LookupItem(
                 surfaceForm: result.surfaceForm,
                 lemma: result.lemma,
@@ -691,7 +1131,9 @@ struct FocusedReaderView: View {
             lookupHistory = LookupHistory(entries: [item])
             activeLookupResult = result
             lastLookupItemByUnit[unitIndex] = item
-            scheduleContextualSenseIfNeeded(for: result, unitIndex: unitIndex, skipModelId: nil, forceRefresh: false)
+            if !suppressAIEnrichment {
+                scheduleContextualSenseIfNeeded(for: result, unitIndex: unitIndex, skipModelId: nil, forceRefresh: false)
+            }
         } catch {
             appState.showToast("查詞失敗")
         }
@@ -1007,6 +1449,13 @@ struct FocusedReaderView: View {
         if !lookupHistory.isEmpty {
             lookupHistory.clear()
         }
+        corefResolveTask?.cancel()
+        corefResolveTask = nil
+        corefFlashTask?.cancel()
+        corefFlashTask = nil
+        corefFlashActive = false
+        lastAutoCenteredCorefId = nil
+        appState.clearReaderSelection()
     }
 
     private func cancelAITasks() {
@@ -1022,6 +1471,13 @@ struct FocusedReaderView: View {
         properNounDetectionTask = nil
         properNounArrivalTask?.cancel()
         properNounArrivalTask = nil
+        phraseScanTask?.cancel()
+        phraseScanTask = nil
+        corefResolveTask?.cancel()
+        corefResolveTask = nil
+        corefFlashTask?.cancel()
+        corefFlashTask = nil
+        appState.clearReaderSelection()
     }
 
     private func resetExampleTranslationsState() {
@@ -1306,6 +1762,8 @@ private struct FocusUnitRowView: View, Equatable {
     let clusters: [RichTokenCluster]
     let highlightStyles: [Int: HighlightStyle]
     let selectedTokenIds: Set<Int>
+    let spanHighlight: SentenceSpanHighlightSpec
+    let isCorefTargetUnit: Bool
     let isTranslationOpen: Bool
     let isTranslationLoading: Bool
     let isAITranslationLoading: Bool
@@ -1316,6 +1774,12 @@ private struct FocusUnitRowView: View, Equatable {
     let activeLookupResult: WordLookupResult?
     let contextualSense: ContextualWordSense?
     let isContextualSenseLoading: Bool
+    let selectionMode: ReadingTapMode
+    let matchedPhrase: DetectedPhrase?
+    let clickedWordText: String?
+    let coreferenceResolution: CoreferenceResolution?
+    let isCoreferenceLoading: Bool
+    let isManualExpandPending: Bool
     let lookupHistory: LookupHistory
     let isFallbackLoading: Bool
     let fallbackNotice: String?
@@ -1343,6 +1807,8 @@ private struct FocusUnitRowView: View, Equatable {
     let onGoBackLookup: () -> Void
     let onLookupChained: (LookupItem) -> Void
     let onRefreshLookup: (Bool?) -> Void
+    let onSwitchSelectionMode: (ReadingTapMode) -> Void
+    let onJumpToCoreferenceTarget: () -> Void
     let onTogglePhraseDowngrade: () -> Void
     let onExpandSelection: (SpanExpansionDirection) -> Void
     let onCloseLookup: () -> Void
@@ -1353,6 +1819,8 @@ private struct FocusUnitRowView: View, Equatable {
         lhs.needsParagraphGap == rhs.needsParagraphGap &&
         lhs.highlightStyles == rhs.highlightStyles &&
         lhs.selectedTokenIds == rhs.selectedTokenIds &&
+        lhs.spanHighlight == rhs.spanHighlight &&
+        lhs.isCorefTargetUnit == rhs.isCorefTargetUnit &&
         lhs.isTranslationOpen == rhs.isTranslationOpen &&
         lhs.isTranslationLoading == rhs.isTranslationLoading &&
         lhs.isAITranslationLoading == rhs.isAITranslationLoading &&
@@ -1363,6 +1831,12 @@ private struct FocusUnitRowView: View, Equatable {
         lhs.activeLookupResult == rhs.activeLookupResult &&
         lhs.contextualSense == rhs.contextualSense &&
         lhs.isContextualSenseLoading == rhs.isContextualSenseLoading &&
+        lhs.selectionMode == rhs.selectionMode &&
+        lhs.matchedPhrase == rhs.matchedPhrase &&
+        lhs.clickedWordText == rhs.clickedWordText &&
+        lhs.coreferenceResolution == rhs.coreferenceResolution &&
+        lhs.isCoreferenceLoading == rhs.isCoreferenceLoading &&
+        lhs.isManualExpandPending == rhs.isManualExpandPending &&
         lhs.lookupHistory == rhs.lookupHistory &&
         lhs.isFallbackLoading == rhs.isFallbackLoading &&
         lhs.fallbackNotice == rhs.fallbackNotice &&
@@ -1466,6 +1940,12 @@ private struct FocusUnitRowView: View, Equatable {
                     contextualSense: contextualSense,
                     isContextualSenseLoading: isContextualSenseLoading,
                     onRetryContextualSense: onRetryContextualSense,
+                    selectionMode: selectionMode,
+                    matchedPhrase: matchedPhrase,
+                    clickedWordText: clickedWordText,
+                    coreferenceResolution: coreferenceResolution,
+                    isCoreferenceLoading: isCoreferenceLoading,
+                    isManualExpandPending: isManualExpandPending,
                     phraseToggleTitle: phraseToggleTitle,
                     canExpandLeft: canExpandLeft,
                     canExpandRight: canExpandRight,
@@ -1480,6 +1960,8 @@ private struct FocusUnitRowView: View, Equatable {
                     onGoBack: onGoBackLookup,
                     onLookupChained: onLookupChained,
                     onRefreshLookup: onRefreshLookup,
+                    onSwitchSelectionMode: onSwitchSelectionMode,
+                    onJumpToCoreferenceTarget: onJumpToCoreferenceTarget,
                     onTogglePhraseDowngrade: onTogglePhraseDowngrade,
                     onExpandSelection: onExpandSelection,
                     onClose: onCloseLookup
@@ -1545,11 +2027,12 @@ private struct FocusUnitRowView: View, Equatable {
 
     @ViewBuilder
     private var sentenceContentView: some View {
-        if isFocused {
+        if isFocused || isCorefTargetUnit {
             RichInlineSentenceView(
                 clusters: clusters,
                 highlightStyles: highlightStyles,
                 selectedTokenIds: selectedTokenIds,
+                spanHighlight: spanHighlight,
                 fontSize: fontSize,
                 fontWeight: fontWeight,
                 isSerif: true,
@@ -1558,6 +2041,7 @@ private struct FocusUnitRowView: View, Equatable {
                 onTapWord: onTapWord,
                 onOpenURL: onOpenURL
             )
+            .opacity(isFocused ? 1.0 : 0.94)
         } else {
             Text(unfocusedAttributedText)
                 .font(.system(size: fontSize, weight: fontWeight, design: .serif))

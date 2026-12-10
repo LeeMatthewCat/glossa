@@ -381,6 +381,7 @@ struct RichInlineSentenceView: View {
     let clusters: [RichTokenCluster]
     let highlightStyles: [Int: HighlightStyle]
     let selectedTokenIds: Set<Int>
+    var spanHighlight: SentenceSpanHighlightSpec = .empty
     let fontSize: CGFloat
     let fontWeight: Font.Weight
     let isSerif: Bool
@@ -388,6 +389,8 @@ struct RichInlineSentenceView: View {
     let palette: ThemePalette
     let onTapWord: (TextToken) -> Void
     let onOpenURL: (String) -> Void
+
+    @State private var localTokenRects: [Int: CGRect] = [:]
 
     private func font(for style: RichTextStyle) -> Font {
         let weight: Font.Weight = style.bold ? .bold : fontWeight
@@ -400,30 +403,80 @@ struct RichInlineSentenceView: View {
         return base
     }
 
+    private func isClusterBridgeDimmed(_ cluster: RichTokenCluster) -> Bool {
+        guard !spanHighlight.bridgeTokenIds.isEmpty else { return false }
+        for piece in cluster.pieces {
+            if case .word(let tok, _) = piece, spanHighlight.bridgeTokenIds.contains(tok.id) {
+                return true
+            }
+        }
+        return false
+    }
+
     var body: some View {
+        let mergedIds = spanHighlight.allMergedTokenIds
+        let needsLocalRects = spanHighlight.hasAnyMergedSpan
+
         WrappingFlowLayout(
             horizontalSpacing: max(4, fontSize * 0.27),
             verticalSpacing: fontSize * 0.34
         ) {
             ForEach(clusters) { cluster in
+                let clusterBridgeDim = isClusterBridgeDimmed(cluster)
                 HStack(spacing: 0) {
                     ForEach(cluster.pieces) { piece in
                         switch piece {
                         case .word(let token, let style):
+                            let inMerged = mergedIds.contains(token.id)
+                            let isBridge = spanHighlight.bridgeTokenIds.contains(token.id)
+                            let phraseSegIdx = spanHighlight.phraseSegmentIndex(for: token.id)
+                            let isCorefPron = spanHighlight.corefPronounTokenId == token.id
+                            let isCorefTarget = spanHighlight.corefAntecedentTokenIds.contains(token.id)
+
                             WordTokenView(
                                 token: token,
                                 style: highlightStyles[token.id] ?? .none,
                                 isSelected: selectedTokenIds.contains(token.id),
+                                suppressBoxDecoration: inMerged,
+                                dimmedOpacity: isBridge ? 0.34 : 1.0,
                                 font: font(for: style),
                                 strike: style.strike,
                                 palette: palette,
                                 onTap: { onTapWord(token) }
                             )
+                            .background {
+                                if needsLocalRects && inMerged {
+                                    GeometryReader { geo in
+                                        Color.clear.preference(
+                                            key: LocalTokenRectsPreferenceKey.self,
+                                            value: [token.id: geo.frame(in: .named("sentenceLocal"))]
+                                        )
+                                    }
+                                }
+                            }
+                            .background {
+                                if phraseSegIdx != nil || isCorefPron || isCorefTarget {
+                                    GeometryReader { geo in
+                                        let stageRect = geo.frame(in: .named("readerStage"))
+                                        Color.clear.preference(
+                                            key: ReaderGeometryPreferenceKey.self,
+                                            value: stageAnchors(
+                                                rect: stageRect,
+                                                tokenId: token.id,
+                                                phraseSegIdx: phraseSegIdx,
+                                                isCorefPron: isCorefPron,
+                                                isCorefTarget: isCorefTarget
+                                            )
+                                        )
+                                    }
+                                }
+                            }
                         case .punctuation(_, let str, let style):
                             Text(str)
                                 .font(font(for: style))
                                 .strikethrough(style.strike)
                                 .foregroundStyle(palette.inkPrimary)
+                                .opacity(clusterBridgeDim ? 0.34 : 1.0)
                         case .inlineCode(_, let code):
                             Text(code)
                                 .font(.system(size: max(12, fontSize * 0.80), weight: .regular, design: .monospaced))
@@ -455,6 +508,41 @@ struct RichInlineSentenceView: View {
                 }
             }
         }
+        .coordinateSpace(name: "sentenceLocal")
+        .background {
+            if needsLocalRects {
+                MergedSpanPillsBackground(
+                    tokenRects: localTokenRects,
+                    spec: spanHighlight,
+                    palette: palette
+                )
+            }
+        }
+        .onPreferenceChange(LocalTokenRectsPreferenceKey.self) { rects in
+            if localTokenRects != rects {
+                localTokenRects = rects
+            }
+        }
+    }
+
+    private func stageAnchors(
+        rect: CGRect,
+        tokenId: Int,
+        phraseSegIdx: Int?,
+        isCorefPron: Bool,
+        isCorefTarget: Bool
+    ) -> [ReaderGeomAnchor: CGRect] {
+        var map: [ReaderGeomAnchor: CGRect] = [:]
+        if let seg = phraseSegIdx {
+            map[.phraseSegmentToken(segmentIndex: seg, tokenId: tokenId)] = rect
+        }
+        if isCorefPron {
+            map[.corefPronoun] = rect
+        }
+        if isCorefTarget {
+            map[.corefTargetToken(tokenId)] = rect
+        }
+        return map
     }
 }
 

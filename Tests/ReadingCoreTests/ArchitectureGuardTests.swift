@@ -40,6 +40,8 @@ final class ArchitectureGuardTests: XCTestCase {
             "sentence_translations",
             "contextual_word_senses",
             "article_proper_noun_detections",
+            "article_phrase_cache",
+            "article_coreference_cache",
             "vocab_entries",
             "vocab_relations",
             "vocab_tags",

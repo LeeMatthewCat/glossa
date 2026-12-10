@@ -10,6 +10,12 @@ struct LookupTrayView: View {
     var contextualSense: ContextualWordSense? = nil
     var isContextualSenseLoading: Bool = false
     var onRetryContextualSense: (() -> Void)? = nil
+    var selectionMode: ReadingTapMode = .word
+    var matchedPhrase: DetectedPhrase? = nil
+    var clickedWordText: String? = nil
+    var coreferenceResolution: CoreferenceResolution? = nil
+    var isCoreferenceLoading: Bool = false
+    var isManualExpandPending: Bool = false
     var phraseToggleTitle: String? = nil
     var canExpandLeft: Bool = false
     var canExpandRight: Bool = false
@@ -21,6 +27,8 @@ struct LookupTrayView: View {
     let onGoBack: () -> Void
     let onLookupChained: (LookupItem) -> Void
     let onRefreshLookup: (Bool?) -> Void
+    var onSwitchSelectionMode: ((ReadingTapMode) -> Void)? = nil
+    var onJumpToCoreferenceTarget: (() -> Void)? = nil
     var onTogglePhraseDowngrade: (() -> Void)? = nil
     var onExpandSelection: ((SpanExpansionDirection) -> Void)? = nil
     let onClose: () -> Void
@@ -50,6 +58,9 @@ struct LookupTrayView: View {
     }
 
     private var hasRightColumnContent: Bool {
+        if selectionMode == .coreference && (isCoreferenceLoading || coreferenceResolution != nil) {
+            return false
+        }
         let hasCounterpart = result.counterpartInfo != nil
         let hasInflections = !result.showingProperNoun && !(result.dictionaryEntry?.inflections.isEmpty ?? true)
         let hasRelated = !result.showingProperNoun && !(result.dictionaryEntry?.relatedGroups.isEmpty ?? true)
@@ -138,13 +149,61 @@ struct LookupTrayView: View {
 
     // MARK: - Multi-Word Phrase Controls (#14)
 
+    private var showPhraseCapsuleSwitch: Bool {
+        history.entries.count <= 1
+            && !result.showingProperNoun
+            && selectionMode != .coreference
+            && matchedPhrase != nil
+            && onSwitchSelectionMode != nil
+    }
+
     private var showPhraseSelectionBar: Bool {
-        phraseToggleTitle != nil || canExpandLeft || canExpandRight
+        showPhraseCapsuleSwitch
+            || phraseToggleTitle != nil
+            || (selectionMode == .word && !result.showingProperNoun && (canExpandLeft || canExpandRight))
     }
 
     private var phraseSelectionBar: some View {
         HStack(spacing: 8) {
-            if let toggleTitle = phraseToggleTitle, let onTogglePhraseDowngrade {
+            if showPhraseCapsuleSwitch, let phrase = matchedPhrase, let onSwitchSelectionMode {
+                let wordLabel = clickedWordText?.isEmpty == false ? clickedWordText! : result.surfaceForm
+                HStack(spacing: 3) {
+                    Button {
+                        onSwitchSelectionMode(.phrase)
+                    } label: {
+                        Text("片語：\(phrase.displayForm)")
+                            .font(.system(size: 12.5, weight: selectionMode == .phrase ? .semibold : .medium))
+                            .foregroundStyle(selectionMode == .phrase ? palette.phraseInk : palette.inkSecondary)
+                            .lineLimit(1)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 4)
+                            .background(
+                                selectionMode == .phrase ? palette.phraseBg : Color.clear,
+                                in: Capsule()
+                            )
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        onSwitchSelectionMode(.word)
+                    } label: {
+                        Text("單字：\(wordLabel)")
+                            .font(.system(size: 12.5, weight: selectionMode == .word ? .semibold : .medium))
+                            .foregroundStyle(selectionMode == .word ? palette.accent : palette.inkSecondary)
+                            .lineLimit(1)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 4)
+                            .background(
+                                selectionMode == .word ? palette.accentSoft : Color.clear,
+                                in: Capsule()
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(3)
+                .background(palette.bgSurface, in: Capsule())
+                .overlay(Capsule().stroke(palette.borderHairline, lineWidth: 1))
+            } else if let toggleTitle = phraseToggleTitle, let onTogglePhraseDowngrade {
                 Button(action: onTogglePhraseDowngrade) {
                     HStack(spacing: 5) {
                         Image(systemName: "arrow.left.arrow.right")
@@ -162,7 +221,7 @@ struct LookupTrayView: View {
 
             Spacer(minLength: 8)
 
-            if let onExpandSelection {
+            if selectionMode == .word && !result.showingProperNoun, let onExpandSelection {
                 HStack(spacing: 6) {
                     Button {
                         onExpandSelection(.left)
@@ -533,16 +592,74 @@ struct LookupTrayView: View {
     }
 
     @ViewBuilder
+    private var coreferenceBlock: some View {
+        if selectionMode == .coreference && (isCoreferenceLoading || coreferenceResolution != nil) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    if isCoreferenceLoading {
+                        ProgressView()
+                            .controlSize(.mini)
+                        Text("指代釐清中…")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(palette.corefInk)
+                    } else if let coref = coreferenceResolution {
+                        Text(coref.modelId.isEmpty ? "指代釐清" : "指代釐清 · \(coref.modelId)")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(palette.corefInk)
+                    }
+                }
+
+                if let coref = coreferenceResolution, !isCoreferenceLoading {
+                    Text(coref.summaryZh)
+                        .font(.system(size: 14.5, weight: .medium))
+                        .foregroundStyle(palette.inkPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Button {
+                        onJumpToCoreferenceTarget?()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text("對應原文：「\(coref.targetText)」")
+                                .font(.system(size: 12.5, weight: .medium, design: .serif))
+                                .foregroundStyle(palette.corefInk)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(palette.corefBg, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .stroke(palette.corefBorder, lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .help("捲動定位至先行詞位置")
+                }
+            }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .stroke(palette.corefBorder.opacity(0.75), lineWidth: 1)
+            )
+        }
+    }
+
+    @ViewBuilder
     private var contextualSenseBlock: some View {
-        let showBlock = isContextualSenseLoading || contextualSense != nil || offlineQuickGloss != nil
+        let effectiveLoading = isContextualSenseLoading || isManualExpandPending
+        let showBlock = effectiveLoading || contextualSense != nil || offlineQuickGloss != nil
         if showBlock {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 8) {
-                    if isContextualSenseLoading {
+                    if effectiveLoading {
                         HStack(spacing: 5) {
                             ProgressView()
                                 .controlSize(.mini)
-                            Text("當句語境")
+                            Text(isManualExpandPending ? "當句語境 · 翻譯中…" : "當句語境")
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundStyle(palette.inkMuted)
                         }
@@ -558,7 +675,7 @@ struct LookupTrayView: View {
 
                     Spacer(minLength: 6)
 
-                    if !isContextualSenseLoading,
+                    if !effectiveLoading,
                        contextualSense != nil,
                        let onRetryContextualSense,
                        appState.service.hasEligibleAIModel() {
@@ -569,11 +686,11 @@ struct LookupTrayView: View {
                     }
                 }
 
-                if let sense = contextualSense, !isContextualSenseLoading {
+                if let sense = contextualSense, !effectiveLoading {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(sense.pos)
                             .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(palette.accent)
+                            .foregroundStyle(selectionMode == .phrase ? palette.phraseInk : palette.accent)
                             .frame(minWidth: 24, alignment: .leading)
                         Text(sense.senseZh)
                             .font(.system(size: 15, weight: .semibold))
@@ -581,12 +698,12 @@ struct LookupTrayView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .transition(.opacity)
-                } else if let quick = offlineQuickGloss {
+                } else if !isManualExpandPending, let quick = offlineQuickGloss {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         if !quick.pos.isEmpty {
                             Text(quick.pos)
                                 .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundStyle(palette.accent)
+                                .foregroundStyle(selectionMode == .phrase ? palette.phraseInk : palette.accent)
                                 .frame(minWidth: 24, alignment: .leading)
                         }
                         Text(quick.text)
@@ -594,8 +711,8 @@ struct LookupTrayView: View {
                             .foregroundStyle(palette.inkSecondary)
                             .lineLimit(2)
                     }
-                } else if isContextualSenseLoading {
-                    Text("載入中…")
+                } else if effectiveLoading {
+                    Text("翻譯中…")
                         .font(.system(size: 13.5))
                         .foregroundStyle(palette.inkMuted)
                 }
@@ -616,6 +733,8 @@ struct LookupTrayView: View {
         VStack(alignment: .leading, spacing: 12) {
             if result.showingProperNoun {
                 properNounFramelessEditor
+            } else if selectionMode == .coreference && (isCoreferenceLoading || coreferenceResolution != nil) {
+                coreferenceBlock
             } else {
                 contextualSenseBlock
 

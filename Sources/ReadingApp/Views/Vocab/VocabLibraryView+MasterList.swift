@@ -313,14 +313,23 @@ extension VocabLibraryView {
                             .lineLimit(1)
 
                         if !item.primaryPos.isEmpty {
+                            let isPhrasePill = !item.isProperNoun && item.entryForm == .phrase
                             Text(item.primaryPos)
                                 .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(item.isProperNoun ? palette.hlProperDot : palette.accent)
+                                .foregroundStyle(
+                                    item.isProperNoun
+                                        ? palette.hlProperDot
+                                        : (isPhrasePill ? palette.phraseInk : palette.accent)
+                                )
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
                                 .background(
                                     RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                        .fill(item.isProperNoun ? palette.hlProperSurface : palette.accentSoft)
+                                        .fill(
+                                            item.isProperNoun
+                                                ? palette.hlProperSurface
+                                                : (isPhrasePill ? palette.phraseBg : palette.accentSoft)
+                                        )
                                 )
                         }
                     }

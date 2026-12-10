@@ -27,6 +27,8 @@ public final class AppState {
     public var preferences: AppPreferences
     public var aiSettings: AISettingsConfig = AISettingsConfig()
     public var aiRuntimeRevision: Int = 0
+    public var readerSelection: ReaderSelectionState? = nil
+    @ObservationIgnored var manualExpandDebounceTask: Task<Void, Never>? = nil
     public var articles: [Article] = []
     public var vocabCounts: VocabFilterCounts = .init(
         all: 0,

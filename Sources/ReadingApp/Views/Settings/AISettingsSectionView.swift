@@ -30,6 +30,8 @@ struct AISettingsSectionView: View {
                 priorityQueueBlock
                 rowDivider
                 properNounDetectionRow
+                rowDivider
+                phraseDetectionRow
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
@@ -376,6 +378,35 @@ struct AISettingsSectionView: View {
             }
             .labelsHidden()
             .frame(width: 170)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+    }
+
+    // MARK: - Block 4: Phrase Detection Toggle (#66)
+
+    private var phraseDetectionRow: some View {
+        HStack(alignment: .center, spacing: 18) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("片語偵測")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(palette.inkPrimary)
+                Text("沿用優先順序中的文字模型依閱讀進度分段掃描；點擊片語內任一字時展開整組釋義")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(palette.inkMuted)
+            }
+
+            Spacer(minLength: 12)
+
+            Toggle(
+                "片語偵測",
+                isOn: Binding(
+                    get: { appState.aiSettings.phraseDetectionEnabled },
+                    set: { appState.setPhraseDetectionEnabled($0) }
+                )
+            )
+            .labelsHidden()
+            .toggleStyle(.switch)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 14)

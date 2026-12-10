@@ -9,6 +9,28 @@ extension VocabLibraryView {
         let dateColumns = Array(repeating: GridItem(.flexible(), spacing: 5), count: 3)
 
         return VStack(alignment: .leading, spacing: 11) {
+            // 0. Entry Form 3-way Sliding Segmented Control (全部 / 單字 / 片語, #69)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("詞條型態")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(palette.inkMuted)
+
+                SlidingSegmentedControl(
+                    items: VocabFormFilter.allCases,
+                    selection: formFilter,
+                    palette: palette,
+                    trackBackground: palette.bgCanvas,
+                    onSelect: { form in
+                        formFilter = form
+                    }
+                ) { form, isSelected, ink in
+                    Text(form.displayTitle)
+                        .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(ink)
+                        .padding(.vertical, 5)
+                }
+            }
+
             // 1. Date Presets + Expandable Themed Mini Calendar
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
@@ -222,6 +244,7 @@ extension VocabLibraryView {
                 Spacer()
 
                 Button("取消") {
+                    formFilter = .all
                     dateFilterPreset = .all
                     originFilter = .all
                     articleFilter = .all
@@ -409,6 +432,11 @@ extension VocabLibraryView {
     var activeFilterSummaryStrip: some View {
         HStack(alignment: .center, spacing: 8) {
             WrappingFlowLayout(horizontalSpacing: 5, verticalSpacing: 5) {
+                if formFilter != .all {
+                    activeFilterChip(label: formFilter.displayTitle) {
+                        formFilter = .all
+                    }
+                }
                 if dateFilterPreset != .all {
                     activeFilterChip(label: dateFilterBadgeLabel) {
                         dateFilterPreset = .all
@@ -471,6 +499,7 @@ extension VocabLibraryView {
     }
 
     func resetAllFilters() {
+        formFilter = .all
         dateFilterPreset = .all
         pickingRangeStart = nil
         originFilter = .all

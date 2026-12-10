@@ -1898,6 +1898,11 @@ public final class ReadingService: @unchecked Sendable {
         candidates.reserveCapacity(entries.count)
         for entry in entries {
             let entryTags = entryTagMap[entry.id] ?? []
+            switch criteria.formFilter {
+            case .all: break
+            case .word: guard entry.entryForm == .word else { continue }
+            case .phrase: guard entry.entryForm == .phrase else { continue }
+            }
             guard matchesDateBounds(entry.createdAt, bounds: dateBounds) else { continue }
             guard matchesOriginFilter(entry.originKind, filter: criteria.originFilter) else { continue }
             switch criteria.tagFilter {
@@ -1956,7 +1961,7 @@ public final class ReadingService: @unchecked Sendable {
                 primaryPos = "專"
             } else {
                 zhBrief = mergedZh.isEmpty ? (mergedDefs.first(where: { !$0.en.isEmpty })?.en ?? "") : mergedZh
-                primaryPos = mergedPos
+                primaryPos = mergedPos.isEmpty && entry.entryForm == .phrase ? "片" : mergedPos
             }
 
             if !query.isEmpty {
@@ -1977,6 +1982,7 @@ public final class ReadingService: @unchecked Sendable {
                     displayForm: entry.displayForm,
                     isProperNoun: entry.isProperNoun,
                     entryKind: entry.entryKind,
+                    entryForm: entry.entryForm,
                     familiarity: entry.familiarity,
                     zhBrief: zhBrief,
                     primaryPos: primaryPos,
@@ -2200,22 +2206,43 @@ public final class ReadingService: @unchecked Sendable {
         }
 
         guard !targetPhrases.isEmpty else { return found }
+        let discontinuousPhrases = targetPhrases.filter { PhraseNormalizer.isDiscontinuousPattern($0) }
+        let continuousPhrases = targetPhrases.subtracting(discontinuousPhrases)
+
         var resolutionCache: [String: String] = [:]
-        let phraseLengths = Set(targetPhrases.map { $0.split(separator: " ").count }).sorted()
-        for art in scopeArticles {
-            for tokens in art.tokensByUnit {
-                let runs = Self.contiguousWordRuns(in: tokens)
-                for len in phraseLengths where len >= 2 {
-                    for run in runs where run.count >= len {
-                        for start in 0...(run.count - len) {
-                            let slice = Array(run[start..<(start + len)])
-                            if let matched = resolveMatchedPhraseKey(
-                                wordSlice: slice,
-                                lemmaCache: &resolutionCache,
-                                predicate: { targetPhrases.contains($0) }
-                            ) {
-                                found.insert(matched)
+        if !continuousPhrases.isEmpty {
+            let phraseLengths = Set(continuousPhrases.map { $0.split(separator: " ").count }).sorted()
+            for art in scopeArticles {
+                for tokens in art.tokensByUnit {
+                    let runs = Self.contiguousWordRuns(in: tokens)
+                    for len in phraseLengths where len >= 2 {
+                        for run in runs where run.count >= len {
+                            for start in 0...(run.count - len) {
+                                let slice = Array(run[start..<(start + len)])
+                                if let matched = resolveMatchedPhraseKey(
+                                    wordSlice: slice,
+                                    lemmaCache: &resolutionCache,
+                                    predicate: { continuousPhrases.contains($0) }
+                                ) {
+                                    found.insert(matched)
+                                }
                             }
+                        }
+                    }
+                }
+            }
+        }
+        if !discontinuousPhrases.isEmpty {
+            for art in scopeArticles {
+                for unit in art.focusUnits {
+                    for phrase in discontinuousPhrases where !found.contains(phrase) {
+                        let ranges = ExampleHighlightHelper.matchEnglishTargetRanges(
+                            in: unit.text,
+                            lemma: phrase,
+                            resolveLemma: { [self] w in self.resolveSingleWordLemma(for: w).lemma }
+                        )
+                        if !ranges.isEmpty {
+                            found.insert(phrase)
                         }
                     }
                 }
@@ -2628,6 +2655,27 @@ public final class ReadingService: @unchecked Sendable {
 
     func findSourceSentences(forLemma targetLemma: String) throws -> [SourceSentenceMatch] {
         let index = try corpusIndex()
+        if PhraseNormalizer.isDiscontinuousPattern(targetLemma) {
+            var matches: [SourceSentenceMatch] = []
+            for art in index.articles {
+                for unit in art.focusUnits {
+                    let ranges = ExampleHighlightHelper.matchEnglishTargetRanges(
+                        in: unit.text,
+                        lemma: targetLemma,
+                        resolveLemma: { [self] w in self.resolveSingleWordLemma(for: w).lemma }
+                    )
+                    if !ranges.isEmpty {
+                        let forms = ranges.map { String(unit.text[$0]) }
+                        matches.append(SourceSentenceMatch(
+                            articleId: art.id, articleTitle: art.title, focusIndex: unit.index,
+                            isTitle: unit.isTitle, sentenceText: unit.text, matchedSurfaceForms: forms
+                        ))
+                    }
+                }
+            }
+            return matches
+        }
+
         let targetWords = targetLemma.split(separator: " ").map(String.init)
         guard targetWords.count >= 2 else {
             return index.globalSingleWordMatches[targetLemma] ?? []
