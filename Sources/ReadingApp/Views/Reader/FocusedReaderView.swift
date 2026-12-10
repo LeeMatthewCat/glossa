@@ -20,6 +20,7 @@ struct FocusedReaderView: View {
     @State private var expandedTranslations: Set<Int> = []
     @State private var loadingTranslations: Set<Int> = []
     @State private var aiLoadingTranslations: Set<Int> = []
+    @State private var aiFailedTranslations: Set<Int> = []
     @State private var translationErrors: [Int: String] = [:]
     @State private var translationRequest: OfflineTranslationRequest? = nil
     @State private var aiTranslationTasks: [Int: Task<Void, Never>] = [:]
@@ -103,6 +104,7 @@ struct FocusedReaderView: View {
                                             isTranslationOpen: isTranslationOpen,
                                             isTranslationLoading: isTranslationOpen && loadingTranslations.contains(unit.index),
                                             isAITranslationLoading: isTranslationOpen && aiLoadingTranslations.contains(unit.index),
+                                            isAITranslationFailed: isTranslationOpen && aiFailedTranslations.contains(unit.index),
                                             translationRecord: isTranslationOpen ? cachedTranslations[unit.index] : nil,
                                             translationError: isTranslationOpen ? translationErrors[unit.index] : nil,
                                             isSpeakingUnit: isSpeakingUnit,
@@ -127,6 +129,7 @@ struct FocusedReaderView: View {
                                             onOpenURL: { url in ExternalLinkOpener.open(url) },
                                             onToggleTranslation: { toggleTranslation(for: unit) },
                                             onRetryTranslation: { requestOfflineTranslation(for: unit) },
+                                            onRetryAITranslation: { requestAITranslation(for: unit, skipModelId: nil, forceRefresh: false) },
                                             onRetranslateWithNextModel: { retranslateWithNextModel(for: unit) },
                                             onRetryContextualSense: { retryActiveContextualSense() },
                                             onToggleSpeak: { appState.toggleSpeak(unit.text) },
@@ -471,7 +474,7 @@ struct FocusedReaderView: View {
         expandedTranslations.insert(unit.index)
 
         if let existing = cachedTranslations[unit.index] {
-            if !existing.isAITranslation && appState.service.hasEligibleAIModel() {
+            if !existing.isAITranslation && appState.service.hasEligibleAIModel() && !aiLoadingTranslations.contains(unit.index) {
                 requestAITranslation(for: unit, skipModelId: nil, forceRefresh: false)
             }
             return
@@ -479,7 +482,7 @@ struct FocusedReaderView: View {
 
         if let dbCached = try? appState.service.cachedTranslation(articleId: articleId, focusIndex: unit.index) {
             cachedTranslations[unit.index] = dbCached
-            if !dbCached.isAITranslation && appState.service.hasEligibleAIModel() {
+            if !dbCached.isAITranslation && appState.service.hasEligibleAIModel() && !aiLoadingTranslations.contains(unit.index) {
                 requestAITranslation(for: unit, skipModelId: nil, forceRefresh: false)
             }
             return
@@ -500,6 +503,7 @@ struct FocusedReaderView: View {
 
     private func requestAITranslation(for unit: FocusUnit, skipModelId: String?, forceRefresh: Bool) {
         aiTranslationTasks[unit.index]?.cancel()
+        aiFailedTranslations.remove(unit.index)
         aiLoadingTranslations.insert(unit.index)
         let targetIndex = unit.index
         aiTranslationTasks[targetIndex] = Task { @MainActor in
@@ -513,9 +517,13 @@ struct FocusedReaderView: View {
                 guard !Task.isCancelled else { return }
                 withAnimation(.easeInOut(duration: 0.22)) {
                     cachedTranslations[targetIndex] = aiResult
+                    aiFailedTranslations.remove(targetIndex)
                     translationErrors.removeValue(forKey: targetIndex)
                     loadingTranslations.remove(targetIndex)
                 }
+            } else {
+                guard !Task.isCancelled else { return }
+                aiFailedTranslations.insert(targetIndex)
             }
         }
     }
@@ -1301,6 +1309,7 @@ private struct FocusUnitRowView: View, Equatable {
     let isTranslationOpen: Bool
     let isTranslationLoading: Bool
     let isAITranslationLoading: Bool
+    let isAITranslationFailed: Bool
     let translationRecord: SentenceTranslation?
     let translationError: String?
     let isSpeakingUnit: Bool
@@ -1326,6 +1335,7 @@ private struct FocusUnitRowView: View, Equatable {
     let onOpenURL: (String) -> Void
     let onToggleTranslation: () -> Void
     let onRetryTranslation: () -> Void
+    let onRetryAITranslation: () -> Void
     let onRetranslateWithNextModel: () -> Void
     let onRetryContextualSense: () -> Void
     let onToggleSpeak: () -> Void
@@ -1346,6 +1356,7 @@ private struct FocusUnitRowView: View, Equatable {
         lhs.isTranslationOpen == rhs.isTranslationOpen &&
         lhs.isTranslationLoading == rhs.isTranslationLoading &&
         lhs.isAITranslationLoading == rhs.isAITranslationLoading &&
+        lhs.isAITranslationFailed == rhs.isAITranslationFailed &&
         lhs.translationRecord == rhs.translationRecord &&
         lhs.translationError == rhs.translationError &&
         lhs.isSpeakingUnit == rhs.isSpeakingUnit &&
@@ -1590,7 +1601,7 @@ private struct FocusUnitRowView: View, Equatable {
                     .lineSpacing(4)
                     .opacity(isFocused ? 1.0 : 0.46)
                     .padding(.top, isFocused ? 2 : 5)
-                    .id(translationRecord?.id ?? translationText)
+                    .id("\(translationRecord?.provider ?? ""):\(translationRecord?.modelId ?? ""):\(translationText)")
                     .transition(.opacity)
 
                 if isFocused {
@@ -1608,7 +1619,7 @@ private struct FocusUnitRowView: View, Equatable {
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(palette.inkMuted)
                         } else {
-                            Text("離線翻譯")
+                            Text(isAITranslationFailed ? "離線翻譯 · AI 暫時繁忙" : "離線翻譯")
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(palette.inkMuted)
                         }
@@ -1617,12 +1628,18 @@ private struct FocusUnitRowView: View, Equatable {
 
                         if !isAITranslationLoading,
                            let record = translationRecord,
-                           record.isAITranslation,
                            appState.service.hasEligibleAIModel() {
-                            Button("換個模型重翻", action: onRetranslateWithNextModel)
-                                .buttonStyle(.plain)
-                                .font(.system(size: 11.5, weight: .medium))
-                                .foregroundStyle(palette.accent)
+                            if record.isAITranslation {
+                                Button("換個模型重翻", action: onRetranslateWithNextModel)
+                                    .buttonStyle(.plain)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(palette.accent)
+                            } else {
+                                Button("重試 AI 翻譯", action: onRetryAITranslation)
+                                    .buttonStyle(.plain)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(palette.accent)
+                            }
                         }
                     }
                     .padding(.top, 2)

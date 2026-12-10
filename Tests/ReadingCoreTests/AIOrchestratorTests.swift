@@ -336,4 +336,74 @@ final class AIOrchestratorTests: XCTestCase {
         let nonThinkingGenCfg = try XCTUnwrap(nonThinkingBody["generationConfig"] as? [String: Any])
         XCTAssertNil(nonThinkingGenCfg["thinkingConfig"])
     }
+
+    // MARK: - Transient 503 / 5xx High-Demand Auto-Retry & Multi-Model Failover
+
+    func testTransient503HighDemandRetriesAutomaticallyAndPrefersHealthyBackupFirst() async throws {
+        // 1. Single-model queue hitting transient HTTP 503 high-demand spike -> auto-retries and succeeds
+        let singleModelTransport = MockAIHTTPTransport { _, attempt in
+            if attempt == 0 {
+                let busy = #"{"error":{"code":503,"message":"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.","status":"UNAVAILABLE"}}"#
+                return AIHTTPResponse(statusCode: 503, data: Data(busy.utf8))
+            }
+            let ok = #"{"candidates":[{"content":{"parts":[{"text":"AI 語境翻譯成功"}]}}],"usageMetadata":{"totalTokenCount":42}}"#
+            return AIHTTPResponse(statusCode: 200, data: Data(ok.utf8))
+        }
+        let keyStore = InMemoryAPIKeyStore(initialKeys: [.google: "AIza-key"])
+        let singleOrchestrator = AIQueueOrchestrator(
+            transport: singleModelTransport,
+            keyStore: keyStore,
+            retrySleep: { _ in }
+        )
+        let singleConfig = AISettingsConfig(queue: [
+            AIModelConfig(provider: .google, modelId: "gemma-4-26b-a4b-it")
+        ])
+
+        let recovered = try await singleOrchestrator.executeTextTask(config: singleConfig) { _ in ("sys", "user", 40) }
+        XCTAssertEqual(recovered.text, "AI 語境翻譯成功")
+        XCTAssertEqual(recovered.modelId, "gemma-4-26b-a4b-it")
+        XCTAssertEqual(singleModelTransport.requests.count, 2, "Should retry once after transient 503 and succeed")
+
+        // 2. Multi-model queue: Model A returns 503 -> immediately fails over to healthy Model B before retrying Model A
+        let multiTransport = MockAIHTTPTransport { req, _ in
+            let url = req.url?.absoluteString ?? ""
+            if url.contains("gemma-4-26b-a4b-it") {
+                return AIHTTPResponse(statusCode: 503, data: Data(#"{"error":{"message":"high demand"}}"#.utf8))
+            }
+            let ok = #"{"candidates":[{"content":{"parts":[{"text":"backup-model-ok"}]}}]}"#
+            return AIHTTPResponse(statusCode: 200, data: Data(ok.utf8))
+        }
+        let multiOrchestrator = AIQueueOrchestrator(
+            transport: multiTransport,
+            keyStore: keyStore,
+            retrySleep: { _ in }
+        )
+        let multiConfig = AISettingsConfig(queue: [
+            AIModelConfig(provider: .google, modelId: "gemma-4-26b-a4b-it"),
+            AIModelConfig(provider: .google, modelId: "gemini-2.5-flash")
+        ])
+        let backupResult = try await multiOrchestrator.executeTextTask(config: multiConfig) { _ in ("sys", "user", 40) }
+        XCTAssertEqual(backupResult.modelId, "gemini-2.5-flash")
+        XCTAssertEqual(backupResult.text, "backup-model-ok")
+        XCTAssertEqual(multiTransport.requests.count, 2, "Must try next model in queue before sleeping/retrying")
+
+        // 3. Permanent HTTP 400 error must NOT be retried
+        let badRequestTransport = MockAIHTTPTransport { _, _ in
+            AIHTTPResponse(statusCode: 400, data: Data(#"{"error":{"message":"Invalid argument"}}"#.utf8))
+        }
+        let badReqOrchestrator = AIQueueOrchestrator(
+            transport: badRequestTransport,
+            keyStore: keyStore,
+            retrySleep: { _ in }
+        )
+        do {
+            _ = try await badReqOrchestrator.executeTextTask(config: singleConfig) { _ in ("sys", "user", 40) }
+            XCTFail("Expected noAvailableModel for permanent 400")
+        } catch let error as AIError {
+            guard case .noAvailableModel = error else {
+                return XCTFail("Expected noAvailableModel, got \(error)")
+            }
+        }
+        XCTAssertEqual(badRequestTransport.requests.count, 1, "Permanent 400 errors must not waste retries")
+    }
 }

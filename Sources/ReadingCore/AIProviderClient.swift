@@ -256,6 +256,8 @@ public struct AIProviderClient: Sendable {
     private func performTransport(_ request: URLRequest, transport: any AIHTTPTransport) async throws -> AIHTTPResponse {
         do {
             return try await transport.send(request)
+        } catch is CancellationError {
+            throw CancellationError()
         } catch let error as AIError {
             throw error
         } catch {

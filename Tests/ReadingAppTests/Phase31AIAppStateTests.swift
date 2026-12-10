@@ -173,4 +173,55 @@ final class Phase31AIAppStateTests: XCTestCase {
         XCTAssertFalse(backfilled)
         XCTAssertNil(appState.toastMessage)
     }
+
+    func testSentenceTranslationAutoRecoversFromTransient503WithoutReopening() async throws {
+        final class Transient503Transport: AIHTTPTransport, @unchecked Sendable {
+            private let lock = NSLock()
+            private var attempts = 0
+            var totalAttempts: Int { lock.withLock { attempts } }
+
+            func send(_ request: URLRequest) async throws -> AIHTTPResponse {
+                let count = lock.withLock {
+                    attempts += 1
+                    return attempts
+                }
+                if count == 1 {
+                    let busy = #"{"error":{"code":503,"message":"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."}}"#
+                    return AIHTTPResponse(statusCode: 503, data: Data(busy.utf8))
+                }
+                let ok = #"{"candidates":[{"content":{"parts":[{"text":"因為多數人改變生活的方式完全錯了。"}]}}]}"#
+                return AIHTTPResponse(statusCode: 200, data: Data(ok.utf8))
+            }
+        }
+
+        let transport = Transient503Transport()
+        let keyStore = InMemoryAPIKeyStore(initialKeys: [.google: "AIza-valid"])
+        let service = ReadingService(
+            userDB: try UserDatabase(path: ":memory:"),
+            aiTransport: transport,
+            apiKeyStore: keyStore
+        )
+        let appState = AppState(service: service)
+        appState.addModelToAIQueue(AIModelConfig(provider: .google, modelId: "gemma-4-26b-a4b-it"))
+
+        let article = try service.importArticle(
+            title: "Transient 503 Test",
+            rawBody: "Because most people go about changing their lives in the completely wrong way."
+        )
+        // Pre-existing offline translation in DB (exact user scenario)
+        _ = try service.saveTranslation(
+            articleId: article.id,
+            focusIndex: 1,
+            translatedZh: "因為大多數人以完全錯誤的方式改變他們的生活。",
+            provider: "apple_offline",
+            modelId: ""
+        )
+
+        let upgraded = await appState.translateFocusUnitWithAI(articleId: article.id, focusIndex: 1)
+        XCTAssertEqual(upgraded?.provider, "google")
+        XCTAssertEqual(upgraded?.modelId, "gemma-4-26b-a4b-it")
+        XCTAssertEqual(upgraded?.translatedZh, "因為多數人改變生活的方式完全錯了。")
+        XCTAssertEqual(transport.totalAttempts, 2, "Must automatically retry past transient 503 and upgrade offline cache")
+        XCTAssertNil(appState.toastMessage, "Transient 503 recovery must not falsely toast invalid key")
+    }
 }

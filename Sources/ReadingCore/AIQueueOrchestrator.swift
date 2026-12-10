@@ -4,6 +4,8 @@ import Foundation
 /// 429 cooldown fallback, and provider-level invalid API key suspension + single-toast tracking.
 public final class AIQueueOrchestrator: @unchecked Sendable {
     public static let defaultRateLimitCooldownSeconds: TimeInterval = 60
+    /// Short backoff schedule for transient server-overload (500/502/503/504/408) or transient network spikes.
+    public static let transientRetryDelaysNs: [UInt64] = [600_000_000, 1_400_000_000]
 
     private struct ModelQuotaRecord {
         var rpmTimestamps: [Date] = []
@@ -18,6 +20,7 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
     private var _transport: (any AIHTTPTransport)?
     private var _keyStore: any APIKeyStoring
     private var _now: @Sendable () -> Date
+    private var _retrySleep: @Sendable (UInt64) async throws -> Void
 
     private var quotaByModelId: [String: ModelQuotaRecord] = [:]
     private var invalidKeyProviders: Set<AIProviderKind> = []
@@ -28,12 +31,14 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
     public init(
         transport: (any AIHTTPTransport)? = nil,
         keyStore: any APIKeyStoring = InMemoryAPIKeyStore(),
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        retrySleep: @escaping @Sendable (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) }
     ) {
         self.client = AIProviderClient()
         self._transport = transport
         self._keyStore = keyStore
         self._now = now
+        self._retrySleep = retrySleep
     }
 
     public func setTransport(_ transport: (any AIHTTPTransport)?) {
@@ -126,63 +131,96 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         expectJSON: Bool = false,
         promptBuilder: (AIModelConfig) -> (systemPrompt: String, userPrompt: String, estimatedTokens: Int)
     ) async throws -> AITextGenerationResponse {
-        let (transport, store) = lock.withLock { (_transport, _keyStore) }
+        let (transport, store, sleepFn) = lock.withLock { (_transport, _keyStore, _retrySleep) }
         guard let transport else {
             throw AIError.noAvailableModel(newlyInvalidProviders: [])
         }
 
-        let now = currentDate
         let candidates = orderedCandidateModels(in: config, skipModelId: skipModelId)
         var newlyInvalidToToast: [AIProviderKind] = []
+        var roundCandidates = candidates
 
-        for model in candidates {
-            let promptSpec = promptBuilder(model)
-            guard canUseModel(model, estimatedTokens: promptSpec.estimatedTokens, now: now, keyStore: store) else {
-                continue
+        for attemptRound in 0...Self.transientRetryDelaysNs.count {
+            if attemptRound > 0 {
+                try Task.checkCancellation()
+                try await sleepFn(Self.transientRetryDelaysNs[attemptRound - 1])
+                try Task.checkCancellation()
             }
 
-            let key = (try? store.apiKey(for: model.provider)) ?? nil
-            do {
-                let raw = try await client.generateText(
-                    provider: model.provider,
-                    modelId: model.modelId,
-                    apiKey: key,
-                    customBaseURL: model.provider.supportsCustomBaseURL ? config.customOpenAIBaseURL : nil,
-                    systemPrompt: promptSpec.systemPrompt,
-                    userPrompt: promptSpec.userPrompt,
-                    maxOutputTokens: maxOutputTokens,
-                    expectJSON: expectJSON,
-                    transport: transport
-                )
-                let usedTokens = raw.totalTokens ?? promptSpec.estimatedTokens
-                recordSuccessUsage(for: model.id, tokens: usedTokens, now: currentDate)
-                return AITextGenerationResponse(
-                    text: raw.text,
-                    provider: model.provider,
-                    modelId: model.modelId,
-                    totalTokens: usedTokens,
-                    newlyInvalidProviders: newlyInvalidToToast
-                )
-            } catch let error as AIError {
-                switch error {
-                case .rateLimited(_, _, let retryAfter):
-                    let duration = retryAfter ?? Self.defaultRateLimitCooldownSeconds
-                    markRateLimited(modelConfigId: model.id, cooldownSeconds: duration, now: currentDate)
-                    continue
-                case .invalidAPIKey(let failedProvider, _):
-                    if markProviderAuthInvalid(failedProvider) {
-                        newlyInvalidToToast.append(failedProvider)
-                    }
-                    continue
-                default:
+            let now = currentDate
+            var nextTransientRetry: [AIModelConfig] = []
+
+            for model in roundCandidates {
+                try Task.checkCancellation()
+                let promptSpec = promptBuilder(model)
+                guard canUseModel(model, estimatedTokens: promptSpec.estimatedTokens, now: now, keyStore: store) else {
                     continue
                 }
-            } catch {
-                continue
+
+                let key = (try? store.apiKey(for: model.provider)) ?? nil
+                do {
+                    let raw = try await client.generateText(
+                        provider: model.provider,
+                        modelId: model.modelId,
+                        apiKey: key,
+                        customBaseURL: model.provider.supportsCustomBaseURL ? config.customOpenAIBaseURL : nil,
+                        systemPrompt: promptSpec.systemPrompt,
+                        userPrompt: promptSpec.userPrompt,
+                        maxOutputTokens: maxOutputTokens,
+                        expectJSON: expectJSON,
+                        transport: transport
+                    )
+                    let usedTokens = raw.totalTokens ?? promptSpec.estimatedTokens
+                    recordSuccessUsage(for: model.id, tokens: usedTokens, now: currentDate)
+                    return AITextGenerationResponse(
+                        text: raw.text,
+                        provider: model.provider,
+                        modelId: model.modelId,
+                        totalTokens: usedTokens,
+                        newlyInvalidProviders: newlyInvalidToToast
+                    )
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch let error as AIError {
+                    switch error {
+                    case .rateLimited(_, _, let retryAfter):
+                        let duration = retryAfter ?? Self.defaultRateLimitCooldownSeconds
+                        markRateLimited(modelConfigId: model.id, cooldownSeconds: duration, now: currentDate)
+                        continue
+                    case .invalidAPIKey(let failedProvider, _):
+                        if markProviderAuthInvalid(failedProvider) {
+                            newlyInvalidToToast.append(failedProvider)
+                        }
+                        continue
+                    default:
+                        if Self.isTransientError(error) {
+                            nextTransientRetry.append(model)
+                        }
+                        continue
+                    }
+                } catch {
+                    continue
+                }
             }
+
+            if nextTransientRetry.isEmpty {
+                break
+            }
+            roundCandidates = nextTransientRetry
         }
 
         throw AIError.noAvailableModel(newlyInvalidProviders: newlyInvalidToToast)
+    }
+
+    private static func isTransientError(_ error: AIError) -> Bool {
+        switch error {
+        case .httpError(let statusCode, _):
+            return statusCode == 408 || statusCode == 500 || statusCode == 502 || statusCode == 503 || statusCode == 504
+        case .networkError:
+            return true
+        case .missingAPIKey, .invalidAPIKey, .rateLimited, .invalidEndpointURL, .decodingError, .noAvailableModel:
+            return false
+        }
     }
 
     /// Direct call for the Gemini Decision 1 proper-noun detection model (respects Google AI Studio invalid-key pause).
