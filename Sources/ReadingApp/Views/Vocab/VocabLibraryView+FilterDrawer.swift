@@ -66,7 +66,7 @@ extension VocabLibraryView {
                             pickingStart: $pickingRangeStart,
                             displayedYear: $calendarYear,
                             displayedMonth: $calendarMonth,
-                            today: effectiveNow
+                            today: Date()
                         )
                         .padding(.top, 8)
                     }

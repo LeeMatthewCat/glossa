@@ -77,8 +77,6 @@ struct VocabLibraryView: View {
     @State var exampleTranslationRequest: OfflineBatchTranslationRequest? = nil
     @State var keyMonitor: Any? = nil
 
-    private let fixedReferenceDate: Date?
-
     enum DateFilterPreset: String, CaseIterable, Hashable {
         case all
         case today
@@ -116,49 +114,18 @@ struct VocabLibraryView: View {
         case saved
     }
 
-    init(
-        appState: AppState,
-        initialSelectedFilter: VocabFilter = .all,
-        initialFilterDrawerOpen: Bool = false,
-        initialDatePreset: DateFilterPreset = .all,
-        initialCustomFrom: Date? = nil,
-        initialCustomTo: Date? = nil,
-        initialOriginFilter: VocabOriginFilter = .all,
-        initialArticleFilter: VocabArticleFilter = .all,
-        initialTagFilter: VocabTagFilter = .all,
-        initialExpandedSourceGroups: Set<String> = [],
-        initialExpandExampleTranslations: Bool = false,
-        referenceDate: Date? = nil
-    ) {
+    init(appState: AppState) {
         self.appState = appState
-        self.fixedReferenceDate = referenceDate
-        let anchorNow = referenceDate ?? Date()
+        let now = Date()
         let cal = Calendar.current
-        let resolvedTo = initialCustomTo ?? anchorNow
-        let resolvedFrom = initialCustomFrom ?? (cal.date(byAdding: .day, value: -7, to: resolvedTo) ?? resolvedTo)
-        let monthComps = cal.dateComponents([.year, .month], from: resolvedTo)
+        let resolvedFrom = cal.date(byAdding: .day, value: -7, to: now) ?? now
+        let monthComps = cal.dateComponents([.year, .month], from: now)
 
-        _selectedFilter = State(initialValue: initialSelectedFilter)
-        _isFilterDrawerOpen = State(initialValue: initialFilterDrawerOpen)
-        _dateFilterPreset = State(initialValue: initialDatePreset)
         _customDateFrom = State(initialValue: resolvedFrom)
-        _customDateTo = State(initialValue: resolvedTo)
+        _customDateTo = State(initialValue: now)
         _calendarYear = State(initialValue: monthComps.year ?? 2026)
         _calendarMonth = State(initialValue: monthComps.month ?? 1)
-        _originFilter = State(initialValue: initialOriginFilter)
-        _articleFilter = State(initialValue: initialArticleFilter)
-        _tagFilter = State(initialValue: initialTagFilter)
-        _expandedSourceGroups = State(initialValue: initialExpandedSourceGroups)
         _filteredCounts = State(initialValue: appState.vocabCounts)
-        if initialExpandExampleTranslations {
-            var pres = ExampleTranslationPresentation()
-            pres.isExpanded = true
-            _exampleTranslation = State(initialValue: pres)
-        }
-    }
-
-    var effectiveNow: Date {
-        fixedReferenceDate ?? Date()
     }
 
     static let addedDateFormatter: DateFormatter = {
@@ -353,7 +320,7 @@ struct VocabLibraryView: View {
         let snapshot = (try? appState.service.queryVocab(
             filter: selectedFilter,
             criteria: currentCriteria,
-            now: effectiveNow
+            now: Date()
         )) ?? .init()
         let fetched = snapshot.items
         let candidates = (try? appState.service.searchUncollectedDictionary(query: searchQuery)) ?? []
