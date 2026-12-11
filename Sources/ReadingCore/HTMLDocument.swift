@@ -93,7 +93,6 @@ public enum HTMLParser {
         }
 
         let commentOpen: [UInt8] = [60, 33, 45, 45] // "<!--"
-        let commentClose: [UInt8] = [45, 45, 62]    // "-->"
 
         while i < n {
             if bytes[i] != 60 { i += 1; continue } // '<'

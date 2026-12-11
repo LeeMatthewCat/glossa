@@ -4,6 +4,8 @@ import Foundation
 /// 429 cooldown fallback, and provider-level invalid API key suspension + single-toast tracking.
 public final class AIQueueOrchestrator: @unchecked Sendable {
     public static let defaultRateLimitCooldownSeconds: TimeInterval = 60
+    /// Cooldown before retrying a failed credential-store read (avoids password-prompt storms while still recovering after unlock).
+    public static let keyReadFailureCooldownSeconds: TimeInterval = 30
     /// Short backoff schedule for transient server-overload (500/502/503/504/408) or transient network spikes.
     public static let transientRetryDelaysNs: [UInt64] = [600_000_000, 1_400_000_000]
 
@@ -20,11 +22,15 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         let countedTowardsRPD: Bool
     }
 
-    private enum ModelReservationResult {
+    private enum QuotaBlockReason {
+        case rpmLimit(Date)
+        case cooldown(Date)
+        case permanent
+    }
+
+    private enum ReservationOutcome {
         case reserved(QuotaReservation)
-        case unavailableRPMLimit(Date)
-        case unavailableCooldown(Date)
-        case unavailablePermanent
+        case blocked(QuotaBlockReason)
     }
 
     private struct ModelQuotaRecord {
@@ -41,11 +47,16 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
     private var _now: @Sendable () -> Date
     private var _retrySleep: @Sendable (UInt64) async throws -> Void
 
+    private enum CachedAPIKeyEntry {
+        case loaded(String?)
+        case failed(error: any Error, retryAfter: Date)
+    }
+
     private var quotaByModelId: [String: ModelQuotaRecord] = [:]
-    /// In-memory key cache. Reading the macOS Keychain can raise a system password prompt, and the
-    /// reader asks "is any AI model available?" on every render, so each provider is read at most once
-    /// (including "no key"). Invalidated by `updateAPIKey` / `setKeyStore`.
-    private var cachedKeys: [AIProviderKind: String?] = [:]
+    /// In-memory key cache. Successful reads (including "no key") stay cached until `updateAPIKey` /
+    /// `setKeyStore`; failed reads (e.g. locked Keychain / denied prompt) back off for
+    /// `keyReadFailureCooldownSeconds` so SwiftUI renders do not trigger prompt storms yet still recover after unlock.
+    private var cachedKeys: [AIProviderKind: CachedAPIKeyEntry] = [:]
     private var invalidKeyProviders: Set<AIProviderKind> = []
     private var toastedInvalidKeyProviders: Set<AIProviderKind> = []
 
@@ -88,14 +99,30 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
 
     public func apiKey(for provider: AIProviderKind) throws -> String? {
         let store = lock.withLock { _keyStore }
-        return cachedAPIKey(for: provider, store: store)
+        return try loadCachedAPIKey(for: provider, store: store)
     }
 
-    private func cachedAPIKey(for provider: AIProviderKind, store: any APIKeyStoring) -> String? {
-        if let hit = lock.withLock({ cachedKeys[provider] }) { return hit }
-        let loaded = (try? store.apiKey(for: provider)) ?? nil
-        lock.withLock { cachedKeys[provider] = .some(loaded) }
-        return loaded
+    private func loadCachedAPIKey(for provider: AIProviderKind, store: any APIKeyStoring) throws -> String? {
+        let now = currentDate
+        if let entry = lock.withLock({ cachedKeys[provider] }) {
+            switch entry {
+            case .loaded(let key):
+                return key
+            case .failed(let error, let retryAfter):
+                if now < retryAfter {
+                    throw error
+                }
+            }
+        }
+        do {
+            let loaded = try store.apiKey(for: provider)
+            lock.withLock { cachedKeys[provider] = .loaded(loaded) }
+            return loaded
+        } catch {
+            let retryAfter = now.addingTimeInterval(Self.keyReadFailureCooldownSeconds)
+            lock.withLock { cachedKeys[provider] = .failed(error: error, retryAfter: retryAfter) }
+            throw error
+        }
     }
 
     /// Updates a provider's API key in `APIKeyStoring` and automatically resumes the provider
@@ -194,8 +221,11 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
 
         let candidates = orderedCandidateModels(in: config, skipModelId: skipModelId)
         var newlyInvalidToToast: [AIProviderKind] = []
+        var lastKeyReadError: (any Error)? = nil
         var roundCandidates = candidates
         var transientAttemptRound = 0
+        var exhaustedTransientIds: Set<String> = []
+        var pendingRPMRelease: Date? = nil
         var rpmWaitCount = 0
         let maxRPMWaitAttempts = 5
 
@@ -207,27 +237,49 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
             for model in roundCandidates {
                 try Task.checkCancellation()
                 let promptSpec = promptBuilder(model)
-                let reservationResult = tryReserveModel(
-                    model,
-                    estimatedTokens: promptSpec.estimatedTokens,
-                    keyStore: store
-                )
+                let reservationResult: ReservationOutcome
+                do {
+                    reservationResult = try tryReserveModel(
+                        model,
+                        estimatedTokens: promptSpec.estimatedTokens,
+                        keyStore: store
+                    )
+                } catch {
+                    lastKeyReadError = error
+                    continue
+                }
                 let reservation: QuotaReservation
                 switch reservationResult {
                 case .reserved(let res):
                     reservation = res
-                case .unavailableRPMLimit(let releaseDate):
+                case .blocked(.rpmLimit(let releaseDate)):
                     if let existing = earliestRPMRelease {
                         if releaseDate < existing { earliestRPMRelease = releaseDate }
                     } else {
                         earliestRPMRelease = releaseDate
                     }
+                    if let pending = pendingRPMRelease {
+                        if releaseDate < pending { pendingRPMRelease = releaseDate }
+                    } else {
+                        pendingRPMRelease = releaseDate
+                    }
                     continue
-                case .unavailableCooldown, .unavailablePermanent:
+                case .blocked(.cooldown), .blocked(.permanent):
                     continue
                 }
 
-                let key = cachedAPIKey(for: model.provider, store: store)
+                let key: String?
+                if model.provider.requiresAPIKey {
+                    do {
+                        key = try loadCachedAPIKey(for: model.provider, store: store)
+                    } catch {
+                        releaseReservation(reservation)
+                        lastKeyReadError = error
+                        continue
+                    }
+                } else {
+                    key = try? loadCachedAPIKey(for: model.provider, store: store)
+                }
                 do {
                     let raw = try await client.generateText(
                         provider: model.provider,
@@ -276,41 +328,44 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
                 }
             }
 
-            if !nextTransientRetry.isEmpty, transientAttemptRound < Self.transientRetryDelaysNs.count {
-                let delay = Self.transientRetryDelaysNs[transientAttemptRound]
-                transientAttemptRound += 1
-                try Task.checkCancellation()
-                try await sleepFn(delay)
-                try Task.checkCancellation()
-                roundCandidates = nextTransientRetry
-                continue
+            if !nextTransientRetry.isEmpty {
+                if transientAttemptRound < Self.transientRetryDelaysNs.count {
+                    let delay = Self.transientRetryDelaysNs[transientAttemptRound]
+                    transientAttemptRound += 1
+                    try Task.checkCancellation()
+                    try await sleepFn(delay)
+                    try Task.checkCancellation()
+                    roundCandidates = nextTransientRetry
+                    continue
+                }
+                exhaustedTransientIds.formUnion(nextTransientRetry.map(\.id))
             }
 
-            // If we narrowed to transient-retry candidates and exhausted them, re-evaluate full candidates
-            // once so any previously RPM-capped higher-priority model can run or be waited on.
-            if roundCandidates.count < candidates.count {
-                roundCandidates = candidates
-                continue
-            }
-
-            if let releaseDate = earliestRPMRelease, rpmWaitCount < maxRPMWaitAttempts {
+            if let releaseDate = earliestRPMRelease ?? pendingRPMRelease, rpmWaitCount < maxRPMWaitAttempts {
+                pendingRPMRelease = nil
                 rpmWaitCount += 1
                 let beforeWait = currentDate
-                let waitSeconds = max(0.001, releaseDate.timeIntervalSince(beforeWait) + 0.001)
-                let waitNs = UInt64(ceil(waitSeconds * 1_000_000_000))
-                try Task.checkCancellation()
-                try await sleepFn(waitNs)
-                try Task.checkCancellation()
-                if currentDate <= beforeWait {
-                    break
+                if beforeWait <= releaseDate {
+                    let waitSeconds = max(0.001, releaseDate.timeIntervalSince(beforeWait) + 0.001)
+                    let waitNs = UInt64(ceil(waitSeconds * 1_000_000_000))
+                    try Task.checkCancellation()
+                    try await sleepFn(waitNs)
+                    try Task.checkCancellation()
+                    if currentDate <= beforeWait {
+                        break
+                    }
                 }
-                roundCandidates = candidates
+                roundCandidates = candidates.filter { !exhaustedTransientIds.contains($0.id) }
+                guard !roundCandidates.isEmpty else { break }
                 continue
             }
 
             break
         }
 
+        if newlyInvalidToToast.isEmpty, let lastKeyReadError {
+            throw lastKeyReadError
+        }
         throw AIError.noAvailableModel(newlyInvalidProviders: newlyInvalidToToast)
     }
 
@@ -339,7 +394,7 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         if isProviderAuthInvalid(.google) {
             throw AIError.noAvailableModel(newlyInvalidProviders: [])
         }
-        let key = cachedAPIKey(for: .google, store: store)
+        let key = try loadCachedAPIKey(for: .google, store: store)
         guard let key, !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw AIError.noAvailableModel(newlyInvalidProviders: [])
         }
@@ -398,18 +453,11 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         return alternatives.isEmpty ? [enabled[idx]] : alternatives
     }
 
-    private enum ModelEligibility {
-        case eligible
-        case blockedByRPM(Date)
-        case blockedByCooldown(Date)
-        case blockedPermanently
-    }
-
-    private func precheckProviderCredentials(_ model: AIModelConfig, keyStore: any APIKeyStoring) -> Bool {
+    private func precheckProviderCredentials(_ model: AIModelConfig, keyStore: any APIKeyStoring) throws -> Bool {
         guard model.isEnabled else { return false }
         if lock.withLock({ invalidKeyProviders.contains(model.provider) }) { return false }
         if model.provider.requiresAPIKey {
-            let key = cachedAPIKey(for: model.provider, store: keyStore)?
+            let key = try loadCachedAPIKey(for: model.provider, store: keyStore)?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if key.isEmpty { return false }
         }
@@ -422,27 +470,27 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         estimatedTokens: Int,
         now: Date,
         dayKey: String
-    ) -> ModelEligibility {
+    ) -> QuotaBlockReason? {
         pruneAndReset(&record, now: now, dayKey: dayKey)
 
         if let rpd = model.rpdLimit, record.rpdCount >= rpd {
-            return .blockedPermanently
+            return .permanent
         }
         if let until = record.cooldownUntil, now < until {
-            return .blockedByCooldown(until)
+            return .cooldown(until)
         }
         if let effectiveRPM = effectiveRPMLimit(for: model.rpmLimit),
            record.rpmSlots.count >= effectiveRPM {
             let earliest = record.rpmSlots.map(\.date).min() ?? now
-            return .blockedByRPM(earliest.addingTimeInterval(60))
+            return .rpmLimit(earliest.addingTimeInterval(60))
         }
         if let tpm = model.tpmLimit {
             let usedWindowTokens = record.rpmSlots.reduce(0) { $0 + $1.tokens }
             if usedWindowTokens + max(0, estimatedTokens) > tpm {
-                return .blockedPermanently
+                return .permanent
             }
         }
-        return .eligible
+        return nil
     }
 
     private func canUseModel(
@@ -452,11 +500,11 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         keyStore: any APIKeyStoring,
         allowRPMWait: Bool = false
     ) -> Bool {
-        guard precheckProviderCredentials(model, keyStore: keyStore) else { return false }
+        guard (try? precheckProviderCredentials(model, keyStore: keyStore)) == true else { return false }
         let dayKey = Self.pacificDayKey(for: now)
         return lock.withLock {
             var record = quotaByModelId[model.id] ?? ModelQuotaRecord()
-            let eligibility = Self.evaluateQuotaLocked(
+            let block = Self.evaluateQuotaLocked(
                 model: model,
                 record: &record,
                 estimatedTokens: estimatedTokens,
@@ -464,12 +512,12 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
                 dayKey: dayKey
             )
             quotaByModelId[model.id] = record
-            switch eligibility {
-            case .eligible:
+            switch block {
+            case nil:
                 return true
-            case .blockedByRPM:
+            case .rpmLimit:
                 return allowRPMWait
-            case .blockedByCooldown, .blockedPermanently:
+            case .cooldown, .permanent:
                 return false
             }
         }
@@ -479,8 +527,8 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         _ model: AIModelConfig,
         estimatedTokens: Int,
         keyStore: any APIKeyStoring
-    ) -> ModelReservationResult {
-        guard precheckProviderCredentials(model, keyStore: keyStore) else { return .unavailablePermanent }
+    ) throws -> ReservationOutcome {
+        guard try precheckProviderCredentials(model, keyStore: keyStore) else { return .blocked(.permanent) }
 
         let now = currentDate
         let dayKey = Self.pacificDayKey(for: now)
@@ -488,24 +536,15 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
 
         return lock.withLock {
             var record = quotaByModelId[model.id] ?? ModelQuotaRecord()
-            let eligibility = Self.evaluateQuotaLocked(
+            if let block = Self.evaluateQuotaLocked(
                 model: model,
                 record: &record,
                 estimatedTokens: reservedTokens,
                 now: now,
                 dayKey: dayKey
-            )
-            quotaByModelId[model.id] = record
-
-            switch eligibility {
-            case .blockedPermanently:
-                return .unavailablePermanent
-            case .blockedByCooldown(let until):
-                return .unavailableCooldown(until)
-            case .blockedByRPM(let releaseDate):
-                return .unavailableRPMLimit(releaseDate)
-            case .eligible:
-                break
+            ) {
+                quotaByModelId[model.id] = record
+                return .blocked(block)
             }
 
             let slotId = UUID()
@@ -540,7 +579,7 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
             } else {
                 record.rpmSlots.append(QuotaSlot(id: reservation.slotId, date: now, tokens: clampedTokens))
             }
-            if !reservation.countedTowardsRPD || dayKey > reservation.dayKey {
+            if !reservation.countedTowardsRPD {
                 if dayKey >= record.rpdDayKey {
                     record.rpdDayKey = dayKey
                     record.rpdCount += 1

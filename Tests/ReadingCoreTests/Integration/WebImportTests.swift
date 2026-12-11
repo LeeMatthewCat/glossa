@@ -4,10 +4,11 @@ import XCTest
 
 final class MockWebFetcher: WebContentFetching, @unchecked Sendable {
     var responses: [String: Result<WebFetchResponse, Error>] = [:]
-    private(set) var requestedURLs: [URL] = []
+    private let requestedBox = LockedBox<[URL]>([])
+    var requestedURLs: [URL] { requestedBox.value }
 
     func fetch(url: URL) async throws -> WebFetchResponse {
-        requestedURLs.append(url)
+        requestedBox.withLock { $0.append(url) }
         if let result = responses[url.absoluteString] {
             return try result.get()
         }

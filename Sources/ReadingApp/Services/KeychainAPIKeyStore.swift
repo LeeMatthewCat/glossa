@@ -12,7 +12,7 @@ public final class KeychainAPIKeyStore: APIKeyStoring, @unchecked Sendable {
     }
 
     public func apiKey(for provider: AIProviderKind) throws -> String? {
-        lock.withLock {
+        try lock.withLock {
             let query: [String: Any] = [
                 kSecClass as String: kSecClassGenericPassword,
                 kSecAttrService as String: serviceName,
@@ -25,10 +25,13 @@ public final class KeychainAPIKeyStore: APIKeyStoring, @unchecked Sendable {
             if status == errSecItemNotFound {
                 return nil
             }
-            guard status == errSecSuccess, let data = item as? Data else {
-                return nil
+            guard status == errSecSuccess else {
+                throw ReadingCoreError.ioError("無法從 Keychain 讀取金鑰（狀態碼 \(status)）。")
             }
-            return String(data: data, encoding: .utf8)
+            guard let data = item as? Data, let key = String(data: data, encoding: .utf8) else {
+                throw ReadingCoreError.ioError("無法解碼 Keychain 金鑰資料。")
+            }
+            return key
         }
     }
 

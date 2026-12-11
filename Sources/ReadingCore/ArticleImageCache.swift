@@ -45,16 +45,12 @@ public final class ArticleImageCache: @unchecked Sendable {
     public func saveImage(
         data: Data,
         articleId: String,
-        sourceURL: String,
-        index: Int,
-        mimeType: String? = nil
+        index: Int
     ) throws -> String {
-        _ = sourceURL
-        return try saveImageInternal(
+        try saveImageInternal(
             data: data,
             articleId: articleId,
             index: index,
-            mimeType: mimeType,
             expectedEpoch: nil
         )
     }
@@ -209,7 +205,6 @@ public final class ArticleImageCache: @unchecked Sendable {
                     data: response.data,
                     articleId: articleId,
                     index: imageIndex,
-                    mimeType: response.mimeType,
                     expectedEpoch: startEpoch
                 )
                 imageIndex += 1
@@ -229,7 +224,6 @@ public final class ArticleImageCache: @unchecked Sendable {
         data: Data,
         articleId: String,
         index: Int,
-        mimeType: String?,
         expectedEpoch: UInt64?
     ) throws -> String {
         guard let cleanArticle = validatedSegment(articleId) else {
@@ -238,7 +232,7 @@ public final class ArticleImageCache: @unchecked Sendable {
         guard !data.isEmpty else {
             throw ReadingCoreError.invalidInput("Image data cannot be empty.")
         }
-        guard let ext = resolveFileExtension(data: data, mimeType: mimeType) else {
+        guard let ext = resolveFileExtension(data: data) else {
             throw ReadingCoreError.invalidInput("Unsupported or invalid image data.")
         }
 
@@ -289,8 +283,7 @@ public final class ArticleImageCache: @unchecked Sendable {
         return candidatePath.hasPrefix(prefix) && candidatePath != rootPath
     }
 
-    private func resolveFileExtension(data: Data, mimeType: String?) -> String? {
-        // 1. Magic bytes
+    private func resolveFileExtension(data: Data) -> String? {
         if data.count >= 8, data.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) {
             return "png"
         }
@@ -306,8 +299,27 @@ public final class ArticleImageCache: @unchecked Sendable {
            String(data: data.dropFirst(8).prefix(4), encoding: .ascii) == "WEBP" {
             return "webp"
         }
+        if data.count >= 12,
+           String(data: data.dropFirst(4).prefix(4), encoding: .ascii) == "ftyp",
+           let brand = String(data: data.dropFirst(8).prefix(4), encoding: .ascii) {
+            if brand == "avif" || brand == "avis" {
+                return "avif"
+            }
+            if (brand == "mif1" || brand == "msf1"),
+               let header = String(data: data.prefix(32), encoding: .ascii),
+               header.contains("avif") {
+                return "avif"
+            }
+        }
+        if data.count >= 26,
+           data.starts(with: [0x42, 0x4D]),
+           data[data.startIndex + 6] == 0,
+           data[data.startIndex + 7] == 0,
+           data[data.startIndex + 8] == 0,
+           data[data.startIndex + 9] == 0 {
+            return "bmp"
+        }
 
-        // Check text header for SVG (and detect HTML error pages early).
         let textPrefix = String(data: data.prefix(512), encoding: .utf8)?
             .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}")))
             .lowercased()
@@ -317,27 +329,6 @@ public final class ArticleImageCache: @unchecked Sendable {
             }
             if textPrefix.hasPrefix("<svg") || (textPrefix.hasPrefix("<?xml") && textPrefix.contains("<svg")) {
                 return "svg"
-            }
-        }
-
-        // 2. Explicit `image/*` MIME type (only when payload is not an HTML error page)
-        if let mime = mimeType {
-            let mediaType = mime
-                .split(separator: ";")
-                .first?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .lowercased() ?? ""
-            guard mediaType.hasPrefix("image/") else { return nil }
-            let subtype = String(mediaType.dropFirst("image/".count))
-            switch subtype {
-            case "png": return "png"
-            case "jpeg", "jpg": return "jpg"
-            case "webp": return "webp"
-            case "gif": return "gif"
-            case "svg+xml", "svg": return "svg"
-            case "avif": return "avif"
-            case "bmp": return "bmp"
-            default: return nil
             }
         }
 

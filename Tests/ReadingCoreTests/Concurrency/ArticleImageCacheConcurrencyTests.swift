@@ -163,21 +163,17 @@ final class ArticleImageCacheConcurrencyTests: XCTestCase {
         let safeFile = try cache.saveImage(
             data: Self.samplePNG,
             articleId: untouchedId,
-            sourceURL: "https://example.test/safe.png",
-            index: 1,
-            mimeType: "image/png"
+            index: 1
         )
 
         await withTaskGroup(of: Void.self) { group in
             for idx in 1...16 {
                 group.addTask {
-                    for round in 0..<3 {
+                    for _ in 0..<3 {
                         _ = try? cache.saveImage(
                             data: Self.samplePNG,
                             articleId: targetId,
-                            sourceURL: "https://example.test/img-\(idx)-\(round).png",
-                            index: idx,
-                            mimeType: "image/png"
+                            index: idx
                         )
                     }
                 }

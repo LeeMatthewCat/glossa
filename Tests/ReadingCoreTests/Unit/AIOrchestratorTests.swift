@@ -24,24 +24,6 @@ final class MockAIHTTPTransport: AIHTTPTransport, @unchecked Sendable {
     }
 }
 
-final class MutableClock: @unchecked Sendable {
-    private let lock = NSLock()
-    private var _now: Date
-
-    init(_ initial: Date) {
-        self._now = initial
-    }
-
-    var now: Date {
-        get { lock.withLock { _now } }
-        set { lock.withLock { _now = newValue } }
-    }
-
-    func advance(by seconds: TimeInterval) {
-        lock.withLock { _now = _now.addingTimeInterval(seconds) }
-    }
-}
-
 final class AIOrchestratorTests: XCTestCase {
 
     // MARK: - #60 Dynamic Model Discovery & Error Handling
@@ -452,16 +434,6 @@ final class AIOrchestratorTests: XCTestCase {
         XCTAssertEqual(fifth.modelId, "backup-model", "RPD 4/4 用滿後第 5 次應遞補備用模型")
     }
 
-    private final class LockedBox<T>: @unchecked Sendable {
-        private let lock = NSLock()
-        private var _value: T
-        init(_ value: T) { self._value = value }
-        func withLock<R>(_ body: (inout T) -> R) -> R {
-            lock.withLock { body(&_value) }
-        }
-        var value: T { lock.withLock { _value } }
-    }
-
     func testSingleModelRPMCapWaitsForNextMinuteWindowAndRespectsCancellation() async throws {
         let clock = MutableClock(Date(timeIntervalSince1970: 1_760_400_000))
         let transport = MockAIHTTPTransport { _, _ in
@@ -600,6 +572,94 @@ final class AIOrchestratorTests: XCTestCase {
         // 2nd call within the same second succeeds because failed reservation was refunded.
         let ok = try await orchestrator.executeTextTask(config: config) { _ in ("sys", "ok", 20) }
         XCTAssertEqual(ok.text, "recovered")
+        XCTAssertEqual(orchestrator.runtimeStatus(for: model).usedToday, 1)
+    }
+
+    func testPermanentPrimaryUnavailableDoesNotSendExtraBackupRetryAfter503Exhaustion() async throws {
+        let clock = MutableClock(Date(timeIntervalSince1970: 1_760_600_000))
+        let backupHits = LockedBox(0)
+        let transport = MockAIHTTPTransport { req, _ in
+            let url = req.url?.absoluteString ?? ""
+            if url.contains("backup-503-model") {
+                backupHits.withLock { $0 += 1 }
+                return AIHTTPResponse(statusCode: 503, data: Data(#"{"error":{"message":"overloaded"}}"#.utf8))
+            }
+            let ok = #"{"candidates":[{"content":{"parts":[{"text":"primary-ok"}]}}],"usageMetadata":{"totalTokenCount":10}}"#
+            return AIHTTPResponse(statusCode: 200, data: Data(ok.utf8))
+        }
+        let keyStore = InMemoryAPIKeyStore(initialKeys: [.google: "AIza-key"])
+        let orchestrator = AIQueueOrchestrator(
+            transport: transport,
+            keyStore: keyStore,
+            now: { clock.now },
+            retrySleep: { ns in
+                clock.advance(by: Double(ns) / 1_000_000_000.0)
+            }
+        )
+        let primary = AIModelConfig(provider: .google, modelId: "primary-rpd1", rpdLimit: 1)
+        let backup = AIModelConfig(provider: .google, modelId: "backup-503-model")
+        let config = AISettingsConfig(queue: [primary, backup])
+
+        // Exhaust primary's RPD (1/1) so primary is permanently unavailable for the rest of the day.
+        let first = try await orchestrator.executeTextTask(config: config) { _ in ("sys", "consume-rpd", 10) }
+        XCTAssertEqual(first.modelId, "primary-rpd1")
+
+        // Next call: primary is permanently unavailable, backup returns 503 on every attempt.
+        // Backup should be attempted 1 initial + transientRetryDelaysNs.count retries, with NO extra reset attempt.
+        do {
+            _ = try await orchestrator.executeTextTask(config: config) { _ in ("sys", "trigger-503", 10) }
+            XCTFail("Expected noAvailableModel when primary RPD is full and backup keeps returning 503")
+        } catch let error as AIError {
+            guard case .noAvailableModel = error else {
+                return XCTFail("Expected noAvailableModel, got \(error)")
+            }
+        }
+        let expectedAttempts = 1 + AIQueueOrchestrator.transientRetryDelaysNs.count
+        XCTAssertEqual(
+            backupHits.value,
+            expectedAttempts,
+            "備用模型在 503 重試次數用盡後，不可因重置候選清單而多送額外無意義請求"
+        )
+    }
+
+    func testSingleRequestSpanningPacificMidnightIsNotDoubleCountedAcrossBothDays() async throws {
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = TimeZone(secondsFromGMT: 0)!
+        // 2026-07-01 23:59:58 PDT == 2026-07-02 06:59:58 UTC
+        let beforeMidnight = utcCal.date(from: DateComponents(year: 2026, month: 7, day: 2, hour: 6, minute: 59, second: 58))!
+        let clock = MutableClock(beforeMidnight)
+        let transport = MockAIHTTPTransport { _, attempt in
+            if attempt == 0 {
+                // Simulate in-flight request crossing Pacific midnight (+5s -> 2026-07-02 00:00:03 PDT).
+                clock.advance(by: 5)
+            }
+            let ok = #"{"candidates":[{"content":{"parts":[{"text":"midnight-ok"}]}}],"usageMetadata":{"totalTokenCount":12}}"#
+            return AIHTTPResponse(statusCode: 200, data: Data(ok.utf8))
+        }
+        let keyStore = InMemoryAPIKeyStore(initialKeys: [.google: "AIza-key"])
+        let orchestrator = AIQueueOrchestrator(
+            transport: transport,
+            keyStore: keyStore,
+            now: { clock.now },
+            retrySleep: { _ in }
+        )
+        let model = AIModelConfig(provider: .google, modelId: "midnight-model", rpdLimit: 1)
+        let config = AISettingsConfig(queue: [model])
+
+        // 1. Request reserved on Day 1 (23:59:58 PDT), completed on Day 2 (00:00:03 PDT).
+        let res = try await orchestrator.executeTextTask(config: config) { _ in ("sys", "spanning", 12) }
+        XCTAssertEqual(res.text, "midnight-ok")
+
+        // 2. Day 2's quota must NOT have been charged for the Day-1-reserved request.
+        XCTAssertEqual(
+            orchestrator.runtimeStatus(for: model).usedToday,
+            0,
+            "跨太平洋午夜完成的單筆請求不應同時計入隔日額度"
+        )
+
+        // 3. Day 2 still has its full rpdLimit = 1 available.
+        let day2Res = try await orchestrator.executeTextTask(config: config) { _ in ("sys", "day2", 12) }
+        XCTAssertEqual(day2Res.text, "midnight-ok")
         XCTAssertEqual(orchestrator.runtimeStatus(for: model).usedToday, 1)
     }
 }

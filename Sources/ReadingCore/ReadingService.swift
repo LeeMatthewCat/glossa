@@ -18,22 +18,13 @@ public final class ReadingService: @unchecked Sendable {
         let globalSingleWordMatches: [String: [SourceSentenceMatch]]
     }
 
-    struct PhraseScanFailureRecord {
-        let range: ClosedRange<Int>
-        let lastFailedModelId: String?
-        let nextRetryAt: Date?
-        let isAbandoned: Bool
-    }
-
     let userDB: UserDatabase
     let referenceDictionary: ReferenceDictionary?
     public let imageCache: ArticleImageCache
     public let aiOrchestrator: AIQueueOrchestrator
     private let adapterLock = NSLock()
     private let cacheLock = NSLock()
-    let phraseFailureLock = NSLock()
-    var phraseFailureStates: [String: [PhraseScanFailureRecord]] = [:]
-    private var _phraseRetryCooldownSeconds: TimeInterval = 30
+    let phraseFailureStore: PhraseScanFailureStore
     private var _corpusIndex: CorpusIndex?
     private var _cachedPrefs: (version: UInt64, prefs: AppPreferences)?
     private var _translator: (any SentenceTranslating)?
@@ -42,8 +33,8 @@ public final class ReadingService: @unchecked Sendable {
     private var _webFetcher: (any WebContentFetching)?
 
     public var phraseRetryCooldownSeconds: TimeInterval {
-        get { phraseFailureLock.withLock { _phraseRetryCooldownSeconds } }
-        set { phraseFailureLock.withLock { _phraseRetryCooldownSeconds = max(0, newValue) } }
+        get { phraseFailureStore.retryCooldownSeconds }
+        set { phraseFailureStore.retryCooldownSeconds = newValue }
     }
 
     public init(
@@ -67,7 +58,7 @@ public final class ReadingService: @unchecked Sendable {
         }
         self.imageCache = imageCache
         self.aiOrchestrator = AIQueueOrchestrator(transport: aiTransport, keyStore: apiKeyStore, now: now)
-        self._phraseRetryCooldownSeconds = max(0, phraseRetryCooldownSeconds)
+        self.phraseFailureStore = PhraseScanFailureStore(retryCooldownSeconds: phraseRetryCooldownSeconds)
         self._translator = translator
         self._speaker = speaker
         self._systemDictionary = systemDictionary
@@ -91,7 +82,7 @@ public final class ReadingService: @unchecked Sendable {
         self.referenceDictionary = referenceDictionary
         self.imageCache = imageCache
         self.aiOrchestrator = AIQueueOrchestrator(transport: aiTransport, keyStore: apiKeyStore, now: now)
-        self._phraseRetryCooldownSeconds = max(0, phraseRetryCooldownSeconds)
+        self.phraseFailureStore = PhraseScanFailureStore(retryCooldownSeconds: phraseRetryCooldownSeconds)
         self._translator = translator
         self._speaker = speaker
         self._systemDictionary = systemDictionary
@@ -248,7 +239,7 @@ public final class ReadingService: @unchecked Sendable {
 
     public func deleteArticle(id: String) throws {
         try userDB.deleteArticle(id: id)
-        _ = phraseFailureLock.withLock { phraseFailureStates.removeValue(forKey: id) }
+        phraseFailureStore.removeAll(for: id)
         try? imageCache.deleteImages(for: id)
     }
 

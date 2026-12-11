@@ -16,7 +16,12 @@ extension AppState {
     }
 
     public func apiKey(for provider: AIProviderKind) -> String {
-        (try? service.apiKey(for: provider)) ?? ""
+        do {
+            return try service.apiKey(for: provider) ?? ""
+        } catch {
+            showToast("讀取金鑰失敗：\(error.localizedDescription)")
+            return ""
+        }
     }
 
     public func saveAPIKey(_ key: String?, for provider: AIProviderKind) {
@@ -118,6 +123,12 @@ extension AppState {
         } catch let error as AIError {
             if case .noAvailableModel(let newlyInvalid) = error {
                 notifyInvalidAIProvidersIfNeeded(newlyInvalid, degradedToOffline: true)
+            }
+            aiRuntimeRevision += 1
+            return fallback
+        } catch let error as ReadingCoreError {
+            if case .ioError(let message) = error {
+                showToast("讀取金鑰失敗：\(message)")
             }
             aiRuntimeRevision += 1
             return fallback

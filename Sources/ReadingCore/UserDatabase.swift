@@ -1501,7 +1501,7 @@ public final class UserDatabase: @unchecked Sendable {
         let stagedURL = stagingDir.appendingPathComponent("staged.sqlite")
         let validatedURL = stagingDir.appendingPathComponent("validated.sqlite")
 
-        do {
+        try wrapInvalidBackup(prefix: "Unable to stage backup file") {
             let validator = try SQLiteDatabase(path: sourceURL.path, readOnly: true)
             guard try validator.query("PRAGMA quick_check;").first?.text(0).lowercased() == "ok" else {
                 throw ReadingCoreError.invalidBackupFile("SQLite integrity check failed.")
@@ -1513,22 +1513,12 @@ public final class UserDatabase: @unchecked Sendable {
                 throw ReadingCoreError.invalidBackupFile("Missing required table '\(required)'.")
             }
             try validator.backup(to: stagedURL)
-        } catch let error as ReadingCoreError {
-            if case .invalidBackupFile = error { throw error }
-            throw ReadingCoreError.invalidBackupFile(error.localizedDescription)
-        } catch {
-            throw ReadingCoreError.invalidBackupFile("Unable to stage backup file: \(error.localizedDescription)")
         }
 
-        do {
+        try wrapInvalidBackup(prefix: "Backup schema validation failed") {
             let stagedUserDB = try UserDatabase(path: stagedURL.path)
             try stagedUserDB.validateCoreTableSchemas()
             try stagedUserDB.exportBackup(to: validatedURL)
-        } catch let error as ReadingCoreError {
-            if case .invalidBackupFile = error { throw error }
-            throw ReadingCoreError.invalidBackupFile("Backup schema validation failed: \(error.localizedDescription)")
-        } catch {
-            throw ReadingCoreError.invalidBackupFile("Backup schema validation failed: \(error.localizedDescription)")
         }
 
         try db.restore(from: validatedURL, requiredTables: ["articles", "vocab_entries"])
@@ -1536,6 +1526,17 @@ public final class UserDatabase: @unchecked Sendable {
         bumpArticlesVersion()
         bumpPreferencesVersion()
         bumpVocabVersion()
+    }
+
+    private func wrapInvalidBackup<T>(prefix: String, _ body: () throws -> T) throws -> T {
+        do {
+            return try body()
+        } catch let error as ReadingCoreError {
+            if case .invalidBackupFile = error { throw error }
+            throw ReadingCoreError.invalidBackupFile("\(prefix): \(error.localizedDescription)")
+        } catch {
+            throw ReadingCoreError.invalidBackupFile("\(prefix): \(error.localizedDescription)")
+        }
     }
 
     private func validateCoreTableSchemas() throws {

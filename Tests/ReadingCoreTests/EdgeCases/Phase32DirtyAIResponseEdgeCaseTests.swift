@@ -34,21 +34,11 @@ private final class EdgeCasePhase32AITransport: AIHTTPTransport, @unchecked Send
 /// 第 3-2 階段（片語辨識與指代釐清）AI 髒回應防呆測試（#77 類別 4 — Core 層）。
 final class Phase32DirtyAIResponseEdgeCaseTests: XCTestCase {
 
-    private final class TestClock: @unchecked Sendable {
-        private let lock = NSLock()
-        private var _now: Date
-        init(_ initial: Date) { self._now = initial }
-        var now: Date { lock.withLock { _now } }
-        func advance(by seconds: TimeInterval) {
-            lock.withLock { _now = _now.addingTimeInterval(seconds) }
-        }
-    }
-
     private func makeAIEnabledService(
         transport: EdgeCasePhase32AITransport,
         userDB: UserDatabase? = nil,
         models: [AIModelConfig] = [AIModelConfig(provider: .google, modelId: "gemini-2.5-flash", inputTokenLimit: 16_384)],
-        clock: TestClock? = nil,
+        clock: MutableClock? = nil,
         phraseRetryCooldownSeconds: TimeInterval = 30
     ) throws -> (ReadingService, UserDatabase) {
         let db = try userDB ?? UserDatabase(path: ":memory:")
@@ -117,7 +107,7 @@ final class Phase32DirtyAIResponseEdgeCaseTests: XCTestCase {
     }
 
     func testPhraseScanMalformedJSONShouldNotPoisonSQLiteCache() async throws {
-        let clock = TestClock(Date(timeIntervalSince1970: 1_761_000_000))
+        let clock = MutableClock(Date(timeIntervalSince1970: 1_761_000_000))
         let transport = EdgeCasePhase32AITransport { _, callIndex in
             if callIndex < 2 {
                 // 第 1 次與立即第 2 次重試皆回傳無法解析的畸形文字
@@ -218,7 +208,7 @@ final class Phase32DirtyAIResponseEdgeCaseTests: XCTestCase {
     }
 
     func testPhraseScanThreeFailuresAbandonForSessionWithoutPoisoningSQLiteAndNotifyUser() async throws {
-        let clock = TestClock(Date(timeIntervalSince1970: 1_761_100_000))
+        let clock = MutableClock(Date(timeIntervalSince1970: 1_761_100_000))
         let transport = EdgeCasePhase32AITransport { _, _ in
             try EdgeCasePhase32AITransport.geminiTextResponse("<<<still broken json>>>")
         }

@@ -46,9 +46,7 @@ final class ArticleImageCacheEdgeCaseTests: XCTestCase {
             try cache.saveImage(
                 data: Data(),
                 articleId: "art-empty",
-                sourceURL: "https://example.com/empty.png",
-                index: 1,
-                mimeType: "image/png"
+                index: 1
             )
         ) { error in
             guard case ReadingCoreError.invalidInput = error else {
@@ -102,9 +100,7 @@ final class ArticleImageCacheEdgeCaseTests: XCTestCase {
             try cache.saveImage(
                 data: randomGarbage,
                 articleId: "art-garbage",
-                sourceURL: "https://example.com/asset",
-                index: 1,
-                mimeType: "application/octet-stream"
+                index: 1
             ),
             "無法辨識的亂碼位元組應被拒絕，不可直接存成 .png"
         )
@@ -112,9 +108,7 @@ final class ArticleImageCacheEdgeCaseTests: XCTestCase {
             try cache.saveImage(
                 data: htmlErrorPage,
                 articleId: "art-html",
-                sourceURL: "https://example.com/login-redirect",
-                index: 1,
-                mimeType: "text/html"
+                index: 1
             ),
             "伺服器誤回傳 HTML 錯誤頁時應被拒絕，不可直接存成 .png"
         )
@@ -138,6 +132,44 @@ final class ArticleImageCacheEdgeCaseTests: XCTestCase {
             XCTFail("Expected image block")
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: cache.articleDirectory(for: "art-batch-garbage").path))
+    }
+
+    func testSpoofedImageMimeHeaderWithGarbageBytesIsRejected() async throws {
+        let root = makeTempRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = ArticleImageCache(rootDirectory: root)
+
+        let payloads: [Data] = [
+            Data([0xDE, 0xAD, 0xBE, 0xEF, 0x13, 0x37, 0x42, 0x99, 0x00, 0x11, 0x22, 0x33]),
+            Data("not really an image payload".utf8)
+        ]
+        let spoofedMimes = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml", "image/avif", "image/bmp"]
+
+        for (pIdx, payload) in payloads.enumerated() {
+            XCTAssertThrowsError(
+                try cache.saveImage(data: payload, articleId: "art-raw-spoof-\(pIdx)", index: 1),
+                "無合法圖片特徵碼的亂碼資料必須拒收"
+            )
+            let fetcher = EdgeCaseImageWebFetcher()
+            var blocks: [ArticleBlock] = []
+            for (mIdx, mime) in spoofedMimes.enumerated() {
+                let url = "https://example.com/spoof-\(pIdx)-\(mIdx).img"
+                fetcher.responses[url] = .success(
+                    WebFetchResponse(data: payload, finalURL: URL(string: url)!, mimeType: mime)
+                )
+                blocks.append(.image(source: url, fileName: nil, caption: mime))
+            }
+            let articleId = "art-batch-spoof-\(pIdx)"
+            let cached = try await cache.cacheImages(for: blocks, articleId: articleId, fetcher: fetcher)
+            for (mIdx, block) in cached.enumerated() {
+                if case .image(_, let fileName, _) = block {
+                    XCTAssertNil(fileName, "假造 \(spoofedMimes[mIdx]) 標頭的亂碼應拒收並維持 fileName 為 nil")
+                } else {
+                    XCTFail("Expected image block")
+                }
+            }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: cache.articleDirectory(for: articleId).path))
+        }
     }
 
     func testPathTraversalAndSpecialCharactersInArticleIdAndFileNameStayInsideRoot() throws {
@@ -167,9 +199,7 @@ final class ArticleImageCacheEdgeCaseTests: XCTestCase {
             let savedName = try cache.saveImage(
                 data: Self.validPNG,
                 articleId: articleId,
-                sourceURL: "https://example.com/img.png",
-                index: idx + 1,
-                mimeType: "image/png"
+                index: idx + 1
             )
             let dir = cache.articleDirectory(for: articleId).standardizedFileURL
             XCTAssertTrue(
@@ -199,9 +229,7 @@ final class ArticleImageCacheEdgeCaseTests: XCTestCase {
         let healthyFile = try cache.saveImage(
             data: Self.validPNG,
             articleId: "healthy-article",
-            sourceURL: "https://example.com/ok.png",
-            index: 1,
-            mimeType: "image/png"
+            index: 1
         )
         XCTAssertNotNil(cache.imageFileURL(articleId: "healthy-article", fileName: healthyFile))
 
@@ -217,9 +245,7 @@ final class ArticleImageCacheEdgeCaseTests: XCTestCase {
                 try cache.saveImage(
                     data: Self.validPNG,
                     articleId: invalidId,
-                    sourceURL: "https://example.com/ok.png",
-                    index: 1,
-                    mimeType: "image/png"
+                    index: 1
                 ),
                 "非法文章 ID '\(invalidId)' 存圖應拋出錯誤"
             )
@@ -249,16 +275,12 @@ final class ArticleImageCacheEdgeCaseTests: XCTestCase {
         let firstName = try cache.saveImage(
             data: Self.validPNG,
             articleId: "dup-art",
-            sourceURL: "https://example.com/a.png",
-            index: 1,
-            mimeType: "image/png"
+            index: 1
         )
         let secondName = try cache.saveImage(
             data: Self.validPNGVariant,
             articleId: "dup-art",
-            sourceURL: "https://example.com/a.png",
-            index: 1,
-            mimeType: "image/png"
+            index: 1
         )
         XCTAssertEqual(firstName, secondName)
         let dupDir = cache.articleDirectory(for: "dup-art")
@@ -267,21 +289,16 @@ final class ArticleImageCacheEdgeCaseTests: XCTestCase {
         let storedURL = try XCTUnwrap(cache.imageFileURL(articleId: "dup-art", fileName: secondName))
         XCTAssertEqual(try Data(contentsOf: storedURL), Self.validPNGVariant)
 
-        // 1b. 同索引改存不同副檔名（例如 .jpg 改 .png）：理想應清理舊副檔名避免留下同索引殘檔
-        // 真實產品防呆缺口：saveImage 僅依新副檔名覆寫 img-001.<ext>，未刪除同索引舊副檔名檔案。
+        // 1b. 同索引改存不同副檔名（例如 .jpg 改 .png）：清理舊副檔名避免留下同索引殘檔
         let jpgFirst = try cache.saveImage(
             data: Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10]),
             articleId: "dup-ext-art",
-            sourceURL: "https://example.com/a.jpg",
-            index: 1,
-            mimeType: "image/jpeg"
+            index: 1
         )
         let pngSecond = try cache.saveImage(
             data: Self.validPNG,
             articleId: "dup-ext-art",
-            sourceURL: "https://example.com/a.png",
-            index: 1,
-            mimeType: "image/png"
+            index: 1
         )
         XCTAssertNotEqual(jpgFirst, pngSecond)
         let dupExtFiles = try FileManager.default.contentsOfDirectory(

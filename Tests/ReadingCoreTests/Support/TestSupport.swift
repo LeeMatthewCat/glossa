@@ -1,5 +1,6 @@
 import Foundation
 import ReadingCore
+@_exported import ReadingTestSupport
 
 final class MockTranslator: SentenceTranslating, @unchecked Sendable {
     private let lock = NSLock()

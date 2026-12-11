@@ -65,24 +65,6 @@ private actor AsyncSignalGate {
     }
 }
 
-private final class ConcurrentClock: @unchecked Sendable {
-    private let lock = NSLock()
-    private var _now: Date
-
-    init(_ initial: Date) {
-        self._now = initial
-    }
-
-    var now: Date {
-        get { lock.withLock { _now } }
-        set { lock.withLock { _now = newValue } }
-    }
-
-    func advance(by seconds: TimeInterval) {
-        lock.withLock { _now = _now.addingTimeInterval(seconds) }
-    }
-}
-
 private final class ConcurrentAITransport: AIHTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var _urls: [String] = []
@@ -113,7 +95,7 @@ final class AIQueueConcurrencyTests: XCTestCase {
     /// 同時派發多筆 AI 請求，第一批並發撞上 429 限流冷卻後自動遞補備用模型，
     /// 驗證冷卻狀態、後續跳過主模型與總每日額度計數完全一致。
     func testConcurrent429CooldownFailoverAndExactQuotaAccounting() async throws {
-        let clock = ConcurrentClock(Date(timeIntervalSince1970: 1_760_100_000))
+        let clock = MutableClock(Date(timeIntervalSince1970: 1_760_100_000))
         let firstWaveCount = 12
         let barrier = AsyncBarrier(count: firstWaveCount)
 
@@ -249,7 +231,7 @@ final class AIQueueConcurrencyTests: XCTestCase {
         var utcCal = Calendar(identifier: .gregorian)
         utcCal.timeZone = TimeZone(secondsFromGMT: 0)!
         let beforeMidnight = utcCal.date(from: DateComponents(year: 2026, month: 7, day: 2, hour: 6, minute: 59, second: 30))!
-        let clock = ConcurrentClock(beforeMidnight)
+        let clock = MutableClock(beforeMidnight)
 
         let transport = ConcurrentAITransport { _ in
             let ok = #"{"candidates":[{"content":{"parts":[{"text":"ok"}]}}],"usageMetadata":{"totalTokenCount":20}}"#
@@ -292,7 +274,7 @@ final class AIQueueConcurrencyTests: XCTestCase {
     /// 驗證已知併發競態：當多筆請求同時進入尚未完成回傳的主模型時，
     /// 由於 `canUseModel` 與 `recordSuccessUsage` 之間未先預扣在途名額，併發請求會全數穿過本地 RPM/RPD 上限。
     func testConcurrentRequestsRespectLocalRPMAndRPDCapsWithoutOvershoot() async throws {
-        let clock = ConcurrentClock(Date(timeIntervalSince1970: 1_760_200_000))
+        let clock = MutableClock(Date(timeIntervalSince1970: 1_760_200_000))
         let totalTasks = 6
         let cap = 2
         let allRequestsGate = AsyncSignalGate()
@@ -355,7 +337,7 @@ final class AIQueueConcurrencyTests: XCTestCase {
         utcCal.timeZone = TimeZone(secondsFromGMT: 0)!
         // 2026-07-01 23:59:55 PDT == 2026-07-02 06:59:55 UTC
         let preMidnight = utcCal.date(from: DateComponents(year: 2026, month: 7, day: 2, hour: 6, minute: 59, second: 55))!
-        let clock = ConcurrentClock(preMidnight)
+        let clock = MutableClock(preMidnight)
         let task1PrimaryGate = AsyncSignalGate()
 
         let transport = ConcurrentAITransport { req in

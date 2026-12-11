@@ -33,14 +33,18 @@ let package = Package(
                 .copy("Resources/WebRenderer")
             ]
         ),
+        .target(
+            name: "ReadingTestSupport",
+            path: "Tests/ReadingTestSupport"
+        ),
         .testTarget(
             name: "ReadingCoreTests",
-            dependencies: ["ReadingCore"],
+            dependencies: ["ReadingCore", "ReadingTestSupport"],
             path: "Tests/ReadingCoreTests"
         ),
         .testTarget(
             name: "ReadingAppTests",
-            dependencies: ["ReadingApp", "ReadingCore"],
+            dependencies: ["ReadingApp", "ReadingCore", "ReadingTestSupport"],
             path: "Tests/ReadingAppTests"
         )
     ]
