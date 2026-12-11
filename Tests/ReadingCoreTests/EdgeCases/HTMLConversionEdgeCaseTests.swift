@@ -75,16 +75,17 @@ final class HTMLConversionEdgeCaseTests: XCTestCase {
 
         let markdown = HTMLToMarkdown.convert(htmlWithoutClosingHead, baseURL: baseURL)
 
-        // 真實產品防呆缺口：
-        // HTMLParser 將 `"head"` 列入 `rawTextTags`，一旦網頁省略 `</head>`，
-        // 解析器會一路跳到檔案結尾，把整個 `<body>` 正文全部吞掉並導致抽取失敗（emptyContent）。
-        try XCTExpectFailure("待修缺口：HTMLParser 將 head 當成 rawTextTag，導致省略 </head> 的網頁整篇正文被吞掉") {
-            XCTAssertTrue(
-                markdown.contains("Body content should remain visible"),
-                "省略 </head> 時不應吞掉 <body> 內文，實際輸出：\(markdown)"
-            )
-            XCTAssertNoThrow(try WebArticleExtractor.extract(html: htmlWithoutClosingHead, sourceURL: baseURL))
-        }
+        XCTAssertTrue(
+            markdown.contains("Body content should remain visible"),
+            "省略 </head> 時不應吞掉 <body> 內文，實際輸出：\(markdown)"
+        )
+        XCTAssertFalse(
+            markdown.contains("Valid HTML5 Without Closing Head"),
+            "省略 </head> 時不應把 <head> 內標頭雜訊混入 Markdown 正文：\(markdown)"
+        )
+        let preview = try WebArticleExtractor.extract(html: htmlWithoutClosingHead, sourceURL: baseURL)
+        XCTAssertEqual(preview.title, "Valid HTML5 Without Closing Head")
+        XCTAssertTrue(preview.rawBody.contains("Body content should remain visible"))
     }
 
     func testDeeplyNestedTablesAndListsConvertStably() throws {
@@ -214,21 +215,26 @@ final class HTMLConversionEdgeCaseTests: XCTestCase {
     func testWhitespacePrefixedJavascriptHrefAndJavascriptImageSrcShouldBeSanitized() {
         let html = """
         <article>
-          <p><a href="   javascript:alert(1)">Padded JS Link</a></p>
-          <img src="javascript:alert(2)" alt="JS Image">
+          <p><a href="   \t\njavascript:alert(1)">Padded JS Link</a></p>
+          <p><a href="  VbScript:msgbox(1)">VB Link</a></p>
+          <p><a href=" \u{0007}data:text/html,<script>alert(3)</script>">Data Link</a></p>
+          <img src="  javascript:alert(2)" alt="JS Image">
+          <img src="\tvbscript:alert(4)" alt="VB Image">
+          <img src="   data:image/svg+xml,<svg/>" alt="Data Image">
         </article>
         """
         let markdown = HTMLToMarkdown.convert(html, baseURL: baseURL)
+        let lowered = markdown.lowercased()
 
-        // 真實產品防呆缺口 #1：
-        // HTMLToMarkdown.Emitter.inline 在檢查 `javascript:` 前未先清除空白，
-        // 且 imageLine 只擋 `data:` 沒擋 `javascript:`，導致惡意連結與圖片來源漏出到 Markdown。
-        XCTExpectFailure("待修缺口：HTMLToMarkdown 未對含前導空白的 javascript: 連結與 javascript: 圖片來源做過濾") {
-            XCTAssertFalse(
-                markdown.lowercased().contains("javascript:"),
-                "轉檔後的 Markdown 不應保留任何 javascript: 協定：\(markdown)"
-            )
-        }
+        XCTAssertFalse(lowered.contains("javascript:"), "轉檔後的 Markdown 不應保留 javascript: 協定：\(markdown)")
+        XCTAssertFalse(lowered.contains("vbscript:"), "轉檔後的 Markdown 不應保留 vbscript: 協定：\(markdown)")
+        XCTAssertFalse(lowered.contains("data:"), "轉檔後的 Markdown 不應保留 data: 協定：\(markdown)")
+        XCTAssertTrue(markdown.contains("Padded JS Link"), "危險連結應保留純文字標籤")
+        XCTAssertTrue(markdown.contains("VB Link"), "vbscript 連結應保留純文字標籤")
+        XCTAssertTrue(markdown.contains("Data Link"), "data 連結應保留純文字標籤")
+        XCTAssertFalse(markdown.contains("JS Image"), "危險圖片來源應整張略過")
+        XCTAssertFalse(markdown.contains("VB Image"), "vbscript 圖片來源應整張略過")
+        XCTAssertFalse(markdown.contains("Data Image"), "data 圖片來源應整張略過")
     }
 
     func testWhitespaceOnlyCommentOnlyAndBoilerplateOnlyPagesThrowEmptyContent() {

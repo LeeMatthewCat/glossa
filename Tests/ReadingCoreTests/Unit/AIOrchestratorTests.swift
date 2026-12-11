@@ -406,4 +406,200 @@ final class AIOrchestratorTests: XCTestCase {
         }
         XCTAssertEqual(badRequestTransport.requests.count, 1, "Permanent 400 errors must not waste retries")
     }
+
+    // MARK: - #82 RPM Safety Buffer, RPD Full Use, Auto-Wait Retry & Primary Recovery
+
+    func testRPMSafetyBufferReservesOneSlotAboveOneAndAllowsFullRPD() async throws {
+        let clock = MutableClock(Date(timeIntervalSince1970: 1_760_300_000))
+        let transport = MockAIHTTPTransport { req, _ in
+            let url = req.url?.absoluteString ?? ""
+            let label = url.contains("primary-model") ? "primary" : "backup"
+            let ok = #"{"candidates":[{"content":{"parts":[{"text":"\#(label)"}]}}],"usageMetadata":{"totalTokenCount":10}}"#
+            return AIHTTPResponse(statusCode: 200, data: Data(ok.utf8))
+        }
+        let keyStore = InMemoryAPIKeyStore(initialKeys: [.google: "AIza-key"])
+        let orchestrator = AIQueueOrchestrator(transport: transport, keyStore: keyStore, now: { clock.now }, retrySleep: { _ in })
+
+        // 1. rpmLimit = 20 -> effective 19 calls on primary, 20th routes to backup
+        let primary20 = AIModelConfig(provider: .google, modelId: "primary-model", rpmLimit: 20)
+        let backup = AIModelConfig(provider: .google, modelId: "backup-model")
+        let config20 = AISettingsConfig(queue: [primary20, backup])
+
+        for i in 1...19 {
+            let res = try await orchestrator.executeTextTask(config: config20) { _ in ("sys", "call-\(i)", 10) }
+            XCTAssertEqual(res.modelId, "primary-model", "第 \(i) 次呼叫應留在主模型（有效 RPM 上限 19）")
+        }
+        let twentieth = try await orchestrator.executeTextTask(config: config20) { _ in ("sys", "call-20", 10) }
+        XCTAssertEqual(twentieth.modelId, "backup-model", "第 20 次呼叫達安全緩衝上限 19，應自動遞補至備用模型")
+
+        // 2. Primary recovers after 60s window expires -> subsequent call returns to primary first
+        clock.advance(by: 61)
+        let recovered = try await orchestrator.executeTextTask(config: config20) { _ in ("sys", "call-21", 10) }
+        XCTAssertEqual(recovered.modelId, "primary-model", "主模型分鐘視窗釋出後，後續請求應自動優先回到主模型")
+
+        // 3. rpmLimit = 1 stays at 1 (not 0), and rpdLimit = 4 uses all 4 without buffer
+        let rpdOrchestrator = AIQueueOrchestrator(transport: transport, keyStore: keyStore, now: { clock.now }, retrySleep: { _ in })
+        let rpdPrimary = AIModelConfig(provider: .google, modelId: "primary-model", rpmLimit: 1, rpdLimit: 4)
+        let rpdConfig = AISettingsConfig(queue: [rpdPrimary, backup])
+
+        for dayCall in 1...4 {
+            let res = try await rpdOrchestrator.executeTextTask(config: rpdConfig) { _ in ("sys", "rpd-\(dayCall)", 10) }
+            XCTAssertEqual(res.modelId, "primary-model", "RPD 設為 4 且每次跨分鐘時，第 \(dayCall) 次都應可用主模型")
+            clock.advance(by: 61)
+        }
+        XCTAssertEqual(rpdOrchestrator.runtimeStatus(for: rpdPrimary).usedToday, 4)
+        let fifth = try await rpdOrchestrator.executeTextTask(config: rpdConfig) { _ in ("sys", "rpd-5", 10) }
+        XCTAssertEqual(fifth.modelId, "backup-model", "RPD 4/4 用滿後第 5 次應遞補備用模型")
+    }
+
+    private final class LockedBox<T>: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _value: T
+        init(_ value: T) { self._value = value }
+        func withLock<R>(_ body: (inout T) -> R) -> R {
+            lock.withLock { body(&_value) }
+        }
+        var value: T { lock.withLock { _value } }
+    }
+
+    func testSingleModelRPMCapWaitsForNextMinuteWindowAndRespectsCancellation() async throws {
+        let clock = MutableClock(Date(timeIntervalSince1970: 1_760_400_000))
+        let transport = MockAIHTTPTransport { _, _ in
+            let ok = #"{"candidates":[{"content":{"parts":[{"text":"rpm-ok"}]}}],"usageMetadata":{"totalTokenCount":10}}"#
+            return AIHTTPResponse(statusCode: 200, data: Data(ok.utf8))
+        }
+        let recordedSleepNs = LockedBox<[UInt64]>([])
+
+        let keyStore = InMemoryAPIKeyStore(initialKeys: [.google: "AIza-key"])
+        let orchestrator = AIQueueOrchestrator(
+            transport: transport,
+            keyStore: keyStore,
+            now: { clock.now },
+            retrySleep: { ns in
+                recordedSleepNs.withLock { $0.append(ns) }
+                try Task.checkCancellation()
+                clock.advance(by: Double(ns) / 1_000_000_000.0)
+            }
+        )
+        let singleModel = AIModelConfig(provider: .google, modelId: "single-rpm-model", rpmLimit: 2)
+        let config = AISettingsConfig(queue: [singleModel])
+
+        // 1st call consumes effective RPM 1 immediately without sleeping.
+        let r1 = try await orchestrator.executeTextTask(config: config) { _ in ("sys", "u1", 10) }
+        XCTAssertEqual(r1.text, "rpm-ok")
+        XCTAssertTrue(recordedSleepNs.value.isEmpty)
+
+        // 2nd call hits RPM cap -> waits for next minute window -> auto-retries and succeeds.
+        clock.advance(by: 15)
+        let r2 = try await orchestrator.executeTextTask(config: config) { _ in ("sys", "u2", 10) }
+        XCTAssertEqual(r2.text, "rpm-ok")
+        let sleeps = recordedSleepNs.value
+        XCTAssertEqual(sleeps.count, 1)
+        XCTAssertGreaterThanOrEqual(Double(sleeps[0]) / 1_000_000_000.0, 45.0)
+        XCTAssertEqual(orchestrator.runtimeStatus(for: singleModel).usedToday, 2)
+
+        // 3rd call while RPM is capped respects cancellation during wait.
+        let cancelOrchestrator = AIQueueOrchestrator(
+            transport: transport,
+            keyStore: keyStore,
+            now: { clock.now },
+            retrySleep: { _ in
+                try await Task.sleep(nanoseconds: 10_000_000_000)
+            }
+        )
+        _ = try await cancelOrchestrator.executeTextTask(config: config) { _ in ("sys", "pre-cancel", 10) }
+        let waitTask = Task {
+            try await cancelOrchestrator.executeTextTask(config: config) { _ in ("sys", "cancelled-wait", 10) }
+        }
+        try await Task.sleep(nanoseconds: 30_000_000)
+        waitTask.cancel()
+        do {
+            _ = try await waitTask.value
+            XCTFail("Expected CancellationError while waiting for RPM window")
+        } catch is CancellationError {
+            // Expected
+        }
+        XCTAssertEqual(cancelOrchestrator.runtimeStatus(for: singleModel).usedToday, 1, "取消的補呼叫不應增加當日額度")
+    }
+
+    func testAllModelsRPDExhaustedExitsWithoutWaitingAndRecoversNextPacificDay() async throws {
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = TimeZone(secondsFromGMT: 0)!
+        // 2026-07-01 23:55:00 PDT == 2026-07-02 06:55:00 UTC
+        let clock = MutableClock(utcCal.date(from: DateComponents(year: 2026, month: 7, day: 2, hour: 6, minute: 55, second: 0))!)
+        let sleepCount = LockedBox(0)
+
+        let transport = MockAIHTTPTransport { _, _ in
+            let ok = #"{"candidates":[{"content":{"parts":[{"text":"rpd-ok"}]}}],"usageMetadata":{"totalTokenCount":15}}"#
+            return AIHTTPResponse(statusCode: 200, data: Data(ok.utf8))
+        }
+        let keyStore = InMemoryAPIKeyStore(initialKeys: [.google: "AIza-key"])
+        let orchestrator = AIQueueOrchestrator(
+            transport: transport,
+            keyStore: keyStore,
+            now: { clock.now },
+            retrySleep: { _ in
+                sleepCount.withLock { $0 += 1 }
+            }
+        )
+        let model = AIModelConfig(provider: .google, modelId: "daily-capped-model", rpdLimit: 2)
+        let config = AISettingsConfig(queue: [model])
+
+        _ = try await orchestrator.executeTextTask(config: config) { _ in ("sys", "d1", 15) }
+        _ = try await orchestrator.executeTextTask(config: config) { _ in ("sys", "d2", 15) }
+        XCTAssertEqual(orchestrator.runtimeStatus(for: model).usedToday, 2)
+        XCTAssertFalse(orchestrator.hasAnyEligibleModel(in: config))
+
+        // 3rd call on same Pacific day exits immediately without waiting.
+        do {
+            _ = try await orchestrator.executeTextTask(config: config) { _ in ("sys", "d3", 15) }
+            XCTFail("Expected noAvailableModel when all models exhausted RPD")
+        } catch let error as AIError {
+            guard case .noAvailableModel = error else {
+                return XCTFail("Expected noAvailableModel, got \(error)")
+            }
+        }
+        XCTAssertEqual(sleepCount.value, 0, "RPD 用完不可原地空等")
+
+        // Advance past Pacific midnight -> next user-triggered call automatically succeeds.
+        clock.advance(by: 6 * 60)
+        XCTAssertTrue(orchestrator.hasAnyEligibleModel(in: config))
+        let nextDayRes = try await orchestrator.executeTextTask(config: config) { _ in ("sys", "next-day", 15) }
+        XCTAssertEqual(nextDayRes.text, "rpd-ok")
+        XCTAssertEqual(orchestrator.runtimeStatus(for: model).usedToday, 1)
+    }
+
+    func testReservationRefundsOnNetworkFailureAndInvalidKey() async throws {
+        let clock = MutableClock(Date(timeIntervalSince1970: 1_760_500_000))
+        let attempts = LockedBox(0)
+        let transport = MockAIHTTPTransport { _, _ in
+            let n = attempts.withLock { count -> Int in
+                count += 1
+                return count
+            }
+            if n == 1 {
+                return AIHTTPResponse(statusCode: 400, data: Data(#"{"error":{"message":"Bad Request"}}"#.utf8))
+            }
+            let ok = #"{"candidates":[{"content":{"parts":[{"text":"recovered"}]}}],"usageMetadata":{"totalTokenCount":20}}"#
+            return AIHTTPResponse(statusCode: 200, data: Data(ok.utf8))
+        }
+        let keyStore = InMemoryAPIKeyStore(initialKeys: [.google: "AIza-key"])
+        let orchestrator = AIQueueOrchestrator(transport: transport, keyStore: keyStore, now: { clock.now }, retrySleep: { _ in })
+        let model = AIModelConfig(provider: .google, modelId: "refund-model", rpmLimit: 1, rpdLimit: 1)
+        let config = AISettingsConfig(queue: [model])
+
+        // 1st call fails with 400 -> reservation must be refunded so both RPM and RPD remain available.
+        do {
+            _ = try await orchestrator.executeTextTask(config: config) { _ in ("sys", "fail", 20) }
+            XCTFail("Expected noAvailableModel")
+        } catch {
+            // Expected
+        }
+        XCTAssertEqual(orchestrator.runtimeStatus(for: model).usedToday, 0)
+
+        // 2nd call within the same second succeeds because failed reservation was refunded.
+        let ok = try await orchestrator.executeTextTask(config: config) { _ in ("sys", "ok", 20) }
+        XCTAssertEqual(ok.text, "recovered")
+        XCTAssertEqual(orchestrator.runtimeStatus(for: model).usedToday, 1)
+    }
 }

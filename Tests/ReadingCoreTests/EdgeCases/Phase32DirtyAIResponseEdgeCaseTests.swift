@@ -34,20 +34,40 @@ private final class EdgeCasePhase32AITransport: AIHTTPTransport, @unchecked Send
 /// 第 3-2 階段（片語辨識與指代釐清）AI 髒回應防呆測試（#77 類別 4 — Core 層）。
 final class Phase32DirtyAIResponseEdgeCaseTests: XCTestCase {
 
+    private final class TestClock: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _now: Date
+        init(_ initial: Date) { self._now = initial }
+        var now: Date { lock.withLock { _now } }
+        func advance(by seconds: TimeInterval) {
+            lock.withLock { _now = _now.addingTimeInterval(seconds) }
+        }
+    }
+
     private func makeAIEnabledService(
         transport: EdgeCasePhase32AITransport,
-        userDB: UserDatabase? = nil
+        userDB: UserDatabase? = nil,
+        models: [AIModelConfig] = [AIModelConfig(provider: .google, modelId: "gemini-2.5-flash", inputTokenLimit: 16_384)],
+        clock: TestClock? = nil,
+        phraseRetryCooldownSeconds: TimeInterval = 30
     ) throws -> (ReadingService, UserDatabase) {
         let db = try userDB ?? UserDatabase(path: ":memory:")
         let keyStore = InMemoryAPIKeyStore(initialKeys: [.google: "AIza-edge-test"])
+        let nowProvider: @Sendable () -> Date = if let clock {
+            { clock.now }
+        } else {
+            { Date() }
+        }
         let service = ReadingService(
             userDB: db,
             referenceDictionary: try TestFixtureBuilder.makeSampleReferenceDictionary(),
             aiTransport: transport,
-            apiKeyStore: keyStore
+            apiKeyStore: keyStore,
+            now: nowProvider,
+            phraseRetryCooldownSeconds: phraseRetryCooldownSeconds
         )
         try service.saveAISettingsConfig(AISettingsConfig(
-            queue: [AIModelConfig(provider: .google, modelId: "gemini-2.5-flash", inputTokenLimit: 16_384)],
+            queue: models,
             phraseDetectionEnabled: true
         ))
         return (service, db)
@@ -97,34 +117,165 @@ final class Phase32DirtyAIResponseEdgeCaseTests: XCTestCase {
     }
 
     func testPhraseScanMalformedJSONShouldNotPoisonSQLiteCache() async throws {
+        let clock = TestClock(Date(timeIntervalSince1970: 1_761_000_000))
         let transport = EdgeCasePhase32AITransport { _, callIndex in
-            if callIndex == 0 {
-                // 第一次 AI 回傳完全無法解析的畸形文字
+            if callIndex < 2 {
+                // 第 1 次與立即第 2 次重試皆回傳無法解析的畸形文字
                 return try EdgeCasePhase32AITransport.geminiTextResponse("<html>502 Bad Gateway truncated")
             }
-            // 第二次 AI 恢復正常，回傳有效片語
+            // 冷卻過後第 3 次重試恢復正常，回傳有效片語
             let ok = #"{"phrases":[{"focus_index":1,"lemma":"in light of","word_positions":[0,1,2],"is_discontinuous":false}]}"#
             return try EdgeCasePhase32AITransport.geminiTextResponse(ok)
         }
 
-        let (service, _) = try makeAIEnabledService(transport: transport)
+        let (service, db) = try makeAIEnabledService(
+            transport: transport,
+            clock: clock,
+            phraseRetryCooldownSeconds: 20
+        )
         let article = try service.importArticle(
             title: "Cache Poison Check",
             rawBody: "In light of tight deadlines, engineers prepared carefully."
         )
 
         let first = try await service.scanPhrasesForProgressIfNeeded(articleId: article.id, focusIndex: 1)
-        XCTAssertTrue(first.phrases.isEmpty, "第一次遇到畸形回應時應優雅降級不閃退")
+        XCTAssertTrue(first.phrases.isEmpty, "前兩次皆為畸形回應時應優雅降級不閃退")
+        XCTAssertEqual(first.failureStage, .deferredRetryPending)
+        XCTAssertNotNil(first.userNotice, "第 2 次仍失敗時應給出淺顯中文提示")
+        XCTAssertEqual(transport.requests.count, 2, "第 1 次失敗後應立即自動重試 1 次")
+        XCTAssertNil(
+            try db.fetchPhraseScanChunk(articleId: article.id, coveringFocusIndex: 1),
+            "非合法 JSON 絕不可寫入 SQLite 快取"
+        )
+
+        // 冷卻期間內再次觸發不應發送額外 AI 請求
+        clock.advance(by: 5)
+        let duringCooldown = try await service.scanPhrasesForProgressIfNeeded(articleId: article.id, focusIndex: 1)
+        XCTAssertEqual(duringCooldown.failureStage, .deferredRetryPending)
+        XCTAssertEqual(transport.requests.count, 2)
+
+        // 冷卻結束後進行第 3 次重試並成功寫入快取
+        clock.advance(by: 20)
+        let third = try await service.scanPhrasesForProgressIfNeeded(articleId: article.id, focusIndex: 1)
+        XCTAssertFalse(third.fromCache, "前次非合法 JSON 回應不應被快取")
+        XCTAssertEqual(third.failureStage, .none)
+        XCTAssertNil(third.userNotice)
+        XCTAssertEqual(third.phrases.map(\.lemma), ["in light of"])
+        XCTAssertEqual(transport.requests.count, 3)
+
+        // 成功後再次查詢即命中快取
+        let cached = try await service.scanPhrasesForProgressIfNeeded(articleId: article.id, focusIndex: 1)
+        XCTAssertTrue(cached.fromCache)
+        XCTAssertEqual(cached.phrases.map(\.lemma), ["in light of"])
+        XCTAssertEqual(transport.requests.count, 3)
+    }
+
+    func testPhraseScanImmediateRetryPrefersFallbackModelAndFallsBackToSameModelWhenSingle() async throws {
+        // 1. 多模型隊列：第 1 次主模型給壞 JSON -> 立即切換遞補模型並成功
+        let multiTransport = EdgeCasePhase32AITransport { req, _ in
+            let url = req.url?.absoluteString ?? ""
+            if url.contains("primary-phrase-model") {
+                return try EdgeCasePhase32AITransport.geminiTextResponse("not valid json {{{")
+            }
+            let ok = #"{"phrases":[{"focus_index":1,"lemma":"in light of","word_positions":[0,1,2],"is_discontinuous":false}]}"#
+            return try EdgeCasePhase32AITransport.geminiTextResponse(ok)
+        }
+        let (multiService, _) = try makeAIEnabledService(
+            transport: multiTransport,
+            models: [
+                AIModelConfig(provider: .google, modelId: "primary-phrase-model", inputTokenLimit: 16_384),
+                AIModelConfig(provider: .google, modelId: "fallback-phrase-model", inputTokenLimit: 16_384)
+            ]
+        )
+        let article1 = try multiService.importArticle(
+            title: "Fallback Retry",
+            rawBody: "In light of tight deadlines, engineers prepared carefully."
+        )
+        let multiOutcome = try await multiService.scanPhrasesForProgressIfNeeded(articleId: article1.id, focusIndex: 1)
+        XCTAssertEqual(multiOutcome.phrases.map(\.lemma), ["in light of"])
+        XCTAssertNil(multiOutcome.userNotice)
+        XCTAssertEqual(multiTransport.requests.count, 2)
+        XCTAssertTrue(multiTransport.requests[0].url?.absoluteString.contains("primary-phrase-model") == true)
+        XCTAssertTrue(multiTransport.requests[1].url?.absoluteString.contains("fallback-phrase-model") == true)
+
+        // 2. 單一模型隊列：第 1 次壞 JSON -> 立即以原模型重試一次並成功
+        let singleTransport = EdgeCasePhase32AITransport { _, callIndex in
+            if callIndex == 0 {
+                return try EdgeCasePhase32AITransport.geminiTextResponse("broken json")
+            }
+            let ok = #"{"phrases":[{"focus_index":1,"lemma":"in light of","word_positions":[0,1,2],"is_discontinuous":false}]}"#
+            return try EdgeCasePhase32AITransport.geminiTextResponse(ok)
+        }
+        let (singleService, _) = try makeAIEnabledService(transport: singleTransport)
+        let article2 = try singleService.importArticle(
+            title: "Single Retry",
+            rawBody: "In light of tight deadlines, engineers prepared carefully."
+        )
+        let singleOutcome = try await singleService.scanPhrasesForProgressIfNeeded(articleId: article2.id, focusIndex: 1)
+        XCTAssertEqual(singleOutcome.phrases.map(\.lemma), ["in light of"])
+        XCTAssertNil(singleOutcome.userNotice)
+        XCTAssertEqual(singleTransport.requests.count, 2)
+    }
+
+    func testPhraseScanThreeFailuresAbandonForSessionWithoutPoisoningSQLiteAndNotifyUser() async throws {
+        let clock = TestClock(Date(timeIntervalSince1970: 1_761_100_000))
+        let transport = EdgeCasePhase32AITransport { _, _ in
+            try EdgeCasePhase32AITransport.geminiTextResponse("<<<still broken json>>>")
+        }
+        let (service, db) = try makeAIEnabledService(
+            transport: transport,
+            clock: clock,
+            phraseRetryCooldownSeconds: 15
+        )
+        let article = try service.importArticle(
+            title: "Persistent Bad JSON",
+            rawBody: "In light of tight deadlines, engineers prepared carefully."
+        )
+
+        // 階段 1 + 立即階段 2 皆失敗 -> 進入延後重試並提示使用者
+        let stage2 = try await service.scanPhrasesForProgressIfNeeded(articleId: article.id, focusIndex: 1)
+        XCTAssertEqual(stage2.failureStage, .deferredRetryPending)
+        XCTAssertTrue(stage2.userNotice?.contains("重試") == true)
+        XCTAssertEqual(transport.requests.count, 2)
+        XCTAssertNil(try db.fetchPhraseScanChunk(articleId: article.id, coveringFocusIndex: 1))
+
+        // 冷卻時間過後進行階段 3 重試仍失敗 -> 本次工作階段放棄並再次提示，仍不寫毒快取
+        clock.advance(by: 16)
+        let stage3 = try await service.scanPhrasesForProgressIfNeeded(articleId: article.id, focusIndex: 1)
+        XCTAssertEqual(stage3.failureStage, .abandoned)
+        XCTAssertTrue(stage3.userNotice?.contains("略過") == true)
+        XCTAssertEqual(transport.requests.count, 3)
+        XCTAssertNil(try db.fetchPhraseScanChunk(articleId: article.id, coveringFocusIndex: 1))
+
+        // 同工作階段後續再訪該段落不再自動重試
+        clock.advance(by: 120)
+        let afterAbandon = try await service.scanPhrasesForProgressIfNeeded(articleId: article.id, focusIndex: 1)
+        XCTAssertEqual(afterAbandon.failureStage, .abandoned)
+        XCTAssertNil(afterAbandon.userNotice)
+        XCTAssertEqual(transport.requests.count, 3)
+    }
+
+    func testPhraseScanValidEmptyJSONIsCachedWithoutRetrying() async throws {
+        let transport = EdgeCasePhase32AITransport { _, _ in
+            try EdgeCasePhase32AITransport.geminiTextResponse(#"{"phrases":[]}"#)
+        }
+        let (service, db) = try makeAIEnabledService(transport: transport)
+        let article = try service.importArticle(
+            title: "Valid Empty",
+            rawBody: "Cats sleep quietly on warm rugs."
+        )
+
+        let first = try await service.scanPhrasesForProgressIfNeeded(articleId: article.id, focusIndex: 1)
+        XCTAssertTrue(first.phrases.isEmpty)
+        XCTAssertFalse(first.fromCache)
+        XCTAssertEqual(first.failureStage, .none)
+        XCTAssertNil(first.userNotice)
+        XCTAssertEqual(transport.requests.count, 1)
+        XCTAssertNotNil(try db.fetchPhraseScanChunk(articleId: article.id, coveringFocusIndex: 1))
 
         let second = try await service.scanPhrasesForProgressIfNeeded(articleId: article.id, focusIndex: 1)
-
-        // 真實產品防呆缺口 #5：
-        // `scanPhrasesForProgressIfNeeded` 無法區分「合法空結果 {"phrases":[]}」與「畸形非 JSON 髒回應」，
-        // 解析失敗後仍會把空陣列寫入 `article_phrase_cache`，導致後續重訪該區塊永久命中空快取、不再重試。
-        XCTExpectFailure("待修缺口：片語掃描遇到畸形非 JSON 回應時不應把空結果寫入 SQLite 快取鎖死該區塊") {
-            XCTAssertFalse(second.fromCache, "前次非合法 JSON 回應不應被快取")
-            XCTAssertEqual(second.phrases.map(\.lemma), ["in light of"])
-        }
+        XCTAssertTrue(second.fromCache)
+        XCTAssertEqual(transport.requests.count, 1)
     }
 
     func testPhraseScanDeduplicatesAndFiltersBlankPlaceholderAndOutOfRangeItems() async throws {
@@ -203,12 +354,7 @@ final class Phase32DirtyAIResponseEdgeCaseTests: XCTestCase {
             modelId: "gemini-2.5-flash"
         )
 
-        // 真實產品防呆缺口 #6：
-        // (1) `PhraseNormalizer.normalize("!!! ---")` 不會清掉純標點雜訊，導致無意義純標點片語通過驗證；
-        // (2) `jsonIntArray` 以 `as? [NSNumber]` 轉型，會把 JSON 布林陣列 `[false, true]` 誤當成詞彙索引 `[0, 1]`。
-        XCTExpectFailure("待修缺口：parseDetectedPhrases 未過濾純標點 lemma，且會把 JSON 布林 [false, true] 誤轉成索引 [0, 1]") {
-            XCTAssertTrue(parsed.isEmpty, "純標點 lemma 與布林型別 word_positions 應一律被過濾，實際殘留：\(parsed)")
-        }
+        XCTAssertTrue(parsed.isEmpty, "純標點 lemma 與布林型別 word_positions 應一律被過濾，實際殘留：\(parsed)")
     }
 
     // MARK: - 指代釐清髒回應防呆

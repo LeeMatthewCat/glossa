@@ -141,7 +141,7 @@ final class WebImportTests: XCTestCase {
             .paragraph(sentences: ["Intro sentence."]),
             .image(source: imgURL, fileName: nil, caption: "Diagram")
         ]
-        let cachedBlocks = await cache.cacheImages(for: blocks, articleId: "art-1", fetcher: fetcher)
+        let cachedBlocks = try await cache.cacheImages(for: blocks, articleId: "art-1", fetcher: fetcher)
 
         guard case .image(let src, let fileName?, let caption) = cachedBlocks[1] else {
             XCTFail("Expected cached fileName on image block")

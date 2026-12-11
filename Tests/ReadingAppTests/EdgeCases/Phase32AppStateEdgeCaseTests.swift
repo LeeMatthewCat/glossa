@@ -132,4 +132,43 @@ final class Phase32AppStateEdgeCaseTests: XCTestCase {
             "起終點重合時箭頭路徑應安全回傳空路徑，不可除以零"
         )
     }
+
+    func testPhraseScanFailureNoticesSurfaceThroughAppStateToast() async throws {
+        final class BoxedClock: @unchecked Sendable {
+            private let lock = NSLock()
+            private var _now: Date
+            init(_ initial: Date) { self._now = initial }
+            var now: Date { lock.withLock { _now } }
+            func advance(by seconds: TimeInterval) { lock.withLock { _now = _now.addingTimeInterval(seconds) } }
+        }
+        final class AlwaysMalformedTransport: AIHTTPTransport, @unchecked Sendable {
+            func send(_ request: URLRequest) async throws -> AIHTTPResponse {
+                let body = #"{"candidates":[{"content":{"parts":[{"text":"corrupted-non-json"}]}}],"usageMetadata":{"totalTokenCount":12}}"#
+                return AIHTTPResponse(statusCode: 200, data: Data(body.utf8))
+            }
+        }
+        let clock = BoxedClock(Date(timeIntervalSince1970: 1_762_000_000))
+        let service = ReadingService(
+            userDB: try UserDatabase(path: ":memory:"),
+            aiTransport: AlwaysMalformedTransport(),
+            apiKeyStore: InMemoryAPIKeyStore(initialKeys: [.google: "AIza-ok"]),
+            now: { clock.now },
+            phraseRetryCooldownSeconds: 10
+        )
+        let appState = AppState(service: service)
+        appState.addModelToAIQueue(AIModelConfig(provider: .google, modelId: "gemini-2.5-flash", inputTokenLimit: 16_384))
+        let article = try service.importArticle(
+            title: "Toast Check",
+            rawBody: "In light of tight deadlines, engineers prepared carefully."
+        )
+
+        // Stage 2 failure shows deferred retry toast
+        _ = await appState.scanPhrasesForProgressIfNeeded(articleId: article.id, focusIndex: 1)
+        XCTAssertTrue(appState.toastMessage?.contains("重試") == true)
+
+        // Stage 3 failure after cooldown shows session-abandon toast
+        clock.advance(by: 15)
+        _ = await appState.scanPhrasesForProgressIfNeeded(articleId: article.id, focusIndex: 1)
+        XCTAssertTrue(appState.toastMessage?.contains("略過") == true)
+    }
 }

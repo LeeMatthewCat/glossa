@@ -55,7 +55,8 @@ public final class HTMLNode {
 
 public enum HTMLParser {
     private static let voidTags: Set<String> = ["br", "img", "hr", "input", "meta", "link", "source", "area", "base", "col", "embed", "wbr", "track", "param"]
-    private static let rawTextTags: Set<String> = ["script", "style", "noscript", "template", "iframe", "svg", "head"]
+    private static let rawTextTags: Set<String> = ["script", "style", "noscript", "template", "iframe", "svg"]
+    private static let headAllowedTags: Set<String> = ["title", "base", "link", "meta", "style", "script", "noscript", "template"]
 
     @inline(__always) private static func isASCIIWhitespace(_ b: UInt8) -> Bool {
         b == 32 || b == 9 || b == 10 || b == 13 || b == 12
@@ -182,6 +183,9 @@ public enum HTMLParser {
                 continue
             }
 
+            if let headIdx = stack.lastIndex(where: { $0.tag == "head" }), !headAllowedTags.contains(name) {
+                stack.removeSubrange(headIdx...)
+            }
             if name == "p", stack.last?.tag == "p" { stack.removeLast() }
             if name == "li", let idx = stack.lastIndex(where: { $0.tag == "li" || $0.tag == "ul" || $0.tag == "ol" }), stack[idx].tag == "li" {
                 stack.removeSubrange(idx...)
@@ -266,8 +270,23 @@ public enum HTMLToMarkdown {
     private static let blockTags: Set<String> = [
         "p", "div", "section", "article", "main", "header", "footer", "aside", "nav", "figure", "figcaption",
         "ul", "ol", "li", "blockquote", "pre", "table", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "hr",
-        "body", "html", "dl", "dt", "dd", "details", "summary", "form", "fieldset"
+        "body", "html", "head", "dl", "dt", "dd", "details", "summary", "form", "fieldset"
     ]
+    private static let skippedTags: Set<String> = ["head", "title", "meta", "link", "base"]
+
+    static func sanitizedURL(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines.union(.controlCharacters))
+        guard !trimmed.isEmpty else { return nil }
+        let schemeProbe = String(trimmed.unicodeScalars.filter { scalar in
+            !(scalar.value <= 0x20 || scalar.value == 0x7F)
+        }).lowercased()
+        if schemeProbe.hasPrefix("javascript:")
+            || schemeProbe.hasPrefix("vbscript:")
+            || schemeProbe.hasPrefix("data:") {
+            return nil
+        }
+        return trimmed
+    }
 
     struct Emitter {
         let baseURL: URL?
@@ -303,6 +322,9 @@ public enum HTMLToMarkdown {
                 inlineBuf = ""
             }
             for child in node.children {
+                if !child.isText && HTMLToMarkdown.skippedTags.contains(child.tag) {
+                    continue
+                }
                 if child.isText || !HTMLToMarkdown.blockTags.contains(child.tag) {
                     if child.tag == "img" {
                         flushInline()
@@ -391,15 +413,17 @@ public enum HTMLToMarkdown {
 
         func imageLine(_ node: HTMLNode) -> String {
             var src = node.attrs["src"] ?? ""
-            if src.isEmpty || src.hasPrefix("data:") {
+            if HTMLToMarkdown.sanitizedURL(src) == nil {
                 src = node.attrs["data-src"] ?? node.attrs["data-original"] ?? ""
             }
-            if src.isEmpty, let srcset = node.attrs["srcset"] {
-                src = srcset.split(separator: ",").first.map { String($0).trimmingCharacters(in: .whitespaces).components(separatedBy: " ").first ?? "" } ?? ""
+            if HTMLToMarkdown.sanitizedURL(src) == nil, let srcset = node.attrs["srcset"] {
+                src = srcset.split(separator: ",").first.map {
+                    String($0).trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: " ").first ?? ""
+                } ?? ""
             }
-            guard !src.isEmpty, !src.hasPrefix("data:") else { return "" }
+            guard let safeSrc = HTMLToMarkdown.sanitizedURL(src) else { return "" }
             let alt = (node.attrs["alt"] ?? "").replacingOccurrences(of: "]", with: "").replacingOccurrences(of: "\n", with: " ")
-            return "\n\n![\(alt)](\(resolve(src)))\n\n"
+            return "\n\n![\(alt)](\(resolve(safeSrc)))\n\n"
         }
 
         func mathText(_ node: HTMLNode) -> String? {
@@ -415,6 +439,7 @@ public enum HTMLToMarkdown {
 
         func inline(_ node: HTMLNode) -> String {
             if node.isText { return escape(node.text) }
+            if HTMLToMarkdown.skippedTags.contains(node.tag) { return "" }
             if let math = mathText(node) { return math }
             let inner = { node.children.map(inline).joined() }
             switch node.tag {
@@ -433,9 +458,11 @@ public enum HTMLToMarkdown {
                 return t.isEmpty ? "" : "`" + t + "`"
             case "a":
                 let text = inner()
-                guard let href = node.attrs["href"], !href.hasPrefix("#"), !href.lowercased().hasPrefix("javascript:") else { return text }
+                guard let rawHref = node.attrs["href"],
+                      let safeHref = HTMLToMarkdown.sanitizedURL(rawHref),
+                      !safeHref.hasPrefix("#") else { return text }
                 let label = collapse(text)
-                return label.isEmpty ? "" : "[" + label.replacingOccurrences(of: "]", with: "\\]") + "](" + resolve(href).replacingOccurrences(of: ")", with: "%29") + ")"
+                return label.isEmpty ? "" : "[" + label.replacingOccurrences(of: "]", with: "\\]") + "](" + resolve(safeHref).replacingOccurrences(of: ")", with: "%29") + ")"
             case "img": return imageLine(node)
             default:
                 return HTMLToMarkdown.blockTags.contains(node.tag) ? "\n" + inner() + "\n" : inner()

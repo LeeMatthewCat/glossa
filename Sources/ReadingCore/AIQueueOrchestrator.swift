@@ -7,9 +7,28 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
     /// Short backoff schedule for transient server-overload (500/502/503/504/408) or transient network spikes.
     public static let transientRetryDelaysNs: [UInt64] = [600_000_000, 1_400_000_000]
 
+    private struct QuotaSlot {
+        let id: UUID
+        var date: Date
+        var tokens: Int
+    }
+
+    private struct QuotaReservation {
+        let modelConfigId: String
+        let slotId: UUID
+        let dayKey: String
+        let countedTowardsRPD: Bool
+    }
+
+    private enum ModelReservationResult {
+        case reserved(QuotaReservation)
+        case unavailableRPMLimit(Date)
+        case unavailableCooldown(Date)
+        case unavailablePermanent
+    }
+
     private struct ModelQuotaRecord {
-        var rpmTimestamps: [Date] = []
-        var tpmEntries: [(date: Date, tokens: Int)] = []
+        var rpmSlots: [QuotaSlot] = []
         var rpdDayKey: String = ""
         var rpdCount: Int = 0
         var cooldownUntil: Date? = nil
@@ -23,6 +42,10 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
     private var _retrySleep: @Sendable (UInt64) async throws -> Void
 
     private var quotaByModelId: [String: ModelQuotaRecord] = [:]
+    /// In-memory key cache. Reading the macOS Keychain can raise a system password prompt, and the
+    /// reader asks "is any AI model available?" on every render, so each provider is read at most once
+    /// (including "no key"). Invalidated by `updateAPIKey` / `setKeyStore`.
+    private var cachedKeys: [AIProviderKind: String?] = [:]
     private var invalidKeyProviders: Set<AIProviderKind> = []
     private var toastedInvalidKeyProviders: Set<AIProviderKind> = []
 
@@ -46,7 +69,10 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
     }
 
     public func setKeyStore(_ keyStore: any APIKeyStoring) {
-        lock.withLock { _keyStore = keyStore }
+        lock.withLock {
+            _keyStore = keyStore
+            cachedKeys.removeAll()
+        }
     }
 
     public func setClock(_ now: @escaping @Sendable () -> Date) {
@@ -62,7 +88,14 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
 
     public func apiKey(for provider: AIProviderKind) throws -> String? {
         let store = lock.withLock { _keyStore }
-        return try store.apiKey(for: provider)
+        return cachedAPIKey(for: provider, store: store)
+    }
+
+    private func cachedAPIKey(for provider: AIProviderKind, store: any APIKeyStoring) -> String? {
+        if let hit = lock.withLock({ cachedKeys[provider] }) { return hit }
+        let loaded = (try? store.apiKey(for: provider)) ?? nil
+        lock.withLock { cachedKeys[provider] = .some(loaded) }
+        return loaded
     }
 
     /// Updates a provider's API key in `APIKeyStoring` and automatically resumes the provider
@@ -71,6 +104,7 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         let store = lock.withLock { _keyStore }
         try store.setAPIKey(key, for: provider)
         lock.withLock {
+            cachedKeys[provider] = nil
             invalidKeyProviders.remove(provider)
             toastedInvalidKeyProviders.remove(provider)
         }
@@ -80,12 +114,22 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         lock.withLock { invalidKeyProviders.contains(provider) }
     }
 
+    public static func effectiveRPMLimit(for configuredLimit: Int?) -> Int? {
+        guard let limit = configuredLimit, limit > 0 else { return nil }
+        return limit > 1 ? (limit - 1) : 1
+    }
+
     public func runtimeStatus(for model: AIModelConfig) -> AIModelRuntimeStatus {
         let now = currentDate
         let dayKey = Self.pacificDayKey(for: now)
         return lock.withLock {
             let record = quotaByModelId[model.id]
-            let usedToday = (record?.rpdDayKey == dayKey) ? (record?.rpdCount ?? 0) : 0
+            let usedToday: Int
+            if let record, !record.rpdDayKey.isEmpty {
+                usedToday = (dayKey > record.rpdDayKey) ? 0 : record.rpdCount
+            } else {
+                usedToday = 0
+            }
             let cooldown = record?.cooldownUntil.flatMap { now < $0 ? $0 : nil }
             return AIModelRuntimeStatus(
                 modelConfigId: model.id,
@@ -104,7 +148,15 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         let (transport, store) = lock.withLock { (_transport, _keyStore) }
         guard transport != nil else { return nil }
         let now = currentDate
-        return eligibleModels(in: config, skipModelId: nil, estimatedTokens: 0, now: now, keyStore: store).first
+        let candidates = orderedCandidateModels(in: config, skipModelId: nil)
+        if let immediate = candidates.first(where: {
+            canUseModel($0, estimatedTokens: 0, now: now, keyStore: store, allowRPMWait: false)
+        }) {
+            return immediate
+        }
+        return candidates.first(where: {
+            canUseModel($0, estimatedTokens: 0, now: now, keyStore: store, allowRPMWait: true)
+        })
     }
 
     // MARK: - Dynamic Model Discovery
@@ -143,25 +195,39 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         let candidates = orderedCandidateModels(in: config, skipModelId: skipModelId)
         var newlyInvalidToToast: [AIProviderKind] = []
         var roundCandidates = candidates
+        var transientAttemptRound = 0
+        var rpmWaitCount = 0
+        let maxRPMWaitAttempts = 5
 
-        for attemptRound in 0...Self.transientRetryDelaysNs.count {
-            if attemptRound > 0 {
-                try Task.checkCancellation()
-                try await sleepFn(Self.transientRetryDelaysNs[attemptRound - 1])
-                try Task.checkCancellation()
-            }
-
-            let now = currentDate
+        while true {
+            try Task.checkCancellation()
             var nextTransientRetry: [AIModelConfig] = []
+            var earliestRPMRelease: Date? = nil
 
             for model in roundCandidates {
                 try Task.checkCancellation()
                 let promptSpec = promptBuilder(model)
-                guard canUseModel(model, estimatedTokens: promptSpec.estimatedTokens, now: now, keyStore: store) else {
+                let reservationResult = tryReserveModel(
+                    model,
+                    estimatedTokens: promptSpec.estimatedTokens,
+                    keyStore: store
+                )
+                let reservation: QuotaReservation
+                switch reservationResult {
+                case .reserved(let res):
+                    reservation = res
+                case .unavailableRPMLimit(let releaseDate):
+                    if let existing = earliestRPMRelease {
+                        if releaseDate < existing { earliestRPMRelease = releaseDate }
+                    } else {
+                        earliestRPMRelease = releaseDate
+                    }
+                    continue
+                case .unavailableCooldown, .unavailablePermanent:
                     continue
                 }
 
-                let key = (try? store.apiKey(for: model.provider)) ?? nil
+                let key = cachedAPIKey(for: model.provider, store: store)
                 do {
                     let raw = try await client.generateText(
                         provider: model.provider,
@@ -175,7 +241,7 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
                         transport: transport
                     )
                     let usedTokens = raw.totalTokens ?? promptSpec.estimatedTokens
-                    recordSuccessUsage(for: model.id, tokens: usedTokens, now: currentDate)
+                    commitReservation(reservation, actualTokens: usedTokens, now: currentDate)
                     return AITextGenerationResponse(
                         text: raw.text,
                         provider: model.provider,
@@ -184,8 +250,10 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
                         newlyInvalidProviders: newlyInvalidToToast
                     )
                 } catch is CancellationError {
+                    releaseReservation(reservation)
                     throw CancellationError()
                 } catch let error as AIError {
+                    releaseReservation(reservation)
                     switch error {
                     case .rateLimited(_, _, let retryAfter):
                         let duration = retryAfter ?? Self.defaultRateLimitCooldownSeconds
@@ -203,14 +271,44 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
                         continue
                     }
                 } catch {
+                    releaseReservation(reservation)
                     continue
                 }
             }
 
-            if nextTransientRetry.isEmpty {
-                break
+            if !nextTransientRetry.isEmpty, transientAttemptRound < Self.transientRetryDelaysNs.count {
+                let delay = Self.transientRetryDelaysNs[transientAttemptRound]
+                transientAttemptRound += 1
+                try Task.checkCancellation()
+                try await sleepFn(delay)
+                try Task.checkCancellation()
+                roundCandidates = nextTransientRetry
+                continue
             }
-            roundCandidates = nextTransientRetry
+
+            // If we narrowed to transient-retry candidates and exhausted them, re-evaluate full candidates
+            // once so any previously RPM-capped higher-priority model can run or be waited on.
+            if roundCandidates.count < candidates.count {
+                roundCandidates = candidates
+                continue
+            }
+
+            if let releaseDate = earliestRPMRelease, rpmWaitCount < maxRPMWaitAttempts {
+                rpmWaitCount += 1
+                let beforeWait = currentDate
+                let waitSeconds = max(0.001, releaseDate.timeIntervalSince(beforeWait) + 0.001)
+                let waitNs = UInt64(ceil(waitSeconds * 1_000_000_000))
+                try Task.checkCancellation()
+                try await sleepFn(waitNs)
+                try Task.checkCancellation()
+                if currentDate <= beforeWait {
+                    break
+                }
+                roundCandidates = candidates
+                continue
+            }
+
+            break
         }
 
         throw AIError.noAvailableModel(newlyInvalidProviders: newlyInvalidToToast)
@@ -241,7 +339,7 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         if isProviderAuthInvalid(.google) {
             throw AIError.noAvailableModel(newlyInvalidProviders: [])
         }
-        let key = (try? store.apiKey(for: .google)) ?? nil
+        let key = cachedAPIKey(for: .google, store: store)
         guard let key, !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw AIError.noAvailableModel(newlyInvalidProviders: [])
         }
@@ -300,76 +398,175 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         return alternatives.isEmpty ? [enabled[idx]] : alternatives
     }
 
-    private func eligibleModels(
-        in config: AISettingsConfig,
-        skipModelId: String?,
+    private enum ModelEligibility {
+        case eligible
+        case blockedByRPM(Date)
+        case blockedByCooldown(Date)
+        case blockedPermanently
+    }
+
+    private func precheckProviderCredentials(_ model: AIModelConfig, keyStore: any APIKeyStoring) -> Bool {
+        guard model.isEnabled else { return false }
+        if lock.withLock({ invalidKeyProviders.contains(model.provider) }) { return false }
+        if model.provider.requiresAPIKey {
+            let key = cachedAPIKey(for: model.provider, store: keyStore)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if key.isEmpty { return false }
+        }
+        return true
+    }
+
+    private static func evaluateQuotaLocked(
+        model: AIModelConfig,
+        record: inout ModelQuotaRecord,
         estimatedTokens: Int,
         now: Date,
-        keyStore: any APIKeyStoring
-    ) -> [AIModelConfig] {
-        orderedCandidateModels(in: config, skipModelId: skipModelId).filter {
-            canUseModel($0, estimatedTokens: estimatedTokens, now: now, keyStore: keyStore)
+        dayKey: String
+    ) -> ModelEligibility {
+        pruneAndReset(&record, now: now, dayKey: dayKey)
+
+        if let rpd = model.rpdLimit, record.rpdCount >= rpd {
+            return .blockedPermanently
         }
+        if let until = record.cooldownUntil, now < until {
+            return .blockedByCooldown(until)
+        }
+        if let effectiveRPM = effectiveRPMLimit(for: model.rpmLimit),
+           record.rpmSlots.count >= effectiveRPM {
+            let earliest = record.rpmSlots.map(\.date).min() ?? now
+            return .blockedByRPM(earliest.addingTimeInterval(60))
+        }
+        if let tpm = model.tpmLimit {
+            let usedWindowTokens = record.rpmSlots.reduce(0) { $0 + $1.tokens }
+            if usedWindowTokens + max(0, estimatedTokens) > tpm {
+                return .blockedPermanently
+            }
+        }
+        return .eligible
     }
 
     private func canUseModel(
         _ model: AIModelConfig,
         estimatedTokens: Int,
         now: Date,
-        keyStore: any APIKeyStoring
+        keyStore: any APIKeyStoring,
+        allowRPMWait: Bool = false
     ) -> Bool {
-        guard model.isEnabled else { return false }
-        let isInvalid = lock.withLock { invalidKeyProviders.contains(model.provider) }
-        if isInvalid { return false }
-
-        if model.provider.requiresAPIKey {
-            let key = (try? keyStore.apiKey(for: model.provider))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if key.isEmpty { return false }
-        }
-
+        guard precheckProviderCredentials(model, keyStore: keyStore) else { return false }
         let dayKey = Self.pacificDayKey(for: now)
-
         return lock.withLock {
             var record = quotaByModelId[model.id] ?? ModelQuotaRecord()
-            Self.pruneAndReset(&record, now: now, dayKey: dayKey)
+            let eligibility = Self.evaluateQuotaLocked(
+                model: model,
+                record: &record,
+                estimatedTokens: estimatedTokens,
+                now: now,
+                dayKey: dayKey
+            )
             quotaByModelId[model.id] = record
-
-            if let until = record.cooldownUntil, now < until {
+            switch eligibility {
+            case .eligible:
+                return true
+            case .blockedByRPM:
+                return allowRPMWait
+            case .blockedByCooldown, .blockedPermanently:
                 return false
             }
-            if let rpm = model.rpmLimit, record.rpmTimestamps.count >= rpm {
-                return false
-            }
-            if let tpm = model.tpmLimit {
-                let usedWindowTokens = record.tpmEntries.reduce(0) { $0 + $1.tokens }
-                if usedWindowTokens + estimatedTokens > tpm {
-                    return false
-                }
-            }
-            if let rpd = model.rpdLimit, record.rpdCount >= rpd {
-                return false
-            }
-            return true
         }
     }
 
-    private func recordSuccessUsage(for modelConfigId: String, tokens: Int, now: Date) {
+    private func tryReserveModel(
+        _ model: AIModelConfig,
+        estimatedTokens: Int,
+        keyStore: any APIKeyStoring
+    ) -> ModelReservationResult {
+        guard precheckProviderCredentials(model, keyStore: keyStore) else { return .unavailablePermanent }
+
+        let now = currentDate
         let dayKey = Self.pacificDayKey(for: now)
+        let reservedTokens = max(0, estimatedTokens)
+
+        return lock.withLock {
+            var record = quotaByModelId[model.id] ?? ModelQuotaRecord()
+            let eligibility = Self.evaluateQuotaLocked(
+                model: model,
+                record: &record,
+                estimatedTokens: reservedTokens,
+                now: now,
+                dayKey: dayKey
+            )
+            quotaByModelId[model.id] = record
+
+            switch eligibility {
+            case .blockedPermanently:
+                return .unavailablePermanent
+            case .blockedByCooldown(let until):
+                return .unavailableCooldown(until)
+            case .blockedByRPM(let releaseDate):
+                return .unavailableRPMLimit(releaseDate)
+            case .eligible:
+                break
+            }
+
+            let slotId = UUID()
+            record.rpmSlots.append(QuotaSlot(id: slotId, date: now, tokens: reservedTokens))
+            let countedTowardsRPD: Bool
+            if record.rpdDayKey.isEmpty || dayKey >= record.rpdDayKey {
+                record.rpdDayKey = dayKey
+                record.rpdCount += 1
+                countedTowardsRPD = true
+            } else {
+                countedTowardsRPD = false
+            }
+            quotaByModelId[model.id] = record
+            return .reserved(QuotaReservation(
+                modelConfigId: model.id,
+                slotId: slotId,
+                dayKey: dayKey,
+                countedTowardsRPD: countedTowardsRPD
+            ))
+        }
+    }
+
+    private func commitReservation(_ reservation: QuotaReservation, actualTokens: Int, now: Date) {
+        let dayKey = Self.pacificDayKey(for: now)
+        let clampedTokens = max(0, actualTokens)
         lock.withLock {
-            var record = quotaByModelId[modelConfigId] ?? ModelQuotaRecord()
+            var record = quotaByModelId[reservation.modelConfigId] ?? ModelQuotaRecord()
             Self.pruneAndReset(&record, now: now, dayKey: dayKey)
-            record.rpmTimestamps.append(now)
-            record.tpmEntries.append((date: now, tokens: max(0, tokens)))
-            record.rpdCount += 1
-            quotaByModelId[modelConfigId] = record
+            if let idx = record.rpmSlots.firstIndex(where: { $0.id == reservation.slotId }) {
+                record.rpmSlots[idx].date = now
+                record.rpmSlots[idx].tokens = clampedTokens
+            } else {
+                record.rpmSlots.append(QuotaSlot(id: reservation.slotId, date: now, tokens: clampedTokens))
+            }
+            if !reservation.countedTowardsRPD || dayKey > reservation.dayKey {
+                if dayKey >= record.rpdDayKey {
+                    record.rpdDayKey = dayKey
+                    record.rpdCount += 1
+                }
+            }
+            quotaByModelId[reservation.modelConfigId] = record
+        }
+    }
+
+    private func releaseReservation(_ reservation: QuotaReservation) {
+        lock.withLock {
+            guard var record = quotaByModelId[reservation.modelConfigId] else { return }
+            record.rpmSlots.removeAll { $0.id == reservation.slotId }
+            if reservation.countedTowardsRPD, record.rpdDayKey == reservation.dayKey, record.rpdCount > 0 {
+                record.rpdCount -= 1
+            }
+            quotaByModelId[reservation.modelConfigId] = record
         }
     }
 
     private static func pruneAndReset(_ record: inout ModelQuotaRecord, now: Date, dayKey: String) {
         let cutoff = now.addingTimeInterval(-60)
-        record.rpmTimestamps.removeAll { $0 <= cutoff }
-        record.tpmEntries.removeAll { $0.date <= cutoff }
-        if record.rpdDayKey != dayKey {
+        record.rpmSlots.removeAll { $0.date <= cutoff }
+        if record.rpdDayKey.isEmpty {
+            record.rpdDayKey = dayKey
+        } else if dayKey > record.rpdDayKey {
             record.rpdDayKey = dayKey
             record.rpdCount = 0
         }

@@ -3,23 +3,40 @@ import Foundation
 // MARK: - Phase 3-2: Lazy Chunked Phrase Scanning, Tap Arbitration & Coreference Resolution (#66 ~ #68)
 
 extension ReadingService {
+    public enum PhraseScanFailureStage: Equatable, Sendable {
+        case none
+        case deferredRetryPending
+        case abandoned
+    }
+
     public struct ArticlePhraseScanOutcome: Equatable, Sendable {
         public let phrases: [DetectedPhrase]
         public let fromCache: Bool
         public let wasDisabled: Bool
         public let newlyInvalidProviders: [AIProviderKind]
+        public let failureStage: PhraseScanFailureStage
+        public let userNotice: String?
 
         public init(
             phrases: [DetectedPhrase],
             fromCache: Bool = false,
             wasDisabled: Bool = false,
-            newlyInvalidProviders: [AIProviderKind] = []
+            newlyInvalidProviders: [AIProviderKind] = [],
+            failureStage: PhraseScanFailureStage = .none,
+            userNotice: String? = nil
         ) {
             self.phrases = phrases
             self.fromCache = fromCache
             self.wasDisabled = wasDisabled
             self.newlyInvalidProviders = newlyInvalidProviders
+            self.failureStage = failureStage
+            self.userNotice = userNotice
         }
+    }
+
+    enum PhraseScanParseResult: Equatable, Sendable {
+        case valid([DetectedPhrase])
+        case invalidFormat
     }
 
     /// Dynamically chooses how many focus units to scan per batch based on the model's `inputTokenLimit`.
@@ -35,13 +52,22 @@ extension ReadingService {
 
     public func cachedPhrases(articleId: String, focusIndex: Int? = nil) throws -> [DetectedPhrase] {
         let chunks = try userDB.fetchPhraseScanChunks(articleId: articleId)
-        let all = chunks.flatMap(\.phrases)
-        guard let focusIndex else { return all }
-        return all.filter { $0.focusIndex == focusIndex }
+        var seenIds: Set<String> = []
+        var result: [DetectedPhrase] = []
+        for chunk in chunks {
+            for phrase in chunk.phrases {
+                if let focusIndex, phrase.focusIndex != focusIndex { continue }
+                if seenIds.insert(phrase.id).inserted {
+                    result.append(phrase)
+                }
+            }
+        }
+        return result
     }
 
     /// Lazily scans only the uncached chunk covering `focusIndex` using the primary text AI priority queue
     /// (lowest thinking level, automatic 429 fallback). Never batch-backfills dictionary definitions.
+    /// Malformed JSON is never written to SQLite and follows a 3-stage retry flow with plain Chinese notices.
     public func scanPhrasesForProgressIfNeeded(
         articleId: String,
         focusIndex: Int
@@ -63,13 +89,36 @@ extension ReadingService {
             return ArticlePhraseScanOutcome(phrases: cachedChunk.phrases, fromCache: true)
         }
 
+        let now = aiOrchestrator.currentDate
+        let priorFailure: PhraseScanFailureRecord? = phraseFailureLock.withLock {
+            phraseFailureStates[articleId]?.first(where: { $0.range.contains(focusIndex) })
+        }
+        if let priorFailure {
+            if priorFailure.isAbandoned {
+                return ArticlePhraseScanOutcome(
+                    phrases: [],
+                    fromCache: false,
+                    wasDisabled: false,
+                    failureStage: .abandoned,
+                    userNotice: nil
+                )
+            }
+            if let retryAt = priorFailure.nextRetryAt, now < retryAt {
+                return ArticlePhraseScanOutcome(
+                    phrases: [],
+                    fromCache: false,
+                    wasDisabled: false,
+                    failureStage: .deferredRetryPending,
+                    userNotice: nil
+                )
+            }
+        }
+
         guard aiOrchestrator.firstEligibleModel(in: config) != nil else {
             return ArticlePhraseScanOutcome(phrases: [], fromCache: false, wasDisabled: false)
         }
 
         let existingChunks = try userDB.fetchPhraseScanChunks(articleId: articleId)
-        var wordTokensByUnit: [Int: [TextToken]] = [:]
-        var activeRangeByModelId: [String: ClosedRange<Int>] = [:]
 
         func computeClippedRange(for inputTokenLimit: Int?) -> ClosedRange<Int>? {
             let chunkSize = Self.phraseScanChunkSize(for: inputTokenLimit)
@@ -88,13 +137,18 @@ extension ReadingService {
             return chunkStart...chunkEnd
         }
 
-        do {
-            let result = try await aiOrchestrator.executeTextTask(
-                config: config,
-                skipModelId: nil,
-                maxOutputTokens: 1024,
-                expectJSON: true
-            ) { model in
+        struct PhraseAttemptOutcome {
+            let response: AITextGenerationResponse
+            let range: ClosedRange<Int>
+            let parseResult: PhraseScanParseResult
+            let accumulatedInvalid: [AIProviderKind]
+        }
+
+        func executeAttempt(preferSkipModelId: String?) async throws -> PhraseAttemptOutcome {
+            var wordTokensByUnit: [Int: [TextToken]] = [:]
+            var activeRangeByModelId: [String: ClosedRange<Int>] = [:]
+
+            func buildPrompt(for model: AIModelConfig) -> (String, String, Int) {
                 // Dynamically rescale chunk per attempting model's `inputTokenLimit` (ADR-0005),
                 // so a 429 fallback to a smaller-context model shrinks the chunk cleanly.
                 let range = computeClippedRange(for: model.inputTokenLimit) ?? (focusIndex...focusIndex)
@@ -135,29 +189,185 @@ extension ReadingService {
                 return (systemPrompt, userPrompt, max(96, userPrompt.count / 3 + 180))
             }
 
-            let resolvedRange = activeRangeByModelId[result.modelId] ?? (focusIndex...focusIndex)
-            let parsed = Self.parseDetectedPhrases(
-                raw: result.text,
+            func runQueue(skipModelId: String?) async throws -> AITextGenerationResponse {
+                try await aiOrchestrator.executeTextTask(
+                    config: config,
+                    skipModelId: skipModelId,
+                    maxOutputTokens: 1024,
+                    expectJSON: true,
+                    promptBuilder: buildPrompt
+                )
+            }
+
+            let enabledCount = config.queue.filter(\.isEnabled).count
+            var accumulatedInvalid: [AIProviderKind] = []
+            let response: AITextGenerationResponse
+            if let skipId = preferSkipModelId, !skipId.isEmpty, enabledCount > 1 {
+                do {
+                    response = try await runQueue(skipModelId: skipId)
+                } catch AIError.noAvailableModel(let invalid) {
+                    accumulatedInvalid.append(contentsOf: invalid)
+                    response = try await runQueue(skipModelId: nil)
+                }
+            } else {
+                response = try await runQueue(skipModelId: nil)
+            }
+            for provider in response.newlyInvalidProviders where !accumulatedInvalid.contains(provider) {
+                accumulatedInvalid.append(provider)
+            }
+
+            let resolvedRange = activeRangeByModelId[response.modelId] ?? (focusIndex...focusIndex)
+            let parseResult = Self.parseDetectedPhrasesResult(
+                raw: response.text,
                 validFocusRange: resolvedRange,
                 wordTokensByUnit: wordTokensByUnit,
-                provider: result.provider.rawValue,
-                modelId: result.modelId
+                provider: response.provider.rawValue,
+                modelId: response.modelId
             )
+            return PhraseAttemptOutcome(
+                response: response,
+                range: resolvedRange,
+                parseResult: parseResult,
+                accumulatedInvalid: accumulatedInvalid
+            )
+        }
+
+        func mergeInvalid(_ lhs: [AIProviderKind], _ rhs: [AIProviderKind]) -> [AIProviderKind] {
+            var out = lhs
+            for item in rhs where !out.contains(item) {
+                out.append(item)
+            }
+            return out
+        }
+
+        func saveFailureState(_ record: PhraseScanFailureRecord) {
+            phraseFailureLock.withLock {
+                var list = phraseFailureStates[articleId] ?? []
+                list.removeAll { $0.range.overlaps(record.range) }
+                list.append(record)
+                phraseFailureStates[articleId] = list
+            }
+        }
+
+        func clearFailureState(covering range: ClosedRange<Int>) {
+            phraseFailureLock.withLock {
+                guard var list = phraseFailureStates[articleId] else { return }
+                list.removeAll { $0.range.overlaps(range) }
+                if list.isEmpty {
+                    phraseFailureStates.removeValue(forKey: articleId)
+                } else {
+                    phraseFailureStates[articleId] = list
+                }
+            }
+        }
+
+        func persistAndReturn(
+            phrases: [DetectedPhrase],
+            range: ClosedRange<Int>,
+            response: AITextGenerationResponse,
+            invalidProviders: [AIProviderKind]
+        ) throws -> ArticlePhraseScanOutcome {
             _ = try userDB.upsertPhraseScanChunk(ArticlePhraseScanChunk(
                 articleId: articleId,
-                chunkStartIndex: resolvedRange.lowerBound,
-                chunkEndIndex: resolvedRange.upperBound,
-                phrases: parsed,
-                provider: result.provider.rawValue,
-                modelId: result.modelId,
+                chunkStartIndex: range.lowerBound,
+                chunkEndIndex: range.upperBound,
+                phrases: phrases,
+                provider: response.provider.rawValue,
+                modelId: response.modelId,
                 updatedAt: aiOrchestrator.currentDate,
                 lang: article.lang
             ))
+            clearFailureState(covering: range)
             return ArticlePhraseScanOutcome(
-                phrases: parsed,
+                phrases: phrases,
                 fromCache: false,
                 wasDisabled: false,
-                newlyInvalidProviders: result.newlyInvalidProviders
+                newlyInvalidProviders: invalidProviders
+            )
+        }
+
+        do {
+            // Stage 3: Deferred retry after cooldown elapsed
+            if let priorFailure {
+                let third = try await executeAttempt(preferSkipModelId: priorFailure.lastFailedModelId)
+                switch third.parseResult {
+                case .valid(let parsed):
+                    return try persistAndReturn(
+                        phrases: parsed,
+                        range: third.range,
+                        response: third.response,
+                        invalidProviders: third.accumulatedInvalid
+                    )
+                case .invalidFormat:
+                    saveFailureState(PhraseScanFailureRecord(
+                        range: priorFailure.range,
+                        lastFailedModelId: third.response.modelId,
+                        nextRetryAt: nil,
+                        isAbandoned: true
+                    ))
+                    return ArticlePhraseScanOutcome(
+                        phrases: [],
+                        fromCache: false,
+                        wasDisabled: false,
+                        newlyInvalidProviders: third.accumulatedInvalid,
+                        failureStage: .abandoned,
+                        userNotice: "這段片語掃描重試後仍失敗，本次閱讀先略過此段片語偵測。"
+                    )
+                }
+            }
+
+            // Stage 1: First attempt
+            let first = try await executeAttempt(preferSkipModelId: nil)
+            if case .valid(let parsed) = first.parseResult {
+                return try persistAndReturn(
+                    phrases: parsed,
+                    range: first.range,
+                    response: first.response,
+                    invalidProviders: first.accumulatedInvalid
+                )
+            }
+
+            // Stage 2: First attempt returned malformed JSON -> immediately retry once,
+            // preferring a fallback model if available, otherwise retrying with the same model.
+            let secondResult: PhraseAttemptOutcome?
+            var secondInvalid: [AIProviderKind] = []
+            do {
+                secondResult = try await executeAttempt(preferSkipModelId: first.response.modelId)
+            } catch AIError.noAvailableModel(let invalid) {
+                secondInvalid = invalid
+                secondResult = nil
+            }
+
+            let mergedInvalid = mergeInvalid(
+                first.accumulatedInvalid,
+                secondResult?.accumulatedInvalid ?? secondInvalid
+            )
+
+            if let second = secondResult, case .valid(let parsed) = second.parseResult {
+                return try persistAndReturn(
+                    phrases: parsed,
+                    range: second.range,
+                    response: second.response,
+                    invalidProviders: mergedInvalid
+                )
+            }
+
+            let failedRange = secondResult?.range ?? first.range
+            let lastModelId = secondResult?.response.modelId ?? first.response.modelId
+            let retryAt = aiOrchestrator.currentDate.addingTimeInterval(phraseRetryCooldownSeconds)
+            saveFailureState(PhraseScanFailureRecord(
+                range: failedRange,
+                lastFailedModelId: lastModelId,
+                nextRetryAt: retryAt,
+                isAbandoned: false
+            ))
+            return ArticlePhraseScanOutcome(
+                phrases: [],
+                fromCache: false,
+                wasDisabled: false,
+                newlyInvalidProviders: mergedInvalid,
+                failureStage: .deferredRetryPending,
+                userNotice: "這段片語掃描暫時失敗，稍後會自動重試一次。"
             )
         } catch let error as AIError {
             if case .noAvailableModel(let invalid) = error {
@@ -167,18 +377,38 @@ extension ReadingService {
         }
     }
 
+    private static func strictJSONInt(_ raw: Any) -> Int? {
+        if let num = raw as? NSNumber {
+            if CFGetTypeID(num) == CFBooleanGetTypeID() {
+                return nil
+            }
+            let doubleValue = num.doubleValue
+            guard doubleValue.isFinite, doubleValue.rounded() == doubleValue else { return nil }
+            return num.intValue
+        }
+        return nil
+    }
+
+    private static func containsASCIILetter(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            (scalar.value >= 65 && scalar.value <= 90) || (scalar.value >= 97 && scalar.value <= 122)
+        }
+    }
+
     private static func jsonInt(in dict: [String: Any], keys: [String]) -> Int? {
         for key in keys {
-            if let value = dict[key] as? Int { return value }
-            if let str = dict[key] as? String, let value = Int(str) { return value }
+            guard let raw = dict[key] else { continue }
+            if let value = strictJSONInt(raw) { return value }
+            if let str = raw as? String, let value = Int(str) { return value }
         }
         return nil
     }
 
     private static func jsonIntArray(in dict: [String: Any], keys: [String]) -> [Int] {
         for key in keys {
-            if let ints = dict[key] as? [Int] { return ints }
-            if let nums = dict[key] as? [NSNumber] { return nums.map(\.intValue) }
+            if let rawArray = dict[key] as? [Any] {
+                return rawArray.compactMap(strictJSONInt)
+            }
         }
         return []
     }
@@ -190,21 +420,50 @@ extension ReadingService {
         provider: String,
         modelId: String
     ) -> [DetectedPhrase] {
+        switch parseDetectedPhrasesResult(
+            raw: raw,
+            validFocusRange: validFocusRange,
+            wordTokensByUnit: wordTokensByUnit,
+            provider: provider,
+            modelId: modelId
+        ) {
+        case .valid(let phrases):
+            return phrases
+        case .invalidFormat:
+            return []
+        }
+    }
+
+    static func parseDetectedPhrasesResult(
+        raw: String,
+        validFocusRange: ClosedRange<Int>,
+        wordTokensByUnit: [Int: [TextToken]],
+        provider: String,
+        modelId: String
+    ) -> PhraseScanParseResult {
         let jsonStr = extractJSONObjectString(from: raw)
         guard let data = jsonStr.data(using: .utf8),
               let parsed = try? JSONSerialization.jsonObject(with: data) else {
-            return []
+            return .invalidFormat
         }
 
-        let rawItems: [[String: Any]]
+        let rawArray: [Any]
         if let dict = parsed as? [String: Any] {
-            rawItems = (dict["phrases"] as? [[String: Any]])
-                ?? (dict["items"] as? [[String: Any]])
-                ?? []
-        } else if let arr = parsed as? [[String: Any]] {
-            rawItems = arr
+            guard let candidate = (dict["phrases"] as? [Any]) ?? (dict["items"] as? [Any]) else {
+                return .invalidFormat
+            }
+            rawArray = candidate
+        } else if let arr = parsed as? [Any] {
+            rawArray = arr
         } else {
-            rawItems = []
+            return .invalidFormat
+        }
+        if rawArray.isEmpty {
+            return .valid([])
+        }
+        let rawItems = rawArray.compactMap { $0 as? [String: Any] }
+        guard !rawItems.isEmpty else {
+            return .invalidFormat
         }
 
         var seenIds: Set<String> = []
@@ -238,7 +497,7 @@ extension ReadingService {
                     .map { seg in seg.map { words[$0].normalizedWord ?? WordTokenizer.normalizeSurfaceWord(words[$0].text) }.joined(separator: " ") }
                     .joined(separator: " ... ")
             }
-            guard !derivedLemma.isEmpty else { continue }
+            guard !derivedLemma.isEmpty, Self.containsASCIILetter(derivedLemma) else { continue }
 
             let displayForm: String
             if isDiscontinuous {
@@ -265,7 +524,7 @@ extension ReadingService {
             }
         }
 
-        return results
+        return .valid(results)
     }
 
     // MARK: - Unified Tap Arbitration (ADR-0008: Proper Noun > Longest Phrase > Coreference > Word)

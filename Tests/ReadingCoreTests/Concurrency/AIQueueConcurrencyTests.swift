@@ -341,7 +341,6 @@ final class AIQueueConcurrencyTests: XCTestCase {
             "Total accounted completions must match total tasks"
         )
 
-        XCTExpectFailure("已知併發漏洞：AIQueueOrchestrator 在 await 網路請求前未預扣 RPM/RPD 在途額度，並發請求會突破本地上限（待修清單 #1）")
         XCTAssertLessThanOrEqual(
             orchestrator.runtimeStatus(for: cappedPrimary).usedToday,
             cap,
@@ -401,7 +400,6 @@ final class AIQueueConcurrencyTests: XCTestCase {
         XCTAssertEqual(r1.modelId, backup.modelId)
 
         // Both Task 2 and Task 1 completed on Day 2, so Day 2 usedToday for backup must be 2.
-        XCTExpectFailure("已知併發漏洞：executeTextTask 在迴圈前快取時間戳 now 且 pruneAndReset 以 != 比對日期，跨太平洋午夜遞補時會用舊日期誤把新日 RPD 歸零（待修清單 #2）")
         XCTAssertEqual(
             orchestrator.runtimeStatus(for: backup).usedToday,
             2,

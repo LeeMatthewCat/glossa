@@ -111,10 +111,10 @@ final class ArticleImageCacheConcurrencyTests: XCTestCase {
         let fetcher = GatedImageWebFetcher(payload: Self.samplePNG, gate: victimGate, gatedPrefix: "/victim/")
 
         let victimDownload = Task {
-            await cache.cacheImages(for: victimBlocks, articleId: victim.id, fetcher: fetcher)
+            try? await cache.cacheImages(for: victimBlocks, articleId: victim.id, fetcher: fetcher)
         }
         let survivorDownload = Task {
-            await cache.cacheImages(for: survivorBlocks, articleId: survivor.id, fetcher: fetcher)
+            try await cache.cacheImages(for: survivorBlocks, articleId: survivor.id, fetcher: fetcher)
         }
 
         // Wait until the 6-worker download pool for the victim article is actively saturated.
@@ -131,7 +131,7 @@ final class ArticleImageCacheConcurrencyTests: XCTestCase {
         }
 
         _ = await victimDownload.value
-        let survivorCachedBlocks = await survivorDownload.value
+        let survivorCachedBlocks = try await survivorDownload.value
         try await deleter.value
 
         // Victim article is removed from SQLite.
@@ -221,7 +221,7 @@ final class ArticleImageCacheConcurrencyTests: XCTestCase {
         let fetcher = GatedImageWebFetcher(payload: Self.samplePNG, gate: gate)
 
         let downloadTask = Task {
-            await cache.cacheImages(for: blocks, articleId: article.id, fetcher: fetcher)
+            try? await cache.cacheImages(for: blocks, articleId: article.id, fetcher: fetcher)
         }
 
         // Wait until all 6 concurrent download slots are actively fetching.
@@ -236,7 +236,6 @@ final class ArticleImageCacheConcurrencyTests: XCTestCase {
         await gate.open()
         _ = await downloadTask.value
 
-        XCTExpectFailure("已知併發漏洞：文章刪除後，在途的 ArticleImageCache.cacheImages 完成下載時仍會透過 createDirectory 重建目錄並殘留孤兒圖片檔（待修清單 #3）")
         XCTAssertFalse(
             FileManager.default.fileExists(atPath: cache.articleDirectory(for: article.id).path),
             "Deleted article must not have its image cache directory resurrected with orphaned files"
@@ -279,8 +278,9 @@ final class ArticleImageCacheConcurrencyTests: XCTestCase {
 
         let importedArticle = try? await importTask.value
 
-        XCTExpectFailure("已知併發漏洞：ArticleImageCache.cacheImages 以 try? 吞掉 CancellationError 且 importWebArticle 未檢查 Task.isCancelled，取消匯入後文章仍會被寫入資料庫（待修清單 #4）")
         XCTAssertNil(importedArticle, "Cancelled importWebArticle should throw CancellationError rather than returning an article")
         XCTAssertTrue(try service.listArticles().isEmpty, "Cancelled web import must not persist an article to SQLite")
+        let remainingDirs = (try? FileManager.default.contentsOfDirectory(atPath: cache.rootDirectory.path)) ?? []
+        XCTAssertTrue(remainingDirs.isEmpty, "Cancelled web import must clean up any partial image directory")
     }
 }

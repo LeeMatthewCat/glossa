@@ -540,12 +540,14 @@ final class RapidFocusSwitchRaceTests: XCTestCase {
         _ = await slowScan1.value
 
         let unit5CachedPhrases = try service.cachedPhrases(articleId: article.id, focusIndex: 5)
+        let unit1CachedPhrases = try service.cachedPhrases(articleId: article.id, focusIndex: 1)
 
-        XCTExpectFailure("已知併發漏洞：3-2 惰性片語掃描在不同上下文模型遞補與並發完成時，article_phrase_cache 允許重疊區間 (0...6) 與 (4...6) 並存，導致同一聚焦句快取回傳重複片語（待修清單 #5）")
         XCTAssertEqual(
             unit5CachedPhrases.count,
             1,
             "Overlapping phrase scan chunks must not cause duplicate DetectedPhrase entries for focusIndex 5"
         )
+        XCTAssertEqual(unit5CachedPhrases.first?.lemma, "come up with")
+        XCTAssertEqual(unit1CachedPhrases.map(\.lemma), ["take ... for granted"])
     }
 }

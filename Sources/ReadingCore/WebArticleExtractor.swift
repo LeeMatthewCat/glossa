@@ -75,7 +75,7 @@ public struct ArticleImportPreview: Sendable, Equatable {
 
 public enum WebArticleExtractor {
     private static let alwaysDropTags: Set<String> = [
-        "nav", "footer", "aside", "form", "button", "dialog", "menu",
+        "head", "title", "nav", "footer", "aside", "form", "button", "dialog", "menu",
         "select", "textarea", "input", "canvas", "audio", "video", "object", "embed"
     ]
     private static let noiseRoles: Set<String> = [

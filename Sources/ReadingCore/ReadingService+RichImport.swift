@@ -65,33 +65,35 @@ extension ReadingService {
         titleOverride: String? = nil,
         now: Date = Date()
     ) async throws -> Article {
+        try Task.checkCancellation()
         let articleId = UUID().uuidString
-        let blocksWithImages: [ArticleBlock]
-        if let fetcher = webFetcher, preview.imageCount > 0 {
-            blocksWithImages = await imageCache.cacheImages(
-                for: preview.blocks,
-                articleId: articleId,
-                fetcher: fetcher
-            )
-        } else {
-            blocksWithImages = preview.blocks
-        }
-
-        let resolvedTitle = (titleOverride ?? preview.title).trimmingCharacters(in: .whitespacesAndNewlines)
-        let prepared = ArticlePreparer.prepare(
-            title: resolvedTitle.isEmpty ? preview.title : resolvedTitle,
-            rawBody: preview.rawBody,
-            blocks: blocksWithImages,
-            sourceURL: preview.sourceURL
-        )
-        let article = makeArticle(from: prepared, id: articleId, now: now)
         do {
+            let blocksWithImages: [ArticleBlock]
+            if let fetcher = webFetcher, preview.imageCount > 0 {
+                blocksWithImages = try await imageCache.cacheImages(
+                    for: preview.blocks,
+                    articleId: articleId,
+                    fetcher: fetcher
+                )
+            } else {
+                blocksWithImages = preview.blocks
+            }
+            try Task.checkCancellation()
+
+            let resolvedTitle = (titleOverride ?? preview.title).trimmingCharacters(in: .whitespacesAndNewlines)
+            let prepared = ArticlePreparer.prepare(
+                title: resolvedTitle.isEmpty ? preview.title : resolvedTitle,
+                rawBody: preview.rawBody,
+                blocks: blocksWithImages,
+                sourceURL: preview.sourceURL
+            )
+            let article = makeArticle(from: prepared, id: articleId, now: now)
             try insertPreparedArticle(article)
+            return article
         } catch {
             try? imageCache.deleteImages(for: articleId)
             throw error
         }
-        return article
     }
 
     /// Resolves a locally cached image file URL for an article image block.

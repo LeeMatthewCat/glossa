@@ -109,6 +109,9 @@ extension AppState {
         let outcome = await runAITask(fallback: nil, invalidProviders: { $0?.newlyInvalidProviders ?? [] }) {
             try await service.scanPhrasesForProgressIfNeeded(articleId: articleId, focusIndex: focusIndex)
         }
+        if let notice = outcome?.userNotice, !notice.isEmpty {
+            showToast(notice)
+        }
         return outcome?.phrases ?? []
     }
 

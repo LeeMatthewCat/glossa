@@ -76,7 +76,7 @@ final class ArticleImageCacheEdgeCaseTests: XCTestCase {
             .image(source: emptyURL, fileName: nil, caption: "Zero"),
             .image(source: okURL, fileName: nil, caption: "Valid")
         ]
-        let result = await cache.cacheImages(for: blocks, articleId: "art-mixed", fetcher: fetcher)
+        let result = try await cache.cacheImages(for: blocks, articleId: "art-mixed", fetcher: fetcher)
 
         if case .image(_, let emptyFileName, _) = result[0] {
             XCTAssertNil(emptyFileName, "0 bytes 圖片快取後 fileName 應維持 nil")
@@ -98,31 +98,28 @@ final class ArticleImageCacheEdgeCaseTests: XCTestCase {
         let randomGarbage = Data([0xDE, 0xAD, 0xBE, 0xEF, 0x13, 0x37, 0x42, 0x99, 0x00, 0x11])
         let htmlErrorPage = Data("<!DOCTYPE html><html><body>404 Not Found</body></html>".utf8)
 
-        // 真實產品防呆缺口 #2：
-        // ArticleImageCache.saveImage 目前只檢查 `!data.isEmpty`，未驗證圖片 magic bytes 或非圖片 MIME，
-        // 遇到隨機亂碼位元組或 text/html 錯誤頁時，會默默 fallback 成 `.png` 並寫入快取。
-        try XCTExpectFailure("待修缺口：ArticleImageCache.saveImage 未拒絕無法辨識的亂碼位元組與 text/html 非圖片內容") {
-            XCTAssertThrowsError(
-                try cache.saveImage(
-                    data: randomGarbage,
-                    articleId: "art-garbage",
-                    sourceURL: "https://example.com/asset",
-                    index: 1,
-                    mimeType: "application/octet-stream"
-                ),
-                "無法辨識的亂碼位元組應被拒絕，不可直接存成 .png"
-            )
-            XCTAssertThrowsError(
-                try cache.saveImage(
-                    data: htmlErrorPage,
-                    articleId: "art-html",
-                    sourceURL: "https://example.com/login-redirect",
-                    index: 1,
-                    mimeType: "text/html"
-                ),
-                "伺服器誤回傳 HTML 錯誤頁時應被拒絕，不可直接存成 .png"
-            )
-        }
+        XCTAssertThrowsError(
+            try cache.saveImage(
+                data: randomGarbage,
+                articleId: "art-garbage",
+                sourceURL: "https://example.com/asset",
+                index: 1,
+                mimeType: "application/octet-stream"
+            ),
+            "無法辨識的亂碼位元組應被拒絕，不可直接存成 .png"
+        )
+        XCTAssertThrowsError(
+            try cache.saveImage(
+                data: htmlErrorPage,
+                articleId: "art-html",
+                sourceURL: "https://example.com/login-redirect",
+                index: 1,
+                mimeType: "text/html"
+            ),
+            "伺服器誤回傳 HTML 錯誤頁時應被拒絕，不可直接存成 .png"
+        )
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cache.articleDirectory(for: "art-garbage").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cache.articleDirectory(for: "art-html").path))
 
         // 批次快取也應對無法辨識的亂碼降級（不寫壞檔）
         let fetcher = EdgeCaseImageWebFetcher()
@@ -130,18 +127,17 @@ final class ArticleImageCacheEdgeCaseTests: XCTestCase {
         fetcher.responses[badURL] = .success(
             WebFetchResponse(data: randomGarbage, finalURL: URL(string: badURL)!, mimeType: "text/plain")
         )
-        let cached = await cache.cacheImages(
+        let cached = try await cache.cacheImages(
             for: [.image(source: badURL, fileName: nil, caption: nil)],
             articleId: "art-batch-garbage",
             fetcher: fetcher
         )
-        XCTExpectFailure("待修缺口：cacheImages 應略過亂碼位元組而非寫入壞 .png 檔") {
-            if case .image(_, let fileName, _) = cached[0] {
-                XCTAssertNil(fileName)
-            } else {
-                XCTFail("Expected image block")
-            }
+        if case .image(_, let fileName, _) = cached[0] {
+            XCTAssertNil(fileName)
+        } else {
+            XCTFail("Expected image block")
         }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cache.articleDirectory(for: "art-batch-garbage").path))
     }
 
     func testPathTraversalAndSpecialCharactersInArticleIdAndFileNameStayInsideRoot() throws {
@@ -211,38 +207,37 @@ final class ArticleImageCacheEdgeCaseTests: XCTestCase {
 
         let rootPath = root.standardizedFileURL.path
 
-        // 真實產品防呆缺口 #3：
-        // `sanitizeSegment("")` / `sanitizeSegment("   ")` 回傳空字串、`sanitizeSegment(".")` 回傳 `"."`，
-        // 造成 `articleDirectory(for:)` 直接指向 `rootDirectory` 本身：
-        // 呼叫 `deleteImages(for: "")` 或 `deleteImages(for: ".")` 會把整個快取根目錄（含其他文章圖片）全數刪光；
-        // 且 `imageFileURL(articleId: "healthy-article", fileName: ".")` 會誤把資料夾當成圖片檔回傳。
-        XCTExpectFailure("待修缺口：空字串／空白／單點 '.' 文章 ID 會指到根目錄，且 fileName='.' 會誤回傳資料夾路徑") {
+        for invalidId in ["", "   ", ".", ".."] {
             XCTAssertNotEqual(
-                cache.articleDirectory(for: "").standardizedFileURL.path,
+                cache.articleDirectory(for: invalidId).standardizedFileURL.path,
                 rootPath,
-                "空字串文章 ID 不可解析成整個快取根目錄"
+                "非法文章 ID '\(invalidId)' 不可解析成整個快取根目錄"
             )
-            XCTAssertNotEqual(
-                cache.articleDirectory(for: "   ").standardizedFileURL.path,
-                rootPath,
-                "純空白文章 ID 不可解析成整個快取根目錄"
+            XCTAssertThrowsError(
+                try cache.saveImage(
+                    data: Self.validPNG,
+                    articleId: invalidId,
+                    sourceURL: "https://example.com/ok.png",
+                    index: 1,
+                    mimeType: "image/png"
+                ),
+                "非法文章 ID '\(invalidId)' 存圖應拋出錯誤"
             )
-            XCTAssertNotEqual(
-                cache.articleDirectory(for: ".").standardizedFileURL.path,
-                rootPath,
-                "單點 '.' 文章 ID 不可解析成整個快取根目錄"
-            )
-            XCTAssertNil(
-                cache.imageFileURL(articleId: "healthy-article", fileName: "."),
-                "單點 '.' 檔名不可誤把文章資料夾本身當作圖片檔回傳"
-            )
-
-            try? cache.deleteImages(for: ".")
+            XCTAssertNil(cache.imageFileURL(articleId: invalidId, fileName: healthyFile))
+            try cache.deleteImages(for: invalidId)
             XCTAssertNotNil(
                 cache.imageFileURL(articleId: "healthy-article", fileName: healthyFile),
-                "刪除非法文章 ID '.' 時絕不可波及其他正常文章的圖片快取"
+                "刪除非法文章 ID '\(invalidId)' 時絕不可波及其他正常文章的圖片快取"
             )
         }
+        XCTAssertNil(
+            cache.imageFileURL(articleId: "healthy-article", fileName: "."),
+            "單點 '.' 檔名不可誤把文章資料夾本身當作圖片檔回傳"
+        )
+        XCTAssertNil(
+            cache.imageFileURL(articleId: "healthy-article", fileName: ".."),
+            "雙點 '..' 檔名不可回傳任何路徑"
+        )
     }
 
     func testDuplicateIndexSaveOverwritesCleanlyAndArticleDeletionRemovesAllResidue() async throws {
@@ -292,9 +287,7 @@ final class ArticleImageCacheEdgeCaseTests: XCTestCase {
         let dupExtFiles = try FileManager.default.contentsOfDirectory(
             atPath: cache.articleDirectory(for: "dup-ext-art").path
         )
-        XCTExpectFailure("待修缺口：同索引重複存圖若更換副檔名（.jpg -> .png），未清理舊副檔名檔案會留殘檔") {
-            XCTAssertEqual(dupExtFiles, [pngSecond], "同索引更換圖片格式後不應殘留舊格式檔案")
-        }
+        XCTAssertEqual(dupExtFiles, [pngSecond], "同索引更換圖片格式後不應殘留舊格式檔案")
 
         // 2. 透過 ReadingService 匯入兩篇帶圖文章，刪除文章 A 後，A 的圖片資料夾完全移除，B 完好無缺
         let fetcher = EdgeCaseImageWebFetcher()

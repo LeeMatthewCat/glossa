@@ -189,18 +189,43 @@ final class DatabaseAndArticleEdgeCaseTests: XCTestCase {
             try db.execute("CREATE TABLE vocab_entries (id TEXT PRIMARY KEY);")
         }
 
-        XCTAssertThrowsError(try ws.service.importBackup(from: badSchemaURL))
+        assertInvalidBackupRejected { try ws.service.importBackup(from: badSchemaURL) }
+        try assertLiveDataCompletelyIntact(in: ws)
 
-        // 真實產品防呆缺口 #4：
-        // `UserDatabase.importBackup` 先用 `db.restore(...)` 直接把正式資料庫檔案換掉（僅檢查表名），
-        // 接著才跑 `ensureSchema()`；若備份檔的欄位結構壞掉，`ensureSchema()` 雖會拋錯，
-        // 但磁碟上原本正常的文章庫與單字庫已被壞檔覆蓋毀損！
-        XCTExpectFailure("待修缺口：importBackup 先覆蓋正式 DB 再跑 ensureSchema，欄位殘缺的備份檔會在報錯前毀掉原本資料庫") {
-            let articles = try? ws.service.listArticles()
-            XCTAssertEqual(articles?.count, 1, "還原失敗後原本文章庫應保持完整無損")
-            let vocabCount = try? ws.service.vocabCounts().unknown
-            XCTAssertEqual(vocabCount, 2, "還原失敗後原本單字庫應保持完整無損")
+        // 即使備份檔偽造最新 user_version，缺少必要欄位仍應在暫存驗證階段被擋下且不傷及正式庫
+        let spoofedVersionURL = ws.dir.appendingPathComponent("bad-columns-v4.sqlite")
+        do {
+            let db = try SQLiteDatabase(path: spoofedVersionURL.path, readOnly: false)
+            try db.execute("CREATE TABLE articles (id TEXT PRIMARY KEY);")
+            try db.execute("CREATE TABLE vocab_entries (id TEXT PRIMARY KEY);")
+            try db.execute("PRAGMA user_version = 4;")
         }
+        assertInvalidBackupRejected { try ws.service.importBackup(from: spoofedVersionURL) }
+        try assertLiveDataCompletelyIntact(in: ws)
+    }
+
+    func testRestoreValidBackupSwitchesDataAndUpdatesPreferences() throws {
+        let ws = try makeSeededDiskWorkspace()
+        defer { try? FileManager.default.removeItem(at: ws.dir) }
+
+        var prefs = try ws.service.getPreferences()
+        prefs.showExtendedHighlights = false
+        try ws.service.savePreferences(prefs)
+
+        let backupURL = ws.dir.appendingPathComponent("good-backup.sqlite")
+        try ws.service.exportBackup(to: backupURL)
+
+        // 變更正式庫資料與偏好，再以合法備份還原
+        _ = try ws.service.importArticle(title: "Temporary Extra", rawBody: "Extra sentence.")
+        _ = try ws.service.collectActiveWord(lemma: "ephemeral")
+        prefs.showExtendedHighlights = true
+        try ws.service.savePreferences(prefs)
+        XCTAssertEqual(try ws.service.listArticles().count, 2)
+        XCTAssertEqual(try ws.service.vocabCounts().unknown, 3)
+
+        try ws.service.importBackup(from: backupURL)
+        try assertLiveDataCompletelyIntact(in: ws)
+        XCTAssertFalse(try ws.service.getPreferences().showExtendedHighlights)
     }
 
     func testExtremeWhitespaceInputsAreRejectedAndProduceEmptySplits() throws {

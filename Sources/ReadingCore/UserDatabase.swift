@@ -607,6 +607,71 @@ public final class UserDatabase: @unchecked Sendable {
 
     @discardableResult
     public func upsertPhraseScanChunk(_ chunk: ArticlePhraseScanChunk) throws -> ArticlePhraseScanChunk {
+        try db.inTransaction {
+            let overlapping = try db.query(
+                """
+                SELECT id, article_id, chunk_start_index, chunk_end_index, phrases_json, provider, model_id, updated_at, lang
+                FROM article_phrase_cache
+                WHERE article_id = ? AND deleted_at IS NULL
+                  AND chunk_start_index <= ? AND chunk_end_index >= ?;
+                """,
+                bindings: [.text(chunk.articleId), .int(chunk.chunkEndIndex), .int(chunk.chunkStartIndex)]
+            ).map(mapPhraseScanChunk)
+
+            func makeRemainder(from existing: ArticlePhraseScanChunk, start: Int, end: Int) -> ArticlePhraseScanChunk {
+                let slicePhrases = existing.phrases.filter { $0.focusIndex >= start && $0.focusIndex <= end }
+                return ArticlePhraseScanChunk(
+                    id: UUID().uuidString,
+                    articleId: existing.articleId,
+                    chunkStartIndex: start,
+                    chunkEndIndex: end,
+                    phrases: slicePhrases,
+                    provider: existing.provider,
+                    modelId: existing.modelId,
+                    updatedAt: existing.updatedAt,
+                    lang: existing.lang
+                )
+            }
+
+            var trimmedRemainders: [ArticlePhraseScanChunk] = []
+            for existing in overlapping {
+                try db.execute("DELETE FROM article_phrase_cache WHERE id = ?;", bindings: [.text(existing.id)])
+
+                if existing.chunkStartIndex < chunk.chunkStartIndex {
+                    trimmedRemainders.append(makeRemainder(from: existing, start: existing.chunkStartIndex, end: chunk.chunkStartIndex - 1))
+                }
+                if existing.chunkEndIndex > chunk.chunkEndIndex {
+                    trimmedRemainders.append(makeRemainder(from: existing, start: chunk.chunkEndIndex + 1, end: existing.chunkEndIndex))
+                }
+            }
+
+            for remainder in trimmedRemainders {
+                try insertPhraseScanChunkRow(remainder)
+            }
+
+            var seenIds: Set<String> = []
+            let dedupedPhrases = chunk.phrases.filter { phrase in
+                phrase.focusIndex >= chunk.chunkStartIndex
+                    && phrase.focusIndex <= chunk.chunkEndIndex
+                    && seenIds.insert(phrase.id).inserted
+            }
+            let normalizedChunk = ArticlePhraseScanChunk(
+                id: chunk.id,
+                articleId: chunk.articleId,
+                chunkStartIndex: chunk.chunkStartIndex,
+                chunkEndIndex: chunk.chunkEndIndex,
+                phrases: dedupedPhrases,
+                provider: chunk.provider,
+                modelId: chunk.modelId,
+                updatedAt: chunk.updatedAt,
+                lang: chunk.lang
+            )
+            try insertPhraseScanChunkRow(normalizedChunk)
+        }
+        return try fetchPhraseScanChunk(articleId: chunk.articleId, coveringFocusIndex: chunk.chunkStartIndex) ?? chunk
+    }
+
+    private func insertPhraseScanChunkRow(_ chunk: ArticlePhraseScanChunk) throws {
         try db.execute(
             """
             INSERT INTO article_phrase_cache (
@@ -629,7 +694,6 @@ public final class UserDatabase: @unchecked Sendable {
                 .real(chunk.updatedAt.timeIntervalSince1970), .text(chunk.lang)
             ]
         )
-        return try fetchPhraseScanChunk(articleId: chunk.articleId, coveringFocusIndex: chunk.chunkStartIndex) ?? chunk
     }
 
     private func mapPhraseScanChunk(_ row: SQLiteRow) -> ArticlePhraseScanChunk {
@@ -1424,10 +1488,62 @@ public final class UserDatabase: @unchecked Sendable {
     }
 
     public func importBackup(from sourceURL: URL) throws {
-        try db.restore(from: sourceURL, requiredTables: ["articles", "vocab_entries"])
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: sourceURL.path) else {
+            throw ReadingCoreError.invalidBackupFile("Backup file does not exist.")
+        }
+
+        let stagingDir = fm.temporaryDirectory
+            .appendingPathComponent("reading-restore-stage-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: stagingDir) }
+
+        let stagedURL = stagingDir.appendingPathComponent("staged.sqlite")
+        let validatedURL = stagingDir.appendingPathComponent("validated.sqlite")
+
+        do {
+            let validator = try SQLiteDatabase(path: sourceURL.path, readOnly: true)
+            guard try validator.query("PRAGMA quick_check;").first?.text(0).lowercased() == "ok" else {
+                throw ReadingCoreError.invalidBackupFile("SQLite integrity check failed.")
+            }
+            let existingTables = Set(
+                try validator.query("SELECT name FROM sqlite_master WHERE type = 'table';").map { $0.text(0) }
+            )
+            for required in ["articles", "vocab_entries"] where !existingTables.contains(required) {
+                throw ReadingCoreError.invalidBackupFile("Missing required table '\(required)'.")
+            }
+            try validator.backup(to: stagedURL)
+        } catch let error as ReadingCoreError {
+            if case .invalidBackupFile = error { throw error }
+            throw ReadingCoreError.invalidBackupFile(error.localizedDescription)
+        } catch {
+            throw ReadingCoreError.invalidBackupFile("Unable to stage backup file: \(error.localizedDescription)")
+        }
+
+        do {
+            let stagedUserDB = try UserDatabase(path: stagedURL.path)
+            try stagedUserDB.validateCoreTableSchemas()
+            try stagedUserDB.exportBackup(to: validatedURL)
+        } catch let error as ReadingCoreError {
+            if case .invalidBackupFile = error { throw error }
+            throw ReadingCoreError.invalidBackupFile("Backup schema validation failed: \(error.localizedDescription)")
+        } catch {
+            throw ReadingCoreError.invalidBackupFile("Backup schema validation failed: \(error.localizedDescription)")
+        }
+
+        try db.restore(from: validatedURL, requiredTables: ["articles", "vocab_entries"])
         try ensureSchema()
         bumpArticlesVersion()
         bumpPreferencesVersion()
         bumpVocabVersion()
+    }
+
+    private func validateCoreTableSchemas() throws {
+        _ = try db.query("SELECT \(Self.articleSelectColumns) FROM articles LIMIT 0;")
+        _ = try db.query("SELECT \(Self.vocabSelectColumns) FROM vocab_entries LIMIT 0;")
+        _ = try db.query("SELECT \(Self.translationSelectColumns) FROM sentence_translations LIMIT 0;")
+        _ = try db.query("SELECT key, value, updated_at FROM preferences LIMIT 0;")
+        _ = try db.query("SELECT id, article_id, chunk_start_index, chunk_end_index, phrases_json, provider, model_id, updated_at, lang FROM article_phrase_cache LIMIT 0;")
+        _ = try db.query("SELECT id, article_id, focus_index, token_index, pronoun_word, target_kind, target_focus_index, target_word_positions_json, target_text, summary_zh, provider, model_id, updated_at, lang FROM article_coreference_cache LIMIT 0;")
     }
 }

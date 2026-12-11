@@ -18,18 +18,33 @@ public final class ReadingService: @unchecked Sendable {
         let globalSingleWordMatches: [String: [SourceSentenceMatch]]
     }
 
+    struct PhraseScanFailureRecord {
+        let range: ClosedRange<Int>
+        let lastFailedModelId: String?
+        let nextRetryAt: Date?
+        let isAbandoned: Bool
+    }
+
     let userDB: UserDatabase
     let referenceDictionary: ReferenceDictionary?
     public let imageCache: ArticleImageCache
     public let aiOrchestrator: AIQueueOrchestrator
     private let adapterLock = NSLock()
     private let cacheLock = NSLock()
+    let phraseFailureLock = NSLock()
+    var phraseFailureStates: [String: [PhraseScanFailureRecord]] = [:]
+    private var _phraseRetryCooldownSeconds: TimeInterval = 30
     private var _corpusIndex: CorpusIndex?
     private var _cachedPrefs: (version: UInt64, prefs: AppPreferences)?
     private var _translator: (any SentenceTranslating)?
     private var _speaker: (any SpeechSpeaking)?
     private var _systemDictionary: (any SystemDictionaryLookingUp)?
     private var _webFetcher: (any WebContentFetching)?
+
+    public var phraseRetryCooldownSeconds: TimeInterval {
+        get { phraseFailureLock.withLock { _phraseRetryCooldownSeconds } }
+        set { phraseFailureLock.withLock { _phraseRetryCooldownSeconds = max(0, newValue) } }
+    }
 
     public init(
         userDBPath: String,
@@ -41,7 +56,8 @@ public final class ReadingService: @unchecked Sendable {
         aiTransport: (any AIHTTPTransport)? = nil,
         apiKeyStore: any APIKeyStoring = InMemoryAPIKeyStore(),
         now: @escaping @Sendable () -> Date = { Date() },
-        imageCache: ArticleImageCache = ArticleImageCache()
+        imageCache: ArticleImageCache = ArticleImageCache(),
+        phraseRetryCooldownSeconds: TimeInterval = 30
     ) throws {
         self.userDB = try UserDatabase(path: userDBPath)
         if let referenceDBPath {
@@ -51,6 +67,7 @@ public final class ReadingService: @unchecked Sendable {
         }
         self.imageCache = imageCache
         self.aiOrchestrator = AIQueueOrchestrator(transport: aiTransport, keyStore: apiKeyStore, now: now)
+        self._phraseRetryCooldownSeconds = max(0, phraseRetryCooldownSeconds)
         self._translator = translator
         self._speaker = speaker
         self._systemDictionary = systemDictionary
@@ -67,12 +84,14 @@ public final class ReadingService: @unchecked Sendable {
         aiTransport: (any AIHTTPTransport)? = nil,
         apiKeyStore: any APIKeyStoring = InMemoryAPIKeyStore(),
         now: @escaping @Sendable () -> Date = { Date() },
-        imageCache: ArticleImageCache = ArticleImageCache()
+        imageCache: ArticleImageCache = ArticleImageCache(),
+        phraseRetryCooldownSeconds: TimeInterval = 30
     ) {
         self.userDB = userDB
         self.referenceDictionary = referenceDictionary
         self.imageCache = imageCache
         self.aiOrchestrator = AIQueueOrchestrator(transport: aiTransport, keyStore: apiKeyStore, now: now)
+        self._phraseRetryCooldownSeconds = max(0, phraseRetryCooldownSeconds)
         self._translator = translator
         self._speaker = speaker
         self._systemDictionary = systemDictionary
@@ -229,6 +248,7 @@ public final class ReadingService: @unchecked Sendable {
 
     public func deleteArticle(id: String) throws {
         try userDB.deleteArticle(id: id)
+        _ = phraseFailureLock.withLock { phraseFailureStates.removeValue(forKey: id) }
         try? imageCache.deleteImages(for: id)
     }
 
