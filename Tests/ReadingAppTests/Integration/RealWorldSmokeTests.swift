@@ -15,17 +15,20 @@ final class RealAISmokeTests: XCTestCase {
         let env = LocalTestEnvironment()
         try XCTSkipUnless(env.isRealAIEnabled, "未開啟 READING_TEST_REAL_AI=1，略過真實 AI 測試（零額度消耗）")
 
-        let defaultModels: [AIProviderKind: String] = [.google: "gemini-2.5-flash-lite"]
+        let defaultModels: [AIProviderKind: String] = [
+            .google: "gemini-2.5-flash-lite",
+            .openai: "gpt-4o-mini",
+            .anthropic: "claude-3-5-haiku-latest"
+        ]
         let candidates = AIProviderKind.allCases.compactMap { provider -> (AIProviderKind, String, String)? in
             guard let key = env.realAIKey(for: provider) else { return nil }
             let model = env.value(forKey: "\(provider.rawValue.uppercased())_TEST_MODEL") ?? defaultModels[provider]
             guard let model else { return nil }
             return (provider, key, model)
         }
-        let (provider, key, model) = try XCTUnwrap(
-            candidates.first,
-            ".env.test.local 內找不到可用的金鑰（例如 GOOGLE_API_KEY=...；其他供應商需另加 XXX_TEST_MODEL）"
-        )
+        guard let (provider, key, model) = candidates.first else {
+            throw XCTSkip(".env.test.local 尚未備妥可用金鑰或測試模型，略過真實 AI 測試（零額度消耗）")
+        }
 
         let result = try await AIProviderClient().generateText(
             provider: provider,

@@ -272,6 +272,30 @@ final class ArticleImageCacheEdgeCaseTests: XCTestCase {
         let storedURL = try XCTUnwrap(cache.imageFileURL(articleId: "dup-art", fileName: secondName))
         XCTAssertEqual(try Data(contentsOf: storedURL), Self.validPNGVariant)
 
+        // 1b. 同索引改存不同副檔名（例如 .jpg 改 .png）：理想應清理舊副檔名避免留下同索引殘檔
+        // 真實產品防呆缺口：saveImage 僅依新副檔名覆寫 img-001.<ext>，未刪除同索引舊副檔名檔案。
+        let jpgFirst = try cache.saveImage(
+            data: Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10]),
+            articleId: "dup-ext-art",
+            sourceURL: "https://example.com/a.jpg",
+            index: 1,
+            mimeType: "image/jpeg"
+        )
+        let pngSecond = try cache.saveImage(
+            data: Self.validPNG,
+            articleId: "dup-ext-art",
+            sourceURL: "https://example.com/a.png",
+            index: 1,
+            mimeType: "image/png"
+        )
+        XCTAssertNotEqual(jpgFirst, pngSecond)
+        let dupExtFiles = try FileManager.default.contentsOfDirectory(
+            atPath: cache.articleDirectory(for: "dup-ext-art").path
+        )
+        XCTExpectFailure("待修缺口：同索引重複存圖若更換副檔名（.jpg -> .png），未清理舊副檔名檔案會留殘檔") {
+            XCTAssertEqual(dupExtFiles, [pngSecond], "同索引更換圖片格式後不應殘留舊格式檔案")
+        }
+
         // 2. 透過 ReadingService 匯入兩篇帶圖文章，刪除文章 A 後，A 的圖片資料夾完全移除，B 完好無缺
         let fetcher = EdgeCaseImageWebFetcher()
         let img1 = "https://example.com/one.png"

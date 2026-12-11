@@ -18,14 +18,17 @@ final class EndToEndVocabCramQuizAndSettingsFlowTests: XCTestCase {
         let rootDir: URL
         let dbPath: String
         let backupURL: URL
+        let imageCacheDir: URL
 
         init(prefix: String) throws {
             let root = FileManager.default.temporaryDirectory
                 .appendingPathComponent("\(prefix)-\(UUID().uuidString)", isDirectory: true)
-            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let imageDir = root.appendingPathComponent("images", isDirectory: true)
+            try FileManager.default.createDirectory(at: imageDir, withIntermediateDirectories: true)
             self.rootDir = root
             self.dbPath = root.appendingPathComponent("user.sqlite").path
             self.backupURL = root.appendingPathComponent("backup.sqlite")
+            self.imageCacheDir = imageDir
         }
 
         func cleanup() {
@@ -187,15 +190,13 @@ final class EndToEndVocabCramQuizAndSettingsFlowTests: XCTestCase {
         let fiveDaysAgo = cal.date(byAdding: .day, value: -5, to: today)!
         let tenDaysAgo = cal.date(byAdding: .day, value: -10, to: today)!
 
-        let service = try ReadingService(
-            userDBPath: workspace.dbPath,
-            referenceDBPath: nil
-        )
-        // Re-create with mini ref dict on the same temp SQLite file
         let userDB = try UserDatabase(path: workspace.dbPath)
-        let richService = ReadingService(userDB: userDB, referenceDictionary: try Self.makeMiniRefDict())
+        let richService = ReadingService(
+            userDB: userDB,
+            referenceDictionary: try Self.makeMiniRefDict(),
+            imageCache: ArticleImageCache(rootDirectory: workspace.imageCacheDir)
+        )
         let appState = AppState(service: richService)
-        _ = service // keep initial schema check clear
 
         // 建立兩篇文章作為「出現文章」篩選條件
         let articleA = try richService.importArticle(
@@ -532,7 +533,8 @@ final class EndToEndVocabCramQuizAndSettingsFlowTests: XCTestCase {
             referenceDictionary: try Self.makeMiniRefDict(),
             webFetcher: URLSessionWebFetcher(session: offlineNetwork.session),
             aiTransport: URLSessionAITransport(session: offlineNetwork.session),
-            apiKeyStore: keyStore
+            apiKeyStore: keyStore,
+            imageCache: ArticleImageCache(rootDirectory: workspace.imageCacheDir)
         )
         let appState = AppState(service: service)
 
