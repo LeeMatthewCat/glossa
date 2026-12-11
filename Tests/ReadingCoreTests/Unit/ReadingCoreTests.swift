@@ -688,9 +688,10 @@ final class ReadingCoreTests: XCTestCase {
     // MARK: - 8. Cross-Layer Integration with Real `data/sample_reference.sqlite`
 
     func testRealSampleReferenceDictionaryIntegration() throws {
-        // Resolve repo root from Tests/ReadingCoreTests/ReadingCoreTests.swift -> repoRoot/data/sample_reference.sqlite
+        // Resolve repo root from Tests/ReadingCoreTests/Unit/ReadingCoreTests.swift -> repoRoot/data/sample_reference.sqlite
         let testFileURL = URL(fileURLWithPath: #filePath)
         let repoRoot = testFileURL
+            .deletingLastPathComponent() // Unit
             .deletingLastPathComponent() // ReadingCoreTests
             .deletingLastPathComponent() // Tests
             .deletingLastPathComponent() // repo root

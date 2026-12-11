@@ -18,6 +18,7 @@ tools/dict-builder/.cache/
 
 # Secrets & local runtime / generated full DBs
 .env
+.env.test.local
 *.sqlite-wal
 *.sqlite-shm
 data/reference.sqlite

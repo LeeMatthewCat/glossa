@@ -107,6 +107,36 @@ final class ArchitectureGuardTests: XCTestCase {
         }
     }
 
+    // MARK: - 測試目錄與機密防線（#73）
+
+    /// 兩個測試套件的最外層不得直接放測試檔，必須歸入分類資料夾。
+    func testNoTestFilesSitInSuiteRootOutsideLayerFolders() throws {
+        let repoRoot = try resolveRepoRoot()
+        let layers = "Support／Unit／Integration／Flows／Concurrency／EdgeCases／GuardsAndPerf"
+        for suite in ["ReadingCoreTests", "ReadingAppTests"] {
+            let suiteDir = repoRoot.appendingPathComponent("Tests/\(suite)", isDirectory: true)
+            let entries = try FileManager.default.contentsOfDirectory(at: suiteDir, includingPropertiesForKeys: nil)
+            let stray = entries.filter { $0.pathExtension == "swift" }.map(\.lastPathComponent)
+            XCTAssertTrue(
+                stray.isEmpty,
+                "Tests/\(suite) 最外層不可直接放測試檔：\(stray.joined(separator: ", "))。請移進分類資料夾（\(layers)）。"
+            )
+        }
+    }
+
+    /// 本地實測金鑰檔一定要被 `.gitignore` 擋住，避免真實 API 金鑰進入 Git。
+    func testGitignoreExcludesLocalTestKeyFile() throws {
+        let repoRoot = try resolveRepoRoot()
+        let gitignore = try String(contentsOf: repoRoot.appendingPathComponent(".gitignore"), encoding: .utf8)
+        let rules = gitignore.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("#") }
+        XCTAssertTrue(
+            rules.contains(".env.test.local") || rules.contains("/.env.test.local"),
+            ".gitignore 必須明確排除 .env.test.local，否則測試用真實 API 金鑰可能被 Git 追蹤。"
+        )
+    }
+
     private func resolveRepoRoot() throws -> URL {
         var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         for _ in 0..<8 {
