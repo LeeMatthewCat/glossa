@@ -534,9 +534,14 @@ final class ReadingCoreTests: XCTestCase {
         XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "language", showExtendedHighlights: true), .none)
         XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "uncollected", showExtendedHighlights: true), .none)
 
-        // Only proper noun (no general entry) highlights as `.properNoun` regardless of casing.
+        // Unified case gate (#88):
+        // - Dictionary-colliding proper noun ("model") requires proper surface casing.
+        // - OOV proper noun ("kubernetes") highlights as `.properNoun` even in lowercase when no general entry exists.
         _ = try service.markAsProperNoun(lemma: "model", displayForm: "ModelX", note: "專名")
-        XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "model", showExtendedHighlights: true), .properNoun)
+        XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "Model", showExtendedHighlights: true), .properNoun)
+        XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "model", showExtendedHighlights: true), .none)
+        _ = try service.markAsProperNoun(lemma: "kubernetes", displayForm: "Kubernetes", note: "容器編排平台")
+        XCTAssertEqual(try service.highlightStyle(forSurfaceForm: "kubernetes", showExtendedHighlights: true), .properNoun)
 
         // Batch token highlighter
         let tokens = service.tokenize("Transformer went and adopted.")

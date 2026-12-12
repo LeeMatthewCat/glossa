@@ -504,9 +504,10 @@ public final class ReadingService: @unchecked Sendable {
     public func resolveTapInSentence(
         tokens: [TextToken],
         tappedTokenId: Int,
-        extraMultiWordLemmas: Set<String> = []
+        extraMultiWordLemmas: Set<String> = [],
+        includeNumericTokens: Bool = false
     ) throws -> TapResolution {
-        let runs = Self.contiguousWordRuns(in: tokens)
+        let runs = Self.contiguousSpanRuns(in: tokens, includeNumeric: includeNumericTokens)
         guard let run = runs.first(where: { $0.contains(where: { $0.id == tappedTokenId }) }),
               let tappedPos = run.firstIndex(where: { $0.id == tappedTokenId }) else {
             let fallbackToken = tokens.first(where: { $0.id == tappedTokenId })
@@ -595,7 +596,8 @@ public final class ReadingService: @unchecked Sendable {
         currentSpan: TokenSpan,
         direction: SpanExpansionDirection
     ) -> (span: TokenSpan, canExpandLeft: Bool, canExpandRight: Bool)? {
-        let runs = Self.contiguousWordRuns(in: tokens)
+        let includeNumeric = Self.spanContainsNumericToken(currentSpan, in: tokens)
+        let runs = Self.contiguousSpanRuns(in: tokens, includeNumeric: includeNumeric)
         guard let run = runs.first(where: { $0.contains(where: { $0.id == currentSpan.startTokenId }) }),
               let startIdx = run.firstIndex(where: { $0.id == currentSpan.startTokenId }),
               let endIdx = run.firstIndex(where: { $0.id == currentSpan.endTokenId }),
@@ -634,11 +636,17 @@ public final class ReadingService: @unchecked Sendable {
     }
 
     public func canExpandSpan(tokens: [TextToken], currentSpan: TokenSpan) -> (left: Bool, right: Bool) {
-        let runs = Self.contiguousWordRuns(in: tokens)
+        let includeNumeric = Self.spanContainsNumericToken(currentSpan, in: tokens)
+        let runs = Self.contiguousSpanRuns(in: tokens, includeNumeric: includeNumeric)
         guard let run = runs.first(where: { $0.contains(where: { $0.id == currentSpan.startTokenId }) }) else {
             return (false, false)
         }
         return expansionBounds(for: currentSpan, in: run)
+    }
+
+    private static func spanContainsNumericToken(_ span: TokenSpan, in tokens: [TextToken]) -> Bool {
+        let ids = Set(span.wordTokenIds)
+        return tokens.contains { $0.isNumeric && (ids.contains($0.id) || $0.id == span.startTokenId || $0.id == span.endTokenId) }
     }
 
     private func expansionBounds(for span: TokenSpan, in run: [TextToken], maxWords: Int = 6) -> (left: Bool, right: Bool) {
@@ -688,12 +696,16 @@ public final class ReadingService: @unchecked Sendable {
         return nil
     }
 
-    /// Groups word tokens into contiguous runs separated strictly by whitespace (never crossing commas, periods, etc.).
+    /// Groups word (and optionally numeric version) tokens into contiguous runs separated strictly by whitespace (never crossing commas, periods, etc.).
     private static func contiguousWordRuns(in tokens: [TextToken]) -> [[TextToken]] {
+        contiguousSpanRuns(in: tokens, includeNumeric: false)
+    }
+
+    static func contiguousSpanRuns(in tokens: [TextToken], includeNumeric: Bool) -> [[TextToken]] {
         var runs: [[TextToken]] = []
         var current: [TextToken] = []
         for token in tokens {
-            if token.isWord {
+            if token.isWord || (includeNumeric && token.isNumeric) {
                 current.append(token)
             } else {
                 let isPureWhitespace = !token.text.isEmpty && token.text.allSatisfy(\.isWhitespace)
@@ -753,11 +765,11 @@ public final class ReadingService: @unchecked Sendable {
         if let preferProperNoun {
             showingProperNoun = preferProperNoun
         } else if properNounEntry != nil {
-            if generalEntry == nil || generalEntry?.entryKind == .ignored {
-                showingProperNoun = true
-            } else {
-                showingProperNoun = isProperNounSurfaceCasing(trimmed)
-            }
+            showingProperNoun = allowsProperNounPresentation(
+                surfaceForm: trimmed,
+                lemma: lemma,
+                generalEntry: generalEntry
+            )
         } else {
             showingProperNoun = false
         }
@@ -1709,6 +1721,24 @@ public final class ReadingService: @unchecked Sendable {
             for (k, v) in batch { lemmaCache[k] = v.lemma }
         }
 
+        // Pre-batch reference dictionary membership for all proper-noun lemmas so the unified case gate stays O(1) per token.
+        let knownRefLemmas: Set<String>
+        if let referenceDictionary {
+            var properCheckKeys: Set<String> = []
+            for entry in allEntries where entry.isProperNoun && !entry.lemma.contains(" ") {
+                properCheckKeys.insert(entry.lemma)
+            }
+            for detected in detectedProperNouns where !detected.lemma.contains(" ") {
+                properCheckKeys.insert(detected.lemma)
+            }
+            for key in Array(properCheckKeys) {
+                if let resolved = lemmaCache[key] { properCheckKeys.insert(resolved) }
+            }
+            knownRefLemmas = properCheckKeys.isEmpty ? [] : referenceDictionary.containsEntries(forLemmas: Array(properCheckKeys))
+        } else {
+            knownRefLemmas = []
+        }
+
         var result: [Int: [Int: HighlightStyle]] = [:]
         result.reserveCapacity(tokenGroups.count)
 
@@ -1727,14 +1757,21 @@ public final class ReadingService: @unchecked Sendable {
                 if let pair = entriesByLemma[lemma] {
                     let isDetectedHere = unitDetectedSingles?.contains(lemma) == true
                         || unitDetectedSingles?.contains(key) == true
-                    if pair.proper == nil && isDetectedHere && pair.general?.entryKind != .ignored && isProperNounSurfaceCasing(token.text) {
+                    if pair.proper == nil && isDetectedHere
+                        && allowsProperNounPresentation(
+                            surfaceForm: token.text,
+                            lemma: lemma,
+                            generalEntry: pair.general,
+                            knownReferenceLemmas: knownRefLemmas
+                        ) {
                         unitStyles[token.id] = .properNoun
                     } else {
                         let style = resolveHighlightStyle(
                             surfaceForm: token.text,
                             generalEntry: pair.general,
                             properEntry: pair.proper,
-                            showExtendedHighlights: showExtended
+                            showExtendedHighlights: showExtended,
+                            knownReferenceLemmas: knownRefLemmas
                         )
                         if style != .none {
                             unitStyles[token.id] = style
@@ -1742,7 +1779,12 @@ public final class ReadingService: @unchecked Sendable {
                     }
                 } else if let unitDetectedSingles,
                           (unitDetectedSingles.contains(lemma) || unitDetectedSingles.contains(key)),
-                          isProperNounSurfaceCasing(token.text) {
+                          allowsProperNounPresentation(
+                              surfaceForm: token.text,
+                              lemma: lemma,
+                              generalEntry: nil,
+                              knownReferenceLemmas: knownRefLemmas
+                          ) {
                     unitStyles[token.id] = .properNoun
                 }
             }
@@ -1790,7 +1832,7 @@ public final class ReadingService: @unchecked Sendable {
                 firstWords.insert(String(key[..<sp]))
             }
         }
-        let runs = Self.contiguousWordRuns(in: tokens)
+        let runs = Self.contiguousSpanRuns(in: tokens, includeNumeric: true)
         var claimedTokenIds: Set<Int> = []
 
         for run in runs where run.count >= 2 {
@@ -2225,7 +2267,7 @@ public final class ReadingService: @unchecked Sendable {
             let phraseLengths = Set(continuousPhrases.map { $0.split(separator: " ").count }).sorted()
             for art in scopeArticles {
                 for tokens in art.tokensByUnit {
-                    let runs = Self.contiguousWordRuns(in: tokens)
+                    let runs = Self.contiguousSpanRuns(in: tokens, includeNumeric: true)
                     for len in phraseLengths where len >= 2 {
                         for run in runs where run.count >= len {
                             for start in 0...(run.count - len) {
@@ -2441,7 +2483,8 @@ public final class ReadingService: @unchecked Sendable {
         surfaceForm: String,
         generalEntry: VocabEntry?,
         properEntry: VocabEntry?,
-        showExtendedHighlights: Bool
+        showExtendedHighlights: Bool,
+        knownReferenceLemmas: Set<String>? = nil
     ) -> HighlightStyle {
         if generalEntry?.entryKind == .ignored {
             return .none
@@ -2469,19 +2512,85 @@ public final class ReadingService: @unchecked Sendable {
             }
         }()
 
-        if properEntry != nil {
-            if generalEntry != nil {
-                // Both general entry and proper noun exist: use surface casing to distinguish
-                // e.g. "Transformer" -> .properNoun, "transformer" -> general state.
-                return isProperNounSurfaceCasing(surfaceForm) ? .properNoun : generalStyle
+        if let properEntry {
+            if allowsProperNounPresentation(
+                surfaceForm: surfaceForm,
+                lemma: properEntry.lemma,
+                generalEntry: generalEntry,
+                knownReferenceLemmas: knownReferenceLemmas
+            ) {
+                return .properNoun
             }
-            return .properNoun
+            return generalStyle
         }
 
         return generalStyle
     }
 
-    private func isProperNounSurfaceCasing(_ surfaceForm: String) -> Bool {
+    /// Unified proper-noun presentation gate shared across reader highlights, tap arbitration, and word lookup (#88).
+    /// - Ignored entries never present as proper nouns.
+    /// - Capitalized / mixed-case surface forms always pass when backed by a saved or AI-detected proper noun.
+    /// - Pure-lowercase surface forms pass ONLY when no user general entry exists AND the term is OOV in the reference dictionary.
+    func allowsProperNounPresentation(
+        surfaceForm: String,
+        lemma: String,
+        generalEntry: VocabEntry?,
+        knownReferenceLemmas: Set<String>? = nil
+    ) -> Bool {
+        if generalEntry?.entryKind == .ignored {
+            return false
+        }
+        if isProperNounSurfaceCasing(surfaceForm) {
+            return true
+        }
+        if generalEntry != nil {
+            return false
+        }
+        if isKnownGeneralWordInReferenceDictionary(
+            surfaceForm: surfaceForm,
+            lemma: lemma,
+            knownReferenceLemmas: knownReferenceLemmas
+        ) {
+            return false
+        }
+        return true
+    }
+
+    func isKnownGeneralWordInReferenceDictionary(
+        surfaceForm: String,
+        lemma: String,
+        knownReferenceLemmas: Set<String>? = nil
+    ) -> Bool {
+        guard let referenceDictionary else { return false }
+        let normSurface = WordTokenizer.normalizeSurfaceWord(surfaceForm)
+        let normLemma = lemma.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        func hasSingle(_ key: String) -> Bool {
+            guard !key.isEmpty else { return false }
+            if let knownReferenceLemmas, knownReferenceLemmas.contains(key) {
+                return true
+            }
+            return referenceDictionary.containsEntry(forLemma: key)
+        }
+
+        if normLemma.contains(" ") {
+            if referenceDictionary.containsPhrase(normLemma) { return true }
+            let parts = normLemma.split(separator: " ").map(String.init)
+            let alphaParts = parts.filter { WordTokenizer.containsASCIILetter($0) }
+            guard !alphaParts.isEmpty else { return true }
+            return alphaParts.allSatisfy { part in
+                hasSingle(part) || hasSingle(referenceDictionary.resolveSurfaceForm(part).lemma)
+            }
+        }
+
+        if hasSingle(normLemma) || hasSingle(normSurface) {
+            return true
+        }
+        let resolved = referenceDictionary.resolveSurfaceForm(normSurface).lemma
+        return hasSingle(resolved)
+    }
+
+    func isProperNounSurfaceCasing(_ surfaceForm: String) -> Bool {
         let trimmed = surfaceForm.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let first = trimmed.first else { return false }
         if first.isUppercase { return true }

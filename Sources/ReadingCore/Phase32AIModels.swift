@@ -141,6 +141,7 @@ public struct ArticlePhraseScanChunk: Identifiable, Hashable, Sendable {
     public let phrases: [DetectedPhrase]
     public let provider: String
     public let modelId: String
+    public let cacheVersion: String
     public let updatedAt: Date
     public let lang: String
 
@@ -152,6 +153,7 @@ public struct ArticlePhraseScanChunk: Identifiable, Hashable, Sendable {
         phrases: [DetectedPhrase],
         provider: String = "",
         modelId: String = "",
+        cacheVersion: String = AICacheVersion.phraseTarget,
         updatedAt: Date = Date(),
         lang: String = "en"
     ) {
@@ -162,6 +164,7 @@ public struct ArticlePhraseScanChunk: Identifiable, Hashable, Sendable {
         self.phrases = phrases
         self.provider = provider
         self.modelId = modelId
+        self.cacheVersion = cacheVersion
         self.updatedAt = updatedAt
         self.lang = lang
     }
@@ -250,6 +253,7 @@ public struct CoreferenceResolution: Identifiable, Codable, Hashable, Sendable {
     public let summaryZh: String
     public let provider: String
     public let modelId: String
+    public let cacheVersion: String
     public let updatedAt: Date
     public let lang: String
 
@@ -266,6 +270,7 @@ public struct CoreferenceResolution: Identifiable, Codable, Hashable, Sendable {
         summaryZh: String,
         provider: String = "",
         modelId: String = "",
+        cacheVersion: String = AICacheVersion.coreferenceTarget,
         updatedAt: Date = Date(),
         lang: String = "en"
     ) {
@@ -281,6 +286,7 @@ public struct CoreferenceResolution: Identifiable, Codable, Hashable, Sendable {
         self.summaryZh = summaryZh
         self.provider = provider
         self.modelId = modelId
+        self.cacheVersion = cacheVersion
         self.updatedAt = updatedAt
         self.lang = lang
     }

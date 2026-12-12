@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# 打包並開啟「英文閱讀 開發沙盒.app」：獨立於正式 App 的通用開發測試沙盒。
+#   - 獨立 Bundle ID（local.englishreading.sandbox），不與正式 App 共用設定或視窗狀態
+#   - 隔離資料夾 ~/Library/Caches/EnglishReadingApp-Sandbox/dev/，不影響正式資料庫
+#   - 內建 3-2 與 3-3 測試文章套件與「假 AI」，不連網、不需要 API 金鑰
+#
+# 用法：
+#   scripts/run-dev-sandbox.sh              # 打包並開啟（預設保留沙盒資料，重複啟動不重複塞文章）
+#   scripts/run-dev-sandbox.sh --reset      # 清空沙盒資料後重新初始化並開啟
+#   scripts/run-dev-sandbox.sh --latency 0  # 假 AI 不延遲（預設 350 毫秒）
+#   scripts/run-dev-sandbox.sh --verbose    # 把每次假 AI 請求記到 /tmp/dev-sandbox.log
+#   scripts/run-dev-sandbox.sh --no-open    # 只打包，不開啟（雙擊 .app 同樣以開發沙盒模式啟動）
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+APP_NAME="英文閱讀 開發沙盒"
+APP_BUNDLE="$ROOT_DIR/.build/DevSandbox/$APP_NAME.app"
+BIN_PATH="$ROOT_DIR/.build/debug/ReadingApp"
+LOG_PATH="/tmp/dev-sandbox.log"
+
+OPEN_ARGS=()
+DO_OPEN=1
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --reset) OPEN_ARGS+=(--env READING_SANDBOX_RESET=1) ;;
+    --keep) ;; # 預設即保留，保留參數相容性
+    --latency) OPEN_ARGS+=(--env "READING_SANDBOX_LATENCY_MS=${2:?--latency 需要毫秒數}"); shift ;;
+    --verbose) OPEN_ARGS+=(--env READING_SANDBOX_VERBOSE=1 --stderr "$LOG_PATH"); : > "$LOG_PATH" ;;
+    --no-open) DO_OPEN=0 ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    *) echo "未知參數：$1" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+cd "$ROOT_DIR"
+swift build --product ReadingApp
+
+# 關掉舊的開發沙盒實例（只動沙盒，不影響正式 App）
+pkill -f "$APP_NAME.app/Contents/MacOS" 2>/dev/null || true
+
+rm -rf "$APP_BUNDLE"
+mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
+cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/ReadingApp"
+chmod +x "$APP_BUNDLE/Contents/MacOS/ReadingApp"
+
+if [[ -f "$ROOT_DIR/data/reference.sqlite" ]]; then
+  cp "$ROOT_DIR/data/reference.sqlite" "$APP_BUNDLE/Contents/Resources/reference.sqlite"
+elif [[ -f "$ROOT_DIR/data/sample_reference.sqlite" ]]; then
+  cp "$ROOT_DIR/data/sample_reference.sqlite" "$APP_BUNDLE/Contents/Resources/sample_reference.sqlite"
+fi
+[[ -f "$ROOT_DIR/Resources/AppIcon.icns" ]] && cp "$ROOT_DIR/Resources/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+
+if [[ -d "$ROOT_DIR/.build/debug/ReadingApp_ReadingApp.bundle" ]]; then
+  cp -R "$ROOT_DIR/.build/debug/ReadingApp_ReadingApp.bundle" "$APP_BUNDLE/Contents/Resources/ReadingApp_ReadingApp.bundle"
+elif [[ -d "$ROOT_DIR/Sources/ReadingApp/Resources/WebRenderer" ]]; then
+  cp -R "$ROOT_DIR/Sources/ReadingApp/Resources/WebRenderer" "$APP_BUNDLE/Contents/Resources/WebRenderer"
+fi
+
+cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key><string>ReadingApp</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleIdentifier</key><string>local.englishreading.sandbox</string>
+  <key>CFBundleName</key><string>$APP_NAME</string>
+  <key>CFBundleDisplayName</key><string>$APP_NAME</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>1.0.0-sandbox</string>
+  <key>LSMinimumSystemVersion</key><string>15.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>LSEnvironment</key>
+  <dict>
+    <key>READING_APP_SANDBOX</key><string>1</string>
+  </dict>
+</dict>
+</plist>
+PLIST
+
+codesign --force --sign - "$APP_BUNDLE" >/dev/null 2>&1 || true
+
+echo "已打包：$APP_BUNDLE"
+if [[ $DO_OPEN -eq 1 ]]; then
+  open -n ${OPEN_ARGS[@]+"${OPEN_ARGS[@]}"} "$APP_BUNDLE"
+  echo "已開啟「${APP_NAME}」。"
+fi

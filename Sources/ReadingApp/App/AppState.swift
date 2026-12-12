@@ -273,7 +273,7 @@ public final class AppState {
         return dir.appendingPathComponent("user.sqlite").path
     }
 
-    private static func resolveReferenceDatabasePath() -> String? {
+    static func resolveReferenceDatabasePath() -> String? {
         let fm = FileManager.default
 
         // 1. Inside app bundle Resources

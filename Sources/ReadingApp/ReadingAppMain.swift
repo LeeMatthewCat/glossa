@@ -15,10 +15,10 @@ final class ReadingAppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct ReadingApp: App {
     @NSApplicationDelegateAdaptor(ReadingAppDelegate.self) private var appDelegate
-    @State private var appState = AppState()
+    @State private var appState = DevSandbox.isRequested ? DevSandbox.makeAppState() : AppState()
 
     var body: some Scene {
-        WindowGroup("英文閱讀") {
+        WindowGroup(DevSandbox.isRequested ? DevSandbox.windowTitle : "英文閱讀") {
             RootShellView(appState: appState)
                 .frame(minWidth: 920, minHeight: 620)
         }

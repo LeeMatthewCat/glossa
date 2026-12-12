@@ -272,9 +272,16 @@ extension ReadingService {
         return ("名", cleaned)
     }
 
-    // MARK: - AI Proper Noun Detection & Focus-Arrival Auto-Collection (#63)
+    // MARK: - AI Proper Noun Detection & Focus-Arrival Auto-Collection (#63, #87)
 
-    public static let maxProperNounDetectionCandidates: Int = 1_000
+    public static let maxProperNounDetectionCandidates: Int = 2_000
+    public static let properNounDecisionBatchSize: Int = 80
+    public static let maxProperNounDecisionConcurrency: Int = 3
+
+    enum ProperNounParseResult: Equatable, Sendable {
+        case valid([String])
+        case invalidFormat
+    }
 
     public struct ArticleProperNounDetectionOutcome: Equatable, Sendable {
         public let detected: [DetectedProperNoun]
@@ -335,6 +342,9 @@ extension ReadingService {
         "when", "while", "even", "modern", "unlike", "however", "moreover", "although",
         "because", "since", "if", "as", "it", "its", "they", "them", "their", "we", "our",
         "he", "his", "she", "her", "there", "here", "what", "how", "why", "where", "who",
+        "which", "whom", "whose", "is", "are", "was", "were", "be", "been", "being",
+        "have", "has", "had", "do", "does", "did", "will", "would", "shall", "should",
+        "can", "could", "may", "might", "must", "into", "onto", "over", "under", "about",
         "many", "some", "most", "all", "each", "every", "after", "before", "during", "with",
         "without", "by", "from", "to", "of", "and", "or", "but", "yet", "so", "not", "no",
         "yes", "one", "two", "three", "first", "second", "third", "new", "old", "big", "small",
@@ -343,8 +353,9 @@ extension ReadingService {
         "companies", "people", "models", "systems", "run", "scale"
     ]
 
-    /// Local rule-based pre-filter extracting candidate domain proper nouns (single words, acronyms,
-    /// mixed-case tech terms, and capitalized multi-word phrases), strictly capped at 1,000 candidates.
+    /// Local rule-based pre-filter extracting candidate domain proper nouns (capitalized, acronyms,
+    /// camelCase, multi-word phrases, and pure-lowercase OOV technical terms not in the reference dictionary).
+    /// Prioritizes capitalized/camelCase/versioned phrases over lowercase OOV, capped at `maxCandidates` (2,000).
     public func extractProperNounCandidates(
         for article: Article,
         maxCandidates: Int = ReadingService.maxProperNounDetectionCandidates
@@ -352,24 +363,39 @@ extension ReadingService {
         struct Acc {
             var display: String
             var unitIndices: Set<Int>
+            var isPrimary: Bool
         }
         var accByLemma: [String: Acc] = [:]
-        var orderedLemmas: [String] = []
+        var primaryOrdered: [String] = []
+        var secondaryOrdered: [String] = []
 
-        func record(term: String, unitIndex: Int) {
+        func record(term: String, unitIndex: Int, isPrimary: Bool) {
             let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
             let lemma = trimmed.lowercased()
             guard !lemma.isEmpty, lemma.count >= 2 else { return }
             guard !Self.properNounStopwords.contains(lemma) else { return }
             if var existing = accByLemma[lemma] {
                 existing.unitIndices.insert(unitIndex)
+                if isPrimary && !existing.isPrimary {
+                    existing.isPrimary = true
+                    existing.display = trimmed
+                    primaryOrdered.append(lemma)
+                }
                 accByLemma[lemma] = existing
             } else {
-                guard orderedLemmas.count < maxCandidates else { return }
-                orderedLemmas.append(lemma)
-                accByLemma[lemma] = Acc(display: trimmed, unitIndices: [unitIndex])
+                if isPrimary {
+                    primaryOrdered.append(lemma)
+                } else {
+                    secondaryOrdered.append(lemma)
+                }
+                accByLemma[lemma] = Acc(display: trimmed, unitIndices: [unitIndex], isPrimary: isPrimary)
             }
         }
+
+        // Track pure-lowercase tokens for batched OOV resolution when a reference dictionary is available.
+        var lowercaseOccurrences: [(base: String, unitIndex: Int)] = []
+        var uniqueLowercaseBases: Set<String> = []
+        var uniqueHyphenSegments: Set<String> = []
 
         for unit in article.focusUnits {
             let tokens = tokenize(unit: unit)
@@ -386,6 +412,7 @@ extension ReadingService {
                 if looksProper {
                     // Check consecutive capitalized words (up to 4 words) separated only by single spaces.
                     var phraseWords = [tok.text]
+                    var lastTokenPos = wordPositions[idx]
                     var scan = idx + 1
                     while scan < wordPositions.count && phraseWords.count < 4 {
                         let prevPos = wordPositions[scan - 1]
@@ -402,33 +429,132 @@ extension ReadingService {
                         }
                         if isSpaceOnly && Self.isProperCandidateWord(nextTok.text, isSentenceInitial: false, isTitle: unit.isTitle) {
                             phraseWords.append(nextTok.text)
+                            lastTokenPos = nextPos
                             scan += 1
                         } else {
                             break
                         }
                     }
 
+                    // Trailing version number attachment (#89): e.g. "Gemini Decision 1", "Llama 3", "Claude 3.5".
+                    // Strictly attaches forward only across pure spaces (truncates at punctuation like "," / ":" / ".")
+                    // and never emits number-leading pairs like "1 that".
+                    if lastTokenPos + 2 < tokens.count {
+                        let sepTok = tokens[lastTokenPos + 1]
+                        let numTok = tokens[lastTokenPos + 2]
+                        if !sepTok.text.isEmpty,
+                           sepTok.text.allSatisfy({ $0 == " " }),
+                           numTok.isNumeric,
+                           Self.isPlausibleTrailingVersionNumber(numTok.text) {
+                            phraseWords.append(numTok.text)
+                        }
+                    }
+
                     if phraseWords.count >= 2 {
                         let phrase = phraseWords.joined(separator: " ")
-                        record(term: phrase, unitIndex: unit.index)
-                        // Also record strong individual non-stopword tokens inside titles/phrases
+                        record(term: phrase, unitIndex: unit.index, isPrimary: true)
+                        // Also record strong individual non-stopword alphabetic tokens inside titles/phrases
                         for word in phraseWords where Self.isStrongSingleProperCandidate(word) {
-                            record(term: word, unitIndex: unit.index)
+                            record(term: word, unitIndex: unit.index, isPrimary: true)
                         }
                         idx = scan
                         continue
                     } else {
-                        record(term: tok.text, unitIndex: unit.index)
+                        record(term: tok.text, unitIndex: unit.index, isPrimary: true)
+                    }
+                } else if referenceDictionary != nil, let lowerBase = Self.extractLowercaseOOVProbe(tok.text) {
+                    lowercaseOccurrences.append((base: lowerBase, unitIndex: unit.index))
+                    uniqueLowercaseBases.insert(lowerBase)
+                    if lowerBase.contains("-") {
+                        for seg in lowerBase.split(separator: "-") where !seg.isEmpty {
+                            uniqueHyphenSegments.insert(String(seg))
+                        }
                     }
                 }
                 idx += 1
             }
         }
 
-        return orderedLemmas.compactMap { lemma in
+        // Batch-check pure-lowercase tokens against the built-in reference dictionary to pick ONLY OOV terms.
+        if let refDict = referenceDictionary, !uniqueLowercaseBases.isEmpty {
+            let probeList = Array(uniqueLowercaseBases.union(uniqueHyphenSegments))
+            let resolvedMap = refDict.resolveSurfaceForms(probeList)
+            var lemmasToVerify: Set<String> = Set(probeList)
+            for (_, resolved) in resolvedMap where !resolved.lemma.isEmpty {
+                lemmasToVerify.insert(resolved.lemma.lowercased())
+            }
+            let knownEntries = refDict.containsEntries(forLemmas: Array(lemmasToVerify))
+
+            func isKnown(_ word: String) -> Bool {
+                if Self.properNounStopwords.contains(word) { return true }
+                if knownEntries.contains(word) { return true }
+                if let resolved = resolvedMap[word]?.lemma.lowercased(), knownEntries.contains(resolved) {
+                    return true
+                }
+                return false
+            }
+
+            var oovBases: Set<String> = []
+            for base in uniqueLowercaseBases {
+                if isKnown(base) { continue }
+                if base.contains("-") {
+                    let parts = base.split(separator: "-").map(String.init).filter { !$0.isEmpty }
+                    if !parts.isEmpty && parts.allSatisfy({ isKnown($0) }) {
+                        continue
+                    }
+                }
+                oovBases.insert(base)
+            }
+
+            for occ in lowercaseOccurrences where oovBases.contains(occ.base) {
+                record(term: occ.base, unitIndex: occ.unitIndex, isPrimary: false)
+            }
+        }
+
+        // Merge with strict priority: primary (capitalized / camelCase / versioned) first, lowercase OOV second.
+        var finalLemmas: [String] = []
+        finalLemmas.reserveCapacity(min(maxCandidates, accByLemma.count))
+        var emitted: Set<String> = []
+
+        for lemma in primaryOrdered {
+            guard finalLemmas.count < maxCandidates else { break }
+            if emitted.insert(lemma).inserted {
+                finalLemmas.append(lemma)
+            }
+        }
+        for lemma in secondaryOrdered {
+            guard finalLemmas.count < maxCandidates else { break }
+            if emitted.insert(lemma).inserted {
+                finalLemmas.append(lemma)
+            }
+        }
+
+        return finalLemmas.compactMap { lemma in
             guard let acc = accByLemma[lemma] else { return nil }
             return DetectedProperNoun(term: acc.display, lemma: lemma, unitIndices: Array(acc.unitIndices))
         }
+    }
+
+    private static func extractLowercaseOOVProbe(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 2 else { return nil }
+        // Must have no uppercase letters (capitalized/mixed-case words are already handled by primary path).
+        guard !trimmed.contains(where: { $0.isUppercase }) else { return nil }
+        let normalized = WordTokenizer.normalizeSurfaceWord(trimmed)
+        let base: String
+        if normalized.hasSuffix("'s"), normalized.count > 3 {
+            base = String(normalized.dropLast(2))
+        } else if normalized.contains("'") {
+            return nil
+        } else {
+            base = normalized
+        }
+        guard base.count >= 2,
+              !properNounStopwords.contains(base),
+              WordTokenizer.containsASCIILetter(base) else {
+            return nil
+        }
+        return base
     }
 
     private static func isProperCandidateWord(_ raw: String, isSentenceInitial: Bool, isTitle: Bool) -> Bool {
@@ -442,8 +568,9 @@ extension ReadingService {
         let startsUpper = CharacterSet.uppercaseLetters.contains(first)
         let hasInternalUpper = letters.dropFirst().contains { CharacterSet.uppercaseLetters.contains($0) }
         let allUpper = letters.count >= 2 && letters.allSatisfy { CharacterSet.uppercaseLetters.contains($0) }
+        let hasDigit = trimmed.utf8.contains { $0 >= 48 && $0 <= 57 }
 
-        if allUpper || hasInternalUpper { return true }
+        if allUpper || hasInternalUpper || hasDigit { return true }
         if !startsUpper { return false }
         // Sentence-initial words are only kept if not in stopwords (and for title words, stopwords already filtered).
         if isSentenceInitial && !isTitle {
@@ -452,24 +579,34 @@ extension ReadingService {
         return true
     }
 
+    private static func isPlausibleTrailingVersionNumber(_ raw: String) -> Bool {
+        guard !raw.isEmpty, raw.count <= 8 else { return false }
+        let dotCount = raw.filter { $0 == "." }.count
+        guard dotCount <= 2 else { return false }
+        return raw.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || $0 == 46 }
+    }
+
     private static func isStrongSingleProperCandidate(_ raw: String) -> Bool {
         let lower = raw.lowercased()
         guard raw.count >= 2, !properNounStopwords.contains(lower) else { return false }
         let letters = raw.unicodeScalars.filter { CharacterSet.letters.contains($0) }
+        guard !letters.isEmpty else { return false }
         let hasInternalUpper = letters.dropFirst().contains { CharacterSet.uppercaseLetters.contains($0) }
         let allUpper = letters.count >= 2 && letters.allSatisfy { CharacterSet.uppercaseLetters.contains($0) }
-        return allUpper || hasInternalUpper || raw.count >= 6
+        let hasDigit = raw.utf8.contains { $0 >= 48 && $0 <= 57 }
+        return allUpper || hasInternalUpper || hasDigit || raw.count >= 6
     }
 
-    /// Runs a single batched `Gemini Decision 1` call (up to 1,000 locally pre-filtered candidates) on first article open
-    /// and caches results in SQLite. Respects the Settings toggle (`off` = skipped).
+    /// Runs batched concurrent `Gemini Decision 1` calls (80 candidates/batch, max 3 concurrent, capped at 2,000)
+    /// and caches results with `cache_version = "3-3"` only when candidates are empty or at least one batch succeeds.
     public func detectArticleProperNounsIfNeeded(articleId: String) async throws -> ArticleProperNounDetectionOutcome {
         let config = try userDB.fetchAISettingsConfig()
         if config.properNounDetectionMode == .disabled {
             return ArticleProperNounDetectionOutcome(detected: [], fromCache: false, wasDisabled: true)
         }
 
-        if let cached = try userDB.fetchProperNounDetectionCache(articleId: articleId) {
+        if let cached = try userDB.fetchProperNounDetectionCache(articleId: articleId),
+           AICacheVersion.isUpToDate(cached.cacheVersion, target: AICacheVersion.properNounTarget) {
             return ArticleProperNounDetectionOutcome(detected: cached.detected, fromCache: true)
         }
 
@@ -484,6 +621,7 @@ extension ReadingService {
                     articleId: articleId,
                     decisionModel: config.properNounDetectionMode.rawValue,
                     detected: [],
+                    cacheVersion: AICacheVersion.properNounTarget,
                     updatedAt: aiOrchestrator.currentDate,
                     lang: article.lang
                 )
@@ -491,33 +629,148 @@ extension ReadingService {
             return ArticleProperNounDetectionOutcome(detected: [], fromCache: false)
         }
 
-        let candidateLines = candidates.enumerated().map { "\($0.offset + 1). \($0.element.term)" }.joined(separator: "\n")
+        // Pre-verify credentials once up front so key-read errors or invalid auth never storm across concurrent batches.
+        try aiOrchestrator.ensureDecisionModelCredentialsReady()
+
+        let batchSize = max(1, Self.properNounDecisionBatchSize)
+        var batches: [[DetectedProperNoun]] = []
+        batches.reserveCapacity((candidates.count + batchSize - 1) / batchSize)
+        var start = 0
+        while start < candidates.count {
+            let end = min(candidates.count, start + batchSize)
+            batches.append(Array(candidates[start..<end]))
+            start = end
+        }
+
         let systemPrompt = """
         You are a domain proper-noun classifier for an English reading assistant.
-        Given an article title and a list of candidate terms, select ONLY domain-specific proper nouns, technical architectures, frameworks, products, organizations, or institutions worth learning as proper nouns.
-        Exclude ordinary person names, generic words, sentence-start common words, and noise.
-        Respond strictly in JSON: {"proper_nouns": ["Term1", "Term2"]}.
-        """
-        let userPrompt = """
-        Article Title: \(article.title)
-        Candidates (max \(Self.maxProperNounDetectionCandidates)):
-        \(candidateLines)
+        Given an article title and a batch of candidate terms, select ONLY genuine domain proper nouns:
+        - Classify brands, frameworks, protocols, libraries, databases, developer tools, AI models, products, organizations, and institutions as proper nouns regardless of capitalization (including lowercase technical proper nouns like "kubernetes", "nginx", "sqlite", "pytorch", and versioned names like "GPT-4o", "Web3", "Gemini Decision 1", "Llama 3").
+        - Ignore and exclude pure code variables, function or method names, file paths, ordinary person names, generic words, sentence-start common words, and noise.
+        Respond strictly in JSON: {"proper_nouns": ["Term1", "Term2"]}. If none match, return {"proper_nouns": []}.
         """
 
-        let response = try await aiOrchestrator.executeDecisionModel(
-            modelId: config.properNounDetectionMode.rawValue,
-            systemPrompt: systemPrompt,
-            userPrompt: userPrompt,
-            maxOutputTokens: 1024
-        )
+        enum BatchOutcome: Sendable {
+            case success(selected: [String], newlyInvalid: [AIProviderKind])
+            case failure(error: any Error, newlyInvalid: [AIProviderKind], shouldAbortAll: Bool)
+            case cancelled
+        }
 
-        let selectedLower = Set(Self.parseProperNounList(response.text).map { $0.lowercased() })
+        let orchestrator = self.aiOrchestrator
+        let modelId = config.properNounDetectionMode.rawValue
+        let articleTitle = article.title
+        let maxConcurrency = max(1, min(Self.maxProperNounDecisionConcurrency, batches.count))
+
+        var selectedLower: Set<String> = []
+        var succeededBatches = 0
+        var newlyInvalidProviders: [AIProviderKind] = []
+        var lastError: (any Error)? = nil
+        var abortError: (any Error)? = nil
+        var abortedDueToAuthOrKey = false
+
+        await withTaskGroup(of: BatchOutcome.self) { group in
+            var nextBatchIndex = 0
+
+            func enqueueNext() {
+                guard !abortedDueToAuthOrKey, nextBatchIndex < batches.count else { return }
+                let batch = batches[nextBatchIndex]
+                nextBatchIndex += 1
+                let candidateLines = batch.enumerated().map { "\($0.offset + 1). \($0.element.term)" }.joined(separator: "\n")
+                let userPrompt = """
+                Article Title: \(articleTitle)
+                Candidates (\(batch.count)):
+                \(candidateLines)
+                """
+                group.addTask {
+                    do {
+                        try Task.checkCancellation()
+                        let response = try await orchestrator.executeDecisionModel(
+                            modelId: modelId,
+                            systemPrompt: systemPrompt,
+                            userPrompt: userPrompt,
+                            maxOutputTokens: 1024
+                        )
+                        switch Self.parseProperNounListResult(response.text) {
+                        case .valid(let terms):
+                            return .success(selected: terms, newlyInvalid: response.newlyInvalidProviders)
+                        case .invalidFormat:
+                            return .failure(
+                                error: AIError.decodingError("專有名詞決策模型回傳格式無效。"),
+                                newlyInvalid: response.newlyInvalidProviders,
+                                shouldAbortAll: false
+                            )
+                        }
+                    } catch is CancellationError {
+                        return .cancelled
+                    } catch let error as AIError {
+                        switch error {
+                        case .noAvailableModel(let invalid):
+                            return .failure(error: error, newlyInvalid: invalid, shouldAbortAll: true)
+                        case .invalidAPIKey(let provider, _):
+                            return .failure(error: error, newlyInvalid: [provider], shouldAbortAll: true)
+                        case .missingAPIKey:
+                            return .failure(error: error, newlyInvalid: [], shouldAbortAll: true)
+                        default:
+                            return .failure(error: error, newlyInvalid: [], shouldAbortAll: false)
+                        }
+                    } catch {
+                        // Non-AIError (e.g. Keychain / credential store read failure) aborts remaining batches immediately.
+                        return .failure(error: error, newlyInvalid: [], shouldAbortAll: true)
+                    }
+                }
+            }
+
+            for _ in 0..<maxConcurrency {
+                enqueueNext()
+            }
+
+            while let outcome = await group.next() {
+                switch outcome {
+                case .success(let terms, let invalid):
+                    succeededBatches += 1
+                    for term in terms {
+                        selectedLower.insert(term.lowercased())
+                    }
+                    for provider in invalid where !newlyInvalidProviders.contains(provider) {
+                        newlyInvalidProviders.append(provider)
+                    }
+                    enqueueNext()
+                case .failure(let error, let invalid, let shouldAbortAll):
+                    lastError = error
+                    for provider in invalid where !newlyInvalidProviders.contains(provider) {
+                        newlyInvalidProviders.append(provider)
+                    }
+                    if shouldAbortAll {
+                        abortedDueToAuthOrKey = true
+                        if abortError == nil { abortError = error }
+                        group.cancelAll()
+                    } else {
+                        enqueueNext()
+                    }
+                case .cancelled:
+                    break
+                }
+            }
+        }
+
+        // Cache poisoning guard: if every batch failed, NEVER write an empty "3-3" record.
+        guard succeededBatches > 0 else {
+            if !newlyInvalidProviders.isEmpty {
+                throw AIError.noAvailableModel(newlyInvalidProviders: newlyInvalidProviders)
+            }
+            if let abortError {
+                throw abortError
+            }
+            throw lastError ?? AIError.decodingError("專有名詞決策模型所有批次皆失敗。")
+        }
+
         let matched = candidates.filter { selectedLower.contains($0.lemma) }
         _ = try userDB.upsertProperNounDetectionCache(
             ArticleProperNounDetectionCache(
                 articleId: articleId,
                 decisionModel: config.properNounDetectionMode.rawValue,
                 detected: matched,
+                cacheVersion: AICacheVersion.properNounTarget,
                 updatedAt: aiOrchestrator.currentDate,
                 lang: article.lang
             )
@@ -525,27 +778,41 @@ extension ReadingService {
         return ArticleProperNounDetectionOutcome(
             detected: matched,
             fromCache: false,
-            newlyInvalidProviders: response.newlyInvalidProviders
+            newlyInvalidProviders: newlyInvalidProviders
         )
     }
 
     static func parseProperNounList(_ raw: String) -> [String] {
+        switch parseProperNounListResult(raw) {
+        case .valid(let items):
+            return items
+        case .invalidFormat:
+            return []
+        }
+    }
+
+    static func parseProperNounListResult(_ raw: String) -> ProperNounParseResult {
+        func extractStrings(_ rawArr: [Any]) -> ProperNounParseResult {
+            if rawArr.isEmpty { return .valid([]) }
+            guard let strArr = rawArr as? [String] else { return .invalidFormat }
+            return .valid(strArr.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
+        }
         let jsonStr = extractJSONObjectString(from: raw)
         guard let data = jsonStr.data(using: .utf8),
               let parsed = try? JSONSerialization.jsonObject(with: data) else {
-            return []
+            return .invalidFormat
         }
-        if let arr = parsed as? [String] {
-            return arr.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        if let arr = parsed as? [Any] {
+            return extractStrings(arr)
         }
         if let dict = parsed as? [String: Any] {
             for key in ["proper_nouns", "properNouns", "terms", "items"] {
-                if let arr = dict[key] as? [String] {
-                    return arr.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                if let rawArr = dict[key] as? [Any] {
+                    return extractStrings(rawArr)
                 }
             }
         }
-        return []
+        return .invalidFormat
     }
 
     /// Collects AI-detected proper nouns into `單字庫 → 專有名詞` ONLY for the specified reached `focusIndex`.
@@ -567,9 +834,14 @@ extension ReadingService {
         var newlyCollected: [VocabEntry] = []
 
         for item in detected where item.unitIndices.contains(focusIndex) {
-            if let general = try userDB.fetchVocabEntry(lemma: item.lemma, isProperNoun: false),
-               general.entryKind == .ignored {
-                continue
+            if let general = try userDB.fetchVocabEntry(lemma: item.lemma, isProperNoun: false) {
+                if general.entryKind == .ignored {
+                    continue
+                }
+                // Never override a user's manually saved general word with a lowercase AI-detected proper noun (#88).
+                if !isProperNounSurfaceCasing(item.term) {
+                    continue
+                }
             }
             if try userDB.fetchVocabEntry(lemma: item.lemma, isProperNoun: true) != nil {
                 continue

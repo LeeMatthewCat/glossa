@@ -137,7 +137,8 @@ extension ReadingService {
             throw ReadingCoreError.invalidFocusIndex(focusIndex)
         }
 
-        if let cachedChunk = try userDB.fetchPhraseScanChunk(articleId: articleId, coveringFocusIndex: focusIndex) {
+        if let cachedChunk = try userDB.fetchPhraseScanChunk(articleId: articleId, coveringFocusIndex: focusIndex),
+           AICacheVersion.isUpToDate(cachedChunk.cacheVersion, target: AICacheVersion.phraseTarget) {
             return ArticlePhraseScanOutcome(phrases: cachedChunk.phrases, fromCache: true)
         }
 
@@ -156,6 +157,7 @@ extension ReadingService {
         }
 
         let existingChunks = try userDB.fetchPhraseScanChunks(articleId: articleId)
+            .filter { AICacheVersion.isUpToDate($0.cacheVersion, target: AICacheVersion.phraseTarget) }
 
         do {
             if let priorFailure {
@@ -453,6 +455,7 @@ extension ReadingService {
             phrases: phrases,
             provider: response.provider.rawValue,
             modelId: response.modelId,
+            cacheVersion: AICacheVersion.phraseTarget,
             updatedAt: aiOrchestrator.currentDate,
             lang: article.lang
         ))
@@ -632,7 +635,40 @@ extension ReadingService {
     ) throws -> ReadingTapArbitrationResult {
         let wordTokens = tokens.filter(\.isWord)
         guard let tappedWordIndex = wordTokens.firstIndex(where: { $0.id == tappedTokenId }) else {
-            let fallbackText = tokens.first(where: { $0.id == tappedTokenId })?.text ?? ""
+            let tappedTok = tokens.first(where: { $0.id == tappedTokenId })
+            if let tappedTok, tappedTok.isNumeric {
+                let config = try userDB.fetchAISettingsConfig()
+                if let properSpan = try resolveProperNounSpan(
+                    articleId: articleId,
+                    focusIndex: focusIndex,
+                    tokens: tokens,
+                    tappedTokenId: tappedTokenId,
+                    config: config
+                ) {
+                    let anchorWordIdx = properSpan.wordTokenIds.compactMap { tid in
+                        wordTokens.firstIndex(where: { $0.id == tid })
+                    }.first ?? 0
+                    let anchorWordTok = anchorWordIdx < wordTokens.count ? wordTokens[anchorWordIdx] : tappedTok
+                    let singleSpan = TokenSpan(
+                        startTokenId: anchorWordTok.id,
+                        endTokenId: anchorWordTok.id,
+                        wordTokenIds: [anchorWordTok.id],
+                        surfaceText: anchorWordTok.text,
+                        matchedLemma: resolveLemma(for: anchorWordTok.text).lemma
+                    )
+                    let bounds = canExpandSpan(tokens: tokens, currentSpan: properSpan)
+                    return ReadingTapArbitrationResult(
+                        primaryMode: .properNoun,
+                        tappedWordIndex: anchorWordIdx,
+                        selectedSpan: properSpan,
+                        singleWordSpan: singleSpan,
+                        matchedProperNounSpan: properSpan,
+                        canExpandLeft: bounds.left,
+                        canExpandRight: bounds.right
+                    )
+                }
+            }
+            let fallbackText = tappedTok?.text ?? ""
             let span = TokenSpan(
                 startTokenId: tappedTokenId,
                 endTokenId: tappedTokenId,
@@ -775,8 +811,16 @@ extension ReadingService {
         config: AISettingsConfig
     ) throws -> TokenSpan? {
         let extraProperMultiWord = activeDetectedMultiWordProperNouns(articleId: articleId, focusIndex: focusIndex)
-        let savedEntries = try userDB.fetchAllVocabEntries(includeIgnored: false)
-        var properLemmas = Set(savedEntries.filter { $0.isProperNoun && $0.entryKind == .properNoun }.map(\.lemma))
+        let savedEntries = try userDB.fetchAllVocabEntries(includeIgnored: true)
+        var generalByLemma: [String: VocabEntry] = [:]
+        var properLemmas: Set<String> = []
+        for entry in savedEntries {
+            if entry.isProperNoun && entry.entryKind == .properNoun {
+                properLemmas.insert(entry.lemma)
+            } else if !entry.isProperNoun {
+                generalByLemma[entry.lemma] = entry
+            }
+        }
         if config.properNounDetectionMode != .disabled,
            let detected = try userDB.fetchProperNounDetectionCache(articleId: articleId)?.detected {
             for item in detected where item.unitIndices.contains(focusIndex) {
@@ -791,9 +835,16 @@ extension ReadingService {
             let tap = try resolveTapInSentence(
                 tokens: tokens,
                 tappedTokenId: tappedTokenId,
-                extraMultiWordLemmas: multiWordProper
+                extraMultiWordLemmas: multiWordProper,
+                includeNumericTokens: true
             )
-            if let auto = tap.autoPhraseSpan, multiWordProper.contains(auto.matchedLemma) {
+            if let auto = tap.autoPhraseSpan,
+               multiWordProper.contains(auto.matchedLemma),
+               allowsProperNounPresentation(
+                   surfaceForm: auto.surfaceText,
+                   lemma: auto.matchedLemma,
+                   generalEntry: generalByLemma[auto.matchedLemma]
+               ) {
                 return auto
             }
         }
@@ -803,13 +854,19 @@ extension ReadingService {
             let resolved = resolveLemma(for: tok.text).lemma
             if properLemmas.contains(norm) || properLemmas.contains(resolved) {
                 let matched = properLemmas.contains(norm) ? norm : resolved
-                return TokenSpan(
-                    startTokenId: tok.id,
-                    endTokenId: tok.id,
-                    wordTokenIds: [tok.id],
-                    surfaceText: tok.text,
-                    matchedLemma: matched
-                )
+                if allowsProperNounPresentation(
+                    surfaceForm: tok.text,
+                    lemma: matched,
+                    generalEntry: generalByLemma[matched] ?? generalByLemma[resolved]
+                ) {
+                    return TokenSpan(
+                        startTokenId: tok.id,
+                        endTokenId: tok.id,
+                        wordTokenIds: [tok.id],
+                        surfaceText: tok.text,
+                        matchedLemma: matched
+                    )
+                }
             }
         }
         return nil
@@ -838,7 +895,11 @@ extension ReadingService {
         focusIndex: Int,
         wordIndex: Int
     ) throws -> CoreferenceResolution? {
-        try userDB.fetchCoreferenceResolution(articleId: articleId, focusIndex: focusIndex, tokenIndex: wordIndex)
+        guard let cached = try userDB.fetchCoreferenceResolution(articleId: articleId, focusIndex: focusIndex, tokenIndex: wordIndex),
+              AICacheVersion.isUpToDate(cached.cacheVersion, target: AICacheVersion.coreferenceTarget) else {
+            return nil
+        }
+        return cached
     }
 
     /// Resolves what a whitelisted pronoun/referring expression points to using an asymmetric context window
@@ -869,7 +930,8 @@ extension ReadingService {
         }
 
         if !forceRefresh,
-           let cached = try userDB.fetchCoreferenceResolution(articleId: articleId, focusIndex: focusIndex, tokenIndex: wordIndex) {
+           let cached = try userDB.fetchCoreferenceResolution(articleId: articleId, focusIndex: focusIndex, tokenIndex: wordIndex),
+           AICacheVersion.isUpToDate(cached.cacheVersion, target: AICacheVersion.coreferenceTarget) {
             return CoreferenceResolutionOutcome(resolution: cached, fromCache: true)
         }
 
@@ -1042,6 +1104,7 @@ extension ReadingService {
             summaryZh: summaryZh,
             provider: provider,
             modelId: modelId,
+            cacheVersion: AICacheVersion.coreferenceTarget,
             updatedAt: now,
             lang: lang
         )

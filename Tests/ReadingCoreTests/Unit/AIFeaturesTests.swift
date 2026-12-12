@@ -323,11 +323,11 @@ final class AIFeaturesTests: XCTestCase {
         let cramCards = try service.buildTagCramRound(tagName: "AI 論文")
         XCTAssertFalse(cramCards.contains(where: { $0.entry.isProperNoun }))
 
-        // 8. Local pre-filter enforces hard cap of 1,000 candidates
-        let hugeTerms = (1...1200).map { "TermAlpha\($0)X" }.joined(separator: " and ")
+        // 8. Local pre-filter enforces hard cap of 2,000 candidates
+        let hugeTerms = (1...2200).map { "TermAlpha\($0)X" }.joined(separator: " and ")
         let hugeArticle = try service.importArticle(title: "Huge", rawBody: hugeTerms + ".")
         let candidates = service.extractProperNounCandidates(for: hugeArticle)
-        XCTAssertLessThanOrEqual(candidates.count, 1_000)
+        XCTAssertLessThanOrEqual(candidates.count, 2_000)
     }
 
     func testProperNounDetectionRespectsDisabledSetting() async throws {

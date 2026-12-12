@@ -19,6 +19,7 @@ public final class ReferenceDictionary: @unchecked Sendable {
     private var briefCache: [String: BriefRecord?] = [:]
     private var wordFreqCache: [String: Double?] = [:]
     private var relatedCache: [String: RelatedWordGroups] = [:]
+    private var knownEntryCache: [String: Bool] = [:]
     private var cachedPhraseSet: Set<String>? = nil
     var maxCacheEntries = 6_000
     var cacheCounts: (resolve: Int, entry: Int, brief: Int, wordFreq: Int, related: Int) {
@@ -351,6 +352,67 @@ public final class ReferenceDictionary: @unchecked Sendable {
             }
         }
         return result
+    }
+
+    public func containsEntry(forLemma lemma: String) -> Bool {
+        let key = lemma.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !key.isEmpty else { return false }
+        if let hit = cacheLock.withLock({ knownEntryCache[key] }) {
+            return hit
+        }
+        if let cachedEntry = cacheLock.withLock({ entryCache[key] }) {
+            let exists = cachedEntry != nil
+            cacheLock.withLock {
+                evictIfNeeded(&knownEntryCache)
+                knownEntryCache[key] = exists
+            }
+            return exists
+        }
+        let exists = ((try? db.query("SELECT 1 FROM entries WHERE lemma = ? LIMIT 1;", bindings: [.text(key)]).first) != nil)
+        cacheLock.withLock {
+            evictIfNeeded(&knownEntryCache)
+            knownEntryCache[key] = exists
+        }
+        return exists
+    }
+
+    public func containsEntries(forLemmas lemmas: [String]) -> Set<String> {
+        let unique = Array(Set(lemmas.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty }))
+        guard !unique.isEmpty else { return [] }
+        var found: Set<String> = []
+        var misses: [String] = []
+        cacheLock.withLock {
+            for key in unique {
+                if let hit = knownEntryCache[key] {
+                    if hit { found.insert(key) }
+                } else if let cachedEntry = entryCache[key] {
+                    let exists = cachedEntry != nil
+                    knownEntryCache[key] = exists
+                    if exists { found.insert(key) }
+                } else {
+                    misses.append(key)
+                }
+            }
+        }
+        guard !misses.isEmpty else { return found }
+
+        var queriedFound: Set<String> = []
+        SQLiteDatabase.forEachChunk(misses, size: 250) { chunk, ph in
+            if let rows = try? db.query("SELECT lemma FROM entries WHERE lemma IN (\(ph));", bindings: chunk.map(SQLiteValue.text)) {
+                for row in rows {
+                    queriedFound.insert(row.text(0).lowercased())
+                }
+            }
+        }
+        cacheLock.withLock {
+            evictIfNeeded(&knownEntryCache, incoming: misses.count)
+            for key in misses {
+                let exists = queriedFound.contains(key)
+                knownEntryCache[key] = exists
+                if exists { found.insert(key) }
+            }
+        }
+        return found
     }
 
     public func containsPhrase(_ phrase: String) -> Bool {

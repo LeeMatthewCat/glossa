@@ -1,0 +1,331 @@
+import Foundation
+import ReadingCore
+
+/// 通用開發沙盒：使用獨立 Bundle ID、隔離資料庫與「假 AI」腳本傳輸層，
+/// 不連網、不需要 API 金鑰、不影響正式 App 資料，供 3-2、3-3 及後續各階段重複驗證。
+///
+/// 啟動方式：`scripts/run-dev-sandbox.sh`（環境變數 `READING_APP_SANDBOX=1`）。
+/// - 隔離資料夾：`~/Library/Caches/EnglishReadingApp-Sandbox/dev/`（與正式 `Application Support/EnglishReadingApp` 完全分開）
+/// - 預設保留使用者測試資料且初始化具備冪等性；傳入 `READING_SANDBOX_RESET=1`（或 `--reset`）可清空重建。
+/// - `READING_SANDBOX_LATENCY_MS`（預設 350）：模擬 AI 回應延遲，方便觀察載入中狀態與防抖。
+enum DevSandbox {
+    static let environmentKey = "READING_APP_SANDBOX"
+    static let environmentValue = "1"
+    static let bundleIdentifier = "local.englishreading.sandbox"
+    static let appDisplayName = "英文閱讀 開發沙盒"
+    static let windowTitle = "英文閱讀 ・ 開發沙盒"
+
+    static var isRequested: Bool {
+        ProcessInfo.processInfo.environment[environmentKey] == environmentValue
+    }
+
+    static var directory: URL {
+        let fm = FileManager.default
+        let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches", isDirectory: true)
+        return caches
+            .appendingPathComponent("EnglishReadingApp-Sandbox", isDirectory: true)
+            .appendingPathComponent("dev", isDirectory: true)
+    }
+
+    /// 沙盒內使用的假 AI 模型；上下文窗口取 8K，讓 17 句的 3-2 測試文章分成兩批惰性掃描（0–11、12–16）。
+    static let sandboxModel = AIModelConfig(
+        provider: .google,
+        modelId: "sandbox-scripted-model",
+        inputTokenLimit: 8_192
+    )
+
+    struct SeededArticles: Sendable {
+        let phase32Article: Article
+        let phase33Article: Article
+    }
+
+    @MainActor
+    static func makeAppState(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> AppState {
+        let fm = FileManager.default
+        let dir = directory
+        let shouldReset = environment["READING_SANDBOX_RESET"] == "1"
+        if shouldReset {
+            try? fm.removeItem(at: dir)
+        }
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let latencyMs = environment["READING_SANDBOX_LATENCY_MS"].flatMap(Int.init) ?? 350
+
+        do {
+            let userDB = try UserDatabase(path: dir.appendingPathComponent("user.sqlite").path)
+            let refDict: ReferenceDictionary?
+            if let refPath = AppState.resolveReferenceDatabasePath() {
+                refDict = try? ReferenceDictionary(path: refPath)
+            } else {
+                refDict = nil
+            }
+            let service = ReadingService(
+                userDB: userDB,
+                referenceDictionary: refDict,
+                systemDictionary: SystemDictionaryService(),
+                aiTransport: DevSandboxScriptedTransport(latencyNanoseconds: UInt64(max(0, latencyMs)) * 1_000_000),
+                apiKeyStore: InMemoryAPIKeyStore(initialKeys: [.google: "SANDBOX-FAKE-KEY"]),
+                imageCache: ArticleImageCache(rootDirectory: dir.appendingPathComponent("article-images", isDirectory: true))
+            )
+            let seeded = try seed(service: service, userDB: userDB)
+            let state = AppState(service: service)
+            state.openArticle(id: seeded.phase33Article.id, focusIndex: 0)
+            return state
+        } catch {
+            fatalError("開發沙盒初始化失敗：\(error)")
+        }
+    }
+
+    /// 冪等初始化：設定假 AI 模型並預載 3-2 與 3-3 兩篇測試文章。
+    /// 重複呼叫不會產生重複文章，也不會重置已升版快取或使用者的測試資料。
+    @discardableResult
+    static func seed(service: ReadingService, userDB: UserDatabase) throws -> SeededArticles {
+        var config = (try? service.getAISettingsConfig()) ?? AISettingsConfig()
+        if config.queue.isEmpty {
+            config.queue = [sandboxModel]
+            config.phraseDetectionEnabled = true
+            config.properNounDetectionMode = .geminiDecision1
+            try service.saveAISettingsConfig(config)
+        }
+
+        let existingArticles = try service.listArticles()
+
+        let phase32Article: Article
+        if let existing = existingArticles.first(where: { $0.title == DevSandboxFixture.Phase32Article.title }) {
+            phase32Article = existing
+        } else {
+            phase32Article = try service.importArticle(
+                title: DevSandboxFixture.Phase32Article.title,
+                rawBody: DevSandboxFixture.Phase32Article.rawBody
+            )
+        }
+
+        let phase33Article: Article
+        if let existing = existingArticles.first(where: { $0.title == DevSandboxFixture.Phase33Article.title }) {
+            phase33Article = existing
+        } else {
+            phase33Article = try service.importArticle(
+                title: DevSandboxFixture.Phase33Article.title,
+                rawBody: DevSandboxFixture.Phase33Article.rawBody
+            )
+            try seedPhase33LegacyCaches(article: phase33Article, userDB: userDB)
+        }
+
+        return SeededArticles(phase32Article: phase32Article, phase33Article: phase33Article)
+    }
+
+    /// 僅於首次建立 3-3 測試文章時預埋 `"3-2"` 舊版快取，讓使用者一打開文章即可驗證：
+    /// 專有名詞自動由 `"3-2"` 升版至 `"3-3"`，而片語與代詞維持命中 `"3-2"` 不重跑 AI。
+    private static func seedPhase33LegacyCaches(article: Article, userDB: UserDatabase) throws {
+        let now = Date()
+        _ = try userDB.upsertProperNounDetectionCache(ArticleProperNounDetectionCache(
+            articleId: article.id,
+            decisionModel: ProperNounDetectionMode.geminiDecision1.rawValue,
+            detected: [DetectedProperNoun(term: "Transformer", unitIndices: [2])],
+            cacheVersion: AICacheVersion.legacyBaseline,
+            updatedAt: now,
+            lang: article.lang
+        ))
+
+        let lastUnitIndex = max(0, article.focusUnits.count - 1)
+        _ = try userDB.upsertPhraseScanChunk(ArticlePhraseScanChunk(
+            articleId: article.id,
+            chunkStartIndex: 0,
+            chunkEndIndex: lastUnitIndex,
+            phrases: [],
+            provider: AIProviderKind.google.rawValue,
+            modelId: sandboxModel.modelId,
+            cacheVersion: AICacheVersion.legacyBaseline,
+            updatedAt: now,
+            lang: article.lang
+        ))
+
+        let coref = DevSandboxFixture.Phase33Article.legacySeededCoreference
+        _ = try userDB.upsertCoreferenceResolution(CoreferenceResolution(
+            articleId: article.id,
+            focusIndex: coref.unitIndex,
+            tokenIndex: coref.wordIndex,
+            pronounWord: "which",
+            kind: CoreferenceTargetKind(rawValue: coref.kind) ?? .span,
+            targetFocusIndex: coref.targetUnitIndex,
+            targetWordPositions: coref.targetWordPositions,
+            targetText: coref.targetText,
+            summaryZh: coref.summaryZh,
+            provider: AIProviderKind.google.rawValue,
+            modelId: sandboxModel.modelId,
+            cacheVersion: AICacheVersion.legacyBaseline,
+            updatedAt: now,
+            lang: article.lang
+        ))
+    }
+}
+
+/// 依 prompt 內容回傳固定腳本答案的假 Gemini 傳輸層。不連網、不需要 API 金鑰。
+final class DevSandboxScriptedTransport: AIHTTPTransport, @unchecked Sendable {
+    private let latencyNanoseconds: UInt64
+    private let lock = NSLock()
+    private var _log: [String] = []
+
+    init(latencyNanoseconds: UInt64) {
+        self.latencyNanoseconds = latencyNanoseconds
+    }
+
+    var requestLog: [String] { lock.withLock { _log } }
+
+    func send(_ request: URLRequest) async throws -> AIHTTPResponse {
+        let prompt = Self.flattenedPrompt(from: request)
+        if latencyNanoseconds > 0 { try await Task.sleep(nanoseconds: latencyNanoseconds) }
+        try Task.checkCancellation()
+
+        guard let (kind, answer) = Self.answer(for: prompt) else {
+            record("unhandled")
+            return AIHTTPResponse(statusCode: 400, data: Data())
+        }
+        record(kind)
+        return AIHTTPResponse(statusCode: 200, data: Self.geminiEnvelope(text: answer))
+    }
+
+    private func record(_ entry: String) {
+        lock.withLock { _log.append(entry) }
+        if ProcessInfo.processInfo.environment["READING_SANDBOX_VERBOSE"] == "1" {
+            FileHandle.standardError.write(Data("[dev-sandbox-ai] \(entry)\n".utf8))
+        }
+    }
+
+    // MARK: - Request decoding
+
+    static func flattenedPrompt(from request: URLRequest) -> String {
+        guard let body = request.httpBody,
+              let json = try? JSONSerialization.jsonObject(with: body) else { return "" }
+        var strings: [String] = []
+        func walk(_ node: Any) {
+            if let s = node as? String { strings.append(s) }
+            else if let arr = node as? [Any] { arr.forEach(walk) }
+            else if let dict = node as? [String: Any] { dict.keys.sorted().forEach { walk(dict[$0]!) } }
+        }
+        walk(json)
+        return strings.joined(separator: "\n")
+    }
+
+    static func geminiEnvelope(text: String) -> Data {
+        let payload: [String: Any] = [
+            "candidates": [["content": ["parts": [["text": text]]]]],
+            "usageMetadata": ["totalTokenCount": 120]
+        ]
+        return (try? JSONSerialization.data(withJSONObject: payload)) ?? Data()
+    }
+
+    static func jsonString(_ object: Any) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
+              let s = String(data: data, encoding: .utf8) else { return "{}" }
+        return s
+    }
+
+    // MARK: - Scripted answers
+
+    static func answer(for prompt: String) -> (kind: String, text: String)? {
+        typealias F = DevSandboxFixture
+
+        if prompt.contains("phrase and idiom detector") {
+            if prompt.contains(F.Phase33Article.title) {
+                return ("phrase-scan(3-3)", jsonString(["phrases": []]))
+            }
+            let items: [[String: Any]] = F.Phase32Article.phrases.map {
+                ["focus_index": $0.unitIndex, "lemma": $0.lemma,
+                 "word_positions": $0.wordPositions, "is_discontinuous": $0.isDiscontinuous]
+            }
+            return ("phrase-scan(3-2)", jsonString(["phrases": items]))
+        }
+
+        if prompt.contains("coreference resolver") {
+            guard let (focus, word) = firstIntPair(in: prompt, pattern: #"focus_index: (\d+), word_index: (\d+)"#) else {
+                return ("coref(none)", #"{"kind":"none"}"#)
+            }
+            let pool = prompt.contains(F.Phase33Article.title)
+                ? [F.Phase33Article.legacySeededCoreference]
+                : F.Phase32Article.coreferences
+            guard let hit = pool.first(where: { $0.unitIndex == focus && $0.wordIndex == word }) else {
+                return ("coref(none)", #"{"kind":"none"}"#)
+            }
+            let obj: [String: Any] = [
+                "kind": hit.kind,
+                "target_focus_index": hit.targetUnitIndex,
+                "target_word_positions": hit.targetWordPositions,
+                "target_text": hit.targetText,
+                "summary_zh": hit.summaryZh
+            ]
+            return ("coref \(focus):\(word)", jsonString(obj))
+        }
+
+        if prompt.contains("proper-noun classifier") {
+            let lowerPrompt = prompt.lowercased()
+            let approved = F.allApprovedProperNouns.filter { lowerPrompt.contains($0.lowercased()) }
+            return ("proper-noun-detect", jsonString(["proper_nouns": approved]))
+        }
+
+        if prompt.contains("concise encyclopedia assistant") {
+            let properLine = prompt.split(separator: "\n")
+                .first(where: { $0.hasPrefix("Proper Noun:") })
+                .map { String($0.dropFirst("Proper Noun:".count)).trimmingCharacters(in: .whitespacesAndNewlines).lowercased() } ?? ""
+            if let note = F.properNounNotes[properLine] {
+                return ("proper-noun-note", note)
+            }
+            return ("proper-noun-note", "（開發沙盒）此專有名詞的領域簡短說明。")
+        }
+
+        if prompt.contains("lexicographer") {
+            let termLine = prompt.split(separator: "\n").first(where: { $0.hasPrefix("Term:") }).map(String.init) ?? ""
+            let phrase = F.allPhrases
+                .sorted { $0.lemma.count > $1.lemma.count }
+                .first { termLine.lowercased().contains($0.lemma) }
+            if let phrase {
+                let obj: [String: Any] = [
+                    "primary_pos": phrase.pos,
+                    "definitions": [["pos": phrase.pos, "zh": phrase.defZh, "en": phrase.defEn]],
+                    "examples": [["en": phrase.exampleEn, "zh": phrase.exampleZh]]
+                ]
+                return ("dict-backfill phrase", jsonString(obj))
+            }
+            let obj: [String: Any] = [
+                "primary_pos": "名",
+                "definitions": [["pos": "名", "zh": "（開發沙盒假資料）此詞未收錄於沙盒腳本", "en": "sandbox placeholder"]],
+                "examples": []
+            ]
+            return ("dict-backfill word", jsonString(obj))
+        }
+
+        if prompt.contains("contextual dictionary assistant") {
+            let targetLine = prompt.split(separator: "\n").first(where: { $0.hasPrefix("Target Word:") }).map(String.init)?.lowercased() ?? ""
+            if let phrase = F.allPhrases.sorted(by: { $0.lemma.count > $1.lemma.count }).first(where: { targetLine.contains($0.lemma) }) {
+                return ("word-sense phrase", jsonString(["pos": phrase.pos, "sense": phrase.senseZh]))
+            }
+            return ("word-sense", jsonString(["pos": "名", "sense": "（開發沙盒）語境釋義示意"]))
+        }
+
+        if prompt.contains("reading translator") {
+            let marker = "Target Sentence: "
+            if let range = prompt.range(of: marker) {
+                let sentence = prompt[range.upperBound...].prefix(while: { $0 != "\n" })
+                    .trimmingCharacters(in: .whitespaces)
+                if let unit = F.allUnits.first(where: { $0.en == sentence }) {
+                    return ("translate", unit.zh)
+                }
+            }
+            return ("translate(fallback)", "（開發沙盒）此句不在腳本內，無預設翻譯。")
+        }
+
+        return nil
+    }
+
+    private static func firstIntPair(in text: String, pattern: String) -> (Int, Int)? {
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let m = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              m.numberOfRanges == 3,
+              let r1 = Range(m.range(at: 1), in: text), let r2 = Range(m.range(at: 2), in: text),
+              let a = Int(text[r1]), let b = Int(text[r2]) else { return nil }
+        return (a, b)
+    }
+}

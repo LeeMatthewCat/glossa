@@ -79,6 +79,7 @@ struct RichTextStyle: Equatable, Hashable, Sendable {
 
 enum RichTokenPiece: Identifiable, Equatable {
     case word(TextToken, style: RichTextStyle)
+    case numeric(TextToken, style: RichTextStyle)
     case punctuation(id: String, text: String, style: RichTextStyle)
     case inlineCode(id: String, text: String)
     case inlineMath(id: String, latex: String)
@@ -87,6 +88,7 @@ enum RichTokenPiece: Identifiable, Equatable {
     var id: String {
         switch self {
         case .word(let token, _): return "w_\(token.id)"
+        case .numeric(let token, _): return "n_\(token.id)"
         case .punctuation(let id, _, _): return id
         case .inlineCode(let id, _): return id
         case .inlineMath(let id, _): return id
@@ -170,6 +172,10 @@ struct RichTokenCluster: Identifiable, Equatable {
                         if entry.start >= runStart {
                             currentPieces.append(.word(entry.token, style: style))
                         }
+                    } else if entry.token.isNumeric {
+                        if entry.start >= runStart {
+                            currentPieces.append(.numeric(entry.token, style: style))
+                        }
                     } else {
                         let ovStart = max(entry.start, runStart)
                         let ovEnd = min(entry.end, runEnd)
@@ -223,6 +229,8 @@ struct RichTokenCluster: Identifiable, Equatable {
         for token in tokens {
             if token.isWord {
                 currentPieces.append(.word(token, style: .plain))
+            } else if token.isNumeric {
+                currentPieces.append(.numeric(token, style: .plain))
             } else {
                 var run = ""
                 var subIdx = 0
@@ -355,7 +363,7 @@ enum RichUnfocusedTextBuilder {
         palette: ThemePalette,
         to segment: inout AttributedString
     ) {
-        guard token.isWord, let style = styles[token.id] else { return }
+        guard (token.isWord || token.isNumeric), let style = styles[token.id] else { return }
         switch style {
         case .cramStaged:
             segment.backgroundColor = palette.hlCramBg
@@ -470,6 +478,39 @@ struct RichInlineSentenceView: View {
                                         )
                                     }
                                 }
+                            }
+                        case .numeric(let token, let style):
+                            let hlStyle = highlightStyles[token.id] ?? .none
+                            let isSelected = selectedTokenIds.contains(token.id)
+                            if hlStyle != .none || isSelected {
+                                let inMerged = mergedIds.contains(token.id)
+                                WordTokenView(
+                                    token: token,
+                                    style: hlStyle,
+                                    isSelected: isSelected,
+                                    suppressBoxDecoration: inMerged,
+                                    dimmedOpacity: clusterBridgeDim ? 0.34 : 1.0,
+                                    font: font(for: style),
+                                    strike: style.strike,
+                                    palette: palette,
+                                    onTap: { onTapWord(token) }
+                                )
+                                .background {
+                                    if needsLocalRects && inMerged {
+                                        GeometryReader { geo in
+                                            Color.clear.preference(
+                                                key: LocalTokenRectsPreferenceKey.self,
+                                                value: [token.id: geo.frame(in: .named("sentenceLocal"))]
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Text(token.text)
+                                    .font(font(for: style))
+                                    .strikethrough(style.strike)
+                                    .foregroundStyle(palette.inkPrimary)
+                                    .opacity(clusterBridgeDim ? 0.34 : 1.0)
                             }
                         case .punctuation(_, let str, let style):
                             Text(str)

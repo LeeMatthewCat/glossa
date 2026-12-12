@@ -659,12 +659,14 @@ public struct TextToken: Identifiable, Hashable, Sendable {
     public let text: String
     public let isWord: Bool
     public let normalizedWord: String?
+    public let isNumeric: Bool
 
-    public init(id: Int, text: String, isWord: Bool, normalizedWord: String?) {
+    public init(id: Int, text: String, isWord: Bool, normalizedWord: String?, isNumeric: Bool = false) {
         self.id = id
         self.text = text
         self.isWord = isWord
         self.normalizedWord = normalizedWord
+        self.isNumeric = isNumeric
     }
 }
 

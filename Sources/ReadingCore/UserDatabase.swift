@@ -29,7 +29,7 @@ public final class UserDatabase: @unchecked Sendable {
         }
     }
 
-    private static let currentSchemaVersion = 4
+    private static let currentSchemaVersion = 5
 
     private static let articleSelectColumns = """
         id, title, raw_body, paragraphs_json, sentence_count,
@@ -126,6 +126,7 @@ public final class UserDatabase: @unchecked Sendable {
                 article_id TEXT NOT NULL UNIQUE,
                 decision_model TEXT NOT NULL,
                 detected_json TEXT NOT NULL,
+                cache_version TEXT NOT NULL DEFAULT '3-2',
                 updated_at REAL NOT NULL,
                 deleted_at REAL,
                 lang TEXT NOT NULL DEFAULT 'en'
@@ -139,6 +140,7 @@ public final class UserDatabase: @unchecked Sendable {
                 phrases_json TEXT NOT NULL,
                 provider TEXT NOT NULL DEFAULT '',
                 model_id TEXT NOT NULL DEFAULT '',
+                cache_version TEXT NOT NULL DEFAULT '3-2',
                 updated_at REAL NOT NULL,
                 deleted_at REAL,
                 lang TEXT NOT NULL DEFAULT 'en',
@@ -160,6 +162,7 @@ public final class UserDatabase: @unchecked Sendable {
                 summary_zh TEXT NOT NULL,
                 provider TEXT NOT NULL DEFAULT '',
                 model_id TEXT NOT NULL DEFAULT '',
+                cache_version TEXT NOT NULL DEFAULT '3-2',
                 updated_at REAL NOT NULL,
                 deleted_at REAL,
                 lang TEXT NOT NULL DEFAULT 'en',
@@ -286,6 +289,15 @@ public final class UserDatabase: @unchecked Sendable {
             ("origin_source_lemma", "TEXT"),
             ("last_fsrs_upgrade_at", "REAL"),
             ("entry_form", "TEXT NOT NULL DEFAULT 'word'")
+        ])
+        try ensureColumns(table: "article_proper_noun_detections", [
+            ("cache_version", "TEXT NOT NULL DEFAULT '3-2'")
+        ])
+        try ensureColumns(table: "article_phrase_cache", [
+            ("cache_version", "TEXT NOT NULL DEFAULT '3-2'")
+        ])
+        try ensureColumns(table: "article_coreference_cache", [
+            ("cache_version", "TEXT NOT NULL DEFAULT '3-2'")
         ])
 
         try db.execute(
@@ -533,12 +545,12 @@ public final class UserDatabase: @unchecked Sendable {
         )
     }
 
-    // MARK: - Article Proper Noun Detection Cache (#63)
+    // MARK: - Article Proper Noun Detection Cache (#63, #86)
 
     public func fetchProperNounDetectionCache(articleId: String) throws -> ArticleProperNounDetectionCache? {
         try db.query(
             """
-            SELECT id, article_id, decision_model, detected_json, updated_at, lang
+            SELECT id, article_id, decision_model, detected_json, cache_version, updated_at, lang
             FROM article_proper_noun_detections
             WHERE article_id = ? AND deleted_at IS NULL
             LIMIT 1;
@@ -550,8 +562,9 @@ public final class UserDatabase: @unchecked Sendable {
                 articleId: row.text(1),
                 decisionModel: row.text(2),
                 detected: decodeJSON([DetectedProperNoun].self, from: row.text(3)) ?? [],
-                updatedAt: row.date(4),
-                lang: row.text(5)
+                cacheVersion: row.text(4),
+                updatedAt: row.date(5),
+                lang: row.text(6)
             )
         }
     }
@@ -561,30 +574,31 @@ public final class UserDatabase: @unchecked Sendable {
         try db.execute(
             """
             INSERT INTO article_proper_noun_detections (
-                id, article_id, decision_model, detected_json, updated_at, deleted_at, lang
-            ) VALUES (?, ?, ?, ?, ?, NULL, ?)
+                id, article_id, decision_model, detected_json, cache_version, updated_at, deleted_at, lang
+            ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)
             ON CONFLICT(article_id) DO UPDATE SET
                 decision_model = excluded.decision_model,
                 detected_json = excluded.detected_json,
+                cache_version = excluded.cache_version,
                 updated_at = excluded.updated_at,
                 deleted_at = NULL,
                 lang = excluded.lang;
             """,
             bindings: [
                 .text(cache.id), .text(cache.articleId), .text(cache.decisionModel),
-                .text(try encodeJSON(cache.detected)),
+                .text(try encodeJSON(cache.detected)), .text(cache.cacheVersion),
                 .real(cache.updatedAt.timeIntervalSince1970), .text(cache.lang)
             ]
         )
         return try fetchProperNounDetectionCache(articleId: cache.articleId) ?? cache
     }
 
-    // MARK: - Article Phrase Scan Cache (#66, #67)
+    // MARK: - Article Phrase Scan Cache (#66, #67, #86)
 
     public func fetchPhraseScanChunks(articleId: String) throws -> [ArticlePhraseScanChunk] {
         try db.query(
             """
-            SELECT id, article_id, chunk_start_index, chunk_end_index, phrases_json, provider, model_id, updated_at, lang
+            SELECT id, article_id, chunk_start_index, chunk_end_index, phrases_json, provider, model_id, cache_version, updated_at, lang
             FROM article_phrase_cache
             WHERE article_id = ? AND deleted_at IS NULL
             ORDER BY chunk_start_index ASC, chunk_end_index ASC;
@@ -596,7 +610,7 @@ public final class UserDatabase: @unchecked Sendable {
     public func fetchPhraseScanChunk(articleId: String, coveringFocusIndex focusIndex: Int) throws -> ArticlePhraseScanChunk? {
         try db.query(
             """
-            SELECT id, article_id, chunk_start_index, chunk_end_index, phrases_json, provider, model_id, updated_at, lang
+            SELECT id, article_id, chunk_start_index, chunk_end_index, phrases_json, provider, model_id, cache_version, updated_at, lang
             FROM article_phrase_cache
             WHERE article_id = ? AND chunk_start_index <= ? AND chunk_end_index >= ? AND deleted_at IS NULL
             LIMIT 1;
@@ -610,7 +624,7 @@ public final class UserDatabase: @unchecked Sendable {
         try db.inTransaction {
             let overlapping = try db.query(
                 """
-                SELECT id, article_id, chunk_start_index, chunk_end_index, phrases_json, provider, model_id, updated_at, lang
+                SELECT id, article_id, chunk_start_index, chunk_end_index, phrases_json, provider, model_id, cache_version, updated_at, lang
                 FROM article_phrase_cache
                 WHERE article_id = ? AND deleted_at IS NULL
                   AND chunk_start_index <= ? AND chunk_end_index >= ?;
@@ -628,6 +642,7 @@ public final class UserDatabase: @unchecked Sendable {
                     phrases: slicePhrases,
                     provider: existing.provider,
                     modelId: existing.modelId,
+                    cacheVersion: existing.cacheVersion,
                     updatedAt: existing.updatedAt,
                     lang: existing.lang
                 )
@@ -663,6 +678,7 @@ public final class UserDatabase: @unchecked Sendable {
                 phrases: dedupedPhrases,
                 provider: chunk.provider,
                 modelId: chunk.modelId,
+                cacheVersion: chunk.cacheVersion,
                 updatedAt: chunk.updatedAt,
                 lang: chunk.lang
             )
@@ -676,12 +692,13 @@ public final class UserDatabase: @unchecked Sendable {
             """
             INSERT INTO article_phrase_cache (
                 id, article_id, chunk_start_index, chunk_end_index, phrases_json,
-                provider, model_id, updated_at, deleted_at, lang
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+                provider, model_id, cache_version, updated_at, deleted_at, lang
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
             ON CONFLICT(article_id, chunk_start_index, chunk_end_index) DO UPDATE SET
                 phrases_json = excluded.phrases_json,
                 provider = excluded.provider,
                 model_id = excluded.model_id,
+                cache_version = excluded.cache_version,
                 updated_at = excluded.updated_at,
                 deleted_at = NULL,
                 lang = excluded.lang;
@@ -690,7 +707,7 @@ public final class UserDatabase: @unchecked Sendable {
                 .text(chunk.id), .text(chunk.articleId),
                 .int(chunk.chunkStartIndex), .int(chunk.chunkEndIndex),
                 .text(try encodeJSON(chunk.phrases)),
-                .text(chunk.provider), .text(chunk.modelId),
+                .text(chunk.provider), .text(chunk.modelId), .text(chunk.cacheVersion),
                 .real(chunk.updatedAt.timeIntervalSince1970), .text(chunk.lang)
             ]
         )
@@ -705,12 +722,13 @@ public final class UserDatabase: @unchecked Sendable {
             phrases: decodeJSON([DetectedPhrase].self, from: row.text(4)) ?? [],
             provider: row.text(5),
             modelId: row.text(6),
-            updatedAt: row.date(7),
-            lang: row.text(8)
+            cacheVersion: row.text(7),
+            updatedAt: row.date(8),
+            lang: row.text(9)
         )
     }
 
-    // MARK: - Article Coreference Cache (#68)
+    // MARK: - Article Coreference Cache (#68, #86)
 
     public func fetchCoreferenceResolution(
         articleId: String,
@@ -721,7 +739,7 @@ public final class UserDatabase: @unchecked Sendable {
             """
             SELECT id, article_id, focus_index, token_index, pronoun_word, target_kind,
                    target_focus_index, target_word_positions_json, target_text, summary_zh,
-                   provider, model_id, updated_at, lang
+                   provider, model_id, cache_version, updated_at, lang
             FROM article_coreference_cache
             WHERE article_id = ? AND focus_index = ? AND token_index = ? AND deleted_at IS NULL
             LIMIT 1;
@@ -737,8 +755,8 @@ public final class UserDatabase: @unchecked Sendable {
             INSERT INTO article_coreference_cache (
                 id, article_id, focus_index, token_index, pronoun_word, target_kind,
                 target_focus_index, target_word_positions_json, target_text, summary_zh,
-                provider, model_id, updated_at, deleted_at, lang
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+                provider, model_id, cache_version, updated_at, deleted_at, lang
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
             ON CONFLICT(article_id, focus_index, token_index) DO UPDATE SET
                 pronoun_word = excluded.pronoun_word,
                 target_kind = excluded.target_kind,
@@ -748,6 +766,7 @@ public final class UserDatabase: @unchecked Sendable {
                 summary_zh = excluded.summary_zh,
                 provider = excluded.provider,
                 model_id = excluded.model_id,
+                cache_version = excluded.cache_version,
                 updated_at = excluded.updated_at,
                 deleted_at = NULL,
                 lang = excluded.lang;
@@ -758,7 +777,7 @@ public final class UserDatabase: @unchecked Sendable {
                 .text(resolution.pronounWord), .text(resolution.kind.rawValue),
                 .int(resolution.targetFocusIndex), .text(try encodeJSON(resolution.targetWordPositions)),
                 .text(resolution.targetText), .text(resolution.summaryZh),
-                .text(resolution.provider), .text(resolution.modelId),
+                .text(resolution.provider), .text(resolution.modelId), .text(resolution.cacheVersion),
                 .real(resolution.updatedAt.timeIntervalSince1970), .text(resolution.lang)
             ]
         )
@@ -783,8 +802,9 @@ public final class UserDatabase: @unchecked Sendable {
             summaryZh: row.text(9),
             provider: row.text(10),
             modelId: row.text(11),
-            updatedAt: row.date(12),
-            lang: row.text(13)
+            cacheVersion: row.text(12),
+            updatedAt: row.date(13),
+            lang: row.text(14)
         )
     }
 
@@ -1544,7 +1564,8 @@ public final class UserDatabase: @unchecked Sendable {
         _ = try db.query("SELECT \(Self.vocabSelectColumns) FROM vocab_entries LIMIT 0;")
         _ = try db.query("SELECT \(Self.translationSelectColumns) FROM sentence_translations LIMIT 0;")
         _ = try db.query("SELECT key, value, updated_at FROM preferences LIMIT 0;")
-        _ = try db.query("SELECT id, article_id, chunk_start_index, chunk_end_index, phrases_json, provider, model_id, updated_at, lang FROM article_phrase_cache LIMIT 0;")
-        _ = try db.query("SELECT id, article_id, focus_index, token_index, pronoun_word, target_kind, target_focus_index, target_word_positions_json, target_text, summary_zh, provider, model_id, updated_at, lang FROM article_coreference_cache LIMIT 0;")
+        _ = try db.query("SELECT id, article_id, decision_model, detected_json, cache_version, updated_at, lang FROM article_proper_noun_detections LIMIT 0;")
+        _ = try db.query("SELECT id, article_id, chunk_start_index, chunk_end_index, phrases_json, provider, model_id, cache_version, updated_at, lang FROM article_phrase_cache LIMIT 0;")
+        _ = try db.query("SELECT id, article_id, focus_index, token_index, pronoun_word, target_kind, target_focus_index, target_word_positions_json, target_text, summary_zh, provider, model_id, cache_version, updated_at, lang FROM article_coreference_cache LIMIT 0;")
     }
 }

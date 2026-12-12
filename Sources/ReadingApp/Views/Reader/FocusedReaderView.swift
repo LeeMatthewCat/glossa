@@ -2238,6 +2238,24 @@ struct InteractiveSentenceTokensView: View {
                                 palette: palette,
                                 onTap: { onTapWord(token) }
                             )
+                        case .numeric(let token):
+                            let hlStyle = highlightStyles[token.id] ?? .none
+                            let isSelected = selectedTokenIds.contains(token.id)
+                            if hlStyle != .none || isSelected {
+                                WordTokenView(
+                                    token: token,
+                                    style: hlStyle,
+                                    isSelected: isSelected,
+                                    isAccentHighlighted: accentHighlightTokenIds.contains(token.id),
+                                    font: textFont,
+                                    palette: palette,
+                                    onTap: { onTapWord(token) }
+                                )
+                            } else {
+                                Text(token.text)
+                                    .font(textFont)
+                                    .foregroundStyle(palette.inkPrimary)
+                            }
                         case .punctuation(_, let str):
                             Text(str)
                                 .font(textFont)
@@ -2252,11 +2270,13 @@ struct InteractiveSentenceTokensView: View {
 
 enum TokenPiece: Identifiable, Equatable {
     case word(TextToken)
+    case numeric(TextToken)
     case punctuation(id: String, text: String)
 
     var id: String {
         switch self {
         case .word(let token): return "w_\(token.id)"
+        case .numeric(let token): return "n_\(token.id)"
         case .punctuation(let id, _): return id
         }
     }
@@ -2283,6 +2303,8 @@ struct TokenCluster: Identifiable, Equatable {
         for token in tokens {
             if token.isWord {
                 currentPieces.append(.word(token))
+            } else if token.isNumeric {
+                currentPieces.append(.numeric(token))
             } else {
                 var run = ""
                 var subIdx = 0

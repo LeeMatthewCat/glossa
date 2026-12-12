@@ -380,13 +380,7 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         }
     }
 
-    /// Direct call for the Gemini Decision 1 proper-noun detection model (respects Google AI Studio invalid-key pause).
-    public func executeDecisionModel(
-        modelId: String = ProperNounDetectionMode.geminiDecision1.rawValue,
-        systemPrompt: String,
-        userPrompt: String,
-        maxOutputTokens: Int = 1024
-    ) async throws -> AITextGenerationResponse {
+    private func resolveDecisionModelContext() throws -> (transport: any AIHTTPTransport, apiKey: String) {
         let (transport, store) = lock.withLock { (_transport, _keyStore) }
         guard let transport else {
             throw AIError.noAvailableModel(newlyInvalidProviders: [])
@@ -398,6 +392,24 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         guard let key, !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw AIError.noAvailableModel(newlyInvalidProviders: [])
         }
+        return (transport, key)
+    }
+
+    /// Verifies transport, provider auth state, and Google AI Studio API key once before spawning concurrent batches.
+    public func ensureDecisionModelCredentialsReady() throws {
+        _ = try resolveDecisionModelContext()
+    }
+
+    /// Direct call for the Gemini Decision 1 proper-noun detection model (respects Google AI Studio invalid-key pause).
+    public func executeDecisionModel(
+        modelId: String = ProperNounDetectionMode.geminiDecision1.rawValue,
+        systemPrompt: String,
+        userPrompt: String,
+        maxOutputTokens: Int = 1024
+    ) async throws -> AITextGenerationResponse {
+        try Task.checkCancellation()
+        let (transport, key) = try resolveDecisionModelContext()
+        try Task.checkCancellation()
 
         do {
             let raw = try await client.generateText(
@@ -418,6 +430,8 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
                 totalTokens: raw.totalTokens ?? max(32, userPrompt.count / 3),
                 newlyInvalidProviders: []
             )
+        } catch is CancellationError {
+            throw CancellationError()
         } catch let error as AIError {
             if case .invalidAPIKey(let failedProvider, _) = error {
                 let shouldToast = markProviderAuthInvalid(failedProvider)

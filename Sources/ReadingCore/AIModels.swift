@@ -461,11 +461,61 @@ public struct DetectedProperNoun: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
+public enum AICacheVersion {
+    public static let legacyBaseline = "3-2"
+    public static let properNounTarget = "3-3"
+    public static let phraseTarget = "3-2"
+    public static let coreferenceTarget = "3-2"
+
+    /// Returns `true` when `cached` meets or exceeds `target` within the same versioning scheme
+    /// (phase `"X-Y"` or semver `"X.Y.Z"`). Switching schemes (e.g. `"3-3"` -> `"1.0.8"`)
+    /// returns `false` so caches upgrade cleanly.
+    public static func isUpToDate(_ cached: String, target: String) -> Bool {
+        let lhs = cached.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rhs = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !lhs.isEmpty, !rhs.isEmpty else { return false }
+        if lhs == rhs { return true }
+        if let lParts = parseNumericParts(lhs, separator: "-"),
+           let rParts = parseNumericParts(rhs, separator: "-") {
+            return compareParts(lParts, rParts) >= 0
+        }
+        if let lParts = parseNumericParts(lhs, separator: "."),
+           let rParts = parseNumericParts(rhs, separator: ".") {
+            return compareParts(lParts, rParts) >= 0
+        }
+        return false
+    }
+
+    private static func parseNumericParts(_ version: String, separator: Character) -> [Int]? {
+        guard version.contains(separator) else { return nil }
+        let raw = version.split(separator: separator, omittingEmptySubsequences: false)
+        guard raw.count >= 2 else { return nil }
+        var parts: [Int] = []
+        parts.reserveCapacity(raw.count)
+        for token in raw {
+            guard let value = Int(token) else { return nil }
+            parts.append(value)
+        }
+        return parts
+    }
+
+    private static func compareParts(_ lhs: [Int], _ rhs: [Int]) -> Int {
+        let count = max(lhs.count, rhs.count)
+        for i in 0..<count {
+            let a = i < lhs.count ? lhs[i] : 0
+            let b = i < rhs.count ? rhs[i] : 0
+            if a != b { return a < b ? -1 : 1 }
+        }
+        return 0
+    }
+}
+
 public struct ArticleProperNounDetectionCache: Hashable, Sendable {
     public let id: String
     public let articleId: String
     public let decisionModel: String
     public let detected: [DetectedProperNoun]
+    public let cacheVersion: String
     public let updatedAt: Date
     public let lang: String
 
@@ -474,6 +524,7 @@ public struct ArticleProperNounDetectionCache: Hashable, Sendable {
         articleId: String,
         decisionModel: String,
         detected: [DetectedProperNoun],
+        cacheVersion: String = AICacheVersion.properNounTarget,
         updatedAt: Date = Date(),
         lang: String = "en"
     ) {
@@ -481,6 +532,7 @@ public struct ArticleProperNounDetectionCache: Hashable, Sendable {
         self.articleId = articleId
         self.decisionModel = decisionModel
         self.detected = detected
+        self.cacheVersion = cacheVersion
         self.updatedAt = updatedAt
         self.lang = lang
     }

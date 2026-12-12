@@ -141,21 +141,52 @@ public enum WordTokenizer {
             (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
         }
 
+        @inline(__always)
+        func isASCIIDigit(_ b: UInt8) -> Bool {
+            b >= 48 && b <= 57
+        }
+
         while i < end {
             if isASCIILetter(utf8[i]) {
                 let start = i
                 var needsLower = utf8[i] <= 90
+                var prevWasDigit = false
                 i = utf8.index(after: i)
                 while i < end {
                     let b = utf8[i]
                     if isASCIILetter(b) {
                         if b <= 90 { needsLower = true }
+                        prevWasDigit = false
                         i = utf8.index(after: i)
-                    } else if (b == 39 || b == 45) { // '\'' or '-'
+                    } else if isASCIIDigit(b) {
+                        prevWasDigit = true
+                        i = utf8.index(after: i)
+                    } else if b == 39 { // '\''
                         let next = utf8.index(after: i)
                         if next < end && isASCIILetter(utf8[next]) {
                             i = next
                             if utf8[i] <= 90 { needsLower = true }
+                            prevWasDigit = false
+                            i = utf8.index(after: i)
+                        } else {
+                            break
+                        }
+                    } else if b == 45 { // '-'
+                        let next = utf8.index(after: i)
+                        if next < end && (isASCIILetter(utf8[next]) || isASCIIDigit(utf8[next])) {
+                            i = next
+                            let nb = utf8[i]
+                            if nb >= 65 && nb <= 90 { needsLower = true }
+                            prevWasDigit = isASCIIDigit(nb)
+                            i = utf8.index(after: i)
+                        } else {
+                            break
+                        }
+                    } else if b == 46 && prevWasDigit { // '.' between digits inside alphanumeric word (e.g. GPT-4.5)
+                        let next = utf8.index(after: i)
+                        if next < end && isASCIIDigit(utf8[next]) {
+                            i = next
+                            prevWasDigit = true
                             i = utf8.index(after: i)
                         } else {
                             break
@@ -166,15 +197,35 @@ public enum WordTokenizer {
                 }
                 let word = String(text[start..<i])
                 let normalized = needsLower ? word.lowercased() : word
-                tokens.append(TextToken(id: nextId, text: word, isWord: true, normalizedWord: normalized))
+                tokens.append(TextToken(id: nextId, text: word, isWord: true, normalizedWord: normalized, isNumeric: false))
+                nextId += 1
+            } else if isASCIIDigit(utf8[i]) {
+                let start = i
+                i = utf8.index(after: i)
+                while i < end {
+                    let b = utf8[i]
+                    if isASCIIDigit(b) {
+                        i = utf8.index(after: i)
+                    } else if b == 46 { // '.'
+                        let next = utf8.index(after: i)
+                        if next < end && isASCIIDigit(utf8[next]) {
+                            i = utf8.index(after: next)
+                        } else {
+                            break
+                        }
+                    } else {
+                        break
+                    }
+                }
+                tokens.append(TextToken(id: nextId, text: String(text[start..<i]), isWord: false, normalizedWord: nil, isNumeric: true))
                 nextId += 1
             } else {
                 let start = i
                 i = utf8.index(after: i)
-                while i < end && !isASCIILetter(utf8[i]) {
+                while i < end && !isASCIILetter(utf8[i]) && !isASCIIDigit(utf8[i]) {
                     i = utf8.index(after: i)
                 }
-                tokens.append(TextToken(id: nextId, text: String(text[start..<i]), isWord: false, normalizedWord: nil))
+                tokens.append(TextToken(id: nextId, text: String(text[start..<i]), isWord: false, normalizedWord: nil, isNumeric: false))
                 nextId += 1
             }
         }
@@ -189,28 +240,60 @@ public enum WordTokenizer {
         var i = 0
         var nextId = 0
 
+        @inline(__always)
+        func isASCIIDigitChar(_ c: Character) -> Bool {
+            c.isASCII && c.isNumber
+        }
+
         while i < count {
             if isWordLetter(chars[i]) {
                 let start = i
+                var prevWasDigit = false
                 i += 1
                 while i < count {
                     let c = chars[i]
                     if isWordLetter(c) {
+                        prevWasDigit = false
                         i += 1
-                    } else if (c == "'" || c == "’" || c == "-") && i + 1 < count && isWordLetter(chars[i + 1]) {
+                    } else if isASCIIDigitChar(c) {
+                        prevWasDigit = true
                         i += 1
+                    } else if (c == "'" || c == "’") && i + 1 < count && isWordLetter(chars[i + 1]) {
+                        prevWasDigit = false
+                        i += 2
+                    } else if c == "-" && i + 1 < count && (isWordLetter(chars[i + 1]) || isASCIIDigitChar(chars[i + 1])) {
+                        prevWasDigit = isASCIIDigitChar(chars[i + 1])
+                        i += 2
+                    } else if c == "." && prevWasDigit && i + 1 < count && isASCIIDigitChar(chars[i + 1]) {
+                        prevWasDigit = true
+                        i += 2
                     } else {
                         break
                     }
                 }
                 let word = String(chars[start..<i])
-                tokens.append(TextToken(id: nextId, text: word, isWord: true, normalizedWord: normalizeSurfaceWord(word)))
+                tokens.append(TextToken(id: nextId, text: word, isWord: true, normalizedWord: normalizeSurfaceWord(word), isNumeric: false))
+                nextId += 1
+            } else if isASCIIDigitChar(chars[i]) {
+                let start = i
+                i += 1
+                while i < count {
+                    let c = chars[i]
+                    if isASCIIDigitChar(c) {
+                        i += 1
+                    } else if c == "." && i + 1 < count && isASCIIDigitChar(chars[i + 1]) {
+                        i += 2
+                    } else {
+                        break
+                    }
+                }
+                tokens.append(TextToken(id: nextId, text: String(chars[start..<i]), isWord: false, normalizedWord: nil, isNumeric: true))
                 nextId += 1
             } else {
                 let start = i
                 i += 1
-                while i < count && !isWordLetter(chars[i]) { i += 1 }
-                tokens.append(TextToken(id: nextId, text: String(chars[start..<i]), isWord: false, normalizedWord: nil))
+                while i < count && !isWordLetter(chars[i]) && !isASCIIDigitChar(chars[i]) { i += 1 }
+                tokens.append(TextToken(id: nextId, text: String(chars[start..<i]), isWord: false, normalizedWord: nil, isNumeric: false))
                 nextId += 1
             }
         }
@@ -228,8 +311,8 @@ public enum WordTokenizer {
             let length = token.text.count
             let range = offset..<(offset + length)
             offset += length
-            if token.isWord, lookupExempt.contains(where: { $0.overlaps(range) }) {
-                result.append(TextToken(id: token.id, text: token.text, isWord: false, normalizedWord: nil))
+            if (token.isWord || token.isNumeric), lookupExempt.contains(where: { $0.overlaps(range) }) {
+                result.append(TextToken(id: token.id, text: token.text, isWord: false, normalizedWord: nil, isNumeric: false))
             } else {
                 result.append(token)
             }
