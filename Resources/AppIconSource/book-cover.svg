@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="leatherCover" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#9A532C"/>
+      <stop offset="55%" stop-color="#8C4A27"/>
+      <stop offset="100%" stop-color="#653218"/>
+    </linearGradient>
+    <linearGradient id="spineWell" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#5A2B14"/>
+      <stop offset="100%" stop-color="#7B3E1F"/>
+    </linearGradient>
+    <linearGradient id="bookmarkRibbon" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#C87E48"/>
+      <stop offset="55%" stop-color="#B06332"/>
+      <stop offset="100%" stop-color="#8A4720"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Hardcover leather base -->
+  <rect x="192" y="294" width="640" height="446" rx="34" fill="url(#leatherCover)"/>
+  <!-- Subtle inner leather bevel highlight -->
+  <rect x="200" y="302" width="624" height="430" rx="28" fill="none" stroke="#B56E44" stroke-opacity="0.32" stroke-width="3"/>
+
+  <!-- Bottom spine bridge (solid) -->
+  <path d="M466 716 L558 716 L548 748 Q512 768 476 748 Z" fill="url(#spineWell)"/>
+
+  <!-- Caramel-leather ribbon bookmark -->
+  <path d="M546 696 L594 696 L600 812 L572 790 L548 812 Z" fill="url(#bookmarkRibbon)"/>
+  <path d="M546 696 L594 696 L594 714 L546 714 Z" fill="#5A2B14" fill-opacity="0.32"/>
+</svg>

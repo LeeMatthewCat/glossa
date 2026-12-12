@@ -19,8 +19,22 @@ elif [[ -f "$ROOT_DIR/data/sample_reference.sqlite" ]]; then
   cp "$ROOT_DIR/data/sample_reference.sqlite" "$APP_BUNDLE/Contents/Resources/sample_reference.sqlite"
 fi
 
+# 雙軌圖標並存說明（刻意同時保留，請勿誤刪任一方）：
+# 1. Resources/AppIcon.icns + CFBundleIconFile：供 macOS 15 及舊版 Finder 視圖顯示乾淨平面風格圖標。
+# 2. Resources/Assets.car + CFBundleIconName：由 Resources/AppIcon.icon 經 Xcode 26 actool 編譯，
+#    供 macOS 26+ 顯示原生 Liquid Glass 分層外觀（支援 Default / Dark / Clear / Tinted 著色模式）。
+# 若尚未在本機編譯 Assets.car，仍可優雅降級僅打包 AppIcon.icns，不中斷開發建置。
 if [[ -f "$ROOT_DIR/Resources/AppIcon.icns" ]]; then
   cp "$ROOT_DIR/Resources/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+fi
+
+ICON_NAME_PLIST_ENTRY=""
+if [[ -f "$ROOT_DIR/Resources/Assets.car" ]]; then
+  cp "$ROOT_DIR/Resources/Assets.car" "$APP_BUNDLE/Contents/Resources/Assets.car"
+  ICON_NAME_PLIST_ENTRY="  <key>CFBundleIconName</key><string>AppIcon</string>"
+else
+  echo "提示：尚未偵測到 Resources/Assets.car（macOS 26+ 液態玻璃圖標），本次打包僅包含 macOS 15 平面 AppIcon.icns。"
+  echo "      若要啟用 macOS 26+ 分層著色外觀，請在終端機執行：bash scripts/compile-app-icon-car.sh"
 fi
 
 if [[ -d "$ROOT_DIR/.build/debug/ReadingApp_ReadingApp.bundle" ]]; then
@@ -29,13 +43,14 @@ elif [[ -d "$ROOT_DIR/Sources/ReadingApp/Resources/WebRenderer" ]]; then
   cp -R "$ROOT_DIR/Sources/ReadingApp/Resources/WebRenderer" "$APP_BUNDLE/Contents/Resources/WebRenderer"
 fi
 
-cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
+cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>CFBundleExecutable</key><string>ReadingApp</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
+${ICON_NAME_PLIST_ENTRY}
   <key>CFBundleIdentifier</key><string>local.englishreading.app</string>
   <key>CFBundleName</key><string>英文閱讀</string>
   <key>CFBundlePackageType</key><string>APPL</string>

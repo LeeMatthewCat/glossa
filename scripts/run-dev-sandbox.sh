@@ -51,6 +51,12 @@ elif [[ -f "$ROOT_DIR/data/sample_reference.sqlite" ]]; then
 fi
 [[ -f "$ROOT_DIR/Resources/AppIcon.icns" ]] && cp "$ROOT_DIR/Resources/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 
+ICON_NAME_PLIST_ENTRY=""
+if [[ -f "$ROOT_DIR/Resources/Assets.car" ]]; then
+  cp "$ROOT_DIR/Resources/Assets.car" "$APP_BUNDLE/Contents/Resources/Assets.car"
+  ICON_NAME_PLIST_ENTRY="  <key>CFBundleIconName</key><string>AppIcon</string>"
+fi
+
 if [[ -d "$ROOT_DIR/.build/debug/ReadingApp_ReadingApp.bundle" ]]; then
   cp -R "$ROOT_DIR/.build/debug/ReadingApp_ReadingApp.bundle" "$APP_BUNDLE/Contents/Resources/ReadingApp_ReadingApp.bundle"
 elif [[ -d "$ROOT_DIR/Sources/ReadingApp/Resources/WebRenderer" ]]; then
@@ -64,6 +70,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 <dict>
   <key>CFBundleExecutable</key><string>ReadingApp</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
+${ICON_NAME_PLIST_ENTRY}
   <key>CFBundleIdentifier</key><string>local.englishreading.sandbox</string>
   <key>CFBundleName</key><string>$APP_NAME</string>
   <key>CFBundleDisplayName</key><string>$APP_NAME</string>

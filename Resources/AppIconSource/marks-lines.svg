@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <g fill="none" stroke="#9A9188" stroke-width="8.5" stroke-linecap="round">
+    <!-- Left page: 2 minimalist lines under Aa -->
+    <path d="M280 556 Q368 548 456 556"/>
+    <path d="M280 600 Q340 595 404 599"/>
+
+    <!-- Right page: 5 reading text lines -->
+    <path d="M556 384 Q652 374 748 384"/>
+    <path d="M556 440 Q646 430 738 439"/>
+    <path d="M556 496 Q652 486 748 496"/>
+    <path d="M556 552 Q648 543 742 551"/>
+    <path d="M556 608 Q630 600 706 606"/>
+  </g>
+</svg>

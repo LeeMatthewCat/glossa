@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="pageStackDark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#534B43"/>
+      <stop offset="100%" stop-color="#38322C"/>
+    </linearGradient>
+    <linearGradient id="leftPageDark" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#474039"/>
+      <stop offset="76%" stop-color="#4D463E"/>
+      <stop offset="93%" stop-color="#3C3630"/>
+      <stop offset="100%" stop-color="#2D2823"/>
+    </linearGradient>
+    <linearGradient id="rightPageDark" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#312C27"/>
+      <stop offset="10%" stop-color="#453E37"/>
+      <stop offset="30%" stop-color="#574F47"/>
+      <stop offset="100%" stop-color="#4E473F"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Stacked page thickness -->
+  <path d="M214 306 L810 306 L810 704 Q810 722 792 722 L536 722 Q512 722 512 736 Q512 722 488 722 L232 722 Q214 722 214 704 Z" fill="url(#pageStackDark)"/>
+  <path d="M224 298 L800 298 L800 694 Q800 710 784 710 L534 710 Q512 710 512 724 Q512 710 490 710 L240 710 Q224 710 224 694 Z" fill="#5E564D"/>
+
+  <!-- Left top page -->
+  <path d="M234 292 Q370 268 512 302 L512 718 Q370 688 234 704 Z" fill="url(#leftPageDark)"/>
+
+  <!-- Right top page -->
+  <path d="M512 302 Q654 268 790 292 L790 704 Q654 688 512 718 Z" fill="url(#rightPageDark)"/>
+
+  <!-- Center gutter crease line -->
+  <line x1="512" y1="302" x2="512" y2="718" stroke="#1E1A16" stroke-opacity="0.6" stroke-width="2.5"/>
+</svg>
