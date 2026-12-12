@@ -51,7 +51,7 @@ struct OnboardingSidebarView: View {
 
     private var stepProgressHeader: some View {
         let currentIdx = controller.phase.settingsStepIndex ?? 1
-        return HStack(spacing: 6) {
+        return HStack(spacing: 4) {
             stepDotButton(title: "主題", stepIndex: 1, currentIndex: currentIdx, target: .themeSelection)
             progressConnector
             stepDotButton(title: "字級", stepIndex: 2, currentIndex: currentIdx, target: .fontSizeSelection)
@@ -64,7 +64,7 @@ struct OnboardingSidebarView: View {
         Rectangle()
             .fill(palette.borderHairline)
             .frame(height: 1)
-            .frame(maxWidth: .infinity)
+            .frame(minWidth: 10, maxWidth: .infinity)
     }
 
     private func stepDotButton(
@@ -89,8 +89,10 @@ struct OnboardingSidebarView: View {
                 Text(title)
                     .font(.system(size: 12, weight: isCurrent ? .semibold : .medium))
                     .foregroundStyle(isCurrent ? palette.inkPrimary : palette.inkMuted)
+                    .lineLimit(1)
             }
-            .padding(.horizontal, 6)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 4)
             .padding(.vertical, 4)
             .background(Color.clear, in: RoundedRectangle(cornerRadius: 6))
             .contentShape(Rectangle())
@@ -104,10 +106,7 @@ struct OnboardingSidebarView: View {
 
     private var themeSelectionPane: some View {
         VStack(alignment: .leading, spacing: 0) {
-            paneHeader(
-                title: "挑選紙張底色",
-                subtitle: "每種主題皆為長時間閱讀與螢光筆對比調校，點選即刻預覽整頁效果。"
-            )
+            paneHeader(title: "挑選紙張底色")
 
             VStack(spacing: 11) {
                 ForEach(Self.themeOrder, id: \.self) { theme in
@@ -225,10 +224,7 @@ struct OnboardingSidebarView: View {
 
     private var fontSizeSelectionPane: some View {
         VStack(alignment: .leading, spacing: 0) {
-            paneHeader(
-                title: "調整文字大小",
-                subtitle: "點選下方實尺字級，右側閱讀文章會同步縮放行距與字體比例。"
-            )
+            paneHeader(title: "調整文字大小")
 
             VStack(spacing: 9) {
                 ForEach(Self.fontScaleCards, id: \.size) { item in
@@ -302,10 +298,7 @@ struct OnboardingSidebarView: View {
 
     private var speechRateSelectionPane: some View {
         VStack(alignment: .leading, spacing: 0) {
-            paneHeader(
-                title: "設定朗讀語速",
-                subtitle: "點選任一節拍立即朗讀右側聚焦句，挑一個聽起來最舒服的速度。"
-            )
+            paneHeader(title: "設定朗讀語速")
 
             OnboardingAcousticWaveCard(
                 speechRate: controller.selectedSpeechRate,
@@ -386,17 +379,11 @@ struct OnboardingSidebarView: View {
 
     // MARK: - Shared Sidebar Helpers
 
-    private func paneHeader(title: String, subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.system(size: 19, weight: .semibold))
-                .foregroundStyle(palette.inkPrimary)
-            Text(subtitle)
-                .font(.system(size: 12.5))
-                .lineSpacing(3.5)
-                .foregroundStyle(palette.inkMuted)
-        }
-        .padding(.bottom, 18)
+    private func paneHeader(title: String) -> some View {
+        Text(title)
+            .font(.system(size: 19, weight: .semibold))
+            .foregroundStyle(palette.inkPrimary)
+            .padding(.bottom, 16)
     }
 
     private func primaryButton(title: String, fullWidth: Bool, action: @escaping () -> Void) -> some View {

@@ -219,14 +219,14 @@ public final class OnboardingController {
         phase != .completed
     }
 
-    /// 當前聚焦句索引：開場翻譯特寫與外觀設定聚焦標題（0）；語速步驟自動聚焦正文第 1 句（1）。
+    /// 當前聚焦句索引：進入閱讀頁後即聚焦標題（0）；語速步驟自動聚焦正文第 1 句（1）。
     public var focusedUnitIndex: Int? {
         switch phase {
-        case .focusTranslateDemo, .themeSelection, .fontSizeSelection:
+        case .morphToReader, .focusTranslateDemo, .themeSelection, .fontSizeSelection:
             return 0
         case .speechRateSelection:
             return 1
-        case .iconReveal, .morphToReader, .completed:
+        case .iconReveal, .completed:
             return nil
         }
     }
@@ -415,17 +415,6 @@ public extension SpeechRate {
         case .standard: return 5.8
         case .slightlyFast: return 7.8
         case .fast: return 10.4
-        }
-    }
-
-    /// 步驟 ③ 句下微光節奏底線單次掃描週期（秒）。
-    var onboardingPulseCycleSeconds: Double {
-        switch self {
-        case .slow: return 3.6
-        case .slightlySlow: return 3.0
-        case .standard: return 2.4
-        case .slightlyFast: return 1.85
-        case .fast: return 1.4
         }
     }
 }

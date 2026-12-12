@@ -2,21 +2,23 @@ import AppKit
 import SwiftUI
 import ReadingCore
 
-/// 右側真實 Glossa 閱讀舞台：支援開場標題特寫運鏡、模擬鼠標點擊翻譯、字級即時縮放與步驟 ③ 首句聚焦試聽。
+/// 右側真實 Glossa 閱讀舞台：
+/// 直接對齊主 App（FocusedReaderView）的白底聚焦卡片、翻譯／朗讀按鈕、分隔線譯文區與專有名詞虛線樣式。
 struct OnboardingReaderStageView: View {
     @Bindable var controller: OnboardingController
+    @Namespace private var focusCardNamespace
 
     private var palette: ThemePalette { controller.palette }
-    private var bodySize: CGFloat { controller.selectedFontSize.bodyFontSize }
-    private var titleSize: CGFloat { controller.selectedFontSize.titleFontSize }
+    private var baseBodySize: CGFloat { controller.selectedFontSize.bodyFontSize }
+    private var focusedIndex: Int? { controller.focusedUnitIndex }
 
     private var cameraScale: CGFloat {
         guard controller.phase == .focusTranslateDemo else { return 1.0 }
         switch controller.introBeat {
         case .zoomToTitle, .cursorApproaching, .cursorClickingTranslate:
-            return 1.09
+            return 1.07
         case .titleTranslationExpanded:
-            return 1.045
+            return 1.035
         default:
             return 1.0
         }
@@ -26,41 +28,11 @@ struct OnboardingReaderStageView: View {
         guard controller.phase == .focusTranslateDemo else { return 0 }
         switch controller.introBeat {
         case .zoomToTitle, .cursorApproaching, .cursorClickingTranslate:
-            return 34
+            return 28
         case .titleTranslationExpanded:
-            return 18
+            return 14
         default:
             return 0
-        }
-    }
-
-    private var titleUnitOpacity: Double {
-        controller.phase == .speechRateSelection ? 0.30 : 1.0
-    }
-
-    private var firstBodyUnitOpacity: Double {
-        switch controller.phase {
-        case .focusTranslateDemo:
-            return controller.introBeat == .pullBackToFullPage ? 0.74 : 0.24
-        case .themeSelection, .fontSizeSelection:
-            return 0.78
-        case .speechRateSelection:
-            return 1.0
-        default:
-            return 0.80
-        }
-    }
-
-    private var authorUnitsOpacity: Double {
-        switch controller.phase {
-        case .focusTranslateDemo:
-            return controller.introBeat == .pullBackToFullPage ? 0.74 : 0.24
-        case .themeSelection, .fontSizeSelection:
-            return 0.76
-        case .speechRateSelection:
-            return 0.30
-        default:
-            return 0.55
         }
     }
 
@@ -98,116 +70,117 @@ struct OnboardingReaderStageView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                titleUnitView
-                    .opacity(titleUnitOpacity)
-
-                firstBodyUnitView
-                    .padding(.top, 24)
-                    .opacity(firstBodyUnitOpacity)
-
-                authorSectionView
-                    .padding(.top, 22)
-                    .opacity(authorUnitsOpacity)
+                titleUnitCard
+                firstBodyUnitCard
+                authorUnitsSection
             }
-            .frame(maxWidth: 700, alignment: .leading)
-            .padding(.horizontal, 52)
-            .padding(.top, 52)
+            .frame(maxWidth: 740, alignment: .leading)
+            .padding(.horizontal, 44)
+            .padding(.top, 44)
             .padding(.bottom, 76)
             .frame(maxWidth: .infinity)
             .scaleEffect(cameraScale, anchor: .top)
             .offset(y: cameraOffsetY)
             .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.65), value: cameraScale)
             .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.65), value: cameraOffsetY)
-            .animation(.easeOut(duration: 0.28), value: controller.phase)
+            .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.38), value: focusedIndex)
             .animation(.easeOut(duration: 0.22), value: controller.selectedFontSize)
         }
         .background(palette.bgCanvas)
     }
 
-    // MARK: - Unit 0: English Welcome Title + Simulated Translate Action + Chinese Drawer
+    // MARK: - Unit 0: Title Focus Card (Matches FocusedReaderView FocusUnitRowView)
 
-    private var titleUnitView: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 18) {
-                Text(OnboardingArticleFixture.titleEnglish)
-                    .font(.custom("Georgia-Bold", size: titleSize))
-                    .lineSpacing(titleSize * 0.22)
-                    .foregroundStyle(palette.inkPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+    private var titleUnitCard: some View {
+        let isFocused = focusedIndex == 0
+        let fontSize = RichFontMetrics.fontSize(for: .title, baseBodySize: baseBodySize, isFocused: isFocused)
+        let unfocusedOpacity = RichFontMetrics.unfocusedOpacity(for: .title)
 
-                titleActionButtons
-                    .padding(.top, 5)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 14) {
+                OnboardingTokenizedSentenceView(
+                    unit: OnboardingArticleFixture.titleUnit,
+                    fontSize: fontSize,
+                    fontWeight: .bold,
+                    palette: palette
+                )
+                .opacity(isFocused ? 1.0 : unfocusedOpacity)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if isFocused {
+                    HStack(spacing: 4) {
+                        // 翻譯按鈕（對齊主 App：character.book.closed + 翻譯）
+                        HStack(spacing: 4) {
+                            Image(systemName: "character.book.closed")
+                                .font(.system(size: 13, weight: .medium))
+                            Text("翻譯")
+                                .font(.system(size: 12.5, weight: .medium))
+                        }
+                        .foregroundStyle(isTranslateButtonHighlighted ? palette.accent : palette.inkMuted)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(
+                            isTranslateButtonHighlighted ? palette.accentSoft : palette.bgHover,
+                            in: RoundedRectangle(cornerRadius: 7)
+                        )
+                        .scaleEffect(controller.introBeat == .cursorClickingTranslate ? 0.94 : 1.0)
+                        .animation(.easeOut(duration: 0.14), value: controller.introBeat)
+                        .overlay(alignment: .center) {
+                            simulatedCursorOverlay
+                        }
+
+                        // 朗讀按鈕（對齊主 App：speaker.wave.2 + 朗讀）
+                        HStack(spacing: 4) {
+                            Image(systemName: "speaker.wave.2")
+                                .font(.system(size: 13, weight: .medium))
+                            Text("朗讀")
+                                .font(.system(size: 12.5, weight: .medium))
+                        }
+                        .foregroundStyle(palette.inkMuted)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(palette.bgHover, in: RoundedRectangle(cornerRadius: 7))
+                    }
+                    .padding(.top, 6)
+                    .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .trailing)))
+                }
             }
 
             if controller.isTitleTranslationVisible {
-                HStack(spacing: 0) {
-                    Rectangle()
-                        .fill(palette.accent)
-                        .frame(width: 2.5)
-
-                    Text(OnboardingArticleFixture.titleTranslationZh)
-                        .font(.system(size: max(15, bodySize * 0.78), weight: .regular))
-                        .lineSpacing(4)
-                        .foregroundStyle(palette.inkSecondary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .background(palette.bgSurfaceSoft)
-                .clipShape(
-                    UnevenRoundedRectangle(
-                        topLeadingRadius: 0,
-                        bottomLeadingRadius: 0,
-                        bottomTrailingRadius: 8,
-                        topTrailingRadius: 8
-                    )
-                )
-                .transition(.asymmetric(
-                    insertion: .opacity.combined(with: .offset(y: -8)).combined(with: .scale(scale: 0.98, anchor: .top)),
-                    removal: .opacity
-                ))
+                titleTranslationBlock(isFocused: isFocused)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.42), value: controller.isTitleTranslationVisible)
+        .padding(.horizontal, isFocused ? 24 : 18)
+        .padding(.vertical, isFocused ? 20 : 8)
+        .background {
+            if isFocused {
+                focusCardSurface
+            }
+        }
+        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.36), value: isFocused)
+        .animation(.easeOut(duration: 0.24), value: controller.isTitleTranslationVisible)
     }
 
-    private var titleActionButtons: some View {
-        HStack(spacing: 6) {
-            // 翻譯按鈕（開場第 5 拍模擬鼠標點擊此處）
-            HStack(spacing: 5) {
-                Image(systemName: "translate")
-                    .font(.system(size: 12.5, weight: .medium))
-                Text("翻譯")
-                    .font(.system(size: 12.5, weight: .medium))
-            }
-            .foregroundStyle(isTranslateButtonHighlighted ? palette.accent : palette.inkSecondary)
-            .padding(.horizontal, 9)
-            .frame(height: 30)
-            .background(
-                isTranslateButtonHighlighted ? palette.accentSoft : palette.bgSurface,
-                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .stroke(isTranslateButtonHighlighted ? palette.accent : palette.borderHairline, lineWidth: 1)
-            )
-            .scaleEffect(controller.introBeat == .cursorClickingTranslate ? 0.94 : 1.0)
-            .animation(.easeOut(duration: 0.14), value: controller.introBeat)
-            .overlay(alignment: .center) {
-                simulatedCursorOverlay
+    /// 對齊真實主 App（圖四）：白底卡片內以水平細線分隔，下方直接呈現中文譯文（不含模型標籤）。
+    private func titleTranslationBlock(isFocused: Bool) -> some View {
+        let transSize = isFocused ? max(15, baseBodySize * 0.80) : max(13, baseBodySize * 0.68)
+
+        return VStack(alignment: .leading, spacing: 6) {
+            if isFocused {
+                Divider()
+                    .overlay(palette.borderHairline)
+                    .padding(.top, 12)
+                    .padding(.bottom, 4)
             }
 
-            // 朗讀輔助圖示鈕
-            Image(systemName: "speaker.wave.2")
-                .font(.system(size: 12.5, weight: .medium))
+            Text(OnboardingArticleFixture.titleTranslationZh)
+                .font(.system(size: transSize))
                 .foregroundStyle(palette.inkSecondary)
-                .frame(width: 30, height: 30)
-                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .stroke(palette.borderHairline, lineWidth: 1)
-                )
+                .lineSpacing(4)
+                .opacity(isFocused ? 1.0 : 0.46)
+                .padding(.top, isFocused ? 2 : 5)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -216,7 +189,6 @@ struct OnboardingReaderStageView: View {
         if isSimCursorMounted {
             let isClicking = controller.introBeat == .cursorClickingTranslate
             ZStack(alignment: .topLeading) {
-                // 點擊波紋（僅於鼠標抵達並按下時擴散）
                 Circle()
                     .stroke(palette.accent, lineWidth: 2)
                     .frame(width: 24, height: 24)
@@ -225,7 +197,6 @@ struct OnboardingReaderStageView: View {
                     .offset(x: -10, y: -10)
                     .animation(.easeOut(duration: 0.34), value: controller.introBeat)
 
-                // macOS 風格模擬鼠標箭頭：先於 cursorApproaching 從右下平滑滑入按鈕，再於 cursorClickingTranslate 按下
                 SimulatedMacCursorView()
                     .scaleEffect(isClicking ? 0.86 : 1.0, anchor: .topLeading)
                     .shadow(color: Color.black.opacity(0.24), radius: 4, x: 0, y: 2)
@@ -242,110 +213,172 @@ struct OnboardingReaderStageView: View {
         }
     }
 
-    // MARK: - Unit 1: First Body Sentence (Speech Rate Audition Focus Unit)
+    // MARK: - Unit 1: First Body Sentence (Focus Card Glides Here in Step ③)
 
-    private var firstBodyUnitView: some View {
-        let isSpeechStep = controller.phase == .speechRateSelection
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 16) {
-                styledSentenceText(for: OnboardingArticleFixture.firstBodyUnit)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+    private var firstBodyUnitCard: some View {
+        let isFocused = focusedIndex == 1
+        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: baseBodySize, isFocused: isFocused)
+        let unfocusedOpacity: Double = controller.phase == .focusTranslateDemo && controller.introBeat != .pullBackToFullPage
+            ? 0.28
+            : RichFontMetrics.unfocusedOpacity(for: .paragraph)
 
-                if isSpeechStep {
-                    HStack(spacing: 6) {
-                        Image(systemName: "translate")
+        return HStack(alignment: .top, spacing: 14) {
+            OnboardingTokenizedSentenceView(
+                unit: OnboardingArticleFixture.firstBodyUnit,
+                fontSize: fontSize,
+                fontWeight: .regular,
+                palette: palette
+            )
+            .opacity(isFocused ? 1.0 : unfocusedOpacity)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if isFocused {
+                HStack(spacing: 4) {
+                    // 翻譯按鈕（對齊主 App 樣式）
+                    HStack(spacing: 4) {
+                        Image(systemName: "character.book.closed")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("翻譯")
                             .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(palette.inkSecondary)
-                            .frame(width: 30, height: 30)
-                            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .stroke(palette.borderHairline, lineWidth: 1)
-                            )
-
-                        Button {
-                            controller.toggleSpeechAudition()
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "speaker.wave.2.fill")
-                                    .font(.system(size: 13.5, weight: .semibold))
-
-                                if controller.isSpeaking {
-                                    MiniSpeakerBars(
-                                        speechRate: controller.selectedSpeechRate,
-                                        color: palette.accentInk
-                                    )
-                                }
-                            }
-                            .foregroundStyle(palette.accentInk)
-                            .padding(.horizontal, 12)
-                            .frame(height: 36)
-                            .background(palette.accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .shadow(color: palette.accent.opacity(0.32), radius: 10, x: 0, y: 4)
-                            .scaleEffect(1.08)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help("試聽／停止朗讀")
                     }
-                    .padding(.top, 3)
-                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
-                }
-            }
+                    .foregroundStyle(palette.inkMuted)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .background(palette.bgHover, in: RoundedRectangle(cornerRadius: 7))
 
-            if isSpeechStep {
-                RhythmicPulseTrack(
-                    speechRate: controller.selectedSpeechRate,
-                    isSpeaking: controller.isSpeaking,
+                    // 步驟 ③ 放大亮起的朗讀按鈕（沿用主 App 朗讀膠囊語彙並強調焦點）
+                    Button {
+                        controller.toggleSpeechAudition()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "speaker.wave.2.fill")
+                                .font(.system(size: 13.5, weight: .semibold))
+                            Text("朗讀")
+                                .font(.system(size: 13, weight: .semibold))
+                            if controller.isSpeaking {
+                                MiniSpeakerBars(
+                                    speechRate: controller.selectedSpeechRate,
+                                    color: palette.accentInk
+                                )
+                            }
+                        }
+                        .foregroundStyle(palette.accentInk)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        .background(palette.accent, in: RoundedRectangle(cornerRadius: 8))
+                        .shadow(color: palette.accent.opacity(0.28), radius: 8, x: 0, y: 3)
+                        .scaleEffect(1.06)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("試聽／停止朗讀")
+                }
+                .padding(.top, 3)
+                .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .trailing)))
+            }
+        }
+        .padding(.horizontal, isFocused ? 24 : 18)
+        .padding(.vertical, isFocused ? 20 : 8)
+        .background {
+            if isFocused {
+                focusCardSurface
+            }
+        }
+        .padding(.top, 22)
+        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.36), value: isFocused)
+    }
+
+    // MARK: - Units 2~5: Author's Note (Unfocused Body Sentences Matching Main App)
+
+    private var authorUnitsSection: some View {
+        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: baseBodySize, isFocused: false)
+        let opacity: Double = {
+            if controller.phase == .focusTranslateDemo && controller.introBeat != .pullBackToFullPage {
+                return 0.24
+            }
+            if controller.phase == .speechRateSelection {
+                return 0.32
+            }
+            return RichFontMetrics.unfocusedOpacity(for: .paragraph)
+        }()
+
+        return VStack(alignment: .leading, spacing: 4) {
+            ForEach(OnboardingArticleFixture.authorUnits) { unit in
+                OnboardingTokenizedSentenceView(
+                    unit: unit,
+                    fontSize: fontSize,
+                    fontWeight: .regular,
                     palette: palette
                 )
-                .transition(.opacity)
+                .opacity(opacity)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .animation(.easeOut(duration: 0.25), value: isSpeechStep)
+        .padding(.top, 18)
     }
 
-    // MARK: - Units 2~5: Author's Note (LeeMatthewCat)
+    // MARK: - Shared Focus Card Surface (Glides Between Unit 0 and Unit 1)
 
-    private var authorSectionView: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Rectangle()
-                .fill(palette.borderHairline)
-                .frame(height: 1)
-                .padding(.bottom, 10)
+    private var focusCardSurface: some View {
+        RoundedRectangle(cornerRadius: 14)
+            .fill(palette.bgSurface)
+            .shadow(color: palette.cardShadow, radius: 14, x: 0, y: 4)
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(palette.borderHairline, lineWidth: 1)
+            )
+            .matchedGeometryEffect(id: "onboardingFocusCardSurface", in: focusCardNamespace)
+    }
+}
 
-            ForEach(OnboardingArticleFixture.authorUnits) { unit in
-                styledSentenceText(for: unit)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
+/// 直接複用真實主 App 的 `InteractiveSentenceTokensView` 與 `WordTokenView`，
+/// 確保專有名詞藍色虛線（`DashedUnderlineShape` 1.6pt `[4, 2.5]`）、圓角螢光筆底色與系統襯線字體與主 App 完全一致。
+private struct OnboardingTokenizedSentenceView: View {
+    let unit: OnboardingUnit
+    let fontSize: CGFloat
+    let fontWeight: Font.Weight
+    let palette: ThemePalette
+
+    private var tokens: [TextToken] {
+        WordTokenizer.tokenize(unit.text)
     }
 
-    // MARK: - Highlighted Serif Text Renderer
+    private var clusters: [TokenCluster] {
+        TokenCluster.build(from: tokens)
+    }
 
-    private func styledSentenceText(for unit: OnboardingUnit) -> some View {
-        var attributed = AttributedString(unit.text)
-        attributed.font = .custom("Georgia", size: bodySize)
-        attributed.foregroundColor = palette.inkPrimary
-
+    private var highlightStyles: [Int: HighlightStyle] {
+        guard !unit.highlights.isEmpty else { return [:] }
+        var map: [Int: HighlightStyle] = [:]
         for highlight in unit.highlights {
-            if let range = attributed.range(of: highlight.term) {
-                switch highlight.kind {
-                case .unknown:
-                    attributed[range].backgroundColor = palette.hlUnknownBg
-                case .learning:
-                    attributed[range].backgroundColor = palette.hlLearningBg
-                case .properNoun:
-                    attributed[range].underlineStyle = Text.LineStyle(
-                        pattern: .dash,
-                        color: palette.hlProperLine
-                    )
-                }
+            let target = highlight.term.lowercased()
+            let style: HighlightStyle
+            switch highlight.kind {
+            case .unknown: style = .unknown
+            case .learning: style = .learning
+            case .properNoun: style = .properNoun
+            }
+            for token in tokens where token.isWord && token.text.lowercased() == target {
+                map[token.id] = style
             }
         }
+        return map
+    }
 
-        return Text(attributed)
-            .lineSpacing(bodySize * 0.45)
+    var body: some View {
+        InteractiveSentenceTokensView(
+            clusters: clusters,
+            highlightStyles: highlightStyles,
+            selectedTokenIds: [],
+            fontSize: fontSize,
+            fontWeight: fontWeight,
+            isSerif: true,
+            palette: palette,
+            onTapWord: { _ in }
+        )
+        .allowsHitTesting(false)
     }
 }
 
@@ -388,40 +421,5 @@ private struct MiniSpeakerBars: View {
             }
             .frame(height: 12, alignment: .bottom)
         }
-    }
-}
-
-/// 步驟 ③ 聚焦句下方的微光節奏底線（掃描速率隨語速倍率真實變化）。
-private struct RhythmicPulseTrack: View {
-    let speechRate: SpeechRate
-    let isSpeaking: Bool
-    let palette: ThemePalette
-
-    var body: some View {
-        GeometryReader { geo in
-            TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
-                let cycle = speechRate.onboardingPulseCycleSeconds
-                let elapsed = timeline.date.timeIntervalSinceReferenceDate
-                let progress = (elapsed.truncatingRemainder(dividingBy: cycle)) / cycle
-                let segmentWidth = geo.size.width * 0.34
-                let travel = geo.size.width + segmentWidth
-                let xOffset = isSpeaking ? (progress * travel - segmentWidth) : 0
-                let idlePulse = 0.35 + 0.25 * ((sin(elapsed * speechRate.onboardingWaveFrequency * 0.6) + 1.0) * 0.5)
-
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(palette.borderHairline)
-                        .frame(height: 2.5)
-
-                    Capsule()
-                        .fill(palette.accent)
-                        .opacity(isSpeaking ? 0.95 : idlePulse)
-                        .frame(width: segmentWidth, height: 2.5)
-                        .offset(x: xOffset)
-                }
-                .clipped()
-            }
-        }
-        .frame(height: 3)
     }
 }

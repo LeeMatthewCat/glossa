@@ -229,6 +229,12 @@ final class Onboarding41ControllerTests: XCTestCase {
         // 模擬朗讀自然結束時同步狀態
         speech.simulatePlaybackFinished()
         XCTAssertFalse(controller.isSpeaking)
+
+        // 切回步驟 ② 時焦點卡片回到標題（0），再切回步驟 ③ 再次移至正文第 1 句（1）
+        controller.goToPreviousSettingsStep()
+        XCTAssertEqual(controller.focusedUnitIndex, 0)
+        controller.goToNextSettingsStep()
+        XCTAssertEqual(controller.focusedUnitIndex, 1)
     }
 
     func testLeavingSpeechStepFinishSkipOrWindowCloseImmediatelyStopsSpeech() {
