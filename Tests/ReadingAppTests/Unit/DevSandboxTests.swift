@@ -88,15 +88,15 @@ final class DevSandboxTests: XCTestCase {
     }
 
     func testSandboxIdentityAndIsolatedDirectoryDifferFromProductionApp() {
-        XCTAssertEqual(DevSandbox.appDisplayName, "英文閱讀 開發沙盒")
-        XCTAssertEqual(DevSandbox.windowTitle, "英文閱讀 ・ 開發沙盒")
-        XCTAssertEqual(DevSandbox.bundleIdentifier, "local.englishreading.sandbox")
+        XCTAssertEqual(DevSandbox.appDisplayName, "Glossa 開發沙盒")
+        XCTAssertEqual(DevSandbox.windowTitle, "Glossa ・ 開發沙盒")
+        XCTAssertEqual(DevSandbox.bundleIdentifier, "local.glossa.sandbox")
         XCTAssertEqual(DevSandbox.environmentKey, "READING_APP_SANDBOX")
         XCTAssertEqual(DevSandbox.environmentValue, "1")
 
         let sandboxPath = DevSandbox.directory.path
-        XCTAssertTrue(sandboxPath.contains("EnglishReadingApp-Sandbox"))
-        XCTAssertFalse(sandboxPath.contains("Application Support/EnglishReadingApp"))
+        XCTAssertTrue(sandboxPath.contains("Glossa-Sandbox"))
+        XCTAssertFalse(sandboxPath.contains("Application Support/Glossa"))
         XCTAssertFalse(sandboxPath.contains("phase3-2"), "不應殘留 3-2 專屬目錄名稱")
     }
 

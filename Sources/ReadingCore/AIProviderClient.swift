@@ -244,7 +244,7 @@ public struct AIProviderClient: Sendable {
             if !apiKey.isEmpty {
                 request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
             }
-            request.setValue("EnglishReadingApp", forHTTPHeaderField: "X-Title")
+            request.setValue("Glossa", forHTTPHeaderField: "X-Title")
         case .anthropic:
             if !apiKey.isEmpty {
                 request.setValue(apiKey, forHTTPHeaderField: "x-api-key")

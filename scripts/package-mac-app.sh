@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-APP_BUNDLE="$ROOT_DIR/.build/EnglishReadingApp.app"
+APP_BUNDLE="$ROOT_DIR/.build/Glossa.app"
 BIN_PATH="$ROOT_DIR/.build/debug/ReadingApp"
 
 cd "$ROOT_DIR"
@@ -51,8 +51,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>ReadingApp</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
 ${ICON_NAME_PLIST_ENTRY}
-  <key>CFBundleIdentifier</key><string>local.englishreading.app</string>
-  <key>CFBundleName</key><string>英文閱讀</string>
+  <key>CFBundleIdentifier</key><string>local.glossa.app</string>
+  <key>CFBundleName</key><string>Glossa</string>
+  <key>CFBundleDisplayName</key><string>Glossa</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0.0</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>

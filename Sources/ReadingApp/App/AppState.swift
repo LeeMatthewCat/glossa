@@ -268,7 +268,7 @@ public final class AppState {
         let fm = FileManager.default
         let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
-        let dir = appSupport.appendingPathComponent("EnglishReadingApp", isDirectory: true)
+        let dir = appSupport.appendingPathComponent("Glossa", isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("user.sqlite").path
     }

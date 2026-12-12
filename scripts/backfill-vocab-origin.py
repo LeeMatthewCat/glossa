@@ -121,7 +121,7 @@ def find_first_occurrence(
 
 
 def main() -> None:
-    default_db = Path.home() / "Library" / "Application Support" / "EnglishReadingApp" / "user.sqlite"
+    default_db = Path.home() / "Library" / "Application Support" / "Glossa" / "user.sqlite"
     parser = argparse.ArgumentParser(description="One-time backfill for vocab_entries origin columns (#42).")
     parser.add_argument("--db", type=Path, default=default_db, help="Path to user.sqlite")
     parser.add_argument("--ref-db", type=Path, default=Path("data/reference.sqlite"), help="Optional reference.sqlite")

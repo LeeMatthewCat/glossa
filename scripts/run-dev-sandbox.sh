@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# 打包並開啟「英文閱讀 開發沙盒.app」：獨立於正式 App 的通用開發測試沙盒。
-#   - 獨立 Bundle ID（local.englishreading.sandbox），不與正式 App 共用設定或視窗狀態
-#   - 隔離資料夾 ~/Library/Caches/EnglishReadingApp-Sandbox/dev/，不影響正式資料庫
+# 打包並開啟「Glossa 開發沙盒.app」：獨立於正式 App 的通用開發測試沙盒。
+#   - 獨立 Bundle ID（local.glossa.sandbox），不與正式 App 共用設定或視窗狀態
+#   - 隔離資料夾 ~/Library/Caches/Glossa-Sandbox/dev/，不影響正式資料庫
 #   - 內建 3-2 與 3-3 測試文章套件與「假 AI」，不連網、不需要 API 金鑰
 #
 # 用法：
@@ -13,7 +13,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-APP_NAME="英文閱讀 開發沙盒"
+APP_NAME="Glossa 開發沙盒"
 APP_BUNDLE="$ROOT_DIR/.build/DevSandbox/$APP_NAME.app"
 BIN_PATH="$ROOT_DIR/.build/debug/ReadingApp"
 LOG_PATH="/tmp/dev-sandbox.log"
@@ -71,7 +71,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>ReadingApp</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
 ${ICON_NAME_PLIST_ENTRY}
-  <key>CFBundleIdentifier</key><string>local.englishreading.sandbox</string>
+  <key>CFBundleIdentifier</key><string>local.glossa.sandbox</string>
   <key>CFBundleName</key><string>$APP_NAME</string>
   <key>CFBundleDisplayName</key><string>$APP_NAME</string>
   <key>CFBundlePackageType</key><string>APPL</string>

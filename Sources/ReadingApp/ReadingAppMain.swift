@@ -12,25 +12,61 @@ final class ReadingAppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+@MainActor
+private enum AppLaunchMode {
+    case main(AppState)
+    case onboardingPreview(OnboardingController)
+
+    static func resolve() -> AppLaunchMode {
+        if OnboardingPreviewLaunch.isRequested {
+            return .onboardingPreview(OnboardingController())
+        }
+        return .main(DevSandbox.isRequested ? DevSandbox.makeAppState() : AppState())
+    }
+
+    var windowTitle: String {
+        switch self {
+        case .main:
+            return DevSandbox.isRequested ? DevSandbox.windowTitle : "Glossa"
+        case .onboardingPreview:
+            return OnboardingPreviewLaunch.windowTitle
+        }
+    }
+    var defaultWindowSize: CGSize {
+        switch self {
+        case .main: return CGSize(width: 1220, height: 820)
+        case .onboardingPreview: return CGSize(width: 1140, height: 740)
+        }
+    }
+}
+
 @main
 struct ReadingApp: App {
     @NSApplicationDelegateAdaptor(ReadingAppDelegate.self) private var appDelegate
-    @State private var appState = DevSandbox.isRequested ? DevSandbox.makeAppState() : AppState()
+    @State private var launchMode = AppLaunchMode.resolve()
 
     var body: some Scene {
-        WindowGroup(DevSandbox.isRequested ? DevSandbox.windowTitle : "英文閱讀") {
-            RootShellView(appState: appState)
-                .frame(minWidth: 920, minHeight: 620)
+        WindowGroup(launchMode.windowTitle) {
+            switch launchMode {
+            case .main(let appState):
+                RootShellView(appState: appState)
+                    .frame(minWidth: 920, minHeight: 620)
+            case .onboardingPreview(let controller):
+                OnboardingPreviewRootView(controller: controller)
+                    .frame(minWidth: 920, minHeight: 620)
+            }
         }
-        .defaultSize(width: 1220, height: 820)
+        .defaultSize(width: launchMode.defaultWindowSize.width, height: launchMode.defaultWindowSize.height)
         .commands {
-            CommandGroup(replacing: .sidebar) {
-                Button(appState.sidebarCollapsed ? "展開側邊欄" : "收合側邊欄") {
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        appState.sidebarCollapsed.toggle()
+            if case .main(let appState) = launchMode {
+                CommandGroup(replacing: .sidebar) {
+                    Button(appState.sidebarCollapsed ? "展開側邊欄" : "收合側邊欄") {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            appState.sidebarCollapsed.toggle()
+                        }
                     }
+                    .keyboardShortcut("\\", modifiers: .command)
                 }
-                .keyboardShortcut("\\", modifiers: .command)
             }
         }
     }

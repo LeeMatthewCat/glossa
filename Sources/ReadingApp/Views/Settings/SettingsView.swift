@@ -600,7 +600,7 @@ struct SettingsView: View {
         let panel = NSSavePanel()
         panel.title = "匯出個人資料庫備份"
         panel.message = "選擇儲存位置以匯出完整 SQLite 資料庫備份。"
-        panel.nameFieldStringValue = "english-reading-backup-\(dateStamp).sqlite"
+        panel.nameFieldStringValue = "glossa-backup-\(dateStamp).sqlite"
         panel.canCreateDirectories = true
         if let sqliteType = UTType(filenameExtension: "sqlite") {
             panel.allowedContentTypes = [sqliteType]

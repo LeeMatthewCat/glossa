@@ -7,7 +7,9 @@ public final class KeychainAPIKeyStore: APIKeyStoring, @unchecked Sendable {
     private let serviceName: String
     private let lock = NSLock()
 
-    public init(serviceName: String = "com.englishreadingapp.apikeys") {
+    public static let defaultServiceName = "com.glossa.apikeys"
+
+    public init(serviceName: String = KeychainAPIKeyStore.defaultServiceName) {
         self.serviceName = serviceName
     }
 

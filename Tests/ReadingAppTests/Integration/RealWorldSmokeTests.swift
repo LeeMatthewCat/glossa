@@ -54,7 +54,7 @@ final class RealSystemSmokeTests: XCTestCase {
 
     func testKeychainRoundTripUsesIsolatedNamespaceAndLeavesNothingBehind() throws {
         try requireRealSystem()
-        let service = "com.englishreadingapp.apikeys.tests.\(UUID().uuidString)"
+        let service = "com.glossa.apikeys.tests.\(UUID().uuidString)"
         let store = KeychainAPIKeyStore(serviceName: service)
         addTeardownBlock { try? store.setAPIKey(nil, for: .openai) }
 

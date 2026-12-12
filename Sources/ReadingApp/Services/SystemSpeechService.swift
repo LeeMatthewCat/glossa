@@ -3,11 +3,23 @@ import Foundation
 import Observation
 import ReadingCore
 
+@MainActor
+public protocol SpeechSynthesizing: AnyObject {
+    var isSpeaking: Bool { get }
+    var currentText: String? { get }
+    var speechRate: SpeechRate { get set }
+    var onSpeakingStateChanged: (@MainActor (Bool) -> Void)? { get set }
+    func speak(_ text: String)
+    func toggleSpeak(_ text: String)
+    func stop()
+}
+
 @MainActor @Observable
-public final class SystemSpeechService {
+public final class SystemSpeechService: SpeechSynthesizing {
     public private(set) var isSpeaking: Bool = false
     public private(set) var currentText: String? = nil
     public var speechRate: SpeechRate = .standard
+    public var onSpeakingStateChanged: (@MainActor (Bool) -> Void)? = nil
 
     private var synthesizer: AVSpeechSynthesizer?
     private let delegateProxy: SpeechDelegateProxy
@@ -27,6 +39,7 @@ public final class SystemSpeechService {
                 self.activeUtteranceID = nil
                 self.isSpeaking = false
                 self.currentText = nil
+                self.onSpeakingStateChanged?(false)
             }
         }
     }
@@ -50,6 +63,7 @@ public final class SystemSpeechService {
         activeUtteranceID = ObjectIdentifier(utterance)
         currentText = trimmed
         isSpeaking = true
+        onSpeakingStateChanged?(true)
 
         let synth = ensureSynthesizer()
         if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
@@ -72,6 +86,7 @@ public final class SystemSpeechService {
         }
         isSpeaking = false
         currentText = nil
+        onSpeakingStateChanged?(false)
     }
 }
 

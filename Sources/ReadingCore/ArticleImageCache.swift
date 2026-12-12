@@ -13,7 +13,7 @@ public final class ArticleImageCache: @unchecked Sendable {
         let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
         return appSupport
-            .appendingPathComponent("EnglishReadingApp", isDirectory: true)
+            .appendingPathComponent("Glossa", isDirectory: true)
             .appendingPathComponent("article-images", isDirectory: true)
     }
 

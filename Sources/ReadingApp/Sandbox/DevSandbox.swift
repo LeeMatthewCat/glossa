@@ -5,15 +5,15 @@ import ReadingCore
 /// 不連網、不需要 API 金鑰、不影響正式 App 資料，供 3-2、3-3 及後續各階段重複驗證。
 ///
 /// 啟動方式：`scripts/run-dev-sandbox.sh`（環境變數 `READING_APP_SANDBOX=1`）。
-/// - 隔離資料夾：`~/Library/Caches/EnglishReadingApp-Sandbox/dev/`（與正式 `Application Support/EnglishReadingApp` 完全分開）
+/// - 隔離資料夾：`~/Library/Caches/Glossa-Sandbox/dev/`（與正式 `Application Support/Glossa` 完全分開）
 /// - 預設保留使用者測試資料且初始化具備冪等性；傳入 `READING_SANDBOX_RESET=1`（或 `--reset`）可清空重建。
 /// - `READING_SANDBOX_LATENCY_MS`（預設 350）：模擬 AI 回應延遲，方便觀察載入中狀態與防抖。
 enum DevSandbox {
     static let environmentKey = "READING_APP_SANDBOX"
     static let environmentValue = "1"
-    static let bundleIdentifier = "local.englishreading.sandbox"
-    static let appDisplayName = "英文閱讀 開發沙盒"
-    static let windowTitle = "英文閱讀 ・ 開發沙盒"
+    static let bundleIdentifier = "local.glossa.sandbox"
+    static let appDisplayName = "Glossa 開發沙盒"
+    static let windowTitle = "Glossa ・ 開發沙盒"
 
     static var isRequested: Bool {
         ProcessInfo.processInfo.environment[environmentKey] == environmentValue
@@ -24,7 +24,7 @@ enum DevSandbox {
         let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches", isDirectory: true)
         return caches
-            .appendingPathComponent("EnglishReadingApp-Sandbox", isDirectory: true)
+            .appendingPathComponent("Glossa-Sandbox", isDirectory: true)
             .appendingPathComponent("dev", isDirectory: true)
     }
 
