@@ -8,6 +8,7 @@ public struct OnboardingPreviewRootView: View {
     @Bindable var controller: OnboardingController
     @State private var introHasAppeared: Bool = false
     @State private var morphExpanded: Bool = false
+    @State private var isHoveringSkipArea: Bool = false
 
     public init(controller: OnboardingController) {
         self.controller = controller
@@ -59,9 +60,13 @@ public struct OnboardingPreviewRootView: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                        .onHover { isHoveringSkipArea = $0 }
                     }
-                    .padding(.top, 12)
-                    .padding(.trailing, 18)
+                    .padding(.top, 4)
+                    .padding(.trailing, 6)
                     Spacer()
                 }
             }
@@ -87,6 +92,7 @@ public struct OnboardingPreviewRootView: View {
         .background(WindowCloseObserver {
             controller.handleWindowCloseOrDisappear()
         })
+        .background(IntroCursorHider(shouldHide: controller.phase.isIntroSequence && !isHoveringSkipArea))
         .toolbarBackground(palette.windowTitlebarColor, for: .windowToolbar)
         .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
         .toolbarColorScheme(palette.colorScheme, for: .windowToolbar)
@@ -427,5 +433,99 @@ private struct WindowCloseObserver: NSViewRepresentable {
 
     static func dismantleNSView(_ nsView: ObserverView, coordinator: ()) {
         nsView.removeObserver()
+    }
+}
+
+/// 開場動畫期間（進入主題設定之前）暫時隱藏系統鼠標，避免與模擬鼠標或開場運鏡重疊干擾。
+/// 嚴格成對呼叫 `NSCursor.hide()`／`unhide()`，於進入設定步驟、移至略過鈕、切換 App 或關閉視窗時立即恢復。
+private struct IntroCursorHider: NSViewRepresentable {
+    let shouldHide: Bool
+
+    final class CursorHostView: NSView {
+        var shouldHide: Bool = false {
+            didSet { syncCursorVisibility() }
+        }
+        private var isHiddenBySelf: Bool = false
+        private var tokens: [NSObjectProtocol] = []
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil {
+                unhideIfNeeded()
+                removeObservers()
+            }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            removeObservers()
+            guard let window else {
+                unhideIfNeeded()
+                return
+            }
+
+            let center = NotificationCenter.default
+            tokens = [
+                center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
+                    Task { @MainActor in self?.syncCursorVisibility() }
+                },
+                center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
+                    Task { @MainActor in self?.unhideIfNeeded() }
+                },
+                center.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+                    Task { @MainActor in self?.unhideIfNeeded() }
+                },
+                center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                    Task { @MainActor in self?.syncCursorVisibility() }
+                },
+                center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                    Task { @MainActor in self?.unhideIfNeeded() }
+                }
+            ]
+            syncCursorVisibility()
+        }
+
+        @MainActor
+        func syncCursorVisibility() {
+            let canHide = shouldHide && (window?.isKeyWindow == true) && NSApp.isActive
+            if canHide {
+                if !isHiddenBySelf {
+                    NSCursor.hide()
+                    isHiddenBySelf = true
+                }
+            } else {
+                unhideIfNeeded()
+            }
+        }
+
+        @MainActor
+        func unhideIfNeeded() {
+            guard isHiddenBySelf else { return }
+            NSCursor.unhide()
+            isHiddenBySelf = false
+        }
+
+        @MainActor
+        func removeObservers() {
+            for token in tokens {
+                NotificationCenter.default.removeObserver(token)
+            }
+            tokens.removeAll()
+        }
+    }
+
+    func makeNSView(context: Context) -> CursorHostView {
+        let view = CursorHostView(frame: .zero)
+        view.shouldHide = shouldHide
+        return view
+    }
+
+    func updateNSView(_ nsView: CursorHostView, context: Context) {
+        nsView.shouldHide = shouldHide
+    }
+
+    static func dismantleNSView(_ nsView: CursorHostView, coordinator: ()) {
+        nsView.unhideIfNeeded()
+        nsView.removeObservers()
     }
 }

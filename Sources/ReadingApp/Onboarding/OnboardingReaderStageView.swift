@@ -74,10 +74,10 @@ struct OnboardingReaderStageView: View {
                 firstBodyUnitCard
                 authorUnitsSection
             }
-            .frame(maxWidth: 740, alignment: .leading)
-            .padding(.horizontal, 44)
-            .padding(.top, 44)
-            .padding(.bottom, 76)
+            .frame(maxWidth: 960, alignment: .leading)
+            .padding(.horizontal, 68)
+            .padding(.top, 32)
+            .padding(.bottom, 140)
             .frame(maxWidth: .infinity)
             .scaleEffect(cameraScale, anchor: .top)
             .offset(y: cameraOffsetY)
@@ -246,32 +246,27 @@ struct OnboardingReaderStageView: View {
                     .padding(.vertical, 6)
                     .background(palette.bgHover, in: RoundedRectangle(cornerRadius: 7))
 
-                    // 步驟 ③ 放大亮起的朗讀按鈕（沿用主 App 朗讀膠囊語彙並強調焦點）
+                    // 朗讀按鈕（完全對齊主 App 樣式）
                     Button {
                         controller.toggleSpeechAudition()
                     } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "speaker.wave.2.fill")
-                                .font(.system(size: 13.5, weight: .semibold))
+                        HStack(spacing: 4) {
+                            Image(systemName: controller.isSpeaking ? "speaker.wave.2.fill" : "speaker.wave.2")
+                                .font(.system(size: 13, weight: .medium))
                             Text("朗讀")
-                                .font(.system(size: 13, weight: .semibold))
-                            if controller.isSpeaking {
-                                MiniSpeakerBars(
-                                    speechRate: controller.selectedSpeechRate,
-                                    color: palette.accentInk
-                                )
-                            }
+                                .font(.system(size: 12.5, weight: .medium))
                         }
-                        .foregroundStyle(palette.accentInk)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 7)
-                        .background(palette.accent, in: RoundedRectangle(cornerRadius: 8))
-                        .shadow(color: palette.accent.opacity(0.28), radius: 8, x: 0, y: 3)
-                        .scaleEffect(1.06)
+                        .foregroundStyle(controller.isSpeaking ? palette.accent : palette.inkMuted)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(
+                            controller.isSpeaking ? palette.accentSoft : palette.bgHover,
+                            in: RoundedRectangle(cornerRadius: 7)
+                        )
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("試聽／停止朗讀")
+                    .help("朗讀此句 (R)")
                 }
                 .padding(.top, 3)
                 .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .trailing)))
@@ -400,26 +395,5 @@ private struct SimulatedMacCursorView: View {
             ctx.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
         }
         .frame(width: 20, height: 23)
-    }
-}
-
-/// 步驟 ③ 放大朗讀按鈕內的 3 條迷你聲波跳動條。
-private struct MiniSpeakerBars: View {
-    let speechRate: SpeechRate
-    let color: Color
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate * speechRate.onboardingWaveFrequency
-            HStack(alignment: .bottom, spacing: 2) {
-                ForEach(0..<3, id: \.self) { idx in
-                    let h = 4.0 + 8.0 * ((sin(t + Double(idx) * 1.4) + 1.0) * 0.5)
-                    Capsule()
-                        .fill(color)
-                        .frame(width: 2.5, height: CGFloat(h))
-                }
-            }
-            .frame(height: 12, alignment: .bottom)
-        }
     }
 }

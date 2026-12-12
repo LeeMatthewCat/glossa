@@ -434,30 +434,31 @@ private struct OnboardingAcousticWaveCard: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isSpeaking)) { timeline in
                 let elapsed = timeline.date.timeIntervalSinceReferenceDate
-                // 波形流速隨語速倍率成正比加快（0.72× 慢流、1.22× 明快節奏）
-                let speedFactor = speechRate.onboardingWaveFrequency
-                let phase = elapsed * speedFactor
+                // 波形僅於朗讀播放中才波動，流速隨語速倍率成正比加快；未播放時維持靜止。
+                let phase = elapsed * speechRate.onboardingWaveFrequency
 
                 HStack(alignment: .center, spacing: 3) {
                     ForEach(0..<Self.barCount, id: \.self) { idx in
                         let base = Self.baseHeights[idx % Self.baseHeights.count]
-                        let wave = sin(phase - Double(idx) * 0.52)
-                        let secondary = cos(phase * 0.63 + Double(idx) * 0.37)
-                        let normalized: Double = isSpeaking
-                            ? min(1.0, max(0.18, base * (0.62 + 0.38 * ((wave + 1.0) * 0.5)) + 0.16 * ((secondary + 1.0) * 0.5)))
-                            : min(0.76, max(0.20, base * (0.78 + 0.22 * ((wave + 1.0) * 0.5))))
+                        let normalized: Double = {
+                            guard isSpeaking else { return max(0.18, base * 0.65) }
+                            let wave = sin(phase - Double(idx) * 0.52)
+                            let secondary = cos(phase * 0.63 + Double(idx) * 0.37)
+                            return min(1.0, max(0.18, base * (0.62 + 0.38 * ((wave + 1.0) * 0.5)) + 0.16 * ((secondary + 1.0) * 0.5)))
+                        }()
 
                         Capsule()
                             .fill(palette.accent)
-                            .opacity(isSpeaking ? 0.92 : 0.36)
+                            .opacity(isSpeaking ? 0.92 : 0.34)
                             .frame(maxWidth: .infinity)
                             .frame(height: CGFloat(normalized) * 38.0)
                     }
                 }
                 .frame(height: 40)
                 .padding(.horizontal, 2)
+                .animation(.easeOut(duration: 0.22), value: isSpeaking)
             }
 
             Rectangle()
