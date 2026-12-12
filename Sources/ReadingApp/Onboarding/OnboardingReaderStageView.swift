@@ -18,7 +18,7 @@ final class SimulatedCursorPositionTracker {
         }
     }
 
-    /// 僅於視窗為前景鍵盤視窗且 App 處於啟用狀態時，將系統鼠標平滑接棒定位到假鼠標尖端座標。
+    /// 僅於視窗為前景鍵盤視窗且 App 處於啟用狀態時，將系統鼠標平滑接棒定位到按鈕中心錨點（與假鼠標尖端完全重合）。
     func warpRealCursorToSimulatedTip(for target: Target) {
         let tipView: NSView?
         switch target {
@@ -504,35 +504,45 @@ struct OnboardingReaderStageView: View {
         anchorTarget: SimulatedCursorPositionTracker.Target
     ) -> some View {
         if isMounted {
-            ZStack(alignment: .topLeading) {
-                // 點擊波紋（僅於鼠標抵達並按下時擴散）
+            let arrowCursor = NSCursor.arrow
+            let cursorSize = arrowCursor.image.size
+            let hotSpot = arrowCursor.hotSpot
+            // 計算偏移量，使系統原生鼠標圖的熱點（箭頭最尖端）在抵達後精準落在按鈕正中心 (0, 0)
+            let tipAlignX = cursorSize.width / 2.0 - hotSpot.x
+            let tipAlignY = cursorSize.height / 2.0 - hotSpot.y
+
+            ZStack(alignment: .center) {
+                // 無任何 SwiftUI .offset 的 AppKit 錨點，精準回報按鈕正中心螢幕座標，與箭頭熱點 0px 誤差
+                CursorTipAnchorView(tracker: cursorTracker, target: anchorTarget)
+                    .frame(width: 1, height: 1)
+
+                // 點擊波紋（從箭頭尖端正中心擴散）
                 Circle()
                     .stroke(palette.accent, lineWidth: 2)
                     .frame(width: 24, height: 24)
                     .scaleEffect(isClicking ? 1.55 : (hasClicked ? 1.85 : 0.4))
                     .opacity(isClicking ? 0.85 : 0.0)
-                    .offset(x: -10, y: -10)
                     .animation(.easeOut(duration: 0.34), value: isClicking)
                     .animation(.easeOut(duration: 0.34), value: hasClicked)
 
-                // macOS 風格模擬鼠標箭頭＋尖端座標錨點（供無縫接棒給系統真實鼠標）
-                SimulatedMacCursorView()
-                    .overlay(alignment: .topLeading) {
-                        CursorTipAnchorView(tracker: cursorTracker, target: anchorTarget)
-                            .frame(width: 1, height: 1)
-                            .offset(x: 2, y: 1.5)
-                    }
-                    .scaleEffect(isClicking ? 0.86 : 1.0, anchor: .topLeading)
-                    .shadow(color: Color.black.opacity(0.24), radius: 4, x: 0, y: 2)
+                // 直接使用 macOS 系統原生鼠標圖（大小、外觀、使用者輔助放大比例 100% 一致）
+                SimulatedMacCursorView(image: arrowCursor.image, size: cursorSize)
+                    .scaleEffect(
+                        isClicking ? 0.88 : 1.0,
+                        anchor: UnitPoint(
+                            x: cursorSize.width > 0 ? hotSpot.x / cursorSize.width : 0,
+                            y: cursorSize.height > 0 ? hotSpot.y / cursorSize.height : 0
+                        )
+                    )
+                    .offset(
+                        x: (hasArrived ? 0 : 48) + tipAlignX,
+                        y: (hasArrived ? 0 : 38) + tipAlignY
+                    )
+                    .opacity(opacity)
                     .animation(.easeOut(duration: 0.14), value: isClicking)
+                    .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.48), value: hasArrived)
+                    .animation(.easeOut(duration: 0.20), value: opacity)
             }
-            .offset(
-                x: hasArrived ? 4 : 52,
-                y: hasArrived ? 6 : 44
-            )
-            .opacity(opacity)
-            .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.48), value: hasArrived)
-            .animation(.easeOut(duration: 0.20), value: opacity)
             .allowsHitTesting(false)
         }
     }
@@ -618,23 +628,15 @@ private struct OnboardingTokenizedSentenceView: View {
     }
 }
 
-/// 模擬 macOS 黑色白邊指標箭頭。
+/// 直接使用 macOS 系統原生箭頭鼠標圖片，確保接棒給真實鼠標時大小與外觀零落差。
 private struct SimulatedMacCursorView: View {
-    var body: some View {
-        Canvas { ctx, _ in
-            var path = Path()
-            path.move(to: CGPoint(x: 2, y: 1.5))
-            path.addLine(to: CGPoint(x: 2, y: 19))
-            path.addLine(to: CGPoint(x: 6.8, y: 14.5))
-            path.addLine(to: CGPoint(x: 10.2, y: 21))
-            path.addLine(to: CGPoint(x: 12.8, y: 19.6))
-            path.addLine(to: CGPoint(x: 9.4, y: 13.3))
-            path.addLine(to: CGPoint(x: 16, y: 13.3))
-            path.closeSubpath()
+    let image: NSImage
+    let size: CGSize
 
-            ctx.fill(path, with: .color(Color(red: 0.11, green: 0.11, blue: 0.12)))
-            ctx.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
-        }
-        .frame(width: 20, height: 23)
+    var body: some View {
+        Image(nsImage: image)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: size.width, height: size.height)
     }
 }

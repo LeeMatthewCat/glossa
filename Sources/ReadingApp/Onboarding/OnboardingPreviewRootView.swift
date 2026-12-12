@@ -433,8 +433,8 @@ private struct WindowCloseObserver: NSViewRepresentable {
     }
 }
 
-/// 自動運鏡期間暫時隱藏系統鼠標，避免與模擬鼠標或運鏡動畫重疊干擾。
-/// 嚴格成對呼叫 `NSCursor.hide()`／`unhide()`，於恢復互動、切換 App 或關閉視窗時立即恢復。
+/// 自動運鏡期間僅在「導覽視窗範圍內」暫時隱藏系統鼠標；鼠標移出視窗、切換 App 或關閉視窗時立即恢復可見。
+/// 嚴格成對呼叫 `NSCursor.hide()`／`unhide()`，絕不造成鼠標卡死隱藏。
 private struct IntroCursorHider: NSViewRepresentable {
     let shouldHide: Bool
 
@@ -443,11 +443,41 @@ private struct IntroCursorHider: NSViewRepresentable {
             didSet { syncCursorVisibility() }
         }
         private var isHiddenBySelf: Bool = false
+        private var isMouseInsideWindow: Bool = false
+        private var trackingArea: NSTrackingArea?
         private var tokens: [NSObjectProtocol] = []
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let trackingArea {
+                removeTrackingArea(trackingArea)
+            }
+            let area = NSTrackingArea(
+                rect: bounds,
+                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                owner: self,
+                userInfo: nil
+            )
+            addTrackingArea(area)
+            trackingArea = area
+            refreshMouseInsideState()
+            syncCursorVisibility()
+        }
+
+        override func mouseEntered(with event: NSEvent) {
+            isMouseInsideWindow = true
+            syncCursorVisibility()
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            isMouseInsideWindow = false
+            unhideIfNeeded()
+        }
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             super.viewWillMove(toWindow: newWindow)
             if newWindow == nil {
+                isMouseInsideWindow = false
                 unhideIfNeeded()
                 removeObservers()
             }
@@ -457,6 +487,7 @@ private struct IntroCursorHider: NSViewRepresentable {
             super.viewDidMoveToWindow()
             removeObservers()
             guard let window else {
+                isMouseInsideWindow = false
                 unhideIfNeeded()
                 return
             }
@@ -464,27 +495,55 @@ private struct IntroCursorHider: NSViewRepresentable {
             let center = NotificationCenter.default
             tokens = [
                 center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
-                    Task { @MainActor in self?.syncCursorVisibility() }
+                    Task { @MainActor in
+                        self?.refreshMouseInsideState()
+                        self?.syncCursorVisibility()
+                    }
                 },
                 center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
-                    Task { @MainActor in self?.unhideIfNeeded() }
+                    Task { @MainActor in
+                        self?.isMouseInsideWindow = false
+                        self?.unhideIfNeeded()
+                    }
                 },
                 center.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
-                    Task { @MainActor in self?.unhideIfNeeded() }
+                    Task { @MainActor in
+                        self?.isMouseInsideWindow = false
+                        self?.unhideIfNeeded()
+                    }
                 },
                 center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-                    Task { @MainActor in self?.syncCursorVisibility() }
+                    Task { @MainActor in
+                        self?.refreshMouseInsideState()
+                        self?.syncCursorVisibility()
+                    }
                 },
                 center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-                    Task { @MainActor in self?.unhideIfNeeded() }
+                    Task { @MainActor in
+                        self?.isMouseInsideWindow = false
+                        self?.unhideIfNeeded()
+                    }
                 }
             ]
+            refreshMouseInsideState()
             syncCursorVisibility()
         }
 
         @MainActor
+        private func refreshMouseInsideState() {
+            guard let window else {
+                isMouseInsideWindow = false
+                return
+            }
+            let mouseInWindow = window.mouseLocationOutsideOfEventStream
+            let mouseInView = convert(mouseInWindow, from: nil)
+            isMouseInsideWindow = bounds.contains(mouseInView)
+        }
+
+        @MainActor
         func syncCursorVisibility() {
-            let canHide = shouldHide && (window?.isKeyWindow == true) && NSApp.isActive
+            refreshMouseInsideState()
+            let canHide = shouldHide && isMouseInsideWindow && (window?.isKeyWindow == true) && NSApp.isActive
             if canHide {
                 if !isHiddenBySelf {
                     NSCursor.hide()
