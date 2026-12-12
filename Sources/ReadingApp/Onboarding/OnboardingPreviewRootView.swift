@@ -3,12 +3,12 @@ import SwiftUI
 import ReadingCore
 
 /// Phase 4-1 獨立導覽展示 App 根視圖：
-/// 整合 6 拍電影運鏡開場、左側動畫滑出設定欄、右側真實閱讀畫布與完成摘要畫面。
+/// 整合 6 拍電影運鏡開場、左側動畫滑出設定欄、收尾帶過作者短文與結語句翻譯，以及無縫鼠標接棒與略過淡入淡出。
 public struct OnboardingPreviewRootView: View {
     @Bindable var controller: OnboardingController
     @State private var introHasAppeared: Bool = false
     @State private var morphExpanded: Bool = false
-    @State private var isHoveringSkipArea: Bool = false
+    @State private var cursorTracker = SimulatedCursorPositionTracker()
 
     public init(controller: OnboardingController) {
         self.controller = controller
@@ -21,8 +21,8 @@ public struct OnboardingPreviewRootView: View {
             palette.bgCanvas
                 .ignoresSafeArea()
 
-            // 主閱讀舞台＋左側滑出設定欄（第 4 拍過渡進場後一路延續到步驟 ③）
-            if controller.phase != .iconReveal && controller.phase != .completed {
+            // 主閱讀舞台＋左側滑出設定欄（第 4 拍過渡進場後一路延續到結語句完成）
+            if controller.phase != .iconReveal {
                 workspaceStage
                     .opacity(controller.phase == .morphToReader ? (morphExpanded ? 1.0 : 0.0) : 1.0)
                     .scaleEffect(controller.phase == .morphToReader ? (morphExpanded ? 1.0 : 0.92) : 1.0)
@@ -35,52 +35,53 @@ public struct OnboardingPreviewRootView: View {
                 introIconAndMorphStage
             }
 
-            // 階段 7：完成設定或略過後的設定摘要畫面
+            // 完成收尾句翻譯後，於畫面底部呈現低調精簡的設定摘要與重播控制列（不遮擋結語句）
             if controller.phase == .completed {
-                completedSummaryStage
-                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                VStack {
+                    Spacer()
+                    completedBottomBar
+                        .padding(.bottom, 22)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
-            // 頂部低調操作列：右上角常駐「略過」按鈕（完成後自動隱藏）
-            if controller.isSkipAvailable {
-                VStack {
-                    HStack {
-                        Spacer()
-                        Button {
-                            withAnimation(.easeOut(duration: 0.25)) {
-                                controller.skip()
-                            }
-                        } label: {
-                            Text("略過")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(palette.inkMuted)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(palette.bgCanvas.opacity(0.75), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .contentShape(Rectangle())
-                        .onHover { isHoveringSkipArea = $0 }
-                    }
-                    .padding(.top, 4)
-                    .padding(.trailing, 6)
+            // 右上角「略過」按鈕：直到收尾結語句翻譯顯示完畢、真實鼠標恢復時才淡入；凡鼠標隱藏時一律淡出隱藏
+            VStack {
+                HStack {
                     Spacer()
+                    Button {
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            controller.skip()
+                        }
+                    } label: {
+                        Text("略過")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(palette.inkMuted)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(palette.bgCanvas.opacity(0.75), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .opacity(controller.isSkipAvailable ? 1.0 : 0.0)
+                    .allowsHitTesting(controller.isSkipAvailable)
+                    .animation(.easeOut(duration: 0.32), value: controller.isSkipAvailable)
                 }
+                .padding(.top, 12)
+                .padding(.trailing, 18)
+                Spacer()
             }
         }
         .contentShape(Rectangle())
         .onTapGesture {
-            if controller.phase.isIntroSequence {
+            if controller.phase.isAutomatedCinema {
                 controller.handleIntroTapOrConfirmKey()
             }
         }
         .focusable()
         .focusEffectDisabled()
         .onKeyPress(keys: [.space, .return]) { _ in
-            if controller.phase.isIntroSequence {
+            if controller.phase.isAutomatedCinema {
                 controller.handleIntroTapOrConfirmKey()
                 return .handled
             }
@@ -92,13 +93,18 @@ public struct OnboardingPreviewRootView: View {
         .background(WindowCloseObserver {
             controller.handleWindowCloseOrDisappear()
         })
-        .background(IntroCursorHider(shouldHide: controller.phase.isIntroSequence && !isHoveringSkipArea))
+        .background(IntroCursorHider(shouldHide: controller.isCursorHidden))
         .toolbarBackground(palette.windowTitlebarColor, for: .windowToolbar)
         .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
         .toolbarColorScheme(palette.colorScheme, for: .windowToolbar)
         .preferredColorScheme(palette.colorScheme)
         .task(id: controller.replayGeneration) {
             await runIntroChoreographyIfNeeded()
+        }
+        .task(id: controller.phase == .closingNoteDemo) {
+            if controller.phase == .closingNoteDemo {
+                await runClosingChoreography()
+            }
         }
         .onDisappear {
             controller.handleWindowCloseOrDisappear()
@@ -121,7 +127,6 @@ public struct OnboardingPreviewRootView: View {
 
     private var introIconAndMorphStage: some View {
         ZStack {
-            // 拍 4 過渡期放大淡出的柔和向量圖標背影（取代厚重假書框）
             if isMorphing {
                 OnboardingFlatIconView(
                     theme: controller.selectedTheme,
@@ -135,7 +140,6 @@ public struct OnboardingPreviewRootView: View {
                 .allowsHitTesting(false)
             }
 
-            // 拍 1~3：平面分層圖標 ＋ 從右側底下緩緩滑出再快速收回的 Glossa 字標
             HStack(spacing: 0) {
                 OnboardingFlatIconView(
                     theme: controller.selectedTheme,
@@ -150,7 +154,6 @@ public struct OnboardingPreviewRootView: View {
                 .opacity(isMorphing ? (morphExpanded ? 0.0 : 0.92) : (introHasAppeared ? 1.0 : 0.0))
                 .zIndex(2)
 
-                // 字標裁切遮罩：緊貼圖標右緣並位於圖標下方，實現真正「從圖標底下向右滑出、再向左收回消失」
                 ZStack(alignment: .leading) {
                     Text("Glossa")
                         .font(.custom("Georgia-Bold", size: 46))
@@ -178,7 +181,7 @@ public struct OnboardingPreviewRootView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - Workspace Stage (Beats 4~6 Reader + Steps ①~③ Animated Sidebar)
+    // MARK: - Workspace Stage (Reader + Animated 280pt Left Sidebar)
 
     private var workspaceStage: some View {
         HStack(spacing: 0) {
@@ -187,142 +190,81 @@ public struct OnboardingPreviewRootView: View {
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
 
-            OnboardingReaderStageView(controller: controller)
+            OnboardingReaderStageView(controller: controller, cursorTracker: cursorTracker)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.42), value: controller.isLeftSidebarVisible)
     }
 
-    // MARK: - Completed / Skipped Summary Stage
+    // MARK: - Completed Bottom Summary Pill
 
-    private var completedSummaryStage: some View {
-        VStack(spacing: 24) {
-            OnboardingFlatIconView(
-                theme: controller.selectedTheme,
-                size: 64,
-                showSquircleTile: true
-            )
-            .shadow(color: palette.cardShadow.opacity(1.4), radius: 14, x: 0, y: 6)
+    private var completedBottomBar: some View {
+        HStack(spacing: 14) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(palette.accent)
+                    .frame(width: 7, height: 7)
 
-            VStack(spacing: 8) {
-                Text(controller.didSkip ? "已略過導覽" : "閱讀偏好設定完成")
-                    .font(.system(size: 24, weight: .bold))
+                Text(controller.didSkip ? "已略過後續導覽" : "外觀與語速已設定")
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(palette.inkPrimary)
 
-                Text(controller.didSkip
-                     ? "已保留目前的外觀與朗讀設定，你隨時可以重新播放或回去微調。"
-                     : "以下是本次導覽選定的閱讀氛圍，可隨時重播開場運鏡或回去調整。")
-                    .font(.system(size: 13.5))
+                Text("·")
                     .foregroundStyle(palette.inkMuted)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 420)
+
+                Text("\(controller.selectedTheme.labelZh) / \(controller.selectedFontSize.labelZh) \(Int(controller.selectedFontSize.bodyFontSize))pt / \(controller.selectedSpeechRate.displayTitle) \(controller.selectedSpeechRate.onboardingMultiplierLabel)")
+                    .font(.system(size: 12.5))
+                    .monospacedDigit()
+                    .foregroundStyle(palette.inkSecondary)
             }
 
-            HStack(spacing: 12) {
-                summaryTile(
-                    label: "外觀主題",
-                    value: controller.selectedTheme.labelZh,
-                    detail: controller.selectedTheme.onboardingSubtitle,
-                    swatchColor: palette.bgCanvas
-                )
-                summaryTile(
-                    label: "閱讀字級",
-                    value: controller.selectedFontSize.labelZh,
-                    detail: "\(Int(controller.selectedFontSize.bodyFontSize)) pt",
-                    swatchColor: nil
-                )
-                summaryTile(
-                    label: "朗讀語速",
-                    value: controller.selectedSpeechRate.displayTitle,
-                    detail: controller.selectedSpeechRate.onboardingMultiplierLabel,
-                    swatchColor: nil
-                )
-            }
+            Rectangle()
+                .fill(palette.borderHairline)
+                .frame(width: 1, height: 18)
 
-            HStack(spacing: 10) {
-                Button {
-                    withAnimation(.easeOut(duration: 0.28)) {
-                        controller.returnToSettings()
-                    }
-                } label: {
-                    Text("返回微調設定")
-                        .font(.system(size: 13.5, weight: .medium))
-                        .foregroundStyle(palette.inkSecondary)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 9)
-                        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .stroke(palette.borderStrong, lineWidth: 1)
-                        )
+            Button {
+                withAnimation(.easeOut(duration: 0.28)) {
+                    controller.returnToSettings()
                 }
-                .buttonStyle(.plain)
-
-                Button {
-                    introHasAppeared = false
-                    morphExpanded = false
-                    controller.replayFromBeginning()
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "arrow.counterclockwise")
-                            .font(.system(size: 12.5, weight: .semibold))
-                        Text("重新播放導覽")
-                            .font(.system(size: 13.5, weight: .semibold))
-                    }
-                    .foregroundStyle(palette.accentInk)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 9.5)
-                    .background(palette.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                }
-                .buttonStyle(.plain)
+            } label: {
+                Text("微調設定")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(palette.inkSecondary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(palette.bgHover, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
-            .padding(.top, 4)
+            .buttonStyle(.plain)
+
+            Button {
+                introHasAppeared = false
+                morphExpanded = false
+                controller.replayFromBeginning()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 11.5, weight: .semibold))
+                    Text("重播導覽")
+                        .font(.system(size: 12.5, weight: .semibold))
+                }
+                .foregroundStyle(palette.accentInk)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5.5)
+                .background(palette.accent, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            }
+            .buttonStyle(.plain)
         }
-        .padding(.horizontal, 36)
-        .padding(.vertical, 34)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.horizontal, 18)
+        .padding(.vertical, 11)
+        .background(palette.bgSurface, in: Capsule())
         .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            Capsule()
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
-        .shadow(color: palette.cardShadow.opacity(1.8), radius: 28, x: 0, y: 12)
-        .padding(32)
+        .shadow(color: palette.cardShadow.opacity(1.8), radius: 18, x: 0, y: 8)
     }
 
-    private func summaryTile(label: String, value: String, detail: String, swatchColor: Color?) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(label)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(palette.inkMuted)
-
-            HStack(spacing: 6) {
-                if let swatchColor {
-                    Circle()
-                        .fill(swatchColor)
-                        .frame(width: 12, height: 12)
-                        .overlay(Circle().stroke(palette.borderStrong, lineWidth: 1))
-                }
-                Text(value)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(palette.inkPrimary)
-            }
-
-            Text(detail)
-                .font(.system(size: 12))
-                .monospacedDigit()
-                .foregroundStyle(palette.inkSecondary)
-        }
-        .frame(width: 132, alignment: .leading)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .stroke(palette.borderHairline, lineWidth: 1)
-        )
-    }
-
-    // MARK: - 6-Beat Cinematic Intro Timeline
+    // MARK: - Intro & Closing Choreographies
 
     @MainActor
     private func sleepWhile(phase expected: OnboardingPhase, milliseconds: Int) async -> Bool {
@@ -363,11 +305,11 @@ public struct OnboardingPreviewRootView: View {
         guard await sleepWhile(phase: .focusTranslateDemo, milliseconds: 620) else { return }
         controller.applyIntroBeat(.cursorApproaching)
 
-        // 拍 5c：模擬鼠標抵達後特寫點擊「翻譯」鈕（按鈕微壓＋波紋）
+        // 拍 5c：模擬鼠標抵達後特寫點擊「翻譯」鈕
         guard await sleepWhile(phase: .focusTranslateDemo, milliseconds: 580) else { return }
         controller.applyIntroBeat(.cursorClickingTranslate)
 
-        // 拍 5d：略微拉開鏡頭，標題下方平滑展開中文歡迎詞
+        // 拍 5d：略微拉開鏡頭，標題下方平滑展開中文歡迎詞（假鼠標持續停留在按鈕上）
         guard await sleepWhile(phase: .focusTranslateDemo, milliseconds: 360) else { return }
         controller.applyIntroBeat(.titleTranslationExpanded)
 
@@ -375,10 +317,51 @@ public struct OnboardingPreviewRootView: View {
         guard await sleepWhile(phase: .focusTranslateDemo, milliseconds: 1200) else { return }
         controller.applyIntroBeat(.pullBackToFullPage)
 
-        // 拍 6b：推進至步驟 ① 外觀主題，左側 280pt 設定欄平滑滑出
-        guard await sleepWhile(phase: .focusTranslateDemo, milliseconds: 520) else { return }
+        // 拍 6b：將真實鼠標定位到假鼠標尖端位置後，同步推進至步驟 ① 外觀主題並恢復真實鼠標
+        guard await sleepWhile(phase: .focusTranslateDemo, milliseconds: 560) else { return }
+        cursorTracker.warpRealCursorToSimulatedTip(for: .titleTranslateButton)
         withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.42)) {
             controller.advanceIntroPhase() // -> .themeSelection
+        }
+    }
+
+    @MainActor
+    private func runClosingChoreography() async {
+        // 1. 等左側設定欄收合並藏起真實鼠標
+        guard await sleepWhile(phase: .closingNoteDemo, milliseconds: 360) else { return }
+
+        // 2. 白底聚焦卡片依序輕快滑過作者的 4 句小文章
+        let glideBeats: [OnboardingClosingBeat] = [
+            .glidingUnit2,
+            .glidingUnit3,
+            .glidingUnit4,
+            .glidingUnit5
+        ]
+        for beat in glideBeats {
+            controller.applyClosingBeat(beat)
+            guard await sleepWhile(phase: .closingNoteDemo, milliseconds: 380) else { return }
+        }
+
+        // 3. 停在結語句（Second thoughts? You can always change these in Settings later!）
+        controller.applyClosingBeat(.focusedClosingUnit)
+        guard await sleepWhile(phase: .closingNoteDemo, milliseconds: 560) else { return }
+
+        // 4. 模擬鼠標滑向結語句右側「翻譯」按鈕
+        controller.applyClosingBeat(.cursorApproaching)
+        guard await sleepWhile(phase: .closingNoteDemo, milliseconds: 560) else { return }
+
+        // 5. 模擬鼠標按下「翻譯」鈕
+        controller.applyClosingBeat(.cursorClickingTranslate)
+        guard await sleepWhile(phase: .closingNoteDemo, milliseconds: 340) else { return }
+
+        // 6. 展開中文「後悔了嗎？之後還可以到設定裡改喔！」（假鼠標持續停留在按鈕上）
+        controller.applyClosingBeat(.translationExpanded)
+        guard await sleepWhile(phase: .closingNoteDemo, milliseconds: 900) else { return }
+
+        // 7. 將真實鼠標精準定位於假鼠標尖端並同步恢復鼠標＋淡入右上角「略過」按鈕
+        cursorTracker.warpRealCursorToSimulatedTip(for: .closingTranslateButton)
+        withAnimation(.easeOut(duration: 0.32)) {
+            controller.completeClosingDemo()
         }
     }
 }
@@ -436,8 +419,8 @@ private struct WindowCloseObserver: NSViewRepresentable {
     }
 }
 
-/// 開場動畫期間（進入主題設定之前）暫時隱藏系統鼠標，避免與模擬鼠標或開場運鏡重疊干擾。
-/// 嚴格成對呼叫 `NSCursor.hide()`／`unhide()`，於進入設定步驟、移至略過鈕、切換 App 或關閉視窗時立即恢復。
+/// 自動運鏡期間暫時隱藏系統鼠標，避免與模擬鼠標或運鏡動畫重疊干擾。
+/// 嚴格成對呼叫 `NSCursor.hide()`／`unhide()`，於恢復互動、切換 App 或關閉視窗時立即恢復。
 private struct IntroCursorHider: NSViewRepresentable {
     let shouldHide: Bool
 

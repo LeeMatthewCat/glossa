@@ -76,7 +76,7 @@ final class Onboarding41ControllerTests: XCTestCase {
 
     func testArticleFixtureOrderAndContentMatchSpec() {
         let units = OnboardingArticleFixture.allUnits
-        XCTAssertEqual(units.count, 6, "文章應為 1 句標題 + 1 句首句試聽 + 4 句作者的話")
+        XCTAssertEqual(units.count, 7, "文章應為 1 句標題 + 1 句首句試聽 + 4 句作者的話 + 1 句設定結語")
         XCTAssertTrue(units[0].isTitle)
         XCTAssertEqual(units[0].text, "Welcome to Glossa. Learn English naturally through reading.")
         XCTAssertEqual(OnboardingArticleFixture.titleTranslationZh, "歡迎使用 Glossa，從閱讀中輕鬆學英文！")
@@ -90,6 +90,9 @@ final class Onboarding41ControllerTests: XCTestCase {
         XCTAssertTrue(units[4].text.contains("vibecoding"))
         XCTAssertTrue(units[5].text.contains("Glossa"))
 
+        XCTAssertEqual(units[6].text, OnboardingArticleFixture.closingSentenceEnglish)
+        XCTAssertEqual(OnboardingArticleFixture.closingSentenceTranslationZh, "後悔了嗎？之後還可以到設定裡改喔！")
+
         // 確認文章內含柔和螢光筆與專有名詞預覽標記
         let allHighlightKinds = Set(units.flatMap { $0.highlights.map(\.kind) })
         XCTAssertTrue(allHighlightKinds.contains(.unknown))
@@ -97,14 +100,15 @@ final class Onboarding41ControllerTests: XCTestCase {
         XCTAssertTrue(allHighlightKinds.contains(.properNoun))
     }
 
-    func testIntroSequenceProgressesInOrderAndBlocksFastForwardWhileHidingSidebar() {
+    func testIntroSequenceProgressesInOrderAndBlocksFastForwardWhileHidingSidebarAndCursor() {
         let speech = FakeOnboardingSpeechSynthesizer()
         let controller = OnboardingController(speechService: speech)
 
         XCTAssertEqual(controller.phase, .iconReveal)
         XCTAssertTrue(controller.phase.isIntroSequence)
         XCTAssertFalse(controller.isLeftSidebarVisible)
-        XCTAssertTrue(controller.isSkipAvailable)
+        XCTAssertTrue(controller.isCursorHidden)
+        XCTAssertFalse(controller.isSkipAvailable, "開場與外觀設定階段皆不可略過")
 
         // 開場階段點擊畫面或按 Space / Enter 不得快轉
         controller.handleIntroTapOrConfirmKey()
@@ -119,37 +123,80 @@ final class Onboarding41ControllerTests: XCTestCase {
         controller.advanceIntroPhase()
         XCTAssertEqual(controller.phase, .morphToReader)
         XCTAssertFalse(controller.isLeftSidebarVisible)
+        XCTAssertTrue(controller.isCursorHidden)
+        XCTAssertFalse(controller.isSkipAvailable)
         controller.handleIntroTapOrConfirmKey()
         XCTAssertEqual(controller.phase, .morphToReader)
 
         controller.advanceIntroPhase()
         XCTAssertEqual(controller.phase, .focusTranslateDemo)
         XCTAssertFalse(controller.isLeftSidebarVisible)
+        XCTAssertTrue(controller.isCursorHidden)
+        XCTAssertFalse(controller.isSkipAvailable)
         XCTAssertEqual(controller.focusedUnitIndex, 0)
         controller.handleIntroTapOrConfirmKey()
         XCTAssertEqual(controller.phase, .focusTranslateDemo)
 
-        // 標題翻譯在點擊動畫拍後展開，並於進入主題設定時保留
+        // 標題翻譯在點擊動畫拍後展開，並於進入主題設定時恢復鼠標（但仍不可略過）
         controller.applyIntroBeat(.titleTranslationExpanded)
         XCTAssertTrue(controller.isTitleTranslationVisible)
 
         controller.advanceIntroPhase()
         XCTAssertEqual(controller.phase, .themeSelection)
         XCTAssertTrue(controller.isLeftSidebarVisible)
+        XCTAssertFalse(controller.isCursorHidden)
+        XCTAssertFalse(controller.isSkipAvailable, "外觀與語速設定非教學階段，仍不顯示略過")
         XCTAssertTrue(controller.isTitleTranslationVisible)
     }
 
-    func testSkipWorksAtAnyTimeDuringIntroAndCollapsesSidebar() {
+    func testSkipIsBlockedUntilClosingNoteTranslationFinishesAndCursorReappears() {
         let speech = FakeOnboardingSpeechSynthesizer()
         let controller = OnboardingController(speechService: speech)
 
-        XCTAssertEqual(controller.phase, .iconReveal)
+        // 開場期間不可略過
         controller.skip()
+        XCTAssertEqual(controller.phase, .iconReveal)
+        XCTAssertFalse(controller.didSkip)
 
-        XCTAssertEqual(controller.phase, .completed)
-        XCTAssertTrue(controller.didSkip)
-        XCTAssertFalse(controller.isLeftSidebarVisible)
-        XCTAssertFalse(controller.isSkipAvailable)
+        // 主題／字級／語速設定期間同樣不可略過
+        let settingsController = OnboardingController(speechService: speech, initialPhase: .themeSelection)
+        XCTAssertFalse(settingsController.isSkipAvailable)
+        settingsController.skip()
+        XCTAssertEqual(settingsController.phase, .themeSelection)
+        XCTAssertFalse(settingsController.didSkip)
+
+        // 進入收尾翻譯運鏡期間：隱藏鼠標、略過同步隱藏
+        settingsController.goToNextSettingsStep() // fontSize
+        settingsController.goToNextSettingsStep() // speechRate
+        settingsController.finish()
+        XCTAssertEqual(settingsController.phase, .closingNoteDemo)
+        XCTAssertTrue(settingsController.isCursorHidden)
+        XCTAssertFalse(settingsController.isSkipAvailable)
+        settingsController.skip()
+        XCTAssertFalse(settingsController.didSkip)
+
+        // 帶過作者 4 句 → 聚焦結語句 → 按下翻譯展開中文 → 完成後鼠標恢復且略過浮現
+        settingsController.applyClosingBeat(.glidingUnit2)
+        XCTAssertEqual(settingsController.focusedUnitIndex, 2)
+        settingsController.applyClosingBeat(.glidingUnit3)
+        XCTAssertEqual(settingsController.focusedUnitIndex, 3)
+        settingsController.applyClosingBeat(.glidingUnit4)
+        XCTAssertEqual(settingsController.focusedUnitIndex, 4)
+        settingsController.applyClosingBeat(.glidingUnit5)
+        XCTAssertEqual(settingsController.focusedUnitIndex, 5)
+        settingsController.applyClosingBeat(.focusedClosingUnit)
+        XCTAssertEqual(settingsController.focusedUnitIndex, 6)
+        settingsController.applyClosingBeat(.translationExpanded)
+        XCTAssertTrue(settingsController.isClosingTranslationVisible)
+
+        settingsController.completeClosingDemo()
+        XCTAssertEqual(settingsController.phase, .completed)
+        XCTAssertFalse(settingsController.isCursorHidden)
+        XCTAssertTrue(settingsController.isSkipAvailable, "收尾句譯文顯示完且鼠標恢復後才浮現略過")
+        XCTAssertEqual(settingsController.focusedUnitIndex, 6)
+
+        settingsController.skip()
+        XCTAssertTrue(settingsController.didSkip)
     }
 
     // MARK: - #94 左側滑出設定欄：步驟 ① 外觀主題與步驟 ② 閱讀字級
@@ -263,7 +310,7 @@ final class Onboarding41ControllerTests: XCTestCase {
             XCTAssertEqual(speech.events.last, "stop")
         }
 
-        // 3. 完成設定時停止朗讀並收起側邊欄
+        // 3. 完成設定時停止朗讀、收起側邊欄並進入收尾翻譯運鏡，完成後保留設定
         do {
             let speech = FakeOnboardingSpeechSynthesizer()
             let controller = OnboardingController(speechService: speech, initialPhase: .speechRateSelection)
@@ -272,29 +319,22 @@ final class Onboarding41ControllerTests: XCTestCase {
             controller.selectSpeechRateAndAudition(.slightlySlow)
 
             controller.finish()
-            XCTAssertEqual(controller.phase, .completed)
+            XCTAssertEqual(controller.phase, .closingNoteDemo)
             XCTAssertFalse(controller.didSkip)
             XCTAssertFalse(controller.isLeftSidebarVisible)
             XCTAssertFalse(controller.isSpeaking)
+            XCTAssertTrue(controller.isCursorHidden)
+
+            controller.completeClosingDemo()
+            XCTAssertEqual(controller.phase, .completed)
+            XCTAssertFalse(controller.isCursorHidden)
+            XCTAssertTrue(controller.isSkipAvailable)
             XCTAssertEqual(controller.selectedTheme, .dark)
             XCTAssertEqual(controller.selectedFontSize, .large)
             XCTAssertEqual(controller.selectedSpeechRate, .slightlySlow)
         }
 
-        // 4. 點擊略過時停止朗讀並收起側邊欄
-        do {
-            let speech = FakeOnboardingSpeechSynthesizer()
-            let controller = OnboardingController(speechService: speech, initialPhase: .speechRateSelection)
-            controller.selectSpeechRateAndAudition(.fast)
-
-            controller.skip()
-            XCTAssertEqual(controller.phase, .completed)
-            XCTAssertTrue(controller.didSkip)
-            XCTAssertFalse(controller.isLeftSidebarVisible)
-            XCTAssertFalse(controller.isSpeaking)
-        }
-
-        // 5. 關閉視窗時停止朗讀
+        // 4. 關閉視窗時停止朗讀
         do {
             let speech = FakeOnboardingSpeechSynthesizer()
             let controller = OnboardingController(speechService: speech, initialPhase: .speechRateSelection)
@@ -311,6 +351,7 @@ final class Onboarding41ControllerTests: XCTestCase {
         let controller = OnboardingController(speechService: speech, initialPhase: .speechRateSelection)
         controller.selectTheme(.dark)
         controller.finish()
+        controller.completeClosingDemo()
         XCTAssertEqual(controller.phase, .completed)
 
         let initialGeneration = controller.replayGeneration
@@ -318,8 +359,10 @@ final class Onboarding41ControllerTests: XCTestCase {
 
         XCTAssertEqual(controller.phase, .iconReveal)
         XCTAssertEqual(controller.introBeat, .iconCentered)
+        XCTAssertEqual(controller.closingBeat, .idle)
         XCTAssertFalse(controller.isLeftSidebarVisible)
         XCTAssertFalse(controller.isTitleTranslationVisible)
+        XCTAssertFalse(controller.isClosingTranslationVisible)
         XCTAssertFalse(controller.didSkip)
         XCTAssertEqual(controller.replayGeneration, initialGeneration + 1)
     }
