@@ -8,6 +8,7 @@ public struct OnboardingPreviewRootView: View {
     @Bindable var controller: OnboardingController
     @State private var introHasAppeared: Bool = false
     @State private var morphExpanded: Bool = false
+    @State private var isAwaitingSidebarCursorHandoff: Bool = false
     @State private var cursorTracker = SimulatedCursorPositionTracker()
 
     public init(controller: OnboardingController) {
@@ -93,7 +94,7 @@ public struct OnboardingPreviewRootView: View {
         .background(WindowCloseObserver {
             controller.handleWindowCloseOrDisappear()
         })
-        .background(IntroCursorHider(shouldHide: controller.isCursorHidden))
+        .background(IntroCursorHider(shouldHide: controller.isCursorHidden || isAwaitingSidebarCursorHandoff))
         .toolbarBackground(palette.windowTitlebarColor, for: .windowToolbar)
         .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
         .toolbarColorScheme(palette.colorScheme, for: .windowToolbar)
@@ -107,6 +108,7 @@ public struct OnboardingPreviewRootView: View {
             }
         }
         .onDisappear {
+            isAwaitingSidebarCursorHandoff = false
             controller.handleWindowCloseOrDisappear()
         }
     }
@@ -190,7 +192,11 @@ public struct OnboardingPreviewRootView: View {
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
 
-            OnboardingReaderStageView(controller: controller, cursorTracker: cursorTracker)
+            OnboardingReaderStageView(
+                controller: controller,
+                cursorTracker: cursorTracker,
+                keepTitleCursorForSidebarHandoff: isAwaitingSidebarCursorHandoff
+            )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.42), value: controller.isLeftSidebarVisible)
@@ -239,6 +245,7 @@ public struct OnboardingPreviewRootView: View {
             Button {
                 introHasAppeared = false
                 morphExpanded = false
+                isAwaitingSidebarCursorHandoff = false
                 controller.replayFromBeginning()
             } label: {
                 HStack(spacing: 5) {
@@ -317,12 +324,19 @@ public struct OnboardingPreviewRootView: View {
         guard await sleepWhile(phase: .focusTranslateDemo, milliseconds: 1200) else { return }
         controller.applyIntroBeat(.pullBackToFullPage)
 
-        // 拍 6b：將真實鼠標定位到假鼠標尖端位置後，同步推進至步驟 ① 外觀主題並恢復真實鼠標
-        guard await sleepWhile(phase: .focusTranslateDemo, milliseconds: 560) else { return }
-        cursorTracker.warpRealCursorToSimulatedTip(for: .titleTranslateButton)
+        // 拍 6b：左側 280pt 設定欄滑出期間，假鼠標持續貼在「翻譯」鈕上跟著右移；等側邊欄到位後再無縫交棒給真實鼠標
+        guard await sleepWhile(phase: .focusTranslateDemo, milliseconds: 520) else { return }
+        isAwaitingSidebarCursorHandoff = true
         withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.42)) {
             controller.advanceIntroPhase() // -> .themeSelection
         }
+        try? await Task.sleep(for: .milliseconds(450))
+        guard !Task.isCancelled else {
+            isAwaitingSidebarCursorHandoff = false
+            return
+        }
+        cursorTracker.warpRealCursorToSimulatedTip(for: .titleTranslateButton)
+        isAwaitingSidebarCursorHandoff = false
     }
 
     @MainActor

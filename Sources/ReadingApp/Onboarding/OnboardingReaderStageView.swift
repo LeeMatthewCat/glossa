@@ -54,6 +54,7 @@ final class SimulatedCursorPositionTracker {
 struct OnboardingReaderStageView: View {
     @Bindable var controller: OnboardingController
     let cursorTracker: SimulatedCursorPositionTracker
+    let keepTitleCursorForSidebarHandoff: Bool
     @Namespace private var focusCardNamespace
 
     private var palette: ThemePalette { controller.palette }
@@ -95,9 +96,12 @@ struct OnboardingReaderStageView: View {
             || controller.introBeat == .cursorClickingTranslate
     }
 
-    /// 假鼠標從推近標題起一路留到進入主題選擇前（不提前淡出），讓接棒給真實鼠標完全連貫。
+    /// 假鼠標從推近標題起一路留到左側選單欄完全滑出到位為止（同步跟著按鈕右移），再無縫接棒給真實鼠標。
     private var isTitleSimCursorMounted: Bool {
-        controller.phase == .focusTranslateDemo && (
+        if keepTitleCursorForSidebarHandoff {
+            return true
+        }
+        return controller.phase == .focusTranslateDemo && (
             controller.introBeat == .zoomToTitle
                 || controller.introBeat == .cursorApproaching
                 || controller.introBeat == .cursorClickingTranslate
@@ -107,7 +111,8 @@ struct OnboardingReaderStageView: View {
     }
 
     private var hasTitleCursorArrived: Bool {
-        controller.introBeat == .cursorApproaching
+        keepTitleCursorForSidebarHandoff
+            || controller.introBeat == .cursorApproaching
             || controller.introBeat == .cursorClickingTranslate
             || controller.introBeat == .titleTranslationExpanded
             || controller.introBeat == .pullBackToFullPage
@@ -154,7 +159,11 @@ struct OnboardingReaderStageView: View {
                     firstBodyUnitCard
                         .id(1)
 
+                    thematicBreakDivider
+
                     authorUnitsSection
+
+                    thematicBreakDivider
 
                     closingUnitCard
                         .id(6)
@@ -313,7 +322,18 @@ struct OnboardingReaderStageView: View {
                     .id(unit.id)
             }
         }
-        .padding(.top, 18)
+    }
+
+    /// 對齊正式版主畫面 Markdown `---`（thematicBreak）橫線分隔樣式。
+    private var thematicBreakDivider: some View {
+        let opacity: Double = (controller.phase == .focusTranslateDemo && controller.introBeat != .pullBackToFullPage)
+            ? 0.35
+            : 1.0
+        return Divider()
+            .overlay(palette.borderStrong)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 22)
+            .opacity(opacity)
     }
 
     private func authorUnitRow(unit: OnboardingUnit) -> some View {
@@ -430,7 +450,6 @@ struct OnboardingReaderStageView: View {
                 focusCardSurface
             }
         }
-        .padding(.top, 20)
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.34), value: isFocused)
         .animation(.easeOut(duration: 0.24), value: controller.isClosingTranslationVisible)
     }
