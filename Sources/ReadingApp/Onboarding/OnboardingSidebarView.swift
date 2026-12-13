@@ -146,38 +146,40 @@ struct OnboardingSidebarView: View {
                             .frame(width: 24, height: 4)
                     }
 
-                    VStack(alignment: .leading, spacing: 5) {
+                    Canvas { context, size in
+                        let w = size.width
+                        let spacing: CGFloat = 4
+                        let barH: CGFloat = 4.5
+                        let r = barH / 2
+                        let gray = specimenPalette.inkPrimary.opacity(0.22)
+
                         // 第 1 縮影行：灰線 + 黃螢光 + 灰線
-                        GeometryReader { geo in
-                            HStack(spacing: 4) {
-                                Capsule()
-                                    .fill(specimenPalette.inkPrimary.opacity(0.22))
-                                    .frame(width: geo.size.width * 0.42, height: 4.5)
-                                Capsule()
-                                    .fill(specimenPalette.hlLearningDot.opacity(0.55))
-                                    .frame(width: geo.size.width * 0.24, height: 4.5)
-                                Capsule()
-                                    .fill(specimenPalette.inkPrimary.opacity(0.22))
-                                    .frame(width: geo.size.width * 0.26, height: 4.5)
-                            }
-                        }
-                        .frame(height: 5)
+                        let x1a: CGFloat = 0
+                        let w1a = w * 0.42
+                        let x1b = x1a + w1a + spacing
+                        let w1b = w * 0.24
+                        let x1c = x1b + w1b + spacing
+                        let w1c = w * 0.26
+                        context.fill(Path(roundedRect: CGRect(x: x1a, y: 0, width: w1a, height: barH), cornerRadius: r), with: .color(gray))
+                        context.fill(Path(roundedRect: CGRect(x: x1b, y: 0, width: w1b, height: barH), cornerRadius: r), with: .color(specimenPalette.hlLearningDot.opacity(0.55)))
+                        context.fill(Path(roundedRect: CGRect(x: x1c, y: 0, width: w1c, height: barH), cornerRadius: r), with: .color(gray))
 
                         // 第 2 縮影行：紅螢光 + 灰線 + 藍虛線底線
-                        GeometryReader { geo in
-                            HStack(spacing: 4) {
-                                Capsule()
-                                    .fill(specimenPalette.hlUnknownDot.opacity(0.52))
-                                    .frame(width: geo.size.width * 0.24, height: 4.5)
-                                Capsule()
-                                    .fill(specimenPalette.inkPrimary.opacity(0.22))
-                                    .frame(width: geo.size.width * 0.36, height: 4.5)
-                                DashedLineSegment(color: specimenPalette.hlProperLine)
-                                    .frame(width: geo.size.width * 0.26, height: 5)
-                            }
-                        }
-                        .frame(height: 5)
+                        let y2: CGFloat = 10
+                        let x2a: CGFloat = 0
+                        let w2a = w * 0.24
+                        let x2b = x2a + w2a + spacing
+                        let w2b = w * 0.36
+                        let x2c = x2b + w2b + spacing
+                        let w2c = w * 0.26
+                        context.fill(Path(roundedRect: CGRect(x: x2a, y: y2, width: w2a, height: barH), cornerRadius: r), with: .color(specimenPalette.hlUnknownDot.opacity(0.52)))
+                        context.fill(Path(roundedRect: CGRect(x: x2b, y: y2, width: w2b, height: barH), cornerRadius: r), with: .color(gray))
+                        var dash = Path()
+                        dash.move(to: CGPoint(x: x2c, y: y2 + 4))
+                        dash.addLine(to: CGPoint(x: x2c + w2c, y: y2 + 4))
+                        context.stroke(dash, with: .color(specimenPalette.hlProperLine), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: [3, 2.5]))
                     }
+                    .frame(height: 15)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 11)
@@ -439,21 +441,28 @@ private struct OnboardingAcousticWaveCard: View {
                 // 波形僅於朗讀播放中才波動，流速隨語速倍率成正比加快；未播放時維持靜止。
                 let phase = elapsed * speechRate.onboardingWaveFrequency
 
-                HStack(alignment: .center, spacing: 3) {
-                    ForEach(0..<Self.barCount, id: \.self) { idx in
+                Canvas { context, size in
+                    let count = Self.barCount
+                    let spacing: CGFloat = 3
+                    let barWidth = max(1, (size.width - spacing * CGFloat(count - 1)) / CGFloat(count))
+                    let cornerRadius = barWidth / 2
+                    let fillStyle: GraphicsContext.Shading = .color(palette.accent.opacity(isSpeaking ? 0.92 : 0.34))
+
+                    for idx in 0..<count {
                         let base = Self.baseHeights[idx % Self.baseHeights.count]
-                        let normalized: Double = {
-                            guard isSpeaking else { return max(0.18, base * 0.65) }
+                        let normalized: Double
+                        if isSpeaking {
                             let wave = sin(phase - Double(idx) * 0.52)
                             let secondary = cos(phase * 0.63 + Double(idx) * 0.37)
-                            return min(1.0, max(0.18, base * (0.62 + 0.38 * ((wave + 1.0) * 0.5)) + 0.16 * ((secondary + 1.0) * 0.5)))
-                        }()
-
-                        Capsule()
-                            .fill(palette.accent)
-                            .opacity(isSpeaking ? 0.92 : 0.34)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: CGFloat(normalized) * 38.0)
+                            normalized = min(1.0, max(0.18, base * (0.62 + 0.38 * ((wave + 1.0) * 0.5)) + 0.16 * ((secondary + 1.0) * 0.5)))
+                        } else {
+                            normalized = max(0.18, base * 0.65)
+                        }
+                        let barHeight = CGFloat(normalized) * 38.0
+                        let x = CGFloat(idx) * (barWidth + spacing)
+                        let y = (size.height - barHeight) * 0.5
+                        let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
+                        context.fill(Path(roundedRect: rect, cornerRadius: cornerRadius), with: fillStyle)
                     }
                 }
                 .frame(height: 40)
@@ -500,20 +509,5 @@ private struct OnboardingAcousticWaveCard: View {
             RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
-    }
-}
-
-private struct DashedLineSegment: View {
-    let color: Color
-
-    var body: some View {
-        GeometryReader { geo in
-            Path { path in
-                let y = geo.size.height - 1
-                path.move(to: CGPoint(x: 0, y: y))
-                path.addLine(to: CGPoint(x: geo.size.width, y: y))
-            }
-            .stroke(color, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: [3, 2.5]))
-        }
     }
 }

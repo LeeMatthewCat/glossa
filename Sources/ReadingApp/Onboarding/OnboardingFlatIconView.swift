@@ -6,6 +6,9 @@ import ReadingCore
 @MainActor
 enum OnboardingFlatIconAssetLoader {
     private static var cache: [String: NSImage] = [:]
+    private static var compositedCache: [Bool: NSImage] = [:]
+    private static var resolvedDirectory: URL?
+    private static var didResolveDirectory = false
 
     static let requiredLayerNames: [String] = [
         "book-cover",
@@ -29,18 +32,78 @@ enum OnboardingFlatIconAssetLoader {
         return image
     }
 
+    /// 將 5 層 SVG 預先合圖為單張高解析位圖，避免 5.2× 縮放與模糊運鏡期間每幀重複光柵化 5 張向量圖。
+    static func compositedArtwork(isDark: Bool) -> NSImage? {
+        if let cached = compositedCache[isDark] {
+            return cached
+        }
+        let layers: [String] = [
+            "book-cover",
+            isDark ? "book-pages-dark" : "book-pages-light",
+            "marks-lines",
+            "marks-highlights-color",
+            isDark ? "marks-aa-bright" : "marks-aa-light"
+        ]
+        guard image(named: "book-cover") != nil else { return nil }
+        let loaded = layers.compactMap { image(named: $0) }
+        guard !loaded.isEmpty else { return nil }
+
+        let pixelDim = 512
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: pixelDim,
+            pixelsHigh: pixelDim,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else {
+            return nil
+        }
+        rep.size = NSSize(width: 256, height: 256)
+        let targetRect = NSRect(x: 0, y: 0, width: 256, height: 256)
+        NSGraphicsContext.saveGraphicsState()
+        if let ctx = NSGraphicsContext(bitmapImageRep: rep) {
+            NSGraphicsContext.current = ctx
+            ctx.imageInterpolation = .high
+            for layerImage in loaded {
+                layerImage.draw(in: targetRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+            }
+        }
+        NSGraphicsContext.restoreGraphicsState()
+
+        let baked = NSImage(size: targetRect.size)
+        baked.addRepresentation(rep)
+        compositedCache[isDark] = baked
+        return baked
+    }
+
     static func resolveURL(named name: String) -> URL? {
         let fm = FileManager.default
+
+        if didResolveDirectory, let dir = resolvedDirectory {
+            let candidate = dir.appendingPathComponent("\(name).svg")
+            if fm.fileExists(atPath: candidate.path) {
+                return candidate
+            }
+        }
 
         // 1. 獨立展示 App 打包後的 Contents/Resources/OnboardingIcons/
         if let bundled = Bundle.main.url(forResource: name, withExtension: "svg", subdirectory: "OnboardingIcons"),
            fm.fileExists(atPath: bundled.path) {
+            resolvedDirectory = bundled.deletingLastPathComponent()
+            didResolveDirectory = true
             return bundled
         }
 
         // 2. 直接放在 Bundle Resources 根層
         if let bundledRoot = Bundle.main.url(forResource: name, withExtension: "svg"),
            fm.fileExists(atPath: bundledRoot.path) {
+            resolvedDirectory = bundledRoot.deletingLastPathComponent()
+            didResolveDirectory = true
             return bundledRoot
         }
 
@@ -48,6 +111,8 @@ enum OnboardingFlatIconAssetLoader {
         let cwdCandidate = URL(fileURLWithPath: fm.currentDirectoryPath, isDirectory: true)
             .appendingPathComponent("Resources/AppIconSource/\(name).svg")
         if fm.fileExists(atPath: cwdCandidate.path) {
+            resolvedDirectory = cwdCandidate.deletingLastPathComponent()
+            didResolveDirectory = true
             return cwdCandidate
         }
 
@@ -63,6 +128,8 @@ enum OnboardingFlatIconAssetLoader {
             for _ in 0..<8 {
                 let target = current.appendingPathComponent("Resources/AppIconSource/\(name).svg")
                 if fm.fileExists(atPath: target.path) {
+                    resolvedDirectory = target.deletingLastPathComponent()
+                    didResolveDirectory = true
                     return target
                 }
                 let parent = current.deletingLastPathComponent()
@@ -132,25 +199,11 @@ struct OnboardingFlatIconView: View {
 
     @ViewBuilder
     private var layeredBookArtwork: some View {
-        let layers: [String] = [
-            "book-cover",
-            isDark ? "book-pages-dark" : "book-pages-light",
-            "marks-lines",
-            "marks-highlights-color",
-            isDark ? "marks-aa-bright" : "marks-aa-light"
-        ]
-
-        if OnboardingFlatIconAssetLoader.image(named: "book-cover") != nil {
-            ZStack {
-                ForEach(layers, id: \.self) { name in
-                    if let nsImage = OnboardingFlatIconAssetLoader.image(named: name) {
-                        Image(nsImage: nsImage)
-                            .resizable()
-                            .interpolation(.high)
-                            .aspectRatio(contentMode: .fit)
-                    }
-                }
-            }
+        if let baked = OnboardingFlatIconAssetLoader.compositedArtwork(isDark: isDark) {
+            Image(nsImage: baked)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
         } else {
             // 極端環境缺少 SVG 時的優雅純向量備援
             Image(systemName: "book.pages.fill")

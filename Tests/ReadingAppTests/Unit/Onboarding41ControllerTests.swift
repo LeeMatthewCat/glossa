@@ -76,7 +76,9 @@ final class Onboarding41ControllerTests: XCTestCase {
 
     func testArticleFixtureOrderAndContentMatchSpec() {
         let units = OnboardingArticleFixture.allUnits
-        XCTAssertEqual(units.count, 7, "文章應為 1 句標題 + 1 句首句試聽 + 4 句作者的話 + 1 句設定結語")
+        XCTAssertEqual(OnboardingArticleFixture.phase41Units.count, 7, "Phase 4-1 應為 1 句標題 + 1 句首句試聽 + 4 句作者的話 + 1 句設定結語")
+        XCTAssertEqual(OnboardingArticleFixture.phase42Units.count, 4, "Phase 4-2 應接續 4 句文章內核心功能教學")
+        XCTAssertEqual(units.count, 11, "完整導覽文章應為 4-1（7 句）+ 4-2（4 句）共 11 句")
         XCTAssertTrue(units[0].isTitle)
         XCTAssertEqual(units[0].text, "Welcome to Glossa. Learn English naturally through reading.")
         XCTAssertEqual(OnboardingArticleFixture.titleTranslationZh, "歡迎使用 Glossa，從閱讀中輕鬆學英文！")
@@ -190,13 +192,16 @@ final class Onboarding41ControllerTests: XCTestCase {
         XCTAssertTrue(settingsController.isClosingTranslationVisible)
 
         settingsController.completeClosingDemo()
-        XCTAssertEqual(settingsController.phase, .completed)
+        XCTAssertEqual(settingsController.phase, .phase41CompletedHold)
         XCTAssertFalse(settingsController.isCursorHidden)
         XCTAssertTrue(settingsController.isSkipAvailable, "收尾句譯文顯示完且鼠標恢復後才浮現略過")
         XCTAssertEqual(settingsController.focusedUnitIndex, 6)
 
         settingsController.skip()
         XCTAssertTrue(settingsController.didSkip)
+        XCTAssertEqual(settingsController.phase, .completed)
+        XCTAssertFalse(settingsController.isSkipAvailable)
+        XCTAssertEqual(settingsController.focusedUnitIndex, 6)
     }
 
     // MARK: - #94 左側滑出設定欄：步驟 ① 外觀主題與步驟 ② 閱讀字級
@@ -326,7 +331,7 @@ final class Onboarding41ControllerTests: XCTestCase {
             XCTAssertTrue(controller.isCursorHidden)
 
             controller.completeClosingDemo()
-            XCTAssertEqual(controller.phase, .completed)
+            XCTAssertEqual(controller.phase, .phase41CompletedHold)
             XCTAssertFalse(controller.isCursorHidden)
             XCTAssertTrue(controller.isSkipAvailable)
             XCTAssertEqual(controller.selectedTheme, .dark)
@@ -352,7 +357,7 @@ final class Onboarding41ControllerTests: XCTestCase {
         controller.selectTheme(.dark)
         controller.finish()
         controller.completeClosingDemo()
-        XCTAssertEqual(controller.phase, .completed)
+        XCTAssertEqual(controller.phase, .phase41CompletedHold)
 
         let initialGeneration = controller.replayGeneration
         controller.replayFromBeginning()
@@ -374,15 +379,18 @@ final class Onboarding41ControllerTests: XCTestCase {
             XCTAssertGreaterThan(image?.size.width ?? 0, 0)
         }
 
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let host = NSHostingView(rootView: AnyView(EmptyView()))
+        host.frame = NSRect(x: 0, y: 0, width: 1140, height: 740)
         for phase in OnboardingPhase.allCases {
             let speech = FakeOnboardingSpeechSynthesizer()
             let controller = OnboardingController(speechService: speech, initialPhase: phase)
-            let rootView = OnboardingPreviewRootView(controller: controller)
-            let host = NSHostingView(rootView: rootView)
-            host.frame = NSRect(x: 0, y: 0, width: 1140, height: 740)
+            host.rootView = AnyView(OnboardingPreviewRootView(controller: controller))
             host.layoutSubtreeIfNeeded()
             XCTAssertEqual(host.frame.width, 1140)
         }
+        host.rootView = AnyView(EmptyView())
+        host.layoutSubtreeIfNeeded()
     }
 
     func testPackagingScriptsMatchGlossaBrandingAndOnboardingPreviewBundle() throws {

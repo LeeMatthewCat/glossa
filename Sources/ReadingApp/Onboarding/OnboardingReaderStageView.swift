@@ -1,31 +1,30 @@
 import AppKit
 import CoreGraphics
-import SwiftUI
 import ReadingCore
+import SwiftUI
 
 /// 追蹤模擬鼠標尖端的實際視窗座標，於動畫結束、恢復真實鼠標當下將系統鼠標精準定位於同一像素，達成無縫接棒。
 @MainActor
 final class SimulatedCursorPositionTracker {
-    private weak var titleCursorTipView: NSView?
-    private weak var closingCursorTipView: NSView?
+    private final class WeakNSViewBox {
+        weak var view: NSView?
+        init(_ view: NSView?) { self.view = view }
+    }
+
+    private var tipViews: [Target: WeakNSViewBox] = [:]
 
     func register(tipView: NSView?, for target: Target) {
-        switch target {
-        case .titleTranslateButton:
-            titleCursorTipView = tipView
-        case .closingTranslateButton:
-            closingCursorTipView = tipView
+        if let tipView {
+            if tipViews[target]?.view === tipView { return }
+            tipViews[target] = WeakNSViewBox(tipView)
+        } else {
+            tipViews.removeValue(forKey: target)
         }
     }
 
-    /// 僅於視窗為前景鍵盤視窗且 App 處於啟用狀態時，將系統鼠標平滑接棒定位到按鈕中心錨點（與假鼠標尖端完全重合）。
+    /// 僅於視窗為前景鍵盤視窗且 App 處於啟用狀態時，將系統鼠標平滑接棒定位到目標錨點（與假鼠標尖端完全重合）。
     func warpRealCursorToSimulatedTip(for target: Target) {
-        let tipView: NSView?
-        switch target {
-        case .titleTranslateButton: tipView = titleCursorTipView
-        case .closingTranslateButton: tipView = closingCursorTipView
-        }
-        guard let tipView,
+        guard let tipView = tipViews[target]?.view,
               let window = tipView.window,
               window.isKeyWindow,
               NSApp.isActive,
@@ -41,24 +40,114 @@ final class SimulatedCursorPositionTracker {
         let quartzPoint = CGPoint(x: pointOnScreen.x, y: primaryScreenHeight - pointOnScreen.y)
         CGAssociateMouseAndMouseCursorPosition(boolean_t(1))
         CGWarpMouseCursorPosition(quartzPoint)
+        NSCursor.arrow.set()
     }
 
-    enum Target {
+    enum Target: Hashable {
         case titleTranslateButton
         case closingTranslateButton
+        case unit8TranslateButton
+        case unit8CriticalWord
+        case unit8AddVocabButton
+        case unit9TranslateButton
+        case unit9FigureWord
+        case unit10TranslateButton
+    }
+}
+
+/// 共用模擬鼠標覆蓋層（閱讀舞台按鈕、句中生字、查詞區「多包一字 →」、左側主導覽列共用）：
+/// 直接使用 `NSCursor.arrow` 原生圖片與熱點對齊，並透過透明 1×1 AppKit 錨點支援 0px 誤差原位交棒。
+struct OnboardingSimulatedCursorOverlay: View {
+    let isMounted: Bool
+    let hasArrived: Bool
+    let isClicking: Bool
+    let hasClicked: Bool
+    let opacity: Double
+    var approachOffset: CGSize = CGSize(width: 48, height: 38)
+    let palette: ThemePalette
+    let cursorTracker: SimulatedCursorPositionTracker
+    let anchorTarget: SimulatedCursorPositionTracker.Target
+
+    var body: some View {
+        if isMounted {
+            let arrowCursor = NSCursor.arrow
+            let cursorSize = arrowCursor.image.size
+            let hotSpot = arrowCursor.hotSpot
+            // 計算偏移量，使系統原生鼠標圖的熱點（箭頭最尖端）在抵達後精準落在目標正中心 (0, 0)
+            let tipAlignX = cursorSize.width / 2.0 - hotSpot.x
+            let tipAlignY = cursorSize.height / 2.0 - hotSpot.y
+
+            ZStack(alignment: .center) {
+                // 無任何 SwiftUI .offset 的 AppKit 錨點，精準回報按鈕正中心螢幕座標，與箭頭熱點 0px 誤差
+                CursorTipAnchorView(tracker: cursorTracker, target: anchorTarget)
+                    .frame(width: 1, height: 1)
+
+                // 點擊波紋（從箭頭尖端正中心擴散）
+                Circle()
+                    .stroke(palette.accent, lineWidth: 2)
+                    .frame(width: 24, height: 24)
+                    .scaleEffect(isClicking ? 1.55 : (hasClicked ? 1.85 : 0.4))
+                    .opacity(isClicking ? 0.85 : 0.0)
+                    .animation(.easeOut(duration: 0.34), value: isClicking)
+                    .animation(.easeOut(duration: 0.34), value: hasClicked)
+
+                // 直接使用 macOS 系統原生鼠標圖（大小、外觀、使用者輔助放大比例 100% 一致）
+                Image(nsImage: arrowCursor.image)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: cursorSize.width, height: cursorSize.height)
+                    .scaleEffect(
+                        isClicking ? 0.88 : 1.0,
+                        anchor: UnitPoint(
+                            x: cursorSize.width > 0 ? hotSpot.x / cursorSize.width : 0,
+                            y: cursorSize.height > 0 ? hotSpot.y / cursorSize.height : 0
+                        )
+                    )
+                    .offset(
+                        x: (hasArrived ? 0 : approachOffset.width) + tipAlignX,
+                        y: (hasArrived ? 0 : approachOffset.height) + tipAlignY
+                    )
+                    .opacity(opacity)
+                    .animation(.easeOut(duration: 0.14), value: isClicking)
+                    .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.48), value: hasArrived)
+                    .animation(.easeOut(duration: 0.20), value: opacity)
+            }
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+/// 釘在假鼠標箭頭尖端的透明 1×1 NSView，讓系統在交棒給真實鼠標時能讀到精準螢幕座標。
+private struct CursorTipAnchorView: NSViewRepresentable {
+    let tracker: SimulatedCursorPositionTracker
+    let target: SimulatedCursorPositionTracker.Target
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        tracker.register(tipView: view, for: target)
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        tracker.register(tipView: nsView, for: target)
+    }
+
+    static func dismantleNSView(_ nsView: NSView, coordinator: ()) {
+        // weak reference cleans up automatically
     }
 }
 
 /// 右側真實 Glossa 閱讀舞台：
-/// 直接對齊主 App（FocusedReaderView）的動態寬度、白底聚焦卡片、翻譯／朗讀按鈕、分隔線譯文區與專有名詞虛線樣式。
+/// 整合 Phase 4-1（Units 0~6）與 Phase 4-2（Units 7~10）完整聚焦卡片、句下查詞區、三段熟悉度螢光筆、多包一字片語與 AI 語境翻譯展示。
+/// 各句卡片皆拆分為獨立子視圖，藉由 `@Observable` 欄位級追蹤，任一節拍或互動只更新目標單句，其餘 10 句零重算。
 struct OnboardingReaderStageView: View {
-    @Bindable var controller: OnboardingController
+    let controller: OnboardingController
     let cursorTracker: SimulatedCursorPositionTracker
     let keepTitleCursorForSidebarHandoff: Bool
+    var isWindowAttached: Bool = true
     @Namespace private var focusCardNamespace
 
     private var palette: ThemePalette { controller.palette }
-    private var baseBodySize: CGFloat { controller.selectedFontSize.bodyFontSize }
     private var focusedIndex: Int? { controller.focusedUnitIndex }
 
     private var cameraScale: CGFloat {
@@ -89,89 +178,83 @@ struct OnboardingReaderStageView: View {
         return 0
     }
 
-    // MARK: - Title Simulated Cursor State
-
-    private var isTitleTranslateButtonHighlighted: Bool {
-        controller.isTitleTranslationVisible
-            || controller.introBeat == .cursorClickingTranslate
-    }
-
-    /// 假鼠標從推近標題起一路留到左側選單欄完全滑出到位為止（同步跟著按鈕右移），再無縫接棒給真實鼠標。
-    private var isTitleSimCursorMounted: Bool {
-        if keepTitleCursorForSidebarHandoff {
-            return true
-        }
-        return controller.phase == .focusTranslateDemo && (
-            controller.introBeat == .zoomToTitle
-                || controller.introBeat == .cursorApproaching
-                || controller.introBeat == .cursorClickingTranslate
-                || controller.introBeat == .titleTranslationExpanded
-                || controller.introBeat == .pullBackToFullPage
-        )
-    }
-
-    private var hasTitleCursorArrived: Bool {
-        keepTitleCursorForSidebarHandoff
-            || controller.introBeat == .cursorApproaching
-            || controller.introBeat == .cursorClickingTranslate
-            || controller.introBeat == .titleTranslationExpanded
-            || controller.introBeat == .pullBackToFullPage
-    }
-
-    private var titleSimCursorOpacity: Double {
-        hasTitleCursorArrived ? 1.0 : 0.0
-    }
-
-    // MARK: - Closing Unit Simulated Cursor State
-
-    private var isClosingTranslateButtonHighlighted: Bool {
-        controller.isClosingTranslationVisible
-            || controller.closingBeat == .cursorClickingTranslate
-    }
-
-    /// 收尾句假鼠標同樣一路維持顯示到譯文展開完成、無縫交棒給真實鼠標為止。
-    private var isClosingSimCursorMounted: Bool {
-        controller.phase == .closingNoteDemo && (
-            controller.closingBeat == .focusedClosingUnit
-                || controller.closingBeat == .cursorApproaching
-                || controller.closingBeat == .cursorClickingTranslate
-                || controller.closingBeat == .translationExpanded
-        )
-    }
-
-    private var hasClosingCursorArrived: Bool {
-        controller.closingBeat == .cursorApproaching
-            || controller.closingBeat == .cursorClickingTranslate
-            || controller.closingBeat == .translationExpanded
-    }
-
-    private var closingSimCursorOpacity: Double {
-        hasClosingCursorArrived ? 1.0 : 0.0
-    }
-
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    titleUnitCard
-                        .id(0)
+                    OnboardingUnit0Card(
+                        controller: controller,
+                        cursorTracker: cursorTracker,
+                        keepTitleCursorForSidebarHandoff: keepTitleCursorForSidebarHandoff,
+                        focusCardNamespace: focusCardNamespace
+                    )
+                    .id(0)
 
-                    firstBodyUnitCard
-                        .id(1)
+                    OnboardingUnit1Card(
+                        controller: controller,
+                        focusCardNamespace: focusCardNamespace
+                    )
+                    .id(1)
 
-                    thematicBreakDivider
+                    OnboardingThematicBreakDivider(controller: controller)
 
-                    authorUnitsSection
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(OnboardingArticleFixture.authorUnits) { unit in
+                            OnboardingAuthorUnitCard(
+                                unit: unit,
+                                controller: controller,
+                                focusCardNamespace: focusCardNamespace
+                            )
+                            .id(unit.id)
+                        }
+                    }
 
-                    thematicBreakDivider
+                    OnboardingThematicBreakDivider(controller: controller)
 
-                    closingUnitCard
-                        .id(6)
+                    OnboardingUnit6Card(
+                        controller: controller,
+                        cursorTracker: cursorTracker,
+                        focusCardNamespace: focusCardNamespace
+                    )
+                    .id(6)
+
+                    OnboardingThematicBreakDivider(controller: controller)
+
+                    OnboardingUnit7Card(
+                        controller: controller,
+                        isWindowAttached: isWindowAttached,
+                        focusCardNamespace: focusCardNamespace
+                    )
+                    .id(7)
+
+                    OnboardingUnit8Card(
+                        controller: controller,
+                        cursorTracker: cursorTracker,
+                        focusCardNamespace: focusCardNamespace
+                    )
+                    .id(8)
+
+                    OnboardingUnit9Card(
+                        controller: controller,
+                        cursorTracker: cursorTracker,
+                        isWindowAttached: isWindowAttached,
+                        focusCardNamespace: focusCardNamespace
+                    )
+                    .id(9)
+
+                    OnboardingUnit10Card(
+                        controller: controller,
+                        cursorTracker: cursorTracker,
+                        isWindowAttached: isWindowAttached,
+                        focusCardNamespace: focusCardNamespace
+                    )
+                    .id(10)
+                    .zIndex(controller.isUnit10BlunderStyle ? 30 : 1)
                 }
                 .frame(maxWidth: 960, alignment: .leading)
                 .padding(.horizontal, 68)
                 .padding(.top, 32)
-                .padding(.bottom, 140)
+                .padding(.bottom, 220)
                 .frame(maxWidth: .infinity)
                 .scaleEffect(cameraScale, anchor: .top)
                 .offset(y: cameraOffsetY)
@@ -180,463 +263,1161 @@ struct OnboardingReaderStageView: View {
                 .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.34), value: focusedIndex)
                 .animation(.easeOut(duration: 0.22), value: controller.selectedFontSize)
             }
+            .background(OnboardingScrollSyncView(controller: controller, proxy: proxy))
+        }
+        .background(palette.bgCanvas)
+    }
+
+    /// 於開場第 1 拍閒置期間預熱預設字級之 11 句斷詞與 CoreText 度量快取，消除第 4 拍進入閱讀頁時的冷啟動卡頓。
+    @MainActor
+    static func prewarmDefaultMetrics(baseBodySize: CGFloat = ReaderFontSize.standard.bodyFontSize) {
+        for unit in OnboardingArticleFixture.allUnits {
+            let precomputed = OnboardingPrecomputedSentence.forUnit(unit)
+            let isTitle = unit.isTitle
+            let kind: FocusUnitKind = isTitle ? .title : .paragraph
+            let weight: Font.Weight = isTitle ? .bold : .regular
+            let fontSize = RichFontMetrics.fontSize(for: kind, baseBodySize: baseBodySize, isFocused: unit.id == 0)
+            _ = OnboardingMeasuredSentence.build(
+                unitId: unit.id,
+                precomputed: precomputed,
+                fontSize: fontSize,
+                fontWeight: weight,
+                accentIds: [],
+                highlightStyles: precomputed.baseHighlights
+            )
+        }
+    }
+}
+
+/// 獨立捲動同步觀察器：隔離 `vocabDemoBeat`、`phraseDemoBeat`、`aiPitchBeat` 變更，不讓捲動監聽觸發整頁卡片重繪。
+private struct OnboardingScrollSyncView: View {
+    let controller: OnboardingController
+    let proxy: ScrollViewProxy
+
+    private struct TrayScrollTrigger: Equatable {
+        let unit8Lookup: Bool
+        let unit9Lookup: Bool
+        let phraseExpanded: Bool
+        let unit10Lookup: Bool
+        let unit10Translated: Bool
+        let unit10PitchPrompt: Bool
+    }
+
+    private var focusedIndex: Int? { controller.focusedUnitIndex }
+
+    private var scrollTrayTrigger: TrayScrollTrigger {
+        let isUnit8Lookup = controller.phase == .vocabLookupAndLibraryDemo
+            && controller.vocabDemoBeat >= .lookupOpened
+            && controller.vocabDemoBeat < .returnedToReader
+        let isUnit9Lookup = controller.phase == .manualPhraseExpandDemo
+            && controller.phraseDemoBeat >= .singleWordLookupOpened
+        let hasConnectedAI: Bool = {
+            if case .connected = controller.aiChoiceResult { return true }
+            return false
+        }()
+        let isUnit10Lookup = hasConnectedAI && (controller.phase == .aiOutcomeShowcase || controller.phase == .completed)
+        return TrayScrollTrigger(
+            unit8Lookup: isUnit8Lookup,
+            unit9Lookup: isUnit9Lookup,
+            phraseExpanded: controller.isPhraseExpandedToFigureOut,
+            unit10Lookup: isUnit10Lookup,
+            unit10Translated: controller.unit10DisplayedTranslation != nil,
+            unit10PitchPrompt: controller.phase == .aiTranslationPitchDemo && controller.aiPitchBeat >= .pitchPromptVisible
+        )
+    }
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .onAppear {
+                if let current = focusedIndex, current > 0 {
+                    DispatchQueue.main.async {
+                        proxy.scrollTo(current, anchor: .center)
+                    }
+                }
+            }
             .onChange(of: focusedIndex) { _, newIndex in
                 guard let newIndex else { return }
                 withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.42)) {
                     proxy.scrollTo(newIndex, anchor: newIndex == 0 ? .top : .center)
                 }
             }
-        }
-        .background(palette.bgCanvas)
+            .onChange(of: scrollTrayTrigger) { _, _ in
+                guard let current = focusedIndex, current >= 7 else { return }
+                withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.38)) {
+                    proxy.scrollTo(current, anchor: .center)
+                }
+            }
     }
+}
 
-    // MARK: - Unit 0: Title Focus Card
+// MARK: - Shared Stage Helpers & Card Chrome
 
-    private var titleUnitCard: some View {
-        let isFocused = focusedIndex == 0
+@MainActor
+private func onboardingDefaultUnfocusedOpacity(for unitId: Int, controller: OnboardingController) -> Double {
+    if controller.phase == .focusTranslateDemo && controller.introBeat != .pullBackToFullPage {
+        return unitId == 1 ? 0.28 : 0.24
+    }
+    if controller.phase == .speechRateSelection && unitId > 1 {
+        return 0.32
+    }
+    return RichFontMetrics.unfocusedOpacity(for: .paragraph)
+}
+
+private func onboardingReaderActionPill(systemImage: String, title: String, isActive: Bool, palette: ThemePalette) -> some View {
+    HStack(spacing: 4) {
+        Image(systemName: systemImage)
+            .font(.system(size: 13, weight: .medium))
+        Text(title)
+            .font(.system(size: 12.5, weight: .medium))
+    }
+    .foregroundStyle(isActive ? palette.accent : palette.inkMuted)
+    .padding(.horizontal, 8)
+    .padding(.vertical, 6)
+    .background(
+        isActive ? palette.accentSoft : palette.bgHover,
+        in: RoundedRectangle(cornerRadius: 7)
+    )
+}
+
+private func onboardingRealStyleTranslationBlock(
+    text: String,
+    isFocused: Bool,
+    baseBodySize: CGFloat,
+    palette: ThemePalette
+) -> some View {
+    let transSize = isFocused ? max(15, baseBodySize * 0.80) : max(13, baseBodySize * 0.68)
+    return VStack(alignment: .leading, spacing: 6) {
+        if isFocused {
+            Divider()
+                .overlay(palette.borderHairline)
+                .padding(.top, 12)
+                .padding(.bottom, 4)
+        }
+
+        Text(text)
+            .font(.system(size: transSize))
+            .foregroundStyle(palette.inkSecondary)
+            .lineSpacing(4)
+            .opacity(isFocused ? 1.0 : 0.46)
+            .padding(.top, isFocused ? 2 : 5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+@MainActor
+private func onboardingNextSentencePillButton(palette: ThemePalette, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+        HStack(spacing: 7) {
+            OnboardingKeycapBadge(label: "↓", isHighlighted: true, palette: palette)
+                .equatable()
+            Text("按 ↓ 或點下一句繼續")
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(palette.accent)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(palette.accentSoft, in: Capsule())
+        .overlay(Capsule().stroke(palette.accent.opacity(0.35), lineWidth: 1))
+        .contentShape(Capsule())
+    }
+    .buttonStyle(.plain)
+    .pointingHandHover()
+}
+
+/// 統一所有聚焦句卡片的內距、白底聚焦卡片背景（含 `matchedGeometryEffect`）、未聚焦可點預告懸停底色與聚焦動畫。
+private extension View {
+    func onboardingUnitCardChrome(
+        isFocused: Bool,
+        isHoverHighlighted: Bool = false,
+        palette: ThemePalette,
+        namespace: Namespace.ID,
+        topPadding: CGFloat = 0,
+        focusAnimationDuration: Double = 0.34
+    ) -> some View {
+        self
+            .padding(.horizontal, isFocused ? 24 : 18)
+            .padding(.vertical, isFocused ? 20 : 8)
+            .background {
+                if isFocused {
+                    RoundedRectangle(cornerRadius: 14)
+                        .fill(palette.bgSurface)
+                        .shadow(color: palette.cardShadow, radius: 14, x: 0, y: 4)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14)
+                                .stroke(palette.borderHairline, lineWidth: 1)
+                        )
+                        .matchedGeometryEffect(id: "onboardingFocusCardSurface", in: namespace)
+                } else if isHoverHighlighted {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(palette.bgHover.opacity(0.65))
+                }
+            }
+            .padding(.top, topPadding)
+            .animation(.timingCurve(0.22, 1, 0.36, 1, duration: focusAnimationDuration), value: isFocused)
+    }
+}
+
+/// 共用「翻譯＋朗讀」右側操作膠囊與模擬鼠標覆蓋層（Units 0 / 6 / 8 / 9 / 10 共用）。
+private struct OnboardingSimulatedTranslateActionPills: View {
+    let isTranslateActive: Bool
+    let isClickingTranslate: Bool
+    let isCursorMounted: Bool
+    let hasCursorArrived: Bool
+    let hasCursorClicked: Bool
+    let cursorOpacity: Double
+    var topPadding: CGFloat = 3
+    let palette: ThemePalette
+    let cursorTracker: SimulatedCursorPositionTracker
+    let anchorTarget: SimulatedCursorPositionTracker.Target
+
+    var body: some View {
+        HStack(spacing: 4) {
+            onboardingReaderActionPill(
+                systemImage: "character.book.closed",
+                title: "翻譯",
+                isActive: isTranslateActive,
+                palette: palette
+            )
+            .scaleEffect(isClickingTranslate ? 0.94 : 1.0)
+            .animation(.easeOut(duration: 0.14), value: isClickingTranslate)
+            .overlay(alignment: .center) {
+                OnboardingSimulatedCursorOverlay(
+                    isMounted: isCursorMounted,
+                    hasArrived: hasCursorArrived,
+                    isClicking: isClickingTranslate,
+                    hasClicked: hasCursorClicked,
+                    opacity: cursorOpacity,
+                    palette: palette,
+                    cursorTracker: cursorTracker,
+                    anchorTarget: anchorTarget
+                )
+            }
+
+            onboardingReaderActionPill(
+                systemImage: "speaker.wave.2",
+                title: "朗讀",
+                isActive: false,
+                palette: palette
+            )
+        }
+        .padding(.top, topPadding)
+        .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .trailing)))
+    }
+}
+
+private struct OnboardingThematicBreakDivider: View {
+    let controller: OnboardingController
+
+    var body: some View {
+        let palette = controller.palette
+        let opacity: Double = (controller.phase == .focusTranslateDemo && controller.introBeat != .pullBackToFullPage)
+            ? 0.35
+            : 1.0
+        Divider()
+            .overlay(palette.borderStrong)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 22)
+            .opacity(opacity)
+    }
+}
+
+// MARK: - Unit 0: Title Focus Card
+
+private struct OnboardingUnit0Card: View {
+    let controller: OnboardingController
+    let cursorTracker: SimulatedCursorPositionTracker
+    let keepTitleCursorForSidebarHandoff: Bool
+    let focusCardNamespace: Namespace.ID
+
+    var body: some View {
+        let palette = controller.palette
+        let baseBodySize = controller.selectedFontSize.bodyFontSize
+        let isFocused = controller.focusedUnitIndex == 0
         let fontSize = RichFontMetrics.fontSize(for: .title, baseBodySize: baseBodySize, isFocused: isFocused)
-        let unfocusedOpacity = RichFontMetrics.unfocusedOpacity(for: .title)
+        let introBeat = controller.introBeat
+        let isSimCursorMounted = keepTitleCursorForSidebarHandoff || (
+            controller.phase == .focusTranslateDemo && (
+                introBeat == .zoomToTitle
+                    || introBeat == .cursorApproaching
+                    || introBeat == .cursorClickingTranslate
+                    || introBeat == .titleTranslationExpanded
+                    || introBeat == .pullBackToFullPage
+            )
+        )
+        let hasCursorArrived = keepTitleCursorForSidebarHandoff
+            || introBeat == .cursorApproaching
+            || introBeat == .cursorClickingTranslate
+            || introBeat == .titleTranslationExpanded
+            || introBeat == .pullBackToFullPage
 
-        return VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 14) {
                 OnboardingTokenizedSentenceView(
                     unit: OnboardingArticleFixture.titleUnit,
                     fontSize: fontSize,
                     fontWeight: .bold,
+                    theme: controller.selectedTheme,
                     palette: palette
                 )
-                .opacity(isFocused ? 1.0 : unfocusedOpacity)
+                .equatable()
+                .opacity(isFocused ? 1.0 : RichFontMetrics.unfocusedOpacity(for: .title))
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 if isFocused {
-                    HStack(spacing: 4) {
-                        readerActionPill(
-                            systemImage: "character.book.closed",
-                            title: "翻譯",
-                            isActive: isTitleTranslateButtonHighlighted
-                        )
-                        .scaleEffect(controller.introBeat == .cursorClickingTranslate ? 0.94 : 1.0)
-                        .animation(.easeOut(duration: 0.14), value: controller.introBeat)
-                        .overlay(alignment: .center) {
-                            simulatedCursorOverlay(
-                                isMounted: isTitleSimCursorMounted,
-                                hasArrived: hasTitleCursorArrived,
-                                isClicking: controller.introBeat == .cursorClickingTranslate,
-                                hasClicked: controller.introBeat == .titleTranslationExpanded || controller.introBeat == .pullBackToFullPage,
-                                opacity: titleSimCursorOpacity,
-                                anchorTarget: .titleTranslateButton
-                            )
-                        }
-
-                        readerActionPill(
-                            systemImage: "speaker.wave.2",
-                            title: "朗讀",
-                            isActive: false
-                        )
-                    }
-                    .padding(.top, 6)
-                    .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .trailing)))
+                    OnboardingSimulatedTranslateActionPills(
+                        isTranslateActive: controller.isTitleTranslationVisible || introBeat == .cursorClickingTranslate,
+                        isClickingTranslate: introBeat == .cursorClickingTranslate,
+                        isCursorMounted: isSimCursorMounted,
+                        hasCursorArrived: hasCursorArrived,
+                        hasCursorClicked: introBeat == .titleTranslationExpanded || introBeat == .pullBackToFullPage,
+                        cursorOpacity: hasCursorArrived ? 1.0 : 0.0,
+                        topPadding: 6,
+                        palette: palette,
+                        cursorTracker: cursorTracker,
+                        anchorTarget: .titleTranslateButton
+                    )
                 }
             }
 
             if controller.isTitleTranslationVisible {
-                realStyleTranslationBlock(
+                onboardingRealStyleTranslationBlock(
                     text: OnboardingArticleFixture.titleTranslationZh,
-                    isFocused: isFocused
+                    isFocused: isFocused,
+                    baseBodySize: baseBodySize,
+                    palette: palette
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .padding(.horizontal, isFocused ? 24 : 18)
-        .padding(.vertical, isFocused ? 20 : 8)
-        .background {
-            if isFocused {
-                focusCardSurface
-            }
-        }
-        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.34), value: isFocused)
+        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace)
         .animation(.easeOut(duration: 0.24), value: controller.isTitleTranslationVisible)
     }
+}
 
-    // MARK: - Unit 1: First Body Sentence (Speech Rate Audition Focus Card)
+// MARK: - Unit 1: First Body Sentence (Speech Rate Audition Focus Card)
 
-    private var firstBodyUnitCard: some View {
-        let isFocused = focusedIndex == 1
+private struct OnboardingUnit1Card: View {
+    let controller: OnboardingController
+    let focusCardNamespace: Namespace.ID
+
+    var body: some View {
+        let palette = controller.palette
+        let baseBodySize = controller.selectedFontSize.bodyFontSize
+        let isFocused = controller.focusedUnitIndex == 1
         let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: baseBodySize, isFocused: isFocused)
-        let unfocusedOpacity: Double = controller.phase == .focusTranslateDemo && controller.introBeat != .pullBackToFullPage
-            ? 0.28
-            : RichFontMetrics.unfocusedOpacity(for: .paragraph)
 
-        return HStack(alignment: .top, spacing: 14) {
+        HStack(alignment: .top, spacing: 14) {
             OnboardingTokenizedSentenceView(
                 unit: OnboardingArticleFixture.firstBodyUnit,
                 fontSize: fontSize,
                 fontWeight: .regular,
+                theme: controller.selectedTheme,
                 palette: palette
             )
-            .opacity(isFocused ? 1.0 : unfocusedOpacity)
+            .equatable()
+            .opacity(isFocused ? 1.0 : onboardingDefaultUnfocusedOpacity(for: 1, controller: controller))
             .frame(maxWidth: .infinity, alignment: .leading)
 
             if isFocused {
                 HStack(spacing: 4) {
-                    readerActionPill(
-                        systemImage: "character.book.closed",
-                        title: "翻譯",
-                        isActive: false
-                    )
+                    onboardingReaderActionPill(systemImage: "character.book.closed", title: "翻譯", isActive: false, palette: palette)
 
                     Button {
                         controller.toggleSpeechAudition()
                     } label: {
-                        readerActionPill(
+                        onboardingReaderActionPill(
                             systemImage: controller.isSpeaking ? "speaker.wave.2.fill" : "speaker.wave.2",
                             title: "朗讀",
-                            isActive: controller.isSpeaking
+                            isActive: controller.isSpeaking,
+                            palette: palette
                         )
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .pointingHandHover()
                     .help("朗讀此句 (R)")
                 }
                 .padding(.top, 3)
                 .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .trailing)))
             }
         }
-        .padding(.horizontal, isFocused ? 24 : 18)
-        .padding(.vertical, isFocused ? 20 : 8)
-        .background {
-            if isFocused {
-                focusCardSurface
-            }
-        }
-        .padding(.top, 22)
-        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.34), value: isFocused)
+        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace, topPadding: 22)
     }
+}
 
-    // MARK: - Units 2~5: Author's Note (White Focus Card Glides Through Here Before Closing Unit)
+// MARK: - Units 2~5: Author's Note
 
-    private var authorUnitsSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(OnboardingArticleFixture.authorUnits) { unit in
-                authorUnitRow(unit: unit)
-                    .id(unit.id)
-            }
-        }
-    }
+private struct OnboardingAuthorUnitCard: View {
+    let unit: OnboardingUnit
+    let controller: OnboardingController
+    let focusCardNamespace: Namespace.ID
 
-    /// 對齊正式版主畫面 Markdown `---`（thematicBreak）橫線分隔樣式。
-    private var thematicBreakDivider: some View {
-        let opacity: Double = (controller.phase == .focusTranslateDemo && controller.introBeat != .pullBackToFullPage)
-            ? 0.35
-            : 1.0
-        return Divider()
-            .overlay(palette.borderStrong)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 22)
-            .opacity(opacity)
-    }
-
-    private func authorUnitRow(unit: OnboardingUnit) -> some View {
-        let isFocused = focusedIndex == unit.id
+    var body: some View {
+        let palette = controller.palette
+        let baseBodySize = controller.selectedFontSize.bodyFontSize
+        let isFocused = controller.focusedUnitIndex == unit.id
         let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: baseBodySize, isFocused: isFocused)
-        let unfocusedOpacity: Double = {
-            if controller.phase == .focusTranslateDemo && controller.introBeat != .pullBackToFullPage {
-                return 0.24
-            }
-            if controller.phase == .speechRateSelection {
-                return 0.32
-            }
-            return RichFontMetrics.unfocusedOpacity(for: .paragraph)
-        }()
 
-        return HStack(alignment: .top, spacing: 14) {
+        HStack(alignment: .top, spacing: 14) {
             OnboardingTokenizedSentenceView(
                 unit: unit,
                 fontSize: fontSize,
                 fontWeight: .regular,
+                theme: controller.selectedTheme,
                 palette: palette
             )
-            .opacity(isFocused ? 1.0 : unfocusedOpacity)
+            .equatable()
+            .opacity(isFocused ? 1.0 : onboardingDefaultUnfocusedOpacity(for: unit.id, controller: controller))
             .frame(maxWidth: .infinity, alignment: .leading)
 
             if isFocused {
                 HStack(spacing: 4) {
-                    readerActionPill(systemImage: "character.book.closed", title: "翻譯", isActive: false)
-                    readerActionPill(systemImage: "speaker.wave.2", title: "朗讀", isActive: false)
+                    onboardingReaderActionPill(systemImage: "character.book.closed", title: "翻譯", isActive: false, palette: palette)
+                    onboardingReaderActionPill(systemImage: "speaker.wave.2", title: "朗讀", isActive: false, palette: palette)
                 }
                 .padding(.top, 3)
                 .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .trailing)))
             }
         }
-        .padding(.horizontal, isFocused ? 24 : 18)
-        .padding(.vertical, isFocused ? 20 : 8)
-        .background {
-            if isFocused {
-                focusCardSurface
-            }
-        }
-        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.30), value: isFocused)
+        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace, focusAnimationDuration: 0.30)
     }
+}
 
-    // MARK: - Unit 6: Closing Settings Reminder Sentence ("Second thoughts? ...")
+// MARK: - Unit 6: Closing Settings Reminder Sentence
 
-    private var closingUnitCard: some View {
-        let isFocused = focusedIndex == 6
+private struct OnboardingUnit6Card: View {
+    let controller: OnboardingController
+    let cursorTracker: SimulatedCursorPositionTracker
+    let focusCardNamespace: Namespace.ID
+
+    var body: some View {
+        let palette = controller.palette
+        let baseBodySize = controller.selectedFontSize.bodyFontSize
+        let isFocused = controller.focusedUnitIndex == 6
         let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: baseBodySize, isFocused: isFocused)
-        let unfocusedOpacity: Double = {
-            if controller.phase == .focusTranslateDemo && controller.introBeat != .pullBackToFullPage {
-                return 0.24
-            }
-            if controller.phase == .speechRateSelection {
-                return 0.32
-            }
-            return RichFontMetrics.unfocusedOpacity(for: .paragraph)
-        }()
+        let closingBeat = controller.closingBeat
+        let isSimCursorMounted = controller.phase == .closingNoteDemo && (
+            closingBeat == .focusedClosingUnit
+                || closingBeat == .cursorApproaching
+                || closingBeat == .cursorClickingTranslate
+                || closingBeat == .translationExpanded
+        )
+        let hasCursorArrived = closingBeat == .cursorApproaching
+            || closingBeat == .cursorClickingTranslate
+            || closingBeat == .translationExpanded
 
-        return VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 14) {
                 OnboardingTokenizedSentenceView(
                     unit: OnboardingArticleFixture.closingUnit,
                     fontSize: fontSize,
                     fontWeight: .regular,
+                    theme: controller.selectedTheme,
                     palette: palette
                 )
-                .opacity(isFocused ? 1.0 : unfocusedOpacity)
+                .equatable()
+                .opacity(isFocused ? 1.0 : onboardingDefaultUnfocusedOpacity(for: 6, controller: controller))
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 if isFocused {
-                    HStack(spacing: 4) {
-                        readerActionPill(
-                            systemImage: "character.book.closed",
-                            title: "翻譯",
-                            isActive: isClosingTranslateButtonHighlighted
+                    OnboardingSimulatedTranslateActionPills(
+                        isTranslateActive: controller.isClosingTranslationVisible || closingBeat == .cursorClickingTranslate,
+                        isClickingTranslate: closingBeat == .cursorClickingTranslate,
+                        isCursorMounted: isSimCursorMounted,
+                        hasCursorArrived: hasCursorArrived,
+                        hasCursorClicked: closingBeat == .translationExpanded,
+                        cursorOpacity: hasCursorArrived ? 1.0 : 0.0,
+                        palette: palette,
+                        cursorTracker: cursorTracker,
+                        anchorTarget: .closingTranslateButton
+                    )
+                }
+            }
+
+            if controller.isClosingTranslationVisible {
+                onboardingRealStyleTranslationBlock(
+                    text: OnboardingArticleFixture.closingSentenceTranslationZh,
+                    isFocused: isFocused,
+                    baseBodySize: baseBodySize,
+                    palette: palette
+                )
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace)
+        .animation(.easeOut(duration: 0.24), value: controller.isClosingTranslationVisible)
+    }
+}
+
+// MARK: - Unit 7 (Phase 4-2 #1): Interactive Translate (T), Speech Hint (R), Next Sentence (↓)
+
+/// 獨立葉節點呼吸按鈕：將重複脈動動畫完全隔離在此按鈕內，不讓呼吸動畫重繪整張閱讀舞台。
+private struct OnboardingUnit7TranslateButton: View {
+    let isTranslationVisible: Bool
+    let awaitingTranslate: Bool
+    let isWindowAttached: Bool
+    let palette: ThemePalette
+    let onTrigger: () -> Void
+
+    @State private var translateBreathPulse: Bool = false
+
+    private var shouldPulse: Bool {
+        isWindowAttached && awaitingTranslate
+    }
+
+    var body: some View {
+        Button(action: onTrigger) {
+            HStack(spacing: 5) {
+                onboardingReaderActionPill(
+                    systemImage: "character.book.closed",
+                    title: "翻譯",
+                    isActive: isTranslationVisible || awaitingTranslate,
+                    palette: palette
+                )
+                if awaitingTranslate {
+                    OnboardingKeycapBadge(label: "T", isHighlighted: true, palette: palette)
+                        .equatable()
+                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                }
+            }
+            .padding(.trailing, awaitingTranslate ? 5 : 0)
+            .background {
+                if awaitingTranslate {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(palette.accentSoft.opacity(translateBreathPulse ? 0.85 : 0.45))
+                }
+            }
+            .overlay {
+                if awaitingTranslate {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .stroke(
+                            palette.accent.opacity(translateBreathPulse ? 0.92 : 0.36),
+                            lineWidth: translateBreathPulse ? 2.0 : 1.2
                         )
-                        .scaleEffect(controller.closingBeat == .cursorClickingTranslate ? 0.94 : 1.0)
-                        .animation(.easeOut(duration: 0.14), value: controller.closingBeat)
-                        .overlay(alignment: .center) {
-                            simulatedCursorOverlay(
-                                isMounted: isClosingSimCursorMounted,
-                                hasArrived: hasClosingCursorArrived,
-                                isClicking: controller.closingBeat == .cursorClickingTranslate,
-                                hasClicked: controller.closingBeat == .translationExpanded,
-                                opacity: closingSimCursorOpacity,
-                                anchorTarget: .closingTranslateButton
-                            )
+                        .scaleEffect(translateBreathPulse ? 1.06 : 1.0)
+                }
+            }
+            .shadow(
+                color: awaitingTranslate ? palette.accent.opacity(translateBreathPulse ? 0.32 : 0.08) : Color.clear,
+                radius: translateBreathPulse ? 10 : 3,
+                x: 0,
+                y: 0
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointingHandHover()
+        .help("翻譯此句 (T)")
+        .task(id: shouldPulse) {
+            if shouldPulse {
+                translateBreathPulse = false
+                withAnimation(.easeInOut(duration: 1.15).repeatForever(autoreverses: true)) {
+                    translateBreathPulse = true
+                }
+            } else {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    translateBreathPulse = false
+                }
+            }
+        }
+    }
+}
+
+private struct OnboardingUnit7Card: View {
+    let controller: OnboardingController
+    let isWindowAttached: Bool
+    let focusCardNamespace: Namespace.ID
+
+    var body: some View {
+        let palette = controller.palette
+        let baseBodySize = controller.selectedFontSize.bodyFontSize
+        let isFocused = controller.focusedUnitIndex == 7
+        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: baseBodySize, isFocused: isFocused)
+        let awaitingTranslate = isFocused && controller.phase == .interactiveTranslatePrompt && !controller.isUnit7TranslationVisible
+
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 14) {
+                OnboardingTokenizedSentenceView(
+                    unit: OnboardingArticleFixture.unit7,
+                    fontSize: fontSize,
+                    fontWeight: .regular,
+                    theme: controller.selectedTheme,
+                    palette: palette
+                )
+                .equatable()
+                .opacity(isFocused ? 1.0 : onboardingDefaultUnfocusedOpacity(for: 7, controller: controller))
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if isFocused {
+                    HStack(spacing: 6) {
+                        OnboardingUnit7TranslateButton(
+                            isTranslationVisible: controller.isUnit7TranslationVisible,
+                            awaitingTranslate: awaitingTranslate,
+                            isWindowAttached: isWindowAttached,
+                            palette: palette
+                        ) {
+                            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.26)) {
+                                controller.triggerInteractiveUnit7Translation()
+                            }
                         }
 
-                        readerActionPill(
-                            systemImage: "speaker.wave.2",
-                            title: "朗讀",
-                            isActive: false
-                        )
+                        Button {
+                            controller.toggleInteractiveUnit7Speech()
+                        } label: {
+                            onboardingReaderActionPill(
+                                systemImage: controller.isSpeaking ? "speaker.wave.2.fill" : "speaker.wave.2",
+                                title: "朗讀",
+                                isActive: controller.isSpeaking,
+                                palette: palette
+                            )
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .pointingHandHover()
+                        .help("朗讀此句 (R)")
                     }
                     .padding(.top, 3)
                     .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .trailing)))
                 }
             }
 
-            if controller.isClosingTranslationVisible {
-                realStyleTranslationBlock(
-                    text: OnboardingArticleFixture.closingSentenceTranslationZh,
-                    isFocused: isFocused
+            if awaitingTranslate {
+                HStack(spacing: 8) {
+                    OnboardingKeycapBadge(label: "T", caption: "親手點右側「翻譯」或按 T 鍵展開中文", isHighlighted: true, palette: palette)
+                        .equatable()
+                    Spacer(minLength: 0)
+                }
+                .padding(.top, 12)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            if controller.isUnit7TranslationVisible {
+                onboardingRealStyleTranslationBlock(
+                    text: OnboardingPhase42Fixtures.unit7Zh,
+                    isFocused: isFocused,
+                    baseBodySize: baseBodySize,
+                    palette: palette
+                )
+                .transition(.opacity.combined(with: .move(edge: .top)))
+
+                if isFocused {
+                    HStack(spacing: 12) {
+                        Button {
+                            controller.toggleInteractiveUnit7Speech()
+                        } label: {
+                            OnboardingKeycapBadge(
+                                label: "R",
+                                caption: controller.isSpeaking ? "停止朗讀" : "朗讀此句",
+                                isHighlighted: controller.isSpeaking,
+                                palette: palette
+                            )
+                            .equatable()
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(palette.bgSurfaceSoft, in: Capsule())
+                            .overlay(Capsule().stroke(palette.borderHairline, lineWidth: 1))
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .pointingHandHover()
+
+                        Spacer(minLength: 8)
+
+                        onboardingNextSentencePillButton(palette: palette) {
+                            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.36)) {
+                                controller.advanceFromInteractiveUnit7ToUnit8()
+                            }
+                        }
+                    }
+                    .padding(.top, 12)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
+            }
+        }
+        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace)
+        .animation(.easeOut(duration: 0.24), value: controller.isUnit7TranslationVisible)
+    }
+}
+
+// MARK: - Unit 8 (Phase 4-2 #2): Word Lookup, 1/2/3 Familiarity & Vocab Library
+
+private struct OnboardingUnit8Card: View {
+    let controller: OnboardingController
+    let cursorTracker: SimulatedCursorPositionTracker
+    let focusCardNamespace: Namespace.ID
+    @State private var isHoveringNextPrompt: Bool = false
+
+    private var criticalHighlightStyle: HighlightStyle {
+        switch controller.criticalFamiliarity {
+        case .unknown: return .unknown
+        case .learning: return .learning
+        case .mastered: return .mastered
+        case nil: return .none
+        }
+    }
+
+    private var activeFamiliarityKeycap: Int? {
+        guard controller.phase == .vocabLookupAndLibraryDemo else { return nil }
+        switch controller.vocabDemoBeat {
+        case .familiarityUnknown1, .familiaritySavedAsUnknown: return 1
+        case .familiarityLearning2: return 2
+        case .familiarityMastered3: return 3
+        default: return nil
+        }
+    }
+
+    var body: some View {
+        let palette = controller.palette
+        let baseBodySize = controller.selectedFontSize.bodyFontSize
+        let isFocused = controller.focusedUnitIndex == 8
+        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: baseBodySize, isFocused: isFocused)
+        let isVocabPhase = controller.phase == .vocabLookupAndLibraryDemo
+        let beat = controller.vocabDemoBeat
+        let clickableToAdvance = controller.phase == .interactiveTranslatePrompt && controller.isUnit7TranslationVisible
+        let isLookupVisible = isVocabPhase && beat >= .lookupOpened && beat < .returnedToReader
+        let showFamiliarityControl = controller.criticalFamiliarity != nil || beat >= .familiarityUnknown1
+        let selectedTerms: Set<String> = (isVocabPhase && beat >= .cursorClickingWord && beat < .returnedToReader) ? ["critical"] : []
+        let isWordCursorMounted = isVocabPhase && beat >= .translationExpanded && beat <= .cursorApproachingAddVocab
+        let wordCursorSpec: OnboardingWordCursorSpec? = isWordCursorMounted
+            ? OnboardingWordCursorSpec(
+                term: "critical",
+                isMounted: true,
+                hasArrived: beat >= .cursorApproachingWord,
+                isClicking: beat == .cursorClickingWord,
+                hasClicked: beat >= .lookupOpened,
+                opacity: (beat == .cursorApproachingWord || beat == .cursorClickingWord || beat == .lookupOpened) ? 1.0 : 0.0,
+                approachOffset: CGSize(width: 56, height: 34),
+                anchorTarget: .unit8CriticalWord
+            )
+            : nil
+        let isAddVocabCursorMounted = isVocabPhase && beat >= .lookupOpened && beat <= .cursorClickingAddVocab
+        let addVocabCursorSpec: OnboardingAddVocabCursorSpec? = isAddVocabCursorMounted
+            ? OnboardingAddVocabCursorSpec(
+                isMounted: true,
+                hasArrived: beat >= .cursorApproachingAddVocab,
+                isClicking: beat == .cursorClickingAddVocab,
+                hasClicked: beat >= .familiarityUnknown1,
+                opacity: (beat == .cursorApproachingAddVocab || beat == .cursorClickingAddVocab) ? 1.0 : 0.0,
+                approachOffset: CGSize(width: -92, height: -52),
+                anchorTarget: .unit8AddVocabButton
+            )
+            : nil
+
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 14) {
+                OnboardingTokenizedSentenceView(
+                    unit: OnboardingArticleFixture.unit8,
+                    fontSize: fontSize,
+                    fontWeight: .regular,
+                    theme: controller.selectedTheme,
+                    palette: palette,
+                    dynamicHighlightOverrides: criticalHighlightStyle == .none ? [:] : ["critical": criticalHighlightStyle],
+                    selectedTerms: selectedTerms,
+                    cursorSpec: wordCursorSpec,
+                    cursorTracker: cursorTracker
+                )
+                .equatable()
+                .opacity(isFocused ? 1.0 : (clickableToAdvance && isHoveringNextPrompt ? 0.85 : onboardingDefaultUnfocusedOpacity(for: 8, controller: controller)))
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if isFocused {
+                    OnboardingSimulatedTranslateActionPills(
+                        isTranslateActive: controller.isUnit8TranslationVisible || (isVocabPhase && beat == .cursorClickingTranslate),
+                        isClickingTranslate: isVocabPhase && beat == .cursorClickingTranslate,
+                        isCursorMounted: isVocabPhase && beat <= .cursorApproachingWord,
+                        hasCursorArrived: beat >= .cursorApproachingTranslate,
+                        hasCursorClicked: beat >= .translationExpanded,
+                        cursorOpacity: (beat >= .cursorApproachingTranslate && beat <= .translationExpanded) ? 1.0 : 0.0,
+                        palette: palette,
+                        cursorTracker: cursorTracker,
+                        anchorTarget: .unit8TranslateButton
+                    )
+                }
+            }
+            .zIndex(10)
+
+            if controller.isUnit8TranslationVisible {
+                onboardingRealStyleTranslationBlock(
+                    text: OnboardingPhase42Fixtures.unit8Zh,
+                    isFocused: isFocused,
+                    baseBodySize: baseBodySize,
+                    palette: palette
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
-        }
-        .padding(.horizontal, isFocused ? 24 : 18)
-        .padding(.vertical, isFocused ? 20 : 8)
-        .background {
-            if isFocused {
-                focusCardSurface
+
+            if isLookupVisible {
+                OnboardingInlineLookupTrayView(
+                    spec: OnboardingPhase42Fixtures.criticalLookupSpec,
+                    familiarity: controller.criticalFamiliarity,
+                    showFamiliarityControl: showFamiliarityControl,
+                    activeFamiliarityKeycap: activeFamiliarityKeycap,
+                    addVocabCursor: addVocabCursorSpec,
+                    cursorTracker: cursorTracker,
+                    palette: palette
+                )
+                .equatable()
+                .padding(.top, 14)
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.34), value: isFocused)
-        .animation(.easeOut(duration: 0.24), value: controller.isClosingTranslationVisible)
-    }
-
-    // MARK: - Shared Real-App Building Blocks
-
-    private func readerActionPill(systemImage: String, title: String, isActive: Bool) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: systemImage)
-                .font(.system(size: 13, weight: .medium))
-            Text(title)
-                .font(.system(size: 12.5, weight: .medium))
-        }
-        .foregroundStyle(isActive ? palette.accent : palette.inkMuted)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(
-            isActive ? palette.accentSoft : palette.bgHover,
-            in: RoundedRectangle(cornerRadius: 7)
+        .onboardingUnitCardChrome(
+            isFocused: isFocused,
+            isHoverHighlighted: clickableToAdvance && isHoveringNextPrompt,
+            palette: palette,
+            namespace: focusCardNamespace
         )
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            isHoveringNextPrompt = clickableToAdvance && hovering
+        }
+        .onTapGesture {
+            if clickableToAdvance {
+                withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.36)) {
+                    controller.advanceFromInteractiveUnit7ToUnit8()
+                }
+            }
+        }
+        .padding(.top, 8)
+        .animation(.easeOut(duration: 0.24), value: controller.isUnit8TranslationVisible)
+        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28), value: isLookupVisible)
+        .animation(.easeOut(duration: 0.22), value: controller.criticalFamiliarity)
+    }
+}
+
+// MARK: - Unit 9 (Phase 4-2 #3): Manual "多包一字" Phrase Expansion (figure -> figure out)
+
+private struct OnboardingUnit9Card: View {
+    let controller: OnboardingController
+    let cursorTracker: SimulatedCursorPositionTracker
+    let isWindowAttached: Bool
+    let focusCardNamespace: Namespace.ID
+
+    var body: some View {
+        let palette = controller.palette
+        let baseBodySize = controller.selectedFontSize.bodyFontSize
+        let isFocused = controller.focusedUnitIndex == 9
+        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: baseBodySize, isFocused: isFocused)
+        let isPhrasePhase = controller.phase == .manualPhraseExpandDemo
+        let beat = controller.phraseDemoBeat
+        let isLookupVisible = isPhrasePhase && beat >= .singleWordLookupOpened
+        let activeSpec = controller.isPhraseExpandedToFigureOut
+            ? OnboardingPhase42Fixtures.figureOutPhraseLookupSpec
+            : OnboardingPhase42Fixtures.figureSingleWordLookupSpec
+        let isAwaitingUserExpand = isPhrasePhase && beat == .awaitingUserExpandRight
+
+        let selectedSequence: [String] = {
+            guard isPhrasePhase else { return [] }
+            if beat >= .phraseExpanded { return ["figure", "out"] }
+            if beat >= .cursorClickingFirstWord { return ["figure"] }
+            return []
+        }()
+        let accentSequence: [String] = (isPhrasePhase && beat >= .phraseExpanded) ? ["figure", "out"] : []
+        let isWordCursorMounted = isPhrasePhase && beat >= .translationExpanded && beat <= .singleWordLookupOpened
+        let wordCursorSpec: OnboardingWordCursorSpec? = isWordCursorMounted
+            ? OnboardingWordCursorSpec(
+                term: "figure",
+                isMounted: true,
+                hasArrived: beat >= .cursorApproachingFirstWord,
+                isClicking: beat == .cursorClickingFirstWord,
+                hasClicked: beat >= .singleWordLookupOpened,
+                opacity: (beat == .cursorApproachingFirstWord || beat == .cursorClickingFirstWord || beat == .singleWordLookupOpened) ? 1.0 : 0.0,
+                approachOffset: CGSize(width: 54, height: 32),
+                anchorTarget: .unit9FigureWord
+            )
+            : nil
+
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 14) {
+                OnboardingTokenizedSentenceView(
+                    unit: OnboardingArticleFixture.unit9,
+                    fontSize: fontSize,
+                    fontWeight: .regular,
+                    theme: controller.selectedTheme,
+                    palette: palette,
+                    selectedPhraseSequence: selectedSequence,
+                    accentPhraseSequence: accentSequence,
+                    cursorSpec: wordCursorSpec,
+                    cursorTracker: cursorTracker
+                )
+                .equatable()
+                .opacity(isFocused ? 1.0 : onboardingDefaultUnfocusedOpacity(for: 9, controller: controller))
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if isFocused {
+                    OnboardingSimulatedTranslateActionPills(
+                        isTranslateActive: controller.isUnit9TranslationVisible || (isPhrasePhase && beat == .cursorClickingTranslate),
+                        isClickingTranslate: isPhrasePhase && beat == .cursorClickingTranslate,
+                        isCursorMounted: isPhrasePhase && beat <= .cursorApproachingFirstWord,
+                        hasCursorArrived: beat >= .cursorApproachingTranslate,
+                        hasCursorClicked: beat >= .translationExpanded,
+                        cursorOpacity: (beat >= .cursorApproachingTranslate && beat <= .translationExpanded) ? 1.0 : 0.0,
+                        palette: palette,
+                        cursorTracker: cursorTracker,
+                        anchorTarget: .unit9TranslateButton
+                    )
+                }
+            }
+            .zIndex(10)
+
+            if controller.isUnit9TranslationVisible {
+                onboardingRealStyleTranslationBlock(
+                    text: OnboardingPhase42Fixtures.unit9Zh,
+                    isFocused: isFocused,
+                    baseBodySize: baseBodySize,
+                    palette: palette
+                )
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            if isLookupVisible {
+                OnboardingInlineLookupTrayView(
+                    spec: activeSpec,
+                    familiarity: nil,
+                    showFamiliarityControl: false,
+                    showArrowKeycapsHint: isAwaitingUserExpand,
+                    isExpandRightInteractive: isAwaitingUserExpand,
+                    isWindowAttached: isWindowAttached,
+                    palette: palette,
+                    onExpandRight: {
+                        withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28)) {
+                            controller.triggerInteractivePhraseExpandRight()
+                        }
+                    }
+                )
+                .equatable()
+                .padding(.top, 14)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            if isFocused && controller.isPhraseExpandedToFigureOut {
+                HStack(spacing: 12) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(palette.hlMasteredDot)
+                        Text("已手動包成片語「figure out」")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(palette.inkSecondary)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    onboardingNextSentencePillButton(palette: palette) {
+                        withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.36)) {
+                            controller.advanceFromPhraseDemoToAIPitch()
+                        }
+                    }
+                }
+                .padding(.top, 12)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+        }
+        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace, topPadding: 8)
+        .animation(.easeOut(duration: 0.24), value: controller.isUnit9TranslationVisible)
+        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28), value: isLookupVisible)
+        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.24), value: controller.isPhraseExpandedToFigureOut)
+    }
+}
+
+// MARK: - Unit 10 (Phase 4-2 #4): Offline Blunder -> AI Contextual Upgrade or Warm Offline Reassurance
+
+private struct OnboardingUnit10Card: View {
+    let controller: OnboardingController
+    let cursorTracker: SimulatedCursorPositionTracker
+    let isWindowAttached: Bool
+    let focusCardNamespace: Namespace.ID
+    @State private var isHoveringNextPrompt: Bool = false
+
+    private var connectedAIOutcome: OnboardingAIConnectionOutcome? {
+        if case let .connected(outcome) = controller.aiChoiceResult {
+            return outcome
+        }
+        return nil
     }
 
-    /// 對齊真實主 App（圖四）：白底卡片內以水平細線分隔，下方直接呈現中文譯文（不含模型標籤）。
-    private func realStyleTranslationBlock(text: String, isFocused: Bool) -> some View {
+    var body: some View {
+        let palette = controller.palette
+        let baseBodySize = controller.selectedFontSize.bodyFontSize
+        let isFocused = controller.focusedUnitIndex == 10
+        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: baseBodySize, isFocused: isFocused)
+        let isPitchPhase = controller.phase == .aiTranslationPitchDemo
+        let beat = controller.aiPitchBeat
+        let clickableToAdvance = controller.phase == .manualPhraseExpandDemo && controller.isPhraseExpandedToFigureOut
+        let outcome = connectedAIOutcome
+        let isContextualLookupVisible = outcome != nil && (controller.phase == .aiOutcomeShowcase || controller.phase == .completed)
+        let accentSequence: [String] = isContextualLookupVisible ? ["between", "the", "lines"] : []
+
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 14) {
+                OnboardingTokenizedSentenceView(
+                    unit: OnboardingArticleFixture.unit10,
+                    fontSize: fontSize,
+                    fontWeight: .regular,
+                    theme: controller.selectedTheme,
+                    palette: palette,
+                    accentPhraseSequence: accentSequence
+                )
+                .equatable()
+                .opacity(isFocused ? 1.0 : (clickableToAdvance && isHoveringNextPrompt ? 0.85 : onboardingDefaultUnfocusedOpacity(for: 10, controller: controller)))
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if isFocused {
+                    OnboardingSimulatedTranslateActionPills(
+                        isTranslateActive: controller.unit10DisplayedTranslation != nil || (isPitchPhase && beat == .cursorClickingTranslate),
+                        isClickingTranslate: isPitchPhase && beat == .cursorClickingTranslate,
+                        isCursorMounted: isPitchPhase && !controller.isAIPitchSheetPresented,
+                        hasCursorArrived: beat >= .cursorApproachingTranslate,
+                        hasCursorClicked: beat >= .offlineBlunderRevealed,
+                        cursorOpacity: beat >= .cursorApproachingTranslate ? 1.0 : 0.0,
+                        palette: palette,
+                        cursorTracker: cursorTracker,
+                        anchorTarget: .unit10TranslateButton
+                    )
+                }
+            }
+
+            if let displayedText = controller.unit10DisplayedTranslation {
+                unit10TranslationSection(
+                    text: displayedText,
+                    isFocused: isFocused,
+                    baseBodySize: baseBodySize,
+                    outcome: outcome,
+                    palette: palette
+                )
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            if isPitchPhase && beat >= .pitchPromptVisible {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(palette.accent)
+                    Text(OnboardingPhase42Fixtures.unit10PitchPrompt)
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(palette.inkPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .stroke(palette.accent.opacity(0.32), lineWidth: 1)
+                )
+                .padding(.top, 12)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            if let outcome, isContextualLookupVisible {
+                OnboardingInlineLookupTrayView(
+                    spec: OnboardingPhase42Fixtures.contextualBetweenTheLinesSpec(modelId: outcome.primaryModelId),
+                    familiarity: nil,
+                    showFamiliarityControl: false,
+                    palette: palette
+                )
+                .equatable()
+                .padding(.top, 14)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .onboardingUnitCardChrome(
+            isFocused: isFocused,
+            isHoverHighlighted: clickableToAdvance && isHoveringNextPrompt,
+            palette: palette,
+            namespace: focusCardNamespace
+        )
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            isHoveringNextPrompt = clickableToAdvance && hovering
+        }
+        .onTapGesture {
+            if clickableToAdvance {
+                withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.36)) {
+                    controller.advanceFromPhraseDemoToAIPitch()
+                }
+            }
+        }
+        .padding(.top, 8)
+        .animation(.easeOut(duration: 0.26), value: controller.unit10DisplayedTranslation)
+        .animation(.easeOut(duration: 0.24), value: beat)
+        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.30), value: isContextualLookupVisible)
+    }
+
+    @ViewBuilder
+    private func unit10TranslationSection(
+        text: String,
+        isFocused: Bool,
+        baseBodySize: CGFloat,
+        outcome: OnboardingAIConnectionOutcome?,
+        palette: ThemePalette
+    ) -> some View {
         let transSize = isFocused ? max(15, baseBodySize * 0.80) : max(13, baseBodySize * 0.68)
 
-        return VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             if isFocused {
                 Divider()
                     .overlay(palette.borderHairline)
                     .padding(.top, 12)
-                    .padding(.bottom, 4)
+                    .padding(.bottom, 2)
             }
 
-            Text(text)
-                .font(.system(size: transSize))
-                .foregroundStyle(palette.inkSecondary)
-                .lineSpacing(4)
-                .opacity(isFocused ? 1.0 : 0.46)
-                .padding(.top, isFocused ? 2 : 5)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
+            if controller.isUnit10BlunderStyle {
+                OnboardingOfflineBlunderCard(
+                    text: text,
+                    transSize: transSize,
+                    isWindowAttached: isWindowAttached,
+                    palette: palette
+                )
+            } else if let outcome {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(palette.accent)
+                        Text("AI 語境翻譯 · \(outcome.primaryModelId)")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(palette.accent)
+                    }
 
-    @ViewBuilder
-    private func simulatedCursorOverlay(
-        isMounted: Bool,
-        hasArrived: Bool,
-        isClicking: Bool,
-        hasClicked: Bool,
-        opacity: Double,
-        anchorTarget: SimulatedCursorPositionTracker.Target
-    ) -> some View {
-        if isMounted {
-            let arrowCursor = NSCursor.arrow
-            let cursorSize = arrowCursor.image.size
-            let hotSpot = arrowCursor.hotSpot
-            // 計算偏移量，使系統原生鼠標圖的熱點（箭頭最尖端）在抵達後精準落在按鈕正中心 (0, 0)
-            let tipAlignX = cursorSize.width / 2.0 - hotSpot.x
-            let tipAlignY = cursorSize.height / 2.0 - hotSpot.y
+                    Text(text)
+                        .font(.system(size: transSize, weight: .medium))
+                        .foregroundStyle(palette.inkPrimary)
+                        .lineSpacing(4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else if controller.aiChoiceResult == .declinedOffline {
+                HStack(alignment: .top, spacing: 9) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(palette.hlMasteredDot)
+                        .padding(.top, 2)
 
-            ZStack(alignment: .center) {
-                // 無任何 SwiftUI .offset 的 AppKit 錨點，精準回報按鈕正中心螢幕座標，與箭頭熱點 0px 誤差
-                CursorTipAnchorView(tracker: cursorTracker, target: anchorTarget)
-                    .frame(width: 1, height: 1)
-
-                // 點擊波紋（從箭頭尖端正中心擴散）
-                Circle()
-                    .stroke(palette.accent, lineWidth: 2)
-                    .frame(width: 24, height: 24)
-                    .scaleEffect(isClicking ? 1.55 : (hasClicked ? 1.85 : 0.4))
-                    .opacity(isClicking ? 0.85 : 0.0)
-                    .animation(.easeOut(duration: 0.34), value: isClicking)
-                    .animation(.easeOut(duration: 0.34), value: hasClicked)
-
-                // 直接使用 macOS 系統原生鼠標圖（大小、外觀、使用者輔助放大比例 100% 一致）
-                SimulatedMacCursorView(image: arrowCursor.image, size: cursorSize)
-                    .scaleEffect(
-                        isClicking ? 0.88 : 1.0,
-                        anchor: UnitPoint(
-                            x: cursorSize.width > 0 ? hotSpot.x / cursorSize.width : 0,
-                            y: cursorSize.height > 0 ? hotSpot.y / cursorSize.height : 0
-                        )
-                    )
-                    .offset(
-                        x: (hasArrived ? 0 : 48) + tipAlignX,
-                        y: (hasArrived ? 0 : 38) + tipAlignY
-                    )
-                    .opacity(opacity)
-                    .animation(.easeOut(duration: 0.14), value: isClicking)
-                    .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.48), value: hasArrived)
-                    .animation(.easeOut(duration: 0.20), value: opacity)
-            }
-            .allowsHitTesting(false)
-        }
-    }
-
-    private var focusCardSurface: some View {
-        RoundedRectangle(cornerRadius: 14)
-            .fill(palette.bgSurface)
-            .shadow(color: palette.cardShadow, radius: 14, x: 0, y: 4)
-            .overlay(
-                RoundedRectangle(cornerRadius: 14)
-                    .stroke(palette.borderHairline, lineWidth: 1)
-            )
-            .matchedGeometryEffect(id: "onboardingFocusCardSurface", in: focusCardNamespace)
-    }
-}
-
-/// 釘在假鼠標箭頭尖端的透明 1×1 NSView，讓系統在交棒給真實鼠標時能讀到精準螢幕座標。
-private struct CursorTipAnchorView: NSViewRepresentable {
-    let tracker: SimulatedCursorPositionTracker
-    let target: SimulatedCursorPositionTracker.Target
-
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView(frame: .zero)
-        tracker.register(tipView: view, for: target)
-        return view
-    }
-
-    func updateNSView(_ nsView: NSView, context: Context) {
-        tracker.register(tipView: nsView, for: target)
-    }
-
-    static func dismantleNSView(_ nsView: NSView, coordinator: ()) {
-        // weak reference cleans up automatically
-    }
-}
-
-/// 直接複用真實主 App 的 `InteractiveSentenceTokensView` 與 `WordTokenView`，
-/// 確保專有名詞藍色虛線（`DashedUnderlineShape` 1.6pt `[4, 2.5]`）、圓角螢光筆底色與系統襯線字體與主 App 完全一致。
-private struct OnboardingTokenizedSentenceView: View {
-    let unit: OnboardingUnit
-    let fontSize: CGFloat
-    let fontWeight: Font.Weight
-    let palette: ThemePalette
-
-    private var tokens: [TextToken] {
-        WordTokenizer.tokenize(unit.text)
-    }
-
-    private var clusters: [TokenCluster] {
-        TokenCluster.build(from: tokens)
-    }
-
-    private var highlightStyles: [Int: HighlightStyle] {
-        guard !unit.highlights.isEmpty else { return [:] }
-        var map: [Int: HighlightStyle] = [:]
-        for highlight in unit.highlights {
-            let target = highlight.term.lowercased()
-            let style: HighlightStyle
-            switch highlight.kind {
-            case .unknown: style = .unknown
-            case .learning: style = .learning
-            case .properNoun: style = .properNoun
-            }
-            for token in tokens where token.isWord && token.text.lowercased() == target {
-                map[token.id] = style
+                    Text(text)
+                        .font(.system(size: max(14, transSize - 0.5), weight: .medium))
+                        .foregroundStyle(palette.inkSecondary)
+                        .lineSpacing(4)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .stroke(palette.borderHairline, lineWidth: 1)
+                )
+            } else {
+                Text(text)
+                    .font(.system(size: transSize))
+                    .foregroundStyle(palette.inkSecondary)
+                    .lineSpacing(4)
+                    .opacity(isFocused ? 1.0 : 0.46)
+                    .padding(.top, isFocused ? 2 : 5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        return map
-    }
-
-    var body: some View {
-        InteractiveSentenceTokensView(
-            clusters: clusters,
-            highlightStyles: highlightStyles,
-            selectedTokenIds: [],
-            fontSize: fontSize,
-            fontWeight: fontWeight,
-            isSerif: true,
-            palette: palette,
-            onTapWord: { _ in }
-        )
-        .allowsHitTesting(false)
-    }
-}
-
-/// 直接使用 macOS 系統原生箭頭鼠標圖片，確保接棒給真實鼠標時大小與外觀零落差。
-private struct SimulatedMacCursorView: View {
-    let image: NSImage
-    let size: CGSize
-
-    var body: some View {
-        Image(nsImage: image)
-            .resizable()
-            .interpolation(.high)
-            .frame(width: size.width, height: size.height)
     }
 }

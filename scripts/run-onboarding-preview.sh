@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 打包並開啟獨立的「Glossa 導覽預覽.app」（Phase 4-1 獨立展示 App）：
+# 打包並開啟獨立的「Glossa 導覽預覽.app」（Phase 4-1 ＋ 4-2 獨立展示 App）：
 #   - 獨立 Bundle ID（local.glossa.onboarding-preview），不與正式 App 或開發沙盒共用設定
 #   - 純記憶體隔離狀態，不開啟也不寫入正式 SQLite 資料庫
 #   - 內建單一來源平面分層向量圖標（Resources/AppIconSource/*.svg），支援離線語音試聽
@@ -61,7 +61,7 @@ ${ICON_NAME_PLIST_ENTRY}
   <key>CFBundleName</key><string>$APP_NAME</string>
   <key>CFBundleDisplayName</key><string>$APP_NAME</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0.0-onboarding-4-1</string>
+  <key>CFBundleShortVersionString</key><string>1.0.0-onboarding-4-2</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSEnvironment</key>

@@ -2,13 +2,39 @@ import AppKit
 import SwiftUI
 import ReadingCore
 
-/// Phase 4-1 獨立導覽展示 App 根視圖：
-/// 整合 6 拍電影運鏡開場、左側動畫滑出設定欄、收尾帶過作者短文與結語句翻譯，以及無縫鼠標接棒與略過淡入淡出。
+private enum OnboardingKeyCode {
+    static let returnKey: UInt16 = 36
+    static let space: UInt16 = 49
+    static let rightArrow: UInt16 = 124
+    static let downArrow: UInt16 = 125
+}
+
+private struct OnboardingChoreographyTaskKey: Equatable {
+    let isAttachedToWindow: Bool
+    let phase: OnboardingPhase
+    let generation: Int
+}
+
+private struct OnboardingVocabBeatTaskKey: Equatable {
+    let isAttachedToWindow: Bool
+    let phase: OnboardingPhase
+    let beat: OnboardingVocabDemoBeat
+    let generation: Int
+}
+
+private struct OnboardingIntroTaskKey: Equatable {
+    let isAttachedToWindow: Bool
+    let replayGeneration: Int
+}
+
+/// Phase 4-1 ＋ Phase 4-2 獨立導覽展示 App 根視圖：
+/// 整合 6 拍電影運鏡開場、左側動畫滑出設定欄、4-1 收尾結語句、4-2 第 1~4 句互動與電影運鏡（翻譯、查詞三段熟悉度、單字庫詞族、多包一字片語、離線翻車與 AI 接入彈窗），以及無縫原位鼠標交棒。
 public struct OnboardingPreviewRootView: View {
     @Bindable var controller: OnboardingController
     @State private var introHasAppeared: Bool = false
     @State private var morphExpanded: Bool = false
     @State private var isAwaitingSidebarCursorHandoff: Bool = false
+    @State private var isAttachedToWindow: Bool = false
     @State private var cursorTracker = SimulatedCursorPositionTracker()
 
     public init(controller: OnboardingController) {
@@ -17,18 +43,38 @@ public struct OnboardingPreviewRootView: View {
 
     private var palette: ThemePalette { controller.palette }
 
+    private var shouldHideRealCursor: Bool {
+        controller.isCursorHidden || isAwaitingSidebarCursorHandoff
+    }
+
+    private var aiStatusSummaryLabel: String {
+        switch controller.aiChoiceResult {
+        case let .connected(outcome):
+            return "AI 已接入（\(shortAIProviderName(outcome.provider))）"
+        case .declinedOffline:
+            return "離線翻譯"
+        case .none:
+            return "離線翻譯"
+        }
+    }
+
     public var body: some View {
         ZStack {
             palette.bgCanvas
                 .ignoresSafeArea()
 
-            // 主閱讀舞台＋左側滑出設定欄（第 4 拍過渡進場後一路延續到結語句完成）
+            // 主閱讀舞台／單字庫詞族展示 ＋ 左側滑出設定欄或主導覽列
             if controller.phase != .iconReveal {
-                workspaceStage
-                    .opacity(controller.phase == .morphToReader ? (morphExpanded ? 1.0 : 0.0) : 1.0)
-                    .scaleEffect(controller.phase == .morphToReader ? (morphExpanded ? 1.0 : 0.92) : 1.0)
-                    .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.78), value: morphExpanded)
-                    .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.40), value: controller.phase)
+                OnboardingWorkspaceStageView(
+                    controller: controller,
+                    cursorTracker: cursorTracker,
+                    keepTitleCursorForSidebarHandoff: isAwaitingSidebarCursorHandoff,
+                    isAttachedToWindow: isAttachedToWindow
+                )
+                .opacity(controller.phase == .morphToReader ? (morphExpanded ? 1.0 : 0.0) : 1.0)
+                .scaleEffect(controller.phase == .morphToReader ? (morphExpanded ? 1.0 : 0.92) : 1.0)
+                .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.78), value: morphExpanded)
+                .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.40), value: controller.phase)
             }
 
             // 拍 1~4：平面分層向量圖標登場、字標滑出／收回、放大優雅過渡進真實閱讀頁
@@ -36,80 +82,138 @@ public struct OnboardingPreviewRootView: View {
                 introIconAndMorphStage
             }
 
-            // 完成收尾句翻譯後，於畫面底部呈現低調精簡的設定摘要與重播控制列（不遮擋結語句）
+            // Phase 4-2 第 4 句：AI 模型接入與四條安心條款詢問彈窗
+            if controller.isAIPitchSheetPresented {
+                aiPitchModalOverlay
+                    .zIndex(20)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
+
+            // 完成整個 Phase 4-2（或略過）後，於畫面底部呈現設定摘要、AI 狀態與重播控制列
             if controller.phase == .completed {
                 VStack {
                     Spacer()
                     completedBottomBar
                         .padding(.bottom, 22)
                 }
+                .zIndex(25)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
-            // 右上角「略過」按鈕：直到收尾結語句翻譯顯示完畢、真實鼠標恢復時才淡入；凡鼠標隱藏時一律淡出隱藏
-            VStack {
-                HStack {
-                    Spacer()
-                    Button {
-                        withAnimation(.easeOut(duration: 0.25)) {
-                            controller.skip()
-                        }
-                    } label: {
-                        Text("略過")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(palette.inkMuted)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(palette.bgCanvas.opacity(0.75), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            .contentShape(Rectangle())
+            // 右上角控制列：預覽專用低調「從 4-2 開始」跳轉入口 ＋ 「略過」按鈕
+            OnboardingTopRightControlsView(
+                controller: controller,
+                isAwaitingSidebarCursorHandoff: isAwaitingSidebarCursorHandoff,
+                onJumpToPhase42: triggerJumpToPhase42Start,
+                onSkip: {
+                    isAwaitingSidebarCursorHandoff = false
+                    withAnimation(.easeOut(duration: 0.25)) {
+                        controller.skip()
                     }
-                    .buttonStyle(.plain)
-                    .opacity(controller.isSkipAvailable ? 1.0 : 0.0)
-                    .allowsHitTesting(controller.isSkipAvailable)
-                    .animation(.easeOut(duration: 0.32), value: controller.isSkipAvailable)
                 }
-                .padding(.top, 12)
-                .padding(.trailing, 18)
-                Spacer()
-            }
+            )
+            .zIndex(30)
         }
         .contentShape(Rectangle())
         .onTapGesture {
-            if controller.phase.isAutomatedCinema {
+            if controller.isCursorHidden {
                 controller.handleIntroTapOrConfirmKey()
             }
-        }
-        .focusable()
-        .focusEffectDisabled()
-        .onKeyPress(keys: [.space, .return]) { _ in
-            if controller.phase.isAutomatedCinema {
-                controller.handleIntroTapOrConfirmKey()
-                return .handled
-            }
-            return .ignored
         }
         .animation(.easeOut(duration: 0.26), value: controller.selectedTheme)
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.36), value: controller.phase)
+        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.32), value: controller.isAIPitchSheetPresented)
         .background(WindowThemeAccessor(palette: palette))
-        .background(WindowCloseObserver {
-            controller.handleWindowCloseOrDisappear()
-        })
-        .background(IntroCursorHider(shouldHide: controller.isCursorHidden || isAwaitingSidebarCursorHandoff))
+        .background(WindowCloseObserver(
+            onWindowAttachmentChanged: { attached in
+                isAttachedToWindow = attached
+            },
+            onWillClose: {
+                isAttachedToWindow = false
+                controller.handleWindowCloseOrDisappear()
+            }
+        ))
+        .background(OnboardingCursorHiderBridge(
+            controller: controller,
+            isAwaitingSidebarCursorHandoff: isAwaitingSidebarCursorHandoff
+        ))
+        .background(OnboardingKeyboardMonitor(onKeyDown: handleKeyDownEvent))
+        .background(OnboardingVocabBeatDriverView(
+            controller: controller,
+            isAttachedToWindow: isAttachedToWindow,
+            onRunBeat: runUnit8PostInteractionBeatIfNeeded
+        ))
         .toolbarBackground(palette.windowTitlebarColor, for: .windowToolbar)
         .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
         .toolbarColorScheme(palette.colorScheme, for: .windowToolbar)
         .preferredColorScheme(palette.colorScheme)
-        .task(id: controller.replayGeneration) {
+        .task(id: OnboardingIntroTaskKey(isAttachedToWindow: isAttachedToWindow, replayGeneration: controller.replayGeneration)) {
+            guard isAttachedToWindow else { return }
             await runIntroChoreographyIfNeeded()
         }
-        .task(id: controller.phase == .closingNoteDemo) {
-            if controller.phase == .closingNoteDemo {
-                await runClosingChoreography()
-            }
+        .task(id: OnboardingChoreographyTaskKey(
+            isAttachedToWindow: isAttachedToWindow,
+            phase: controller.phase,
+            generation: controller.phase42Generation
+        )) {
+            guard isAttachedToWindow else { return }
+            await runCurrentPhaseChoreography(
+                phase: controller.phase,
+                generation: controller.phase42Generation
+            )
         }
         .onDisappear {
+            isAttachedToWindow = false
             isAwaitingSidebarCursorHandoff = false
             controller.handleWindowCloseOrDisappear()
+        }
+    }
+
+    // MARK: - AI Pitch Modal Overlay (Unit 10)
+
+    private var aiPitchModalOverlay: some View {
+        ZStack {
+            Color.black.opacity(palette.colorScheme == .dark ? 0.54 : 0.32)
+                .ignoresSafeArea()
+
+            GeometryReader { geo in
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack {
+                        Spacer(minLength: 24)
+                        OnboardingAIPitchSheetView(
+                            selectedProvider: controller.selectedAIProvider,
+                            apiKeyDraft: Binding(
+                                get: { controller.aiKeyDraft },
+                                set: { controller.updateAIKeyDraft($0) }
+                            ),
+                            customBaseURLDraft: Binding(
+                                get: { controller.aiCustomBaseURLDraft },
+                                set: { controller.updateAICustomBaseURLDraft($0) }
+                            ),
+                            isVerifying: controller.isVerifyingAI,
+                            errorMessage: controller.aiVerificationError,
+                            clauses: OnboardingPhase42Fixtures.aiReassuranceClauses,
+                            palette: palette,
+                            onSelectProvider: { provider in
+                                controller.selectAIProvider(provider)
+                            },
+                            onVerifyAndConnect: {
+                                Task {
+                                    await controller.confirmAIConnection()
+                                }
+                            },
+                            onDeclineOffline: {
+                                withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.34)) {
+                                    controller.declineAIConnection()
+                                }
+                            }
+                        )
+                        .padding(.horizontal, 28)
+                        Spacer(minLength: 24)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: geo.size.height)
+                }
+            }
         }
     }
 
@@ -183,25 +287,6 @@ public struct OnboardingPreviewRootView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - Workspace Stage (Reader + Animated 280pt Left Sidebar)
-
-    private var workspaceStage: some View {
-        HStack(spacing: 0) {
-            if controller.isLeftSidebarVisible {
-                OnboardingSidebarView(controller: controller)
-                    .transition(.move(edge: .leading).combined(with: .opacity))
-            }
-
-            OnboardingReaderStageView(
-                controller: controller,
-                cursorTracker: cursorTracker,
-                keepTitleCursorForSidebarHandoff: isAwaitingSidebarCursorHandoff
-            )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.42), value: controller.isLeftSidebarVisible)
-    }
-
     // MARK: - Completed Bottom Summary Pill
 
     private var completedBottomBar: some View {
@@ -211,17 +296,18 @@ public struct OnboardingPreviewRootView: View {
                     .fill(palette.accent)
                     .frame(width: 7, height: 7)
 
-                Text(controller.didSkip ? "已略過後續導覽" : "外觀與語速已設定")
+                Text(controller.didSkip ? "已略過後續導覽" : "導覽已完成")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(palette.inkPrimary)
 
                 Text("·")
                     .foregroundStyle(palette.inkMuted)
 
-                Text("\(controller.selectedTheme.labelZh) / \(controller.selectedFontSize.labelZh) \(Int(controller.selectedFontSize.bodyFontSize))pt / \(controller.selectedSpeechRate.displayTitle) \(controller.selectedSpeechRate.onboardingMultiplierLabel)")
+                Text("\(controller.selectedTheme.labelZh) / \(controller.selectedFontSize.labelZh) \(Int(controller.selectedFontSize.bodyFontSize))pt / \(controller.selectedSpeechRate.displayTitle) \(controller.selectedSpeechRate.onboardingMultiplierLabel) / \(aiStatusSummaryLabel)")
                     .font(.system(size: 12.5))
                     .monospacedDigit()
                     .foregroundStyle(palette.inkSecondary)
+                    .lineLimit(1)
             }
 
             Rectangle()
@@ -239,8 +325,10 @@ public struct OnboardingPreviewRootView: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(palette.bgHover, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointingHandHover()
 
             Button {
                 introHasAppeared = false
@@ -258,8 +346,10 @@ public struct OnboardingPreviewRootView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5.5)
                 .background(palette.accent, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointingHandHover()
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 11)
@@ -271,12 +361,125 @@ public struct OnboardingPreviewRootView: View {
         .shadow(color: palette.cardShadow.opacity(1.8), radius: 18, x: 0, y: 8)
     }
 
-    // MARK: - Intro & Closing Choreographies
+    private func triggerJumpToPhase42Start() {
+        introHasAppeared = true
+        morphExpanded = true
+        isAwaitingSidebarCursorHandoff = false
+        withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.32)) {
+            controller.jumpToPhase42Start()
+        }
+    }
+
+    private func shortAIProviderName(_ provider: AIProviderKind) -> String {
+        switch provider {
+        case .google: return "Google AI"
+        case .openai: return "OpenAI"
+        case .anthropic: return "Claude"
+        case .openrouter: return "OpenRouter"
+        case .openaiCompatible: return "本機模型"
+        }
+    }
+
+    // MARK: - Keyboard Event Handling (Safe with TextField / SecureField Focus)
+
+    @MainActor
+    private func handleKeyDownEvent(_ event: NSEvent) -> NSEvent? {
+        if let firstResponder = NSApp.keyWindow?.firstResponder, firstResponder is NSTextView {
+            return event
+        }
+        if controller.isAIPitchSheetPresented {
+            return event
+        }
+
+        let disallowedModifiers = event.modifierFlags.intersection([.command, .control, .option])
+        if !disallowedModifiers.isEmpty {
+            return event
+        }
+
+        // 自動運鏡期間封鎖 Space 與 Return 快轉
+        if controller.isCursorHidden && (event.keyCode == OnboardingKeyCode.space || event.keyCode == OnboardingKeyCode.returnKey) {
+            controller.handleIntroTapOrConfirmKey()
+            return nil
+        }
+
+        // Phase 4-2 第 1 句（Unit 7）：親手按 T 翻譯、R 朗讀、↓ 推進下一句
+        if controller.phase == .interactiveTranslatePrompt {
+            if event.keyCode == OnboardingKeyCode.downArrow {
+                if controller.isUnit7TranslationVisible {
+                    withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.36)) {
+                        controller.advanceFromInteractiveUnit7ToUnit8()
+                    }
+                }
+                return nil
+            }
+
+            if let key = event.charactersIgnoringModifiers?.lowercased() {
+                if key == "t" {
+                    withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.26)) {
+                        controller.triggerInteractiveUnit7Translation()
+                    }
+                    return nil
+                }
+                if key == "r" {
+                    controller.toggleInteractiveUnit7Speech()
+                    return nil
+                }
+            }
+        }
+
+        // Phase 4-2 第 3 句（Unit 9）：親手按 → 多包一字成片語，展開後按 ↓ 繼續下一句
+        if controller.phase == .manualPhraseExpandDemo {
+            if event.keyCode == OnboardingKeyCode.rightArrow && controller.phraseDemoBeat == .awaitingUserExpandRight {
+                withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28)) {
+                    controller.triggerInteractivePhraseExpandRight()
+                }
+                return nil
+            }
+            if event.keyCode == OnboardingKeyCode.downArrow {
+                if controller.isPhraseExpandedToFigureOut {
+                    withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.36)) {
+                        controller.advanceFromPhraseDemoToAIPitch()
+                    }
+                }
+                return nil
+            }
+        }
+
+        return event
+    }
+
+    // MARK: - Intro, Closing & Phase 4-2 Choreographies
 
     @MainActor
     private func sleepWhile(phase expected: OnboardingPhase, milliseconds: Int) async -> Bool {
         try? await Task.sleep(for: .milliseconds(milliseconds))
         return !Task.isCancelled && controller.phase == expected
+    }
+
+    @MainActor
+    private func sleepWhile(phase expected: OnboardingPhase, generation: Int, milliseconds: Int) async -> Bool {
+        try? await Task.sleep(for: .milliseconds(milliseconds))
+        return !Task.isCancelled && controller.phase == expected && controller.phase42Generation == generation
+    }
+
+    @MainActor
+    private func runCurrentPhaseChoreography(phase: OnboardingPhase, generation: Int) async {
+        switch phase {
+        case .closingNoteDemo:
+            await runClosingChoreography(generation: generation)
+        case .phase41CompletedHold:
+            await runPhase41HoldToPhase42(generation: generation)
+        case .vocabLookupAndLibraryDemo:
+            await runUnit8VocabAndLibraryChoreography(generation: generation)
+        case .manualPhraseExpandDemo:
+            await runUnit9PhraseExpandChoreography(generation: generation)
+        case .aiTranslationPitchDemo:
+            await runUnit10AIPitchChoreography(generation: generation)
+        case .aiOutcomeShowcase:
+            await runUnit10OutcomeShowcase(generation: generation)
+        default:
+            break
+        }
     }
 
     @MainActor
@@ -286,7 +489,9 @@ public struct OnboardingPreviewRootView: View {
         introHasAppeared = false
         morphExpanded = false
 
-        // 拍 1：平面分層向量圖標於視窗正中央柔和登場
+        // 拍 1：平面分層向量圖標於視窗正中央柔和登場（趁靜態等待期間預熱合圖與閱讀頁文字度量快取）
+        _ = OnboardingFlatIconAssetLoader.compositedArtwork(isDark: controller.selectedTheme == .dark)
+        OnboardingReaderStageView.prewarmDefaultMetrics(baseBodySize: controller.selectedFontSize.bodyFontSize)
         guard await sleepWhile(phase: .iconReveal, milliseconds: 120) else { return }
         introHasAppeared = true
 
@@ -331,7 +536,7 @@ public struct OnboardingPreviewRootView: View {
             controller.advanceIntroPhase() // -> .themeSelection
         }
         try? await Task.sleep(for: .milliseconds(450))
-        guard !Task.isCancelled else {
+        guard !Task.isCancelled, controller.phase == .themeSelection else {
             isAwaitingSidebarCursorHandoff = false
             return
         }
@@ -340,9 +545,9 @@ public struct OnboardingPreviewRootView: View {
     }
 
     @MainActor
-    private func runClosingChoreography() async {
+    private func runClosingChoreography(generation: Int) async {
         // 1. 等左側設定欄收合並藏起真實鼠標
-        guard await sleepWhile(phase: .closingNoteDemo, milliseconds: 360) else { return }
+        guard await sleepWhile(phase: .closingNoteDemo, generation: generation, milliseconds: 360) else { return }
 
         // 2. 白底聚焦卡片依序輕快滑過作者的 4 句小文章
         let glideBeats: [OnboardingClosingBeat] = [
@@ -353,38 +558,431 @@ public struct OnboardingPreviewRootView: View {
         ]
         for beat in glideBeats {
             controller.applyClosingBeat(beat)
-            guard await sleepWhile(phase: .closingNoteDemo, milliseconds: 380) else { return }
+            guard await sleepWhile(phase: .closingNoteDemo, generation: generation, milliseconds: 380) else { return }
         }
 
         // 3. 停在結語句（Second thoughts? You can always change these in Settings later!）
         controller.applyClosingBeat(.focusedClosingUnit)
-        guard await sleepWhile(phase: .closingNoteDemo, milliseconds: 560) else { return }
+        guard await sleepWhile(phase: .closingNoteDemo, generation: generation, milliseconds: 560) else { return }
 
         // 4. 模擬鼠標滑向結語句右側「翻譯」按鈕
         controller.applyClosingBeat(.cursorApproaching)
-        guard await sleepWhile(phase: .closingNoteDemo, milliseconds: 560) else { return }
+        guard await sleepWhile(phase: .closingNoteDemo, generation: generation, milliseconds: 560) else { return }
 
         // 5. 模擬鼠標按下「翻譯」鈕
         controller.applyClosingBeat(.cursorClickingTranslate)
-        guard await sleepWhile(phase: .closingNoteDemo, milliseconds: 340) else { return }
+        guard await sleepWhile(phase: .closingNoteDemo, generation: generation, milliseconds: 340) else { return }
 
         // 6. 展開中文「後悔了嗎？之後還可以到設定裡改喔！」（假鼠標持續停留在按鈕上）
         controller.applyClosingBeat(.translationExpanded)
-        guard await sleepWhile(phase: .closingNoteDemo, milliseconds: 900) else { return }
+        guard await sleepWhile(phase: .closingNoteDemo, generation: generation, milliseconds: 900) else { return }
 
-        // 7. 將真實鼠標精準定位於假鼠標尖端並同步恢復鼠標＋淡入右上角「略過」按鈕
+        // 7. 將真實鼠標精準定位於假鼠標尖端並同步恢復鼠標＋淡入右上角「略過」按鈕，進入 4-1 -> 4-2 停留銜接
         cursorTracker.warpRealCursorToSimulatedTip(for: .closingTranslateButton)
         withAnimation(.easeOut(duration: 0.32)) {
             controller.completeClosingDemo()
         }
     }
+
+    /// 4-1 結語句展開並交棒鼠標後停留約 1.5 秒，自動推進至 Phase 4-2 第 1 句（Unit 7）。
+    @MainActor
+    private func runPhase41HoldToPhase42(generation: Int) async {
+        guard await sleepWhile(phase: .phase41CompletedHold, generation: generation, milliseconds: 1500) else { return }
+        withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.44)) {
+            controller.advanceFromPhase41HoldToPhase42()
+        }
+    }
+
+    /// Phase 4-2 第 2 句（Unit 8）：翻譯 → 點 critical → 顯示「+ 加入單字庫」並滑鼠點擊加入 → 1/2/3 三段熟悉度螢光筆 → 選不會 → 滑出主選單並交棒給使用者點擊「單字庫」。
+    @MainActor
+    private func runUnit8VocabAndLibraryChoreography(generation: Int) async {
+        let timeline: [(OnboardingVocabDemoBeat, Int)] = [
+            (.cursorApproachingTranslate, 560),
+            (.cursorClickingTranslate, 320),
+            (.translationExpanded, 750),
+            (.cursorApproachingWord, 620),
+            (.cursorClickingWord, 320),
+            (.lookupOpened, 820),
+            (.cursorApproachingAddVocab, 620),
+            (.cursorClickingAddVocab, 360),
+            (.familiarityUnknown1, 920),
+            (.familiarityLearning2, 920),
+            (.familiarityMastered3, 920),
+            (.familiaritySavedAsUnknown, 1050),
+            (.mainSidebarSlidingOut, 620)
+        ]
+
+        guard await sleepWhile(phase: .vocabLookupAndLibraryDemo, generation: generation, milliseconds: 520) else { return }
+
+        for (beat, holdMs) in timeline {
+            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.32)) {
+                controller.applyVocabDemoBeat(beat)
+            }
+            guard await sleepWhile(phase: .vocabLookupAndLibraryDemo, generation: generation, milliseconds: holdMs) else { return }
+        }
+
+        // 左側主導覽列滑出到位後恢復真實鼠標，提示並等待使用者親手點擊「單字庫」
+        withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.32)) {
+            controller.applyVocabDemoBeat(.awaitingVocabNavClick)
+        }
+    }
+
+    /// Unit 8 使用者點擊「單字庫」與「文章庫」後的銜接節拍：
+    /// - 進入單字庫後先點亮右側詞族，再隔 1 秒出現左側「點文章庫返回」提示，讓使用者先看詞族再決定何時返回；
+    /// - 使用者親手點擊「文章庫」返回閱讀器後，平滑收起側邊欄並推進至第 3 句。
+    @MainActor
+    private func runUnit8PostInteractionBeatIfNeeded(beat: OnboardingVocabDemoBeat, generation: Int) async {
+        switch beat {
+        case .showingVocabLibrary:
+            guard await sleepWhile(phase: .vocabLookupAndLibraryDemo, generation: generation, milliseconds: 750) else { return }
+            guard controller.vocabDemoBeat == .showingVocabLibrary else { return }
+            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.36)) {
+                controller.applyVocabDemoBeat(.highlightingWordFamily)
+            }
+
+        case .highlightingWordFamily:
+            guard await sleepWhile(phase: .vocabLookupAndLibraryDemo, generation: generation, milliseconds: 1000) else { return }
+            guard controller.vocabDemoBeat == .highlightingWordFamily else { return }
+            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.32)) {
+                controller.applyVocabDemoBeat(.awaitingArticlesNavClick)
+            }
+
+        case .returnedToReader:
+            guard await sleepWhile(phase: .vocabLookupAndLibraryDemo, generation: generation, milliseconds: 420) else { return }
+            guard controller.vocabDemoBeat == .returnedToReader else { return }
+            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.40)) {
+                controller.advanceFromVocabDemoToPhraseDemo()
+            }
+
+        default:
+            break
+        }
+    }
+
+    /// Phase 4-2 第 3 句（Unit 9）：翻譯 → 點 figure（刻意未成片語）→ 原位交棒鼠標，等待使用者親手按 → 或點「多包一字 →」包起 figure out。
+    @MainActor
+    private func runUnit9PhraseExpandChoreography(generation: Int) async {
+        let timeline: [(OnboardingPhraseDemoBeat, Int)] = [
+            (.cursorApproachingTranslate, 560),
+            (.cursorClickingTranslate, 320),
+            (.translationExpanded, 800),
+            (.cursorApproachingFirstWord, 620),
+            (.cursorClickingFirstWord, 320),
+            (.singleWordLookupOpened, 650)
+        ]
+
+        guard await sleepWhile(phase: .manualPhraseExpandDemo, generation: generation, milliseconds: 540) else { return }
+
+        for (beat, holdMs) in timeline {
+            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.30)) {
+                controller.applyPhraseDemoBeat(beat)
+            }
+            guard await sleepWhile(phase: .manualPhraseExpandDemo, generation: generation, milliseconds: holdMs) else { return }
+        }
+
+        // 原位交棒：將真實系統鼠標精準定位於 figure 的模擬鼠標尖端，交由使用者親手操作「多包一字 →」或按 → 鍵
+        cursorTracker.warpRealCursorToSimulatedTip(for: .unit9FigureWord)
+        withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.32)) {
+            controller.applyPhraseDemoBeat(.awaitingUserExpandRight)
+        }
+    }
+
+    /// Phase 4-2 第 4 句（Unit 10）：放緩節奏點擊翻譯 → 留足時間看清離線翻車譯文 → 顯示說明提示 → 原位交棒真實鼠標並彈出 AI 接入與四條安心條款畫面。
+    @MainActor
+    private func runUnit10AIPitchChoreography(generation: Int) async {
+        // 先留白讓使用者讀清英文原句，更容易察覺後續直譯翻車
+        guard await sleepWhile(phase: .aiTranslationPitchDemo, generation: generation, milliseconds: 1200) else { return }
+
+        let preSheetTimeline: [(OnboardingAIPitchBeat, Int)] = [
+            (.cursorApproachingTranslate, 720),
+            (.cursorClickingTranslate, 360),
+            (.offlineBlunderRevealed, 3400),
+            (.pitchPromptVisible, 1500)
+        ]
+
+        for (beat, holdMs) in preSheetTimeline {
+            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.32)) {
+                controller.applyAIPitchBeat(beat)
+            }
+            guard await sleepWhile(phase: .aiTranslationPitchDemo, generation: generation, milliseconds: holdMs) else { return }
+        }
+
+        // 原位交棒：將真實系統鼠標精準定位在假鼠標尖端，同步彈出 AI 接入畫面並恢復鼠標可見
+        cursorTracker.warpRealCursorToSimulatedTip(for: .unit10TranslateButton)
+        withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.36)) {
+            controller.applyAIPitchBeat(.presentingAISheet)
+        }
+    }
+
+    /// Unit 10 選擇接入 AI 或維持離線後，讓使用者看清回文章頁的升級結果／安心提示，再浮現底部摘要膠囊進入 completed。
+    @MainActor
+    private func runUnit10OutcomeShowcase(generation: Int) async {
+        let holdMs: Int = {
+            if case .connected = controller.aiChoiceResult {
+                return 2000
+            }
+            return 1800
+        }()
+        guard await sleepWhile(phase: .aiOutcomeShowcase, generation: generation, milliseconds: holdMs) else { return }
+        withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.38)) {
+            controller.completePhase42()
+        }
+    }
 }
 
-/// 監聽視窗關閉事件，確保使用者直接關閉預覽視窗時立即停止離線朗讀。
+/// 隔離右上角控制列對 `isCursorHidden` / `isSkipAvailable` / `isUnit7TranslationVisible` 的追蹤。
+private struct OnboardingTopRightControlsView: View {
+    let controller: OnboardingController
+    let isAwaitingSidebarCursorHandoff: Bool
+    let onJumpToPhase42: () -> Void
+    let onSkip: () -> Void
+
+    var body: some View {
+        let palette = controller.palette
+        let shouldHideRealCursor = controller.isCursorHidden || isAwaitingSidebarCursorHandoff
+        let isJumpTo42ButtonVisible = !shouldHideRealCursor
+            && !(controller.phase == .interactiveTranslatePrompt && !controller.isUnit7TranslationVisible)
+
+        VStack {
+            HStack {
+                Spacer()
+                HStack(spacing: 8) {
+                    Button(action: onJumpToPhase42) {
+                        Text("從 4-2 開始")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.inkMuted)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(palette.bgCanvas.opacity(0.78), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .stroke(palette.borderHairline.opacity(0.85), lineWidth: 1)
+                            )
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .pointingHandHover()
+                    .opacity(isJumpTo42ButtonVisible ? 0.88 : 0.0)
+                    .allowsHitTesting(isJumpTo42ButtonVisible)
+                    .animation(.easeOut(duration: 0.28), value: isJumpTo42ButtonVisible)
+                    .help("直接跳至 Phase 4-2 第 1 句預覽")
+
+                    Button(action: onSkip) {
+                        Text("略過")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(palette.inkMuted)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(palette.bgCanvas.opacity(0.78), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .pointingHandHover()
+                    .opacity(controller.isSkipAvailable ? 1.0 : 0.0)
+                    .allowsHitTesting(controller.isSkipAvailable)
+                    .animation(.easeOut(duration: 0.32), value: controller.isSkipAvailable)
+                }
+            }
+            .padding(.top, 12)
+            .padding(.trailing, 18)
+            Spacer()
+        }
+    }
+}
+
+/// 隔離鼠標隱藏橋接器，避免 `isCursorHidden` 變化時重繪整個根視圖。
+private struct OnboardingCursorHiderBridge: View {
+    let controller: OnboardingController
+    let isAwaitingSidebarCursorHandoff: Bool
+
+    var body: some View {
+        IntroCursorHider(shouldHide: controller.isCursorHidden || isAwaitingSidebarCursorHandoff)
+    }
+}
+
+/// 隔離 Unit 8 互動後節拍 `.task` 觀察，不讓 `vocabDemoBeat` 變化觸發根視圖重繪。
+private struct OnboardingVocabBeatDriverView: View {
+    let controller: OnboardingController
+    let isAttachedToWindow: Bool
+    let onRunBeat: @MainActor (OnboardingVocabDemoBeat, Int) async -> Void
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .task(id: OnboardingVocabBeatTaskKey(
+                isAttachedToWindow: isAttachedToWindow,
+                phase: controller.phase,
+                beat: controller.vocabDemoBeat,
+                generation: controller.phase42Generation
+            )) {
+                guard isAttachedToWindow, controller.phase == .vocabLookupAndLibraryDemo else { return }
+                await onRunBeat(controller.vocabDemoBeat, controller.phase42Generation)
+            }
+    }
+}
+
+/// 隔離主舞台與側邊欄的觀察範圍，避免 `vocabDemoBeat` 推進時重繪閱讀舞台或根視圖；
+/// 進入單字庫展示頁時保留閱讀舞台掛載，往返切換零重建、零掉捲動位置。
+private struct OnboardingWorkspaceStageView: View {
+    let controller: OnboardingController
+    let cursorTracker: SimulatedCursorPositionTracker
+    let keepTitleCursorForSidebarHandoff: Bool
+    let isAttachedToWindow: Bool
+
+    var body: some View {
+        let isVocabMode = controller.workspaceMode == .vocabLibrary
+
+        HStack(spacing: 0) {
+            if controller.isLeftSidebarVisible {
+                OnboardingSidebarView(controller: controller)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            } else if controller.isMainNavSidebarVisible {
+                OnboardingActiveMainNavSidebarHost(
+                    controller: controller,
+                    isAttachedToWindow: isAttachedToWindow
+                )
+                .zIndex(20)
+                .transition(.move(edge: .leading).combined(with: .opacity))
+            }
+
+            ZStack {
+                OnboardingReaderStageView(
+                    controller: controller,
+                    cursorTracker: cursorTracker,
+                    keepTitleCursorForSidebarHandoff: keepTitleCursorForSidebarHandoff,
+                    isWindowAttached: isAttachedToWindow
+                )
+                .opacity(isVocabMode ? 0.0 : 1.0)
+                .allowsHitTesting(!isVocabMode)
+
+                if isVocabMode {
+                    OnboardingVocabShowcaseHost(controller: controller)
+                        .transition(.opacity)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.30), value: controller.workspaceMode)
+        }
+        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.42), value: controller.isLeftSidebarVisible)
+        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.42), value: controller.isMainNavSidebarVisible)
+    }
+}
+
+private struct OnboardingActiveMainNavSidebarHost: View {
+    let controller: OnboardingController
+    let isAttachedToWindow: Bool
+
+    var body: some View {
+        let vocabBeat = controller.vocabDemoBeat
+        let isVocabPhase = controller.phase == .vocabLookupAndLibraryDemo
+        let isVocabPromptActive = isVocabPhase && vocabBeat == .awaitingVocabNavClick
+        let isArticlesPromptActive = isVocabPhase && vocabBeat == .awaitingArticlesNavClick
+        let isArticlesClickable = isVocabPhase
+            && (vocabBeat == .showingVocabLibrary || vocabBeat == .highlightingWordFamily || vocabBeat == .awaitingArticlesNavClick)
+        let savedCount = controller.savedOnboardingVocabLemma == nil
+            ? 0
+            : (1 + OnboardingPhase42Fixtures.criticalLookupSpec.posFamily.count + OnboardingPhase42Fixtures.criticalLookupSpec.synonyms.count)
+
+        OnboardingMainNavSidebarView(
+            isVocabActive: controller.workspaceMode == .vocabLibrary,
+            vocabCount: savedCount,
+            articlesCount: 1,
+            isVocabPromptActive: isVocabPromptActive,
+            isArticlesPromptActive: isArticlesPromptActive,
+            isArticlesClickable: isArticlesClickable,
+            isWindowAttached: isAttachedToWindow,
+            palette: controller.palette,
+            onSelectVocab: {
+                withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.32)) {
+                    controller.openVocabLibraryFromSidebar()
+                }
+            },
+            onSelectArticles: {
+                withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.32)) {
+                    controller.returnToReaderFromVocabLibrary()
+                }
+            }
+        )
+        .equatable()
+    }
+}
+
+private struct OnboardingVocabShowcaseHost: View {
+    let controller: OnboardingController
+
+    var body: some View {
+        OnboardingVocabLibraryShowcaseView(
+            spec: OnboardingPhase42Fixtures.criticalLookupSpec,
+            sourceArticleTitle: OnboardingArticleFixture.titleEnglish,
+            sourceSentenceText: OnboardingPhase42Fixtures.unit8English,
+            highlightWordFamily: controller.vocabDemoBeat >= .highlightingWordFamily,
+            calloutText: OnboardingPhase42Fixtures.vocabWordFamilyCallout,
+            palette: controller.palette,
+            onReturnToSourceSentence: {
+                withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.32)) {
+                    controller.returnToReaderFromVocabLibrary()
+                }
+            }
+        )
+        .equatable()
+    }
+}
+
+/// 僅於附掛到真實 NSWindow 時安裝鍵盤事件監聽器，離窗或釋放時自動卸除，避免殘留監聽與無窗單元測試洩漏。
+private struct OnboardingKeyboardMonitor: NSViewRepresentable {
+    let onKeyDown: @MainActor (NSEvent) -> NSEvent?
+
+    final class MonitorView: NSView {
+        var onKeyDown: (@MainActor (NSEvent) -> NSEvent?)?
+        private var monitorToken: Any?
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil {
+                uninstall()
+            }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            uninstall()
+            guard window != nil else { return }
+            monitorToken = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, self.window?.isKeyWindow == true else { return event }
+                return self.onKeyDown?(event) ?? event
+            }
+        }
+
+        func uninstall() {
+            if let monitorToken {
+                NSEvent.removeMonitor(monitorToken)
+                self.monitorToken = nil
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> MonitorView {
+        let view = MonitorView(frame: .zero)
+        view.onKeyDown = onKeyDown
+        return view
+    }
+
+    func updateNSView(_ nsView: MonitorView, context: Context) {
+        nsView.onKeyDown = onKeyDown
+    }
+
+    static func dismantleNSView(_ nsView: MonitorView, coordinator: ()) {
+        nsView.uninstall()
+    }
+}
+
+/// 監聽視窗掛載與關閉事件：僅於附掛至真實 NSWindow 時啟動運鏡時間軸，離窗或關閉視窗時立即停止離線朗讀與背景節拍。
 private struct WindowCloseObserver: NSViewRepresentable {
+    let onWindowAttachmentChanged: @MainActor (Bool) -> Void
     let onWillClose: @MainActor () -> Void
 
     final class ObserverView: NSView {
+        var onWindowAttachmentChanged: (@MainActor (Bool) -> Void)?
         var onWillClose: (@MainActor () -> Void)?
         private var token: NSObjectProtocol?
 
@@ -392,13 +990,18 @@ private struct WindowCloseObserver: NSViewRepresentable {
             super.viewWillMove(toWindow: newWindow)
             if newWindow == nil {
                 removeObserver()
+                onWindowAttachmentChanged?(false)
             }
         }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             removeObserver()
-            guard let window else { return }
+            guard let window else {
+                onWindowAttachmentChanged?(false)
+                return
+            }
+            onWindowAttachmentChanged?(true)
             token = NotificationCenter.default.addObserver(
                 forName: NSWindow.willCloseNotification,
                 object: window,
@@ -420,11 +1023,13 @@ private struct WindowCloseObserver: NSViewRepresentable {
 
     func makeNSView(context: Context) -> ObserverView {
         let view = ObserverView(frame: .zero)
+        view.onWindowAttachmentChanged = onWindowAttachmentChanged
         view.onWillClose = onWillClose
         return view
     }
 
     func updateNSView(_ nsView: ObserverView, context: Context) {
+        nsView.onWindowAttachmentChanged = onWindowAttachmentChanged
         nsView.onWillClose = onWillClose
     }
 
@@ -440,7 +1045,10 @@ private struct IntroCursorHider: NSViewRepresentable {
 
     final class CursorHostView: NSView {
         var shouldHide: Bool = false {
-            didSet { syncCursorVisibility() }
+            didSet {
+                guard shouldHide != oldValue else { return }
+                syncCursorVisibility()
+            }
         }
         private var isHiddenBySelf: Bool = false
         private var isMouseInsideWindow: Bool = false
@@ -449,19 +1057,17 @@ private struct IntroCursorHider: NSViewRepresentable {
 
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
-            if let trackingArea {
-                removeTrackingArea(trackingArea)
+            // `.inVisibleRect` 會自動跟隨視圖尺寸變化，只需建立一次，避免視窗／側欄縮放動畫每幀重建 tracking area。
+            if trackingArea == nil {
+                let area = NSTrackingArea(
+                    rect: .zero,
+                    options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                    owner: self,
+                    userInfo: nil
+                )
+                addTrackingArea(area)
+                trackingArea = area
             }
-            let area = NSTrackingArea(
-                rect: bounds,
-                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                owner: self,
-                userInfo: nil
-            )
-            addTrackingArea(area)
-            trackingArea = area
-            refreshMouseInsideState()
-            syncCursorVisibility()
         }
 
         override func mouseEntered(with event: NSEvent) {
@@ -557,6 +1163,7 @@ private struct IntroCursorHider: NSViewRepresentable {
         @MainActor
         func unhideIfNeeded() {
             guard isHiddenBySelf else { return }
+            NSCursor.arrow.set()
             NSCursor.unhide()
             isHiddenBySelf = false
         }
