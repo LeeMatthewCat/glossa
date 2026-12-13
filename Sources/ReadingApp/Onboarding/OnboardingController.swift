@@ -225,12 +225,9 @@ public enum OnboardingPhase: Int, CaseIterable, Comparable, Equatable, Sendable 
         }
     }
 
-    /// 是否處於全程自動運鏡動畫期間（開場、4-1 收尾翻譯、4-2 第 2 句查詞與單字庫、4-2 第 3 句多包一字）。
+    /// 是否處於全程自動運鏡動畫期間（開場與 4-1 收尾翻譯；4-2 第 2/3/4 句為前半自動運鏡、後半交由使用者互動）。
     public var isAutomatedCinema: Bool {
-        isIntroSequence
-            || self == .closingNoteDemo
-            || self == .vocabLookupAndLibraryDemo
-            || self == .manualPhraseExpandDemo
+        isIntroSequence || self == .closingNoteDemo
     }
 
     /// 是否處於左側設定欄滑出引導的三個設定步驟。
@@ -298,7 +295,7 @@ public enum OnboardingWorkspaceMode: Equatable, Sendable {
     case vocabLibrary
 }
 
-/// Phase 4-2 第 2 句（Unit 8）：點字查詳情、1/2/3 三段熟悉度與單字庫詞族連動節拍。
+/// Phase 4-2 第 2 句（Unit 8）：點字查詳情、點擊「加入單字庫」、1/2/3 三段熟悉度與單字庫詞族互動節拍。
 public enum OnboardingVocabDemoBeat: Int, CaseIterable, Comparable, Equatable, Sendable {
     case focusArrived = 0
     case cursorApproachingTranslate = 1
@@ -307,17 +304,17 @@ public enum OnboardingVocabDemoBeat: Int, CaseIterable, Comparable, Equatable, S
     case cursorApproachingWord = 4
     case cursorClickingWord = 5
     case lookupOpened = 6
-    case familiarityUnknown1 = 7
-    case familiarityLearning2 = 8
-    case familiarityMastered3 = 9
-    case familiaritySavedAsUnknown = 10
-    case mainSidebarSlidingOut = 11
-    case cursorApproachingVocabNav = 12
-    case cursorClickingVocabNav = 13
-    case showingVocabLibrary = 14
-    case highlightingWordFamily = 15
-    case cursorApproachingArticlesNav = 16
-    case cursorClickingArticlesNav = 17
+    case cursorApproachingAddVocab = 7
+    case cursorClickingAddVocab = 8
+    case familiarityUnknown1 = 9
+    case familiarityLearning2 = 10
+    case familiarityMastered3 = 11
+    case familiaritySavedAsUnknown = 12
+    case mainSidebarSlidingOut = 13
+    case awaitingVocabNavClick = 14
+    case showingVocabLibrary = 15
+    case highlightingWordFamily = 16
+    case awaitingArticlesNavClick = 17
     case returnedToReader = 18
 
     public static func < (lhs: OnboardingVocabDemoBeat, rhs: OnboardingVocabDemoBeat) -> Bool {
@@ -325,7 +322,7 @@ public enum OnboardingVocabDemoBeat: Int, CaseIterable, Comparable, Equatable, S
     }
 }
 
-/// Phase 4-2 第 3 句（Unit 9）：手動「多包一字」補選片語與左右鍵提示節拍。
+/// Phase 4-2 第 3 句（Unit 9）：手動「多包一字」補選片語與使用者親手操作節拍。
 public enum OnboardingPhraseDemoBeat: Int, CaseIterable, Comparable, Equatable, Sendable {
     case focusArrived = 0
     case cursorApproachingTranslate = 1
@@ -334,10 +331,8 @@ public enum OnboardingPhraseDemoBeat: Int, CaseIterable, Comparable, Equatable, 
     case cursorApproachingFirstWord = 4
     case cursorClickingFirstWord = 5
     case singleWordLookupOpened = 6
-    case cursorApproachingExpandRight = 7
-    case cursorClickingExpandRight = 8
-    case phraseExpanded = 9
-    case closingTray = 10
+    case awaitingUserExpandRight = 7
+    case phraseExpanded = 8
 
     public static func < (lhs: OnboardingPhraseDemoBeat, rhs: OnboardingPhraseDemoBeat) -> Bool {
         lhs.rawValue < rhs.rawValue
@@ -368,9 +363,9 @@ public enum OnboardingAIChoiceResult: Equatable, Sendable {
 /// Phase 4-1 ＋ Phase 4-2 導覽狀態控制器（純記憶體隔離，透過 `SpeechSynthesizing` 與 `OnboardingAIVerifying` 接縫支援離線測試）。
 @MainActor @Observable
 public final class OnboardingController {
-    public private(set) var phase: OnboardingPhase
+    public private(set) var phase: OnboardingPhase { didSet { syncDerivedState() } }
     public private(set) var introBeat: OnboardingIntroBeat
-    public private(set) var closingBeat: OnboardingClosingBeat
+    public private(set) var closingBeat: OnboardingClosingBeat { didSet { syncDerivedState() } }
     public private(set) var selectedTheme: AppTheme = .paper
     public private(set) var selectedFontSize: ReaderFontSize = .standard
     public private(set) var selectedSpeechRate: SpeechRate = .standard
@@ -383,8 +378,8 @@ public final class OnboardingController {
     // Phase 4-2 狀態屬性
     public private(set) var workspaceMode: OnboardingWorkspaceMode = .reader
     public private(set) var isMainNavSidebarVisible: Bool = false
-    public private(set) var vocabDemoBeat: OnboardingVocabDemoBeat = .focusArrived
-    public private(set) var phraseDemoBeat: OnboardingPhraseDemoBeat = .focusArrived
+    public private(set) var vocabDemoBeat: OnboardingVocabDemoBeat = .focusArrived { didSet { syncDerivedState() } }
+    public private(set) var phraseDemoBeat: OnboardingPhraseDemoBeat = .focusArrived { didSet { syncDerivedState() } }
     public private(set) var aiPitchBeat: OnboardingAIPitchBeat = .focusArrived
     public private(set) var isUnit7TranslationVisible: Bool
     public private(set) var isUnit8TranslationVisible: Bool
@@ -394,7 +389,7 @@ public final class OnboardingController {
     public private(set) var criticalFamiliarity: Familiarity? = nil
     public private(set) var savedOnboardingVocabLemma: String? = nil
     public private(set) var isPhraseExpandedToFigureOut: Bool = false
-    public private(set) var isAIPitchSheetPresented: Bool = false
+    public private(set) var isAIPitchSheetPresented: Bool = false { didSet { syncDerivedState() } }
     public private(set) var selectedAIProvider: AIProviderKind = .google
     public var aiKeyDraft: String = ""
     public var aiCustomBaseURLDraft: String = ""
@@ -403,7 +398,16 @@ public final class OnboardingController {
     public private(set) var aiChoiceResult: OnboardingAIChoiceResult = .none
     public private(set) var phase42Generation: Int = 0
 
-    private var skippedFromPhase41Hold: Bool = false
+    /// 左側設定欄僅於三個設定步驟出現；開場、收尾運鏡、4-2 與完成階段全程隱藏。
+    public private(set) var isLeftSidebarVisible: Bool = false
+    /// 自動運鏡期間隱藏真實系統鼠標；以儲存屬性快取，僅於實際翻轉時通知觀察者，避免節拍細微推進重繪整頁。
+    public private(set) var isCursorHidden: Bool = true
+    /// 略過按鈕僅於 4-1 收尾結語句翻譯完成起至 4-2 結束前，且「真實鼠標可見」時才浮現。
+    public private(set) var isSkipAvailable: Bool = false
+    /// 當前聚焦句索引：僅在焦點實際移動到不同句子時通知觀察者。
+    public private(set) var focusedUnitIndex: Int? = nil
+
+    private var skippedFromPhase41Hold: Bool = false { didSet { syncDerivedState() } }
     private let speechService: any SpeechSynthesizing
     private let aiVerifier: any OnboardingAIVerifying
 
@@ -436,61 +440,78 @@ public final class OnboardingController {
         self.speechService.onSpeakingStateChanged = { [weak self] speaking in
             self?.isSpeaking = speaking
         }
+        self.syncDerivedState()
     }
 
     public var palette: ThemePalette {
         ThemePalette.forTheme(selectedTheme)
     }
 
-    /// 左側設定欄僅於三個設定步驟出現；開場、收尾運鏡、4-2 與完成階段全程隱藏。
-    public var isLeftSidebarVisible: Bool {
-        phase.isSettingsStep
-    }
+    private func syncDerivedState() {
+        let nextLeftSidebar = phase.isSettingsStep
+        if isLeftSidebarVisible != nextLeftSidebar {
+            isLeftSidebarVisible = nextLeftSidebar
+        }
 
-    /// 自動運鏡期間（開場、4-1 收尾、4-2 第 2/3 句，以及第 4 句彈出 AI 接入畫面前）隱藏真實系統鼠標；
-    /// 一旦 AI 接入畫面彈出（`isAIPitchSheetPresented == true`）即原位交還真實鼠標。
-    public var isCursorHidden: Bool {
-        phase.isAutomatedCinema || (phase == .aiTranslationPitchDemo && !isAIPitchSheetPresented)
-    }
+        let nextCursorHidden: Bool = switch phase {
+        case .iconReveal, .morphToReader, .focusTranslateDemo, .closingNoteDemo:
+            true
+        case .vocabLookupAndLibraryDemo:
+            vocabDemoBeat < .awaitingVocabNavClick
+        case .manualPhraseExpandDemo:
+            phraseDemoBeat < .awaitingUserExpandRight
+        case .aiTranslationPitchDemo:
+            !isAIPitchSheetPresented
+        case .themeSelection,
+             .fontSizeSelection,
+             .speechRateSelection,
+             .phase41CompletedHold,
+             .interactiveTranslatePrompt,
+             .aiOutcomeShowcase,
+             .completed:
+            false
+        }
+        if isCursorHidden != nextCursorHidden {
+            isCursorHidden = nextCursorHidden
+        }
 
-    /// 略過按鈕於 4-1 收尾結語句翻譯完成（`phase41CompletedHold`）起，貫穿整個 4-2（至 `aiOutcomeShowcase`）皆可用；
-    /// 4-1 開場／設定／收尾運鏡期間，以及進入最終 `completed` 後不顯示略過。
-    public var isSkipAvailable: Bool {
-        phase == .phase41CompletedHold || phase.isPhase42
-    }
+        let nextSkipAvailable = !nextCursorHidden && (phase == .phase41CompletedHold || phase.isPhase42)
+        if isSkipAvailable != nextSkipAvailable {
+            isSkipAvailable = nextSkipAvailable
+        }
 
-    /// 當前聚焦句索引：
-    /// 0（開場與主題／字級）→ 1（語速）→ 1..6（收尾運鏡）→ 6（4-1 完成停留）→ 7..10（4-2 四句導覽；若於 4-1 完成停留直接略過則維持 6）。
-    public var focusedUnitIndex: Int? {
-        switch phase {
+        let nextFocused: Int? = switch phase {
         case .iconReveal:
-            return nil
+            nil
         case .morphToReader, .focusTranslateDemo, .themeSelection, .fontSizeSelection:
-            return 0
+            0
         case .speechRateSelection:
-            return 1
+            1
         case .closingNoteDemo:
             switch closingBeat {
-            case .idle: return 1
-            case .glidingUnit2: return 2
-            case .glidingUnit3: return 3
-            case .glidingUnit4: return 4
-            case .glidingUnit5: return 5
+            case .idle: 1
+            case .glidingUnit2: 2
+            case .glidingUnit3: 3
+            case .glidingUnit4: 4
+            case .glidingUnit5: 5
             case .focusedClosingUnit, .cursorApproaching, .cursorClickingTranslate, .translationExpanded:
-                return 6
+                6
             }
         case .phase41CompletedHold:
-            return 6
+            6
         case .interactiveTranslatePrompt:
-            return 7
+            7
         case .vocabLookupAndLibraryDemo:
-            return 8
+            8
         case .manualPhraseExpandDemo:
-            return 9
+            9
         case .aiTranslationPitchDemo, .aiOutcomeShowcase:
-            return 10
+            10
         case .completed:
-            return skippedFromPhase41Hold ? 6 : 10
+            skippedFromPhase41Hold ? 6 : 10
+        }
+        if focusedUnitIndex != nextFocused {
+            focusedUnitIndex = nextFocused
         }
     }
 
@@ -747,22 +768,26 @@ public final class OnboardingController {
              .translationExpanded,
              .cursorApproachingWord,
              .cursorClickingWord,
-             .lookupOpened:
+             .lookupOpened,
+             .cursorApproachingAddVocab,
+             .cursorClickingAddVocab:
             criticalFamiliarity = nil
+            savedOnboardingVocabLemma = nil
         case .familiarityUnknown1:
             criticalFamiliarity = .unknown
+            savedOnboardingVocabLemma = "critical"
         case .familiarityLearning2:
             criticalFamiliarity = .learning
+            savedOnboardingVocabLemma = "critical"
         case .familiarityMastered3:
             criticalFamiliarity = .mastered
+            savedOnboardingVocabLemma = "critical"
         case .familiaritySavedAsUnknown,
              .mainSidebarSlidingOut,
-             .cursorApproachingVocabNav,
-             .cursorClickingVocabNav,
+             .awaitingVocabNavClick,
              .showingVocabLibrary,
              .highlightingWordFamily,
-             .cursorApproachingArticlesNav,
-             .cursorClickingArticlesNav,
+             .awaitingArticlesNavClick,
              .returnedToReader:
             criticalFamiliarity = .unknown
             savedOnboardingVocabLemma = "critical"
@@ -776,9 +801,26 @@ public final class OnboardingController {
         }
     }
 
-    /// Unit 8 -> Unit 9：收起左側主選單列、確保回到閱讀器並推進至第 3 句手動多包一字示範。
+    /// Unit 8（使用者親手操作）：點擊左側主導覽列「單字庫」進入單字庫頁面。
+    public func openVocabLibraryFromSidebar() {
+        guard phase == .vocabLookupAndLibraryDemo, vocabDemoBeat == .awaitingVocabNavClick else { return }
+        applyVocabDemoBeat(.showingVocabLibrary)
+    }
+
+    /// Unit 8（使用者親手操作）：看完單字庫後，點擊左側主導覽列「文章庫」回到文章閱讀頁。
+    public func returnToReaderFromVocabLibrary() {
+        guard phase == .vocabLookupAndLibraryDemo,
+              vocabDemoBeat == .showingVocabLibrary
+                || vocabDemoBeat == .highlightingWordFamily
+                || vocabDemoBeat == .awaitingArticlesNavClick else {
+            return
+        }
+        applyVocabDemoBeat(.returnedToReader)
+    }
+
+    /// Unit 8 -> Unit 9：使用者點回文章庫後，收起左側主選單列並推進至第 3 句手動多包一字示範。
     public func advanceFromVocabDemoToPhraseDemo() {
-        guard phase == .vocabLookupAndLibraryDemo else { return }
+        guard phase == .vocabLookupAndLibraryDemo, vocabDemoBeat == .returnedToReader else { return }
         isUnit8TranslationVisible = true
         criticalFamiliarity = .unknown
         savedOnboardingVocabLemma = "critical"
@@ -790,7 +832,7 @@ public final class OnboardingController {
         phase = .manualPhraseExpandDemo
     }
 
-    /// Unit 9：推進單字查詞與「多包一字 →」補選完整片語節拍。
+    /// Unit 9：推進單字查詞與等待使用者親手「多包一字 →」補選完整片語節拍。
     public func applyPhraseDemoBeat(_ beat: OnboardingPhraseDemoBeat) {
         guard phase == .manualPhraseExpandDemo else { return }
         phraseDemoBeat = beat
@@ -798,9 +840,15 @@ public final class OnboardingController {
         isPhraseExpandedToFigureOut = beat >= .phraseExpanded
     }
 
-    /// Unit 9 -> Unit 10：結束片語示範並推進至第 4 句離線翻車與 AI 接入引導。
+    /// Unit 9（使用者親手操作）：點擊「多包一字 →」或按 `→` 鍵，將 `figure` 向右多包一字成完整片語 `figure out`。
+    public func triggerInteractivePhraseExpandRight() {
+        guard phase == .manualPhraseExpandDemo, phraseDemoBeat == .awaitingUserExpandRight else { return }
+        applyPhraseDemoBeat(.phraseExpanded)
+    }
+
+    /// Unit 9 -> Unit 10：必須先親手多包一字展開 `figure out`，才推進至第 4 句離線翻車與 AI 接入引導。
     public func advanceFromPhraseDemoToAIPitch() {
-        guard phase == .manualPhraseExpandDemo else { return }
+        guard phase == .manualPhraseExpandDemo, isPhraseExpandedToFigureOut else { return }
         isUnit9TranslationVisible = true
         isPhraseExpandedToFigureOut = true
         aiPitchBeat = .focusArrived

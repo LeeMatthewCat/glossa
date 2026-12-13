@@ -270,11 +270,15 @@ struct WrappingFlowLayout: Layout {
     var verticalAlignment: VerticalAlignment = .center
 
     struct Cache {
+        var intrinsicSizes: [CGSize] = []
+        var maxIntrinsicWidth: CGFloat = 0
         var lastProposalWidth: CGFloat = -1
         var sizes: [CGSize] = []
+        var lastRowsWidth: CGFloat = -1
+        fileprivate var rows: [Row] = []
     }
 
-    private struct Row {
+    fileprivate struct Row {
         var indices: [Int] = []
         var width: CGFloat = 0
         var height: CGFloat = 0
@@ -283,8 +287,12 @@ struct WrappingFlowLayout: Layout {
     func makeCache(subviews: Subviews) -> Cache { Cache() }
 
     func updateCache(_ cache: inout Cache, subviews: Subviews) {
+        cache.intrinsicSizes.removeAll(keepingCapacity: true)
+        cache.maxIntrinsicWidth = 0
         cache.lastProposalWidth = -1
         cache.sizes.removeAll(keepingCapacity: true)
+        cache.lastRowsWidth = -1
+        cache.rows.removeAll(keepingCapacity: true)
     }
 
     private func ensureSizes(maxWidth: CGFloat, subviews: Subviews, cache: inout Cache) {
@@ -292,15 +300,37 @@ struct WrappingFlowLayout: Layout {
         if cache.sizes.count == subviews.count && cache.lastProposalWidth == normalizedWidth {
             return
         }
-        let childProposal = ProposedViewSize(width: maxWidth.isFinite ? maxWidth : nil, height: nil)
-        cache.sizes = subviews.map { $0.sizeThatFits(childProposal) }
+        if cache.intrinsicSizes.count != subviews.count {
+            var measured: [CGSize] = []
+            measured.reserveCapacity(subviews.count)
+            var widest: CGFloat = 0
+            for subview in subviews {
+                let s = subview.sizeThatFits(.unspecified)
+                measured.append(s)
+                if s.width > widest { widest = s.width }
+            }
+            cache.intrinsicSizes = measured
+            cache.maxIntrinsicWidth = widest
+        }
+        if !maxWidth.isFinite || cache.maxIntrinsicWidth <= maxWidth {
+            cache.sizes = cache.intrinsicSizes
+        } else {
+            let childProposal = ProposedViewSize(width: maxWidth, height: nil)
+            cache.sizes = zip(subviews, cache.intrinsicSizes).map { subview, intrinsic in
+                intrinsic.width > maxWidth ? subview.sizeThatFits(childProposal) : intrinsic
+            }
+        }
         cache.lastProposalWidth = normalizedWidth
     }
 
-    private func computeRows(maxWidth: CGFloat, sizes: [CGSize]) -> [Row] {
+    private func ensureRows(maxWidth: CGFloat, cache: inout Cache) -> [Row] {
+        let normalizedWidth = maxWidth.isFinite ? maxWidth : -2
+        if cache.lastRowsWidth == normalizedWidth && !cache.rows.isEmpty {
+            return cache.rows
+        }
         var rows: [Row] = []
         var current = Row()
-        for (idx, size) in sizes.enumerated() {
+        for (idx, size) in cache.sizes.enumerated() {
             let nextWidth = current.indices.isEmpty ? size.width : current.width + horizontalSpacing + size.width
             if !current.indices.isEmpty && nextWidth > maxWidth {
                 rows.append(current)
@@ -312,13 +342,15 @@ struct WrappingFlowLayout: Layout {
             current.height = max(current.height, size.height)
         }
         if !current.indices.isEmpty { rows.append(current) }
+        cache.lastRowsWidth = normalizedWidth
+        cache.rows = rows
         return rows
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         let maxWidth = proposal.width ?? .infinity
         ensureSizes(maxWidth: maxWidth, subviews: subviews, cache: &cache)
-        let rows = computeRows(maxWidth: maxWidth, sizes: cache.sizes)
+        let rows = ensureRows(maxWidth: maxWidth, cache: &cache)
         let usedWidth = rows.map(\.width).max() ?? 0
         let totalHeight = rows.reduce(0) { $0 + $1.height } + verticalSpacing * CGFloat(max(rows.count - 1, 0))
         return CGSize(width: maxWidth.isFinite ? maxWidth : usedWidth, height: totalHeight)
@@ -326,7 +358,7 @@ struct WrappingFlowLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         ensureSizes(maxWidth: bounds.width, subviews: subviews, cache: &cache)
-        let rows = computeRows(maxWidth: bounds.width, sizes: cache.sizes)
+        let rows = ensureRows(maxWidth: bounds.width, cache: &cache)
         var currentY = bounds.minY
 
         for row in rows {

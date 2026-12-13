@@ -1,0 +1,632 @@
+import AppKit
+import CoreGraphics
+import ReadingCore
+import SwiftUI
+
+/// 句子內單字正中心掛載模擬鼠標的值型別規格（支援 Equatable 跳過未變更句子的重繪）。
+struct OnboardingWordCursorSpec: Equatable {
+    let term: String
+    let isMounted: Bool
+    let hasArrived: Bool
+    let isClicking: Bool
+    let hasClicked: Bool
+    let opacity: Double
+    let approachOffset: CGSize
+    let anchorTarget: SimulatedCursorPositionTracker.Target
+}
+
+/// 預先斷詞與分群的靜態快取：11 句固定導覽文章全程只斷詞、分群一次，零重複配置。
+struct OnboardingPrecomputedSentence {
+    let tokens: [TextToken]
+    let clusters: [TokenCluster]
+    let baseHighlights: [Int: HighlightStyle]
+    let wordTokenIdsByLower: [String: [Int]]
+    let wordTokens: [(id: Int, lower: String)]
+
+    @MainActor
+    private static var cacheByUnitId: [Int: OnboardingPrecomputedSentence] = {
+        var map: [Int: OnboardingPrecomputedSentence] = [:]
+        for unit in OnboardingArticleFixture.allUnits {
+            map[unit.id] = build(for: unit)
+        }
+        return map
+    }()
+
+    @MainActor
+    static func forUnit(_ unit: OnboardingUnit) -> OnboardingPrecomputedSentence {
+        if let cached = cacheByUnitId[unit.id] {
+            return cached
+        }
+        let built = build(for: unit)
+        cacheByUnitId[unit.id] = built
+        return built
+    }
+
+    private static func build(for unit: OnboardingUnit) -> OnboardingPrecomputedSentence {
+        let tokens = WordTokenizer.tokenize(unit.text)
+        let clusters = TokenCluster.build(from: tokens)
+
+        var wordTokenIdsByLower: [String: [Int]] = [:]
+        var wordTokens: [(id: Int, lower: String)] = []
+        wordTokens.reserveCapacity(tokens.count)
+        for token in tokens where token.isWord {
+            let lower = token.normalizedWord ?? token.text.lowercased()
+            wordTokenIdsByLower[lower, default: []].append(token.id)
+            wordTokens.append((token.id, lower))
+        }
+
+        var baseHighlights: [Int: HighlightStyle] = [:]
+        for highlight in unit.highlights {
+            let target = highlight.term.lowercased()
+            let style: HighlightStyle
+            switch highlight.kind {
+            case .unknown: style = .unknown
+            case .learning: style = .learning
+            case .properNoun: style = .properNoun
+            }
+            if let ids = wordTokenIdsByLower[target] {
+                for id in ids {
+                    baseHighlights[id] = style
+                }
+            }
+        }
+
+        return OnboardingPrecomputedSentence(
+            tokens: tokens,
+            clusters: clusters,
+            baseHighlights: baseHighlights,
+            wordTokenIdsByLower: wordTokenIdsByLower,
+            wordTokens: wordTokens
+        )
+    }
+
+    func contiguousWordTokenIds(matching sequence: [String]) -> Set<Int> {
+        guard !sequence.isEmpty else { return [] }
+        let targets = sequence.map { $0.lowercased() }
+        guard wordTokens.count >= targets.count else { return [] }
+        for startIndex in 0...(wordTokens.count - targets.count) {
+            var matched = true
+            for offset in 0..<targets.count {
+                if wordTokens[startIndex + offset].lower != targets[offset] {
+                    matched = false
+                    break
+                }
+            }
+            if matched {
+                return Set(wordTokens[startIndex..<(startIndex + targets.count)].map(\.id))
+            }
+        }
+        return []
+    }
+}
+
+/// 跨主題共用的 CoreText `CTLine` 與字體度量靜態快取（以 `kCTForegroundColorFromContextAttributeName` 繪製，切換主題零重測、零重建）。
+@MainActor
+private enum OnboardingCTLineCache {
+    struct FontKey: Hashable {
+        let sizeHalfPt: Int
+        let weightCode: Int // 0 = regular, 1 = semibold, 2 = bold
+    }
+
+    struct LineKey: Hashable {
+        let text: String
+        let fontKey: FontKey
+    }
+
+    struct FontMetrics {
+        let font: NSFont
+        let ascent: CGFloat
+        let descent: CGFloat
+        let lineHeight: CGFloat
+    }
+
+    struct MeasuredLine {
+        let line: CTLine
+        let width: CGFloat
+        let ascent: CGFloat
+        let lineHeight: CGFloat
+    }
+
+    private static var fontCache: [FontKey: FontMetrics] = [:]
+    private static var lineCache: [LineKey: MeasuredLine] = [:]
+
+    static func weightCode(for weight: Font.Weight) -> Int {
+        switch weight {
+        case .bold: return 2
+        case .semibold: return 1
+        default: return 0
+        }
+    }
+
+    static func fontKey(fontSize: CGFloat, weightCode: Int) -> FontKey {
+        FontKey(sizeHalfPt: Int((fontSize * 2.0).rounded()), weightCode: weightCode)
+    }
+
+    static func metrics(for key: FontKey) -> FontMetrics {
+        if let cached = fontCache[key] { return cached }
+        let size = CGFloat(key.sizeHalfPt) * 0.5
+        let nsWeight: NSFont.Weight = switch key.weightCode {
+        case 2: .bold
+        case 1: .semibold
+        default: .regular
+        }
+        let base = NSFont.systemFont(ofSize: size, weight: nsWeight)
+        let descriptor = base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor
+        let font = NSFont(descriptor: descriptor, size: size) ?? base
+        let ctFont = font as CTFont
+        let ascent = CTFontGetAscent(ctFont)
+        let descent = CTFontGetDescent(ctFont)
+        let leading = CTFontGetLeading(ctFont)
+        let lineHeight = ceil(ascent + descent + leading)
+        let metrics = FontMetrics(font: font, ascent: ascent, descent: descent, lineHeight: lineHeight)
+        fontCache[key] = metrics
+        return metrics
+    }
+
+    static func line(for text: String, fontKey: FontKey) -> MeasuredLine {
+        let key = LineKey(text: text, fontKey: fontKey)
+        if let cached = lineCache[key] { return cached }
+        let fm = metrics(for: fontKey)
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: fm.font,
+            NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true
+        ]
+        let attrStr = NSAttributedString(string: text, attributes: attrs)
+        let ctLine = CTLineCreateWithAttributedString(attrStr)
+        let width = ceil(CGFloat(CTLineGetTypographicBounds(ctLine, nil, nil, nil)))
+        let measured = MeasuredLine(line: ctLine, width: width, ascent: fm.ascent, lineHeight: fm.lineHeight)
+        lineCache[key] = measured
+        return measured
+    }
+}
+
+/// 單句所有集群的預量測尺寸表，支援微秒級純算術折行（寬度動畫零 CoreText 呼叫）。
+struct OnboardingMeasuredSentence: @unchecked Sendable {
+    struct MeasuredPiece: @unchecked Sendable {
+        enum Kind: Sendable {
+            case word(tokenId: Int)
+            case nonWord
+        }
+        let kind: Kind
+        let line: CTLine
+        let xOffset: CGFloat
+        let width: CGFloat
+        let height: CGFloat
+        let ascent: CGFloat
+        let isSemiboldAccent: Bool
+    }
+
+    struct MeasuredCluster: @unchecked Sendable {
+        let width: CGFloat
+        let height: CGFloat
+        let pieces: [MeasuredPiece]
+    }
+
+    let clusters: [MeasuredCluster]
+    let horizontalSpacing: CGFloat
+    let verticalSpacing: CGFloat
+
+    struct CacheKey: Hashable {
+        let unitId: Int
+        let sizeHalfPt: Int
+        let weightCode: Int
+        let accentSignature: Int
+    }
+
+    @MainActor
+    private static var cache: [CacheKey: OnboardingMeasuredSentence] = [:]
+
+    @MainActor
+    static func build(
+        unitId: Int,
+        precomputed: OnboardingPrecomputedSentence,
+        fontSize: CGFloat,
+        fontWeight: Font.Weight,
+        accentIds: Set<Int>,
+        highlightStyles: [Int: HighlightStyle]
+    ) -> OnboardingMeasuredSentence {
+        let baseWeightCode = OnboardingCTLineCache.weightCode(for: fontWeight)
+        let sizeHalfPt = Int((fontSize * 2.0).rounded())
+        var accentSig = 0
+        if !accentIds.isEmpty {
+            for id in accentIds where (highlightStyles[id] ?? HighlightStyle.none) == HighlightStyle.none {
+                accentSig ^= (id &+ 1) &* 2654435761
+            }
+        }
+        let cacheKey = CacheKey(
+            unitId: unitId,
+            sizeHalfPt: sizeHalfPt,
+            weightCode: baseWeightCode,
+            accentSignature: accentSig
+        )
+        if let cached = cache[cacheKey] {
+            return cached
+        }
+
+        let baseKey = OnboardingCTLineCache.fontKey(fontSize: fontSize, weightCode: baseWeightCode)
+        let semiboldKey = OnboardingCTLineCache.fontKey(fontSize: fontSize, weightCode: max(baseWeightCode, 1))
+
+        var measuredClusters: [MeasuredCluster] = []
+        measuredClusters.reserveCapacity(precomputed.clusters.count)
+
+        for cluster in precomputed.clusters {
+            var pieces: [MeasuredPiece] = []
+            pieces.reserveCapacity(cluster.pieces.count)
+            var x: CGFloat = 0
+            var maxH: CGFloat = 0
+
+            for piece in cluster.pieces {
+                switch piece {
+                case .word(let token):
+                    let style = highlightStyles[token.id] ?? .none
+                    let isAccentSemibold = accentIds.contains(token.id) && style == .none
+                    let m = OnboardingCTLineCache.line(for: token.text, fontKey: isAccentSemibold ? semiboldKey : baseKey)
+                    let w = m.width + 4 // .padding(.horizontal, 2)
+                    let h = m.lineHeight + 2 // .padding(.vertical, 1)
+                    pieces.append(MeasuredPiece(
+                        kind: .word(tokenId: token.id),
+                        line: m.line,
+                        xOffset: x,
+                        width: w,
+                        height: h,
+                        ascent: m.ascent,
+                        isSemiboldAccent: isAccentSemibold
+                    ))
+                    x += w
+                    if h > maxH { maxH = h }
+                case .numeric(let token):
+                    let m = OnboardingCTLineCache.line(for: token.text, fontKey: baseKey)
+                    pieces.append(MeasuredPiece(
+                        kind: .nonWord,
+                        line: m.line,
+                        xOffset: x,
+                        width: m.width,
+                        height: m.lineHeight,
+                        ascent: m.ascent,
+                        isSemiboldAccent: false
+                    ))
+                    x += m.width
+                    if m.lineHeight > maxH { maxH = m.lineHeight }
+                case .punctuation(_, let str):
+                    let m = OnboardingCTLineCache.line(for: str, fontKey: baseKey)
+                    pieces.append(MeasuredPiece(
+                        kind: .nonWord,
+                        line: m.line,
+                        xOffset: x,
+                        width: m.width,
+                        height: m.lineHeight,
+                        ascent: m.ascent,
+                        isSemiboldAccent: false
+                    ))
+                    x += m.width
+                    if m.lineHeight > maxH { maxH = m.lineHeight }
+                }
+            }
+            measuredClusters.append(MeasuredCluster(width: x, height: maxH, pieces: pieces))
+        }
+
+        let built = OnboardingMeasuredSentence(
+            clusters: measuredClusters,
+            horizontalSpacing: max(4, fontSize * 0.27),
+            verticalSpacing: fontSize * 0.34
+        )
+        cache[cacheKey] = built
+        return built
+    }
+
+    /// 單一折行演算法真相來源：依 `maxWidth` 切行並回呼每列資訊，確保量測高度、單字錨點與 Canvas 繪製完全同步。
+    @inline(__always)
+    func forEachRow(
+        maxWidth: CGFloat,
+        _ body: (_ range: Range<Int>, _ rowWidth: CGFloat, _ rowY: CGFloat, _ rowHeight: CGFloat) -> Bool
+    ) {
+        let count = clusters.count
+        var rowStart = 0
+        var currentY: CGFloat = 0
+
+        while rowStart < count {
+            var rowWidth: CGFloat = 0
+            var rowHeight: CGFloat = 0
+            var rowEnd = rowStart
+            while rowEnd < count {
+                let c = clusters[rowEnd]
+                let nextW = rowWidth == 0 ? c.width : rowWidth + horizontalSpacing + c.width
+                if rowWidth > 0 && nextW > maxWidth { break }
+                rowWidth = nextW
+                if c.height > rowHeight { rowHeight = c.height }
+                rowEnd += 1
+            }
+
+            if !body(rowStart..<rowEnd, rowWidth, currentY, rowHeight) {
+                return
+            }
+
+            currentY += rowHeight + verticalSpacing
+            rowStart = rowEnd
+        }
+    }
+
+    /// 依共用折行規則逐一產出每個文字片段的精準座標框；回傳 `false` 可提前中止搜尋。
+    @inline(__always)
+    func forEachPlacedPiece(
+        maxWidth: CGFloat,
+        _ body: (_ piece: MeasuredPiece, _ rect: CGRect) -> Bool
+    ) {
+        forEachRow(maxWidth: maxWidth) { range, _, rowY, rowHeight in
+            var currentX: CGFloat = 0
+            for idx in range {
+                let cluster = clusters[idx]
+                let clusterY = rowY + (rowHeight - cluster.height) * 0.5
+                for piece in cluster.pieces {
+                    let pieceY = clusterY + (cluster.height - piece.height) * 0.5
+                    let rect = CGRect(x: currentX + piece.xOffset, y: pieceY, width: piece.width, height: piece.height)
+                    if !body(piece, rect) {
+                        return false
+                    }
+                }
+                currentX += cluster.width + horizontalSpacing
+            }
+            return true
+        }
+    }
+
+    func sizeThatFits(maxWidth: CGFloat) -> CGSize {
+        var maxRowWidth: CGFloat = 0
+        var totalHeight: CGFloat = 0
+        var rowCount = 0
+
+        forEachRow(maxWidth: maxWidth) { _, rowWidth, _, rowHeight in
+            if rowWidth > maxRowWidth { maxRowWidth = rowWidth }
+            totalHeight += rowHeight
+            rowCount += 1
+            return true
+        }
+        if rowCount > 1 {
+            totalHeight += verticalSpacing * CGFloat(rowCount - 1)
+        }
+        return CGSize(width: maxWidth.isFinite ? maxWidth : maxRowWidth, height: totalHeight)
+    }
+
+    func centerOfWordToken(_ targetId: Int, maxWidth: CGFloat) -> CGPoint? {
+        var found: CGPoint?
+        forEachPlacedPiece(maxWidth: maxWidth) { piece, rect in
+            if case .word(let tokenId) = piece.kind, tokenId == targetId {
+                found = CGPoint(x: rect.midX, y: rect.midY)
+                return false
+            }
+            return true
+        }
+        return found
+    }
+}
+
+/// 1~2 子視圖（Canvas + 可選單字鼠標錨點）的極速折行 Layout：寬度動畫期間僅執行純算術折行，零 SwiftUI 子視圖量測。
+private struct OnboardingSentenceCanvasLayout: Layout {
+    let measured: OnboardingMeasuredSentence
+    let cursorTokenId: Int?
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        measured.sizeThatFits(maxWidth: proposal.width ?? .infinity)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        subviews[0].place(
+            at: bounds.origin,
+            anchor: .topLeading,
+            proposal: ProposedViewSize(width: bounds.width, height: bounds.height)
+        )
+        if subviews.count > 1, let cursorTokenId,
+           let center = measured.centerOfWordToken(cursorTokenId, maxWidth: bounds.width) {
+            subviews[1].place(
+                at: CGPoint(x: bounds.minX + center.x, y: bounds.minY + center.y),
+                anchor: .center,
+                proposal: .unspecified
+            )
+        }
+    }
+}
+
+/// 導覽專用極速句子繪製器：1:1 還原主 App `WordTokenView` + `WrappingFlowLayout` 的排版、柔和螢光筆、專有名詞虛線、選取外框與單字模擬鼠標定位，
+/// 將 11 句 ~2,500 個無互動 SwiftUI 視圖節點壓縮為 11 個快取 `CTLine` Canvas，切換主題、縮放側欄與推進節拍近乎零開銷。
+struct OnboardingTokenizedSentenceView: View, Equatable {
+    let unit: OnboardingUnit
+    let fontSize: CGFloat
+    let fontWeight: Font.Weight
+    let theme: AppTheme
+    let palette: ThemePalette
+    let dynamicHighlightOverrides: [String: HighlightStyle]
+    let selectedTerms: Set<String>
+    let selectedPhraseSequence: [String]
+    let accentPhraseSequence: [String]
+    let cursorSpec: OnboardingWordCursorSpec?
+    let cursorTracker: SimulatedCursorPositionTracker?
+
+    init(
+        unit: OnboardingUnit,
+        fontSize: CGFloat,
+        fontWeight: Font.Weight,
+        theme: AppTheme,
+        palette: ThemePalette,
+        dynamicHighlightOverrides: [String: HighlightStyle] = [:],
+        selectedTerms: Set<String> = [],
+        selectedPhraseSequence: [String] = [],
+        accentPhraseSequence: [String] = [],
+        cursorSpec: OnboardingWordCursorSpec? = nil,
+        cursorTracker: SimulatedCursorPositionTracker? = nil
+    ) {
+        self.unit = unit
+        self.fontSize = fontSize
+        self.fontWeight = fontWeight
+        self.theme = theme
+        self.palette = palette
+        self.dynamicHighlightOverrides = dynamicHighlightOverrides
+        self.selectedTerms = selectedTerms
+        self.selectedPhraseSequence = selectedPhraseSequence
+        self.accentPhraseSequence = accentPhraseSequence
+        self.cursorSpec = cursorSpec
+        self.cursorTracker = cursorTracker
+    }
+
+    nonisolated static func == (lhs: OnboardingTokenizedSentenceView, rhs: OnboardingTokenizedSentenceView) -> Bool {
+        lhs.unit.id == rhs.unit.id &&
+        lhs.fontSize == rhs.fontSize &&
+        lhs.fontWeight == rhs.fontWeight &&
+        lhs.theme == rhs.theme &&
+        lhs.dynamicHighlightOverrides == rhs.dynamicHighlightOverrides &&
+        lhs.selectedTerms == rhs.selectedTerms &&
+        lhs.selectedPhraseSequence == rhs.selectedPhraseSequence &&
+        lhs.accentPhraseSequence == rhs.accentPhraseSequence &&
+        lhs.cursorSpec == rhs.cursorSpec
+    }
+
+    private struct ResolvedRenderState {
+        let styles: [Int: HighlightStyle]
+        let selectedIds: Set<Int>
+        let mountedCursorSpec: OnboardingWordCursorSpec?
+        let cursorTokenId: Int?
+        let measured: OnboardingMeasuredSentence
+    }
+
+    private func resolveRenderState() -> ResolvedRenderState {
+        let precomputed = OnboardingPrecomputedSentence.forUnit(unit)
+
+        var styles = precomputed.baseHighlights
+        if !dynamicHighlightOverrides.isEmpty {
+            for (term, style) in dynamicHighlightOverrides {
+                if let ids = precomputed.wordTokenIdsByLower[term.lowercased()] {
+                    for id in ids { styles[id] = style }
+                }
+            }
+        }
+
+        var selectedIds = precomputed.contiguousWordTokenIds(matching: selectedPhraseSequence)
+        if !selectedTerms.isEmpty {
+            for term in selectedTerms {
+                if let ids = precomputed.wordTokenIdsByLower[term.lowercased()] {
+                    selectedIds.formUnion(ids)
+                }
+            }
+        }
+
+        let accentIds = precomputed.contiguousWordTokenIds(matching: accentPhraseSequence)
+        let mountedCursorSpec = (cursorSpec?.isMounted == true) ? cursorSpec : nil
+        let cursorTokenId: Int? = mountedCursorSpec.flatMap { precomputed.wordTokenIdsByLower[$0.term.lowercased()]?.first }
+
+        let measured = OnboardingMeasuredSentence.build(
+            unitId: unit.id,
+            precomputed: precomputed,
+            fontSize: fontSize,
+            fontWeight: fontWeight,
+            accentIds: accentIds,
+            highlightStyles: styles
+        )
+        return ResolvedRenderState(
+            styles: styles,
+            selectedIds: selectedIds,
+            mountedCursorSpec: mountedCursorSpec,
+            cursorTokenId: cursorTokenId,
+            measured: measured
+        )
+    }
+
+    var body: some View {
+        let state = resolveRenderState()
+        let styles = state.styles
+        let selectedIds = state.selectedIds
+        let mountedCursorSpec = state.mountedCursorSpec
+        let cursorTokenId = state.cursorTokenId
+        let measured = state.measured
+
+        OnboardingSentenceCanvasLayout(measured: measured, cursorTokenId: cursorTokenId) {
+            Canvas { context, size in
+                let inkCG = NSColor(palette.inkPrimary).cgColor
+                let accentCG = NSColor(palette.accent).cgColor
+
+                // 單次 withCGContext 批次繪製整句文字，取代每個單字各呼叫一次 saveGState/restoreGState。
+                var textDraws: [(line: CTLine, x: CGFloat, y: CGFloat, isAccent: Bool)] = []
+                textDraws.reserveCapacity(measured.clusters.count * 2)
+
+                measured.forEachPlacedPiece(maxWidth: size.width) { piece, rect in
+                    switch piece.kind {
+                    case .word(let tokenId):
+                        let style = styles[tokenId] ?? .none
+                        let isSelected = selectedIds.contains(tokenId)
+
+                        let bgColor: Color? = {
+                            if piece.isSemiboldAccent { return palette.accentSoft }
+                            switch style {
+                            case .cramStaged: return palette.hlCramBg
+                            case .unknown: return palette.hlUnknownBg
+                            case .learning: return palette.hlLearningBg
+                            case .mastered, .posFamily, .related, .properNoun, .none: return nil
+                            }
+                        }()
+                        if let bgColor {
+                            context.fill(Path(roundedRect: rect, cornerRadius: 5), with: .color(bgColor))
+                        }
+
+                        let underlineColor: Color? = switch style {
+                        case .posFamily: palette.hlPosFamilyLine
+                        case .related: palette.hlRelatedLine
+                        case .properNoun: palette.hlProperLine
+                        default: nil
+                        }
+                        if let underlineColor {
+                            var dashPath = Path()
+                            let uy = rect.maxY - 1
+                            dashPath.move(to: CGPoint(x: rect.minX + 1, y: uy))
+                            dashPath.addLine(to: CGPoint(x: rect.maxX - 1, y: uy))
+                            context.stroke(dashPath, with: .color(underlineColor), style: StrokeStyle(lineWidth: 1.6, dash: [4, 2.5]))
+                        }
+
+                        if isSelected {
+                            context.stroke(
+                                Path(roundedRect: rect, cornerRadius: 5),
+                                with: .color(palette.wordSelectedRing),
+                                lineWidth: 1.8
+                            )
+                        }
+
+                        textDraws.append((piece.line, rect.minX + 2, rect.minY + 1 + piece.ascent, piece.isSemiboldAccent))
+
+                    case .nonWord:
+                        textDraws.append((piece.line, rect.minX, rect.minY + piece.ascent, false))
+                    }
+                    return true
+                }
+
+                context.withCGContext { cg in
+                    cg.saveGState()
+                    cg.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+                    var currentAccent = false
+                    cg.setFillColor(inkCG)
+                    for draw in textDraws {
+                        if draw.isAccent != currentAccent {
+                            currentAccent = draw.isAccent
+                            cg.setFillColor(currentAccent ? accentCG : inkCG)
+                        }
+                        cg.textPosition = CGPoint(x: draw.x, y: draw.y)
+                        CTLineDraw(draw.line, cg)
+                    }
+                    cg.restoreGState()
+                }
+            }
+            .allowsHitTesting(false)
+
+            if let spec = mountedCursorSpec, let cursorTracker {
+                OnboardingSimulatedCursorOverlay(
+                    isMounted: true,
+                    hasArrived: spec.hasArrived,
+                    isClicking: spec.isClicking,
+                    hasClicked: spec.hasClicked,
+                    opacity: spec.opacity,
+                    approachOffset: spec.approachOffset,
+                    palette: palette,
+                    cursorTracker: cursorTracker,
+                    anchorTarget: spec.anchorTarget
+                )
+            }
+        }
+    }
+}

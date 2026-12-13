@@ -273,16 +273,15 @@ public struct OnboardingAIPitchSheetView: View {
                     .foregroundStyle(palette.inkSecondary)
             }
 
-            LazyVGrid(
-                columns: [
-                    GridItem(.flexible(), spacing: 10, alignment: .top),
-                    GridItem(.flexible(), spacing: 10, alignment: .top)
-                ],
-                alignment: .leading,
-                spacing: 10
-            ) {
-                ForEach(clauses) { clause in
-                    reassuranceClauseCard(clause)
+            VStack(spacing: 10) {
+                ForEach(0..<((clauses.count + 1) / 2), id: \.self) { row in
+                    HStack(alignment: .top, spacing: 10) {
+                        reassuranceClauseCard(clauses[row * 2])
+                        if row * 2 + 1 < clauses.count {
+                            reassuranceClauseCard(clauses[row * 2 + 1])
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }

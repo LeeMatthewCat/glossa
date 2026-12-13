@@ -103,7 +103,7 @@ final class Onboarding42ControllerTests: XCTestCase {
         XCTAssertEqual(OnboardingPhase42Fixtures.unit9Zh, "有些意思要連著幾個字一起看才懂，多包一字就能輕鬆搞懂道地片語。")
 
         XCTAssertEqual(OnboardingArticleFixture.unit10.text, "Never judge a book by its cover—the real meaning often lives between the lines.")
-        XCTAssertEqual(OnboardingPhase42Fixtures.unit10OfflineBlunderZh, "別用封面審判書本——真正的意義住在線條之間〔語境解析異常 ▓▒░〕")
+        XCTAssertEqual(OnboardingPhase42Fixtures.unit10OfflineBlunderZh, "褠龤▓▒░#¤%@驐糴█▒讟?!§▓—¤囖羋░▒▓齌%#&@臸█░ERR_CTX!▓▒░")
         XCTAssertEqual(OnboardingPhase42Fixtures.unit10PitchPrompt, "內建離線翻譯有時抓不準上下文，要接入 AI 模型升級成語境翻譯嗎？")
         XCTAssertEqual(OnboardingPhase42Fixtures.unit10AIContextualZh, "別只看表面字義，真正的重點往往藏在字裡行間。")
         XCTAssertEqual(OnboardingPhase42Fixtures.unit10OfflineReassuranceZh, "別擔心，就算沒接 AI，內建離線翻譯在大部分情況下依然準確，只是偶爾語境會有偏差。")
@@ -268,7 +268,7 @@ final class Onboarding42ControllerTests: XCTestCase {
         XCTAssertEqual(controller.phase, .vocabLookupAndLibraryDemo)
         XCTAssertEqual(controller.focusedUnitIndex, 8)
         XCTAssertTrue(controller.isCursorHidden)
-        XCTAssertTrue(controller.isSkipAvailable)
+        XCTAssertFalse(controller.isSkipAvailable, "真實鼠標隱藏期間，略過按鈕應同步隱藏")
     }
 
     // MARK: - #98 第 2 句查詞、1/2/3 三段熟悉度螢光筆與單字庫詞族連動
@@ -296,39 +296,85 @@ final class Onboarding42ControllerTests: XCTestCase {
 
         controller.applyVocabDemoBeat(.lookupOpened)
         XCTAssertNil(controller.criticalFamiliarity)
+        XCTAssertNil(controller.savedOnboardingVocabLemma, "剛展開查詞區時應先顯示「+ 加入單字庫」，尚未收錄也不顯示熟悉度分級")
 
-        // 2. 1 / 2 / 3 三段熟悉度切換並最後停在「不會」收進單字庫
+        // 1.5 模擬鼠標滑向並點擊「+ 加入單字庫」
+        controller.applyVocabDemoBeat(.cursorApproachingAddVocab)
+        XCTAssertNil(controller.criticalFamiliarity)
+        XCTAssertNil(controller.savedOnboardingVocabLemma)
+        XCTAssertTrue(controller.isCursorHidden)
+
+        controller.applyVocabDemoBeat(.cursorClickingAddVocab)
+        XCTAssertNil(controller.criticalFamiliarity)
+        XCTAssertNil(controller.savedOnboardingVocabLemma)
+        XCTAssertTrue(controller.isCursorHidden)
+
+        // 2. 點擊加入後收進單字庫並切為「不會」，再依序示範 1 / 2 / 3 三段熟悉度切換
         controller.applyVocabDemoBeat(.familiarityUnknown1)
         XCTAssertEqual(controller.criticalFamiliarity, .unknown)
-        XCTAssertNil(controller.savedOnboardingVocabLemma)
+        XCTAssertEqual(controller.savedOnboardingVocabLemma, "critical", "點擊「+ 加入單字庫」後應立即收錄 critical 並展開三段熟悉度分級")
 
         controller.applyVocabDemoBeat(.familiarityLearning2)
         XCTAssertEqual(controller.criticalFamiliarity, .learning)
+        XCTAssertEqual(controller.savedOnboardingVocabLemma, "critical")
 
         controller.applyVocabDemoBeat(.familiarityMastered3)
         XCTAssertEqual(controller.criticalFamiliarity, .mastered)
+        XCTAssertEqual(controller.savedOnboardingVocabLemma, "critical")
 
         controller.applyVocabDemoBeat(.familiaritySavedAsUnknown)
         XCTAssertEqual(controller.criticalFamiliarity, .unknown)
         XCTAssertEqual(controller.savedOnboardingVocabLemma, "critical")
 
-        // 3. 左側主選單列滑出 -> 點進單字庫 -> 聚焦其他詞性與關聯字 -> 點回文章庫
+        // 3. 左側主選單列滑出 -> 交棒給使用者點進單字庫 -> 閱讀整個單字庫頁面並點回文章庫
         controller.applyVocabDemoBeat(.mainSidebarSlidingOut)
         XCTAssertTrue(controller.isMainNavSidebarVisible)
         XCTAssertEqual(controller.workspaceMode, .reader)
+        XCTAssertTrue(controller.isCursorHidden, "主選單滑出動畫尚未到位前仍隱藏真實鼠標")
+        XCTAssertFalse(controller.isSkipAvailable)
 
-        controller.applyVocabDemoBeat(.showingVocabLibrary)
+        // 尚未點進單字庫並點回文章庫前，不可誤觸推進至第 3 句
+        controller.openVocabLibraryFromSidebar()
+        XCTAssertEqual(controller.workspaceMode, .reader)
+        controller.advanceFromVocabDemoToPhraseDemo()
+        XCTAssertEqual(controller.phase, .vocabLookupAndLibraryDemo)
+
+        // 主選單到位後恢復真實鼠標，等待使用者親手點擊「單字庫」
+        controller.applyVocabDemoBeat(.awaitingVocabNavClick)
+        XCTAssertFalse(controller.isCursorHidden, "提示點擊「單字庫」時須恢復真實鼠標交給使用者操作")
+        XCTAssertTrue(controller.isSkipAvailable)
+        XCTAssertEqual(controller.workspaceMode, .reader)
+
+        // 使用者親手點擊「單字庫」進入單字庫頁
+        controller.openVocabLibraryFromSidebar()
+        XCTAssertEqual(controller.vocabDemoBeat, .showingVocabLibrary)
         XCTAssertTrue(controller.isMainNavSidebarVisible)
         XCTAssertEqual(controller.workspaceMode, .vocabLibrary)
+        XCTAssertFalse(controller.isCursorHidden)
 
+        // 先點亮右側詞族，1 秒後再顯示左側「點文章庫返回」提示；使用者可不限時間仔細閱讀整頁單字庫
         controller.applyVocabDemoBeat(.highlightingWordFamily)
         XCTAssertEqual(controller.workspaceMode, .vocabLibrary)
         XCTAssertEqual(controller.savedOnboardingVocabLemma, "critical")
+        XCTAssertFalse(controller.isCursorHidden)
 
-        controller.applyVocabDemoBeat(.returnedToReader)
+        controller.applyVocabDemoBeat(.awaitingArticlesNavClick)
+        XCTAssertEqual(controller.workspaceMode, .vocabLibrary)
+        XCTAssertEqual(controller.savedOnboardingVocabLemma, "critical")
+        XCTAssertFalse(controller.isCursorHidden)
+
+        // 在單字庫期間尚未點擊「文章庫」前，不得提早跳往第 3 句
+        controller.advanceFromVocabDemoToPhraseDemo()
+        XCTAssertEqual(controller.phase, .vocabLookupAndLibraryDemo)
+        XCTAssertEqual(controller.workspaceMode, .vocabLibrary)
+
+        // 使用者親手點擊「文章庫」回到文章閱讀器
+        controller.returnToReaderFromVocabLibrary()
+        XCTAssertEqual(controller.vocabDemoBeat, .returnedToReader)
         XCTAssertEqual(controller.workspaceMode, .reader)
+        XCTAssertFalse(controller.isCursorHidden)
 
-        // 4. 推進至第 3 句時收起左側選單，且保留 critical 的「不會」收錄標記
+        // 4. 回到閱讀器後推進至第 3 句：收起左側選單，且保留 critical 的「不會」收錄標記
         controller.advanceFromVocabDemoToPhraseDemo()
         XCTAssertEqual(controller.phase, .manualPhraseExpandDemo)
         XCTAssertEqual(controller.focusedUnitIndex, 9)
@@ -338,7 +384,7 @@ final class Onboarding42ControllerTests: XCTestCase {
         XCTAssertEqual(controller.savedOnboardingVocabLemma, "critical")
     }
 
-    // MARK: - #99 第 3 句手動「多包一字」補選完整片語
+    // MARK: - #99 第 3 句由使用者親手「多包一字」補選完整片語
 
     func testUnit9PhraseDemoExpandsFigureToFigureOutAndAdvancesToAIPitch() {
         let speech = FakePhase42SpeechSynthesizer()
@@ -347,7 +393,7 @@ final class Onboarding42ControllerTests: XCTestCase {
         XCTAssertEqual(controller.phase, .manualPhraseExpandDemo)
         XCTAssertEqual(controller.focusedUnitIndex, 9)
         XCTAssertTrue(controller.isCursorHidden)
-        XCTAssertTrue(controller.isSkipAvailable)
+        XCTAssertFalse(controller.isSkipAvailable, "第 3 句前半自動點開查詞區期間，略過按鈕應同步隱藏")
         XCTAssertFalse(controller.isUnit9TranslationVisible)
         XCTAssertFalse(controller.isPhraseExpandedToFigureOut)
 
@@ -357,15 +403,29 @@ final class Onboarding42ControllerTests: XCTestCase {
 
         controller.applyPhraseDemoBeat(.singleWordLookupOpened)
         XCTAssertFalse(controller.isPhraseExpandedToFigureOut, "起點刻意僅選中單字 figure，尚未包成片語")
+        XCTAssertTrue(controller.isCursorHidden)
 
-        controller.applyPhraseDemoBeat(.cursorClickingExpandRight)
+        // 尚未交棒給使用者前，不可觸發多包一字或跳往第 4 句
+        controller.triggerInteractivePhraseExpandRight()
+        XCTAssertFalse(controller.isPhraseExpandedToFigureOut)
+        controller.advanceFromPhraseDemoToAIPitch()
+        XCTAssertEqual(controller.phase, .manualPhraseExpandDemo)
+
+        // 原位交棒給使用者，恢復真實鼠標與鍵盤 → 操作
+        controller.applyPhraseDemoBeat(.awaitingUserExpandRight)
+        XCTAssertFalse(controller.isCursorHidden, "交由使用者操作「多包一字 →」時須恢復真實鼠標")
+        XCTAssertTrue(controller.isSkipAvailable)
         XCTAssertFalse(controller.isPhraseExpandedToFigureOut)
 
-        controller.applyPhraseDemoBeat(.phraseExpanded)
-        XCTAssertTrue(controller.isPhraseExpandedToFigureOut, "點擊多包一字後應展開為完整片語 figure out")
+        // 尚未親手多包一字展開片語前，按 ↓ 不得跳往第 4 句
+        controller.advanceFromPhraseDemoToAIPitch()
+        XCTAssertEqual(controller.phase, .manualPhraseExpandDemo)
 
-        controller.applyPhraseDemoBeat(.closingTray)
-        XCTAssertTrue(controller.isPhraseExpandedToFigureOut)
+        // 使用者親手點擊「多包一字 →」或按 → 展開為完整片語 figure out
+        controller.triggerInteractivePhraseExpandRight()
+        XCTAssertEqual(controller.phraseDemoBeat, .phraseExpanded)
+        XCTAssertTrue(controller.isPhraseExpandedToFigureOut, "使用者操作多包一字後應展開為完整片語 figure out")
+        XCTAssertFalse(controller.isCursorHidden, "展開片語後保留真實鼠標，讓使用者看完釋義再按 ↓ 或點下一句")
 
         controller.advanceFromPhraseDemoToAIPitch()
         XCTAssertEqual(controller.phase, .aiTranslationPitchDemo)
@@ -402,6 +462,7 @@ final class Onboarding42ControllerTests: XCTestCase {
         XCTAssertEqual(controller.unit10DisplayedTranslation, OnboardingPhase42Fixtures.unit10OfflineBlunderZh)
         XCTAssertTrue(controller.isUnit10BlunderStyle)
         XCTAssertTrue(controller.isCursorHidden)
+        XCTAssertFalse(controller.isSkipAvailable, "AI 接入畫面彈出前鼠標隱藏，略過按鈕同步隱藏")
         XCTAssertFalse(controller.isAIPitchSheetPresented)
 
         // 彈出 AI 接入畫面時同步原位交還真實鼠標
@@ -499,33 +560,61 @@ final class Onboarding42ControllerTests: XCTestCase {
         XCTAssertFalse(controller.didSkip)
     }
 
-    // MARK: - 4-2 全程安全「略過」中斷與鼠標恢復保證
+    // MARK: - 4-2 鼠標隱藏與略過鈕同步規則、以及互動階段安全略過保證
 
-    func testMidPhase42SkipSafelyRestoresCursorDismissesOverlaysAndIgnoresInFlightVerification() async {
-        // 1. 在第 2 句單字庫自動運鏡途中略過：立即收回主選單、切回閱讀頁並恢復真實鼠標
+    func testMidPhase42SkipHiddenWhileCursorHiddenAndSafelyDismissesInteractiveOverlays() async {
+        // 1. 在第 2 句前半自動運鏡（鼠標隱藏）期間：略過按鈕同步隱藏且不可觸發
         do {
             let speech = FakePhase42SpeechSynthesizer()
             let controller = OnboardingController(speechService: speech, initialPhase: .vocabLookupAndLibraryDemo)
-            controller.applyVocabDemoBeat(.highlightingWordFamily)
+            controller.applyVocabDemoBeat(.mainSidebarSlidingOut)
             XCTAssertTrue(controller.isCursorHidden)
             XCTAssertTrue(controller.isMainNavSidebarVisible)
+            XCTAssertEqual(controller.workspaceMode, .reader)
+            XCTAssertFalse(controller.isSkipAvailable, "凡隱藏真實鼠標期間，略過按鈕必須同步隱藏")
+
+            let genBefore = controller.phase42Generation
+            controller.skip()
+            XCTAssertEqual(controller.phase, .vocabLookupAndLibraryDemo)
+            XCTAssertFalse(controller.didSkip)
+            XCTAssertEqual(controller.phase42Generation, genBefore)
+
+            // 進入單字庫後真實鼠標已交給使用者，此時若略過應安全收合側邊欄並切回閱讀器進入 completed
+            controller.applyVocabDemoBeat(.awaitingVocabNavClick)
+            controller.openVocabLibraryFromSidebar()
+            controller.applyVocabDemoBeat(.highlightingWordFamily)
+            XCTAssertFalse(controller.isCursorHidden)
+            XCTAssertTrue(controller.isSkipAvailable)
             XCTAssertEqual(controller.workspaceMode, .vocabLibrary)
+
+            controller.skip()
+            XCTAssertEqual(controller.phase, .completed)
+            XCTAssertTrue(controller.didSkip)
+            XCTAssertFalse(controller.isMainNavSidebarVisible)
+            XCTAssertEqual(controller.workspaceMode, .reader)
+            XCTAssertEqual(controller.phase42Generation, genBefore + 1)
+        }
+
+        // 2. 在第 1 句互動階段（真實鼠標可見）：可立即略過並停止朗讀進入 completed
+        do {
+            let speech = FakePhase42SpeechSynthesizer()
+            let controller = OnboardingController(speechService: speech)
+            controller.jumpToPhase42Start()
+            controller.triggerInteractiveUnit7Translation()
+            controller.toggleInteractiveUnit7Speech()
+            XCTAssertFalse(controller.isCursorHidden)
             XCTAssertTrue(controller.isSkipAvailable)
 
             let genBefore = controller.phase42Generation
             controller.skip()
-
             XCTAssertEqual(controller.phase, .completed)
             XCTAssertTrue(controller.didSkip)
-            XCTAssertFalse(controller.isCursorHidden)
+            XCTAssertFalse(controller.isSpeaking)
             XCTAssertFalse(controller.isSkipAvailable)
-            XCTAssertFalse(controller.isMainNavSidebarVisible)
-            XCTAssertEqual(controller.workspaceMode, .reader)
-            XCTAssertEqual(controller.focusedUnitIndex, 10)
             XCTAssertEqual(controller.phase42Generation, genBefore + 1)
         }
 
-        // 2. 在 AI 驗證等待途中略過：立即關閉彈窗進入 completed，且後續非同步回呼不得覆寫狀態
+        // 3. 在 AI 接入畫面彈出且驗證等待途中略過（真實鼠標可見）：立即關閉彈窗進入 completed，且後續非同步回呼不得覆寫狀態
         do {
             let speech = FakePhase42SpeechSynthesizer()
             let verifier = FakeOnboardingAIVerifier()
@@ -587,20 +676,29 @@ final class Onboarding42ControllerTests: XCTestCase {
         c7.triggerInteractiveUnit7Translation()
         assertRenders(c7)
 
-        // 2. Unit 8 句下查詞（1/2/3 熟悉度鍵帽）與單字庫詞族聚焦（含左側主導覽列）
+        // 2. Unit 8 句下查詞（先顯示「+ 加入單字庫」並滑鼠點擊加入，再切為 1/2/3 熟悉度鍵帽）、左側欄提示點擊單字庫、單字庫詞族聚焦與提示點回文章庫
         let c8 = OnboardingController(speechService: FakePhase42SpeechSynthesizer(), initialPhase: .vocabLookupAndLibraryDemo)
         c8.selectTheme(.dark)
+        c8.applyVocabDemoBeat(.lookupOpened)
+        assertRenders(c8)
+        c8.applyVocabDemoBeat(.cursorClickingAddVocab)
+        assertRenders(c8)
         c8.applyVocabDemoBeat(.familiarityLearning2)
         assertRenders(c8)
+        c8.applyVocabDemoBeat(.awaitingVocabNavClick)
+        assertRenders(c8)
+        c8.openVocabLibraryFromSidebar()
         c8.applyVocabDemoBeat(.highlightingWordFamily)
         assertRenders(c8)
+        c8.applyVocabDemoBeat(.awaitingArticlesNavClick)
+        assertRenders(c8)
 
-        // 3. Unit 9 單字 figure 起點（含多包一字提示橫幅）與展開片語 figure out
+        // 3. Unit 9 單字 figure 起點（含親手多包一字呼吸提示）與展開片語 figure out（含繼續下一句提示）
         let c9 = OnboardingController(speechService: FakePhase42SpeechSynthesizer(), initialPhase: .manualPhraseExpandDemo)
         c9.selectTheme(.light)
-        c9.applyPhraseDemoBeat(.cursorApproachingExpandRight)
+        c9.applyPhraseDemoBeat(.awaitingUserExpandRight)
         assertRenders(c9)
-        c9.applyPhraseDemoBeat(.phraseExpanded)
+        c9.triggerInteractivePhraseExpandRight()
         assertRenders(c9)
 
         // 4. Unit 10 離線翻車、AI 接入彈窗（含本機自訂端點）、接入成功當句語境預覽與離線安心提示
@@ -628,5 +726,60 @@ final class Onboarding42ControllerTests: XCTestCase {
         assertRenders(c10Decline)
         c10Decline.completePhase42()
         assertRenders(c10Decline)
+    }
+
+    func testUnit10BlunderExclamationBurstSpreadsParticlesBeyondBlunderCard() async {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let speech = FakePhase42SpeechSynthesizer()
+        let controller = OnboardingController(speechService: speech, initialPhase: .aiTranslationPitchDemo)
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1140, height: 740),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        let host = NSHostingView(rootView: OnboardingPreviewRootView(controller: controller))
+        host.frame = NSRect(x: 0, y: 0, width: 1140, height: 740)
+        win.contentView = host
+        win.orderBack(nil)
+        defer {
+            host.rootView = OnboardingPreviewRootView(
+                controller: OnboardingController(speechService: speech, initialPhase: .completed)
+            )
+            win.orderOut(nil)
+        }
+
+        try? await Task.sleep(for: .milliseconds(200))
+        controller.applyAIPitchBeat(.offlineBlunderRevealed)
+        try? await Task.sleep(for: .milliseconds(650))
+        host.layoutSubtreeIfNeeded()
+
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+            XCTFail("無法擷取 Unit 10 離線翻車視圖點陣圖")
+            return
+        }
+        host.cacheDisplay(in: host.bounds, to: rep)
+
+        var minY = Int.max
+        var maxY = Int.min
+        var maxX = Int.min
+        var redPixelCount = 0
+        for y in 0..<rep.pixelsHigh {
+            for x in 0..<rep.pixelsWide {
+                if let c = rep.colorAt(x: x, y: y),
+                   c.redComponent > 0.65 && c.greenComponent < 0.30 && c.blueComponent < 0.30 {
+                    redPixelCount += 1
+                    maxX = max(maxX, x)
+                    minY = min(minY, y)
+                    maxY = max(maxY, y)
+                }
+            }
+        }
+
+        // 若僅噴出第 1 顆驚嘆號（過去 `.equatable()` 吞掉 `@State` 的回歸缺陷），maxX 會停在 ~593 且垂直跨度僅 ~115pt。
+        // 正常噴出整波 12 顆紅色驚嘆號時，右側與上下皆應有明顯粒子分布。
+        XCTAssertGreaterThan(redPixelCount, 3800, "整波紅色驚嘆號應渲染大量紅色像素，避免只有單一粒子或卡片本體")
+        XCTAssertGreaterThan(maxX, 750, "右側向外飛出的紅色驚嘆號應涵蓋卡片右半部")
+        XCTAssertGreaterThan(maxY - minY, 180, "上下飛出的紅色驚嘆號應超出亂碼卡片本身高度")
     }
 }

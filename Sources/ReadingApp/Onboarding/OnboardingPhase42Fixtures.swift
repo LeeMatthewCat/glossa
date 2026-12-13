@@ -176,9 +176,9 @@ public enum OnboardingPhase42Fixtures {
     public static let unit9English = "Some ideas only click when you read words together, so you can quickly figure out natural phrases."
     public static let unit9Zh = "有些意思要連著幾個字一起看才懂，多包一字就能輕鬆搞懂道地片語。"
 
-    // Unit 10: 第 4 句（離線翻譯翻車 → 詢問接入 AI 與四條安心條款 → 雙分支結尾）
+    // Unit 10: 第 4 句（離線翻譯亂碼翻車 → 詢問接入 AI 與四條安心條款 → 雙分支結尾）
     public static let unit10English = "Never judge a book by its cover—the real meaning often lives between the lines."
-    public static let unit10OfflineBlunderZh = "別用封面審判書本——真正的意義住在線條之間〔語境解析異常 ▓▒░〕"
+    public static let unit10OfflineBlunderZh = "褠龤▓▒░#¤%@驐糴█▒讟?!§▓—¤囖羋░▒▓齌%#&@臸█░ERR_CTX!▓▒░"
     public static let unit10PitchPrompt = "內建離線翻譯有時抓不準上下文，要接入 AI 模型升級成語境翻譯嗎？"
     public static let unit10AIContextualZh = "別只看表面字義，真正的重點往往藏在字裡行間。"
     public static let unit10OfflineReassuranceZh = "別擔心，就算沒接 AI，內建離線翻譯在大部分情況下依然準確，只是偶爾語境會有偏差。"
