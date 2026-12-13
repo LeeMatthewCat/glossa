@@ -109,17 +109,33 @@ final class ArchitectureGuardTests: XCTestCase {
 
     // MARK: - 測試目錄與機密防線（#73）
 
-    /// 兩個測試套件的最外層不得直接放測試檔，必須歸入分類資料夾。
+    /// 兩個測試套件的最外層不得直接放測試檔，且子資料夾僅限既有 7 個分層目錄（防止自創如 `AI/` 等非標準目錄）。
     func testNoTestFilesSitInSuiteRootOutsideLayerFolders() throws {
         let repoRoot = try resolveRepoRoot()
-        let layers = "Support／Unit／Integration／Flows／Concurrency／EdgeCases／GuardsAndPerf"
+        let allowedLayers: Set<String> = [
+            "Support", "Unit", "Integration", "Flows", "Concurrency", "EdgeCases", "GuardsAndPerf"
+        ]
+        let layersDisplay = "Support／Unit／Integration／Flows／Concurrency／EdgeCases／GuardsAndPerf"
         for suite in ["ReadingCoreTests", "ReadingAppTests"] {
             let suiteDir = repoRoot.appendingPathComponent("Tests/\(suite)", isDirectory: true)
-            let entries = try FileManager.default.contentsOfDirectory(at: suiteDir, includingPropertiesForKeys: nil)
+            let entries = try FileManager.default.contentsOfDirectory(
+                at: suiteDir,
+                includingPropertiesForKeys: [.isDirectoryKey]
+            )
             let stray = entries.filter { $0.pathExtension == "swift" }.map(\.lastPathComponent)
             XCTAssertTrue(
                 stray.isEmpty,
-                "Tests/\(suite) 最外層不可直接放測試檔：\(stray.joined(separator: ", "))。請移進分類資料夾（\(layers)）。"
+                "Tests/\(suite) 最外層不可直接放測試檔：\(stray.joined(separator: ", "))。請移進分類資料夾（\(layersDisplay)）。"
+            )
+            let rogueDirs = entries.compactMap { url -> String? in
+                let name = url.lastPathComponent
+                guard !name.hasPrefix(".") else { return nil }
+                let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+                return (isDir && !allowedLayers.contains(name)) ? name : nil
+            }
+            XCTAssertTrue(
+                rogueDirs.isEmpty,
+                "Tests/\(suite) 僅允許標準分層目錄，請移除或歸併非標準子資料夾：\(rogueDirs.joined(separator: ", "))（允許：\(layersDisplay)）。"
             )
         }
     }
@@ -134,6 +150,85 @@ final class ArchitectureGuardTests: XCTestCase {
         XCTAssertTrue(
             rules.contains(".env.test.local") || rules.contains("/.env.test.local"),
             ".gitignore 必須明確排除 .env.test.local，否則測試用真實 API 金鑰可能被 Git 追蹤。"
+        )
+    }
+
+    // MARK: - AI 快取與金鑰隔離防線（ADR-0005、ADR-0008）
+
+    /// 本機 SQLite 備份檔不得包含任何 API 金鑰或憑證欄位（ADR-0005）。
+    func testUserDatabaseSchemaNeverStoresAPIKeysOrSecrets() throws {
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("arch-guard-secrets-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+
+        _ = try UserDatabase(path: tempURL.path)
+        let inspector = try SQLiteDatabase(path: tempURL.path, readOnly: true)
+        let tables = try inspector
+            .query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%';")
+            .map { $0.text(0) }
+        XCTAssertFalse(tables.isEmpty)
+
+        let forbiddenFragments = [
+            "api_key", "apikey", "secret", "password", "credential",
+            "access_token", "refresh_token", "auth_token"
+        ]
+        for table in tables {
+            let columns = try inspector.query("PRAGMA table_info(\(table));").map { $0.text(1).lowercased() }
+            for column in columns {
+                for fragment in forbiddenFragments {
+                    XCTAssertFalse(
+                        column.contains(fragment),
+                        "Table '\(table)' column '\(column)' must not store credentials (ADR-0005: keys live in Keychain only)"
+                    )
+                }
+            }
+        }
+    }
+
+    /// 三張 AI 快取表必須各自保留 `cache_version` 欄位，確保單項升級不重跑其餘 AI（ADR-0005）。
+    func testAICacheTablesPreserveIndependentCacheVersionColumns() throws {
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("arch-guard-cache-ver-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+
+        _ = try UserDatabase(path: tempURL.path)
+        let inspector = try SQLiteDatabase(path: tempURL.path, readOnly: true)
+
+        let aiCacheTables = [
+            "article_proper_noun_detections",
+            "article_phrase_cache",
+            "article_coreference_cache"
+        ]
+        for table in aiCacheTables {
+            let columns = Set(try inspector.query("PRAGMA table_info(\(table));").map { $0.text(1) })
+            XCTAssertTrue(
+                columns.contains("cache_version"),
+                "AI cache table '\(table)' must preserve 'cache_version' column (ADR-0005)"
+            )
+        }
+    }
+
+    /// 指代釐清快取鍵必須精確綁定 `(article_id, focus_index, token_index)`，防止同句重複代名詞覆寫（ADR-0008）。
+    func testCoreferenceCacheEnforcesCompositeUniqueKey() throws {
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("arch-guard-coref-key-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+
+        _ = try UserDatabase(path: tempURL.path)
+        let inspector = try SQLiteDatabase(path: tempURL.path, readOnly: true)
+
+        let uniqueIndexes = try inspector.query("PRAGMA index_list(article_coreference_cache);")
+            .filter { $0.int(2) == 1 } // unique == 1
+            .map { $0.text(1) }
+
+        let expectedKey = ["article_id", "focus_index", "token_index"]
+        let hasCompositeKey = try uniqueIndexes.contains { indexName in
+            let cols = try inspector.query("PRAGMA index_info('\(indexName)');").map { $0.text(2) }
+            return cols == expectedKey
+        }
+        XCTAssertTrue(
+            hasCompositeKey,
+            "article_coreference_cache must enforce UNIQUE(article_id, focus_index, token_index) (ADR-0008)"
         )
     }
 
