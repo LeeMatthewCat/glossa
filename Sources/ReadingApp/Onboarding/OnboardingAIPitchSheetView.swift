@@ -181,12 +181,16 @@ public struct OnboardingAIPitchSheetView: View {
                 Group {
                     if isKeyRevealed {
                         TextField(
-                            "貼上 API Key（預覽模式不連網，可直接點擊下方按鈕體驗）",
+                            selectedProvider.requiresAPIKey
+                                ? "貼上 API Key（僅讀取模型清單驗證，不消耗生成額度）"
+                                : "API Key（本機相容模型如 Ollama 可留空）",
                             text: $apiKeyDraft
                         )
                     } else {
                         SecureField(
-                            "貼上 API Key（預覽模式不連網，可直接點擊下方按鈕體驗）",
+                            selectedProvider.requiresAPIKey
+                                ? "貼上 API Key（僅讀取模型清單驗證，不消耗生成額度）"
+                                : "API Key（本機相容模型如 Ollama 可留空）",
                             text: $apiKeyDraft
                         )
                     }

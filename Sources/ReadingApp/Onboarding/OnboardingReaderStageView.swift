@@ -52,6 +52,10 @@ final class SimulatedCursorPositionTracker {
         case unit9TranslateButton
         case unit9FigureWord
         case unit10TranslateButton
+        case unit11TranslateButton
+        case unit11ProperNounWord
+        case unit12TranslateButton
+        case unit12PronounWord
     }
 }
 
@@ -138,14 +142,17 @@ private struct CursorTipAnchorView: NSViewRepresentable {
 }
 
 /// 右側真實 Glossa 閱讀舞台：
-/// 整合 Phase 4-1（Units 0~6）與 Phase 4-2（Units 7~10）完整聚焦卡片、句下查詞區、三段熟悉度螢光筆、多包一字片語與 AI 語境翻譯展示。
-/// 各句卡片皆拆分為獨立子視圖，藉由 `@Observable` 欄位級追蹤，任一節拍或互動只更新目標單句，其餘 10 句零重算。
+/// 整合 Phase 4-1（Units 0~6）、Phase 4-2（Units 7~10）與 Phase 4-3（Units 11~12 專有名詞辨識與跨句指代釐清）。
+/// 各句卡片皆拆分為獨立子視圖，藉由 `@Observable` 欄位級追蹤，任一節拍或互動只更新目標單句，其餘句子零重算。
 struct OnboardingReaderStageView: View {
+    static let contentCoordinateSpaceName = "onboardingReaderContent"
+
     let controller: OnboardingController
     let cursorTracker: SimulatedCursorPositionTracker
     let keepTitleCursorForSidebarHandoff: Bool
     var isWindowAttached: Bool = true
     @Namespace private var focusCardNamespace
+    @State private var corefAnchors: [OnboardingCorefGeomAnchor: CGRect] = [:]
 
     private var palette: ThemePalette { controller.palette }
     private var focusedIndex: Int? { controller.focusedUnitIndex }
@@ -250,12 +257,51 @@ struct OnboardingReaderStageView: View {
                     )
                     .id(10)
                     .zIndex(controller.isUnit10BlunderStyle ? 30 : 1)
+
+                    OnboardingThematicBreakDivider(controller: controller)
+
+                    OnboardingUnit11Card(
+                        controller: controller,
+                        cursorTracker: cursorTracker,
+                        focusCardNamespace: focusCardNamespace
+                    )
+                    .id(11)
+
+                    OnboardingUnit12Card(
+                        controller: controller,
+                        cursorTracker: cursorTracker,
+                        focusCardNamespace: focusCardNamespace
+                    )
+                    .id(12)
+                }
+                .background {
+                    if controller.phase == .coreferenceDemo {
+                        GeometryReader { geo in
+                            Color.clear.preference(
+                                key: OnboardingCorefGeomPreferenceKey.self,
+                                value: [.columnFrame: geo.frame(in: .named(Self.contentCoordinateSpaceName))]
+                            )
+                        }
+                    }
                 }
                 .frame(maxWidth: 960, alignment: .leading)
                 .padding(.horizontal, 68)
                 .padding(.top, 32)
                 .padding(.bottom, 220)
                 .frame(maxWidth: .infinity)
+                .overlay {
+                    OnboardingCoreferenceConnectorOverlay(
+                        anchors: corefAnchors,
+                        isVisible: controller.phase == .coreferenceDemo && controller.coreferenceDemoBeat >= .coreferenceResolved,
+                        palette: palette
+                    )
+                }
+                .coordinateSpace(name: Self.contentCoordinateSpaceName)
+                .onPreferenceChange(OnboardingCorefGeomPreferenceKey.self) { updated in
+                    if updated != corefAnchors {
+                        corefAnchors = updated
+                    }
+                }
                 .scaleEffect(cameraScale, anchor: .top)
                 .offset(y: cameraOffsetY)
                 .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.65), value: cameraScale)
@@ -301,6 +347,10 @@ private struct OnboardingScrollSyncView: View {
         let unit10Lookup: Bool
         let unit10Translated: Bool
         let unit10PitchPrompt: Bool
+        let unit11Lookup: Bool
+        let unit11Callout: Bool
+        let unit12Coref: Bool
+        let unit12Callout: Bool
     }
 
     private var focusedIndex: Int? { controller.focusedUnitIndex }
@@ -311,18 +361,26 @@ private struct OnboardingScrollSyncView: View {
             && controller.vocabDemoBeat < .returnedToReader
         let isUnit9Lookup = controller.phase == .manualPhraseExpandDemo
             && controller.phraseDemoBeat >= .singleWordLookupOpened
-        let hasConnectedAI: Bool = {
-            if case .connected = controller.aiChoiceResult { return true }
-            return false
-        }()
-        let isUnit10Lookup = hasConnectedAI && (controller.phase == .aiOutcomeShowcase || controller.phase == .completed)
+        let isUnit10Lookup = controller.hasConnectedAI && controller.phase == .aiOutcomeShowcase
+        let isUnit11Lookup = controller.phase == .properNounDemo
+            && controller.properNounDemoBeat >= .properNounLookupOpened
+        let isUnit11Callout = controller.phase == .properNounDemo
+            && controller.properNounDemoBeat >= .calloutRevealed
+        let isUnit12Coref = controller.phase == .coreferenceDemo
+            && controller.coreferenceDemoBeat >= .coreferenceResolved
+        let isUnit12Callout = controller.phase == .coreferenceDemo
+            && controller.coreferenceDemoBeat >= .calloutRevealed
         return TrayScrollTrigger(
             unit8Lookup: isUnit8Lookup,
             unit9Lookup: isUnit9Lookup,
             phraseExpanded: controller.isPhraseExpandedToFigureOut,
             unit10Lookup: isUnit10Lookup,
             unit10Translated: controller.unit10DisplayedTranslation != nil,
-            unit10PitchPrompt: controller.phase == .aiTranslationPitchDemo && controller.aiPitchBeat >= .pitchPromptVisible
+            unit10PitchPrompt: controller.phase == .aiTranslationPitchDemo && controller.aiPitchBeat >= .pitchPromptVisible,
+            unit11Lookup: isUnit11Lookup,
+            unit11Callout: isUnit11Callout,
+            unit12Coref: isUnit12Coref,
+            unit12Callout: isUnit12Callout
         )
     }
 
@@ -338,14 +396,20 @@ private struct OnboardingScrollSyncView: View {
             }
             .onChange(of: focusedIndex) { _, newIndex in
                 guard let newIndex else { return }
+                let anchor: UnitPoint = {
+                    if newIndex == 0 { return .top }
+                    if newIndex == 12 { return UnitPoint(x: 0.5, y: 0.62) }
+                    return .center
+                }()
                 withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.42)) {
-                    proxy.scrollTo(newIndex, anchor: newIndex == 0 ? .top : .center)
+                    proxy.scrollTo(newIndex, anchor: anchor)
                 }
             }
             .onChange(of: scrollTrayTrigger) { _, _ in
                 guard let current = focusedIndex, current >= 7 else { return }
+                let anchor: UnitPoint = (current == 12) ? UnitPoint(x: 0.5, y: 0.72) : .center
                 withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.38)) {
-                    proxy.scrollTo(current, anchor: .center)
+                    proxy.scrollTo(current, anchor: anchor)
                 }
             }
     }
@@ -1246,7 +1310,7 @@ private struct OnboardingUnit10Card: View {
         let beat = controller.aiPitchBeat
         let clickableToAdvance = controller.phase == .manualPhraseExpandDemo && controller.isPhraseExpandedToFigureOut
         let outcome = connectedAIOutcome
-        let isContextualLookupVisible = outcome != nil && (controller.phase == .aiOutcomeShowcase || controller.phase == .completed)
+        let isContextualLookupVisible = outcome != nil && controller.phase == .aiOutcomeShowcase
         let accentSequence: [String] = isContextualLookupVisible ? ["between", "the", "lines"] : []
 
         VStack(alignment: .leading, spacing: 0) {
@@ -1419,5 +1483,241 @@ private struct OnboardingUnit10Card: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+}
+
+// MARK: - Unit 11 (Phase 4-3 #5): Proper Noun Recognition + Counterpart Lookup + Warm Callout
+
+private struct OnboardingUnit11Card: View {
+    let controller: OnboardingController
+    let cursorTracker: SimulatedCursorPositionTracker
+    let focusCardNamespace: Namespace.ID
+
+    var body: some View {
+        let palette = controller.palette
+        let baseBodySize = controller.selectedFontSize.bodyFontSize
+        let isFocused = controller.focusedUnitIndex == 11
+        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: baseBodySize, isFocused: isFocused)
+        let isProperPhase = controller.phase == .properNounDemo
+        let beat = controller.properNounDemoBeat
+        let isLookupVisible = isProperPhase && beat >= .properNounLookupOpened
+        let isCalloutVisible = isProperPhase && beat >= .calloutRevealed
+
+        let isCorefAntecedentActive = controller.phase == .coreferenceDemo && controller.coreferenceDemoBeat >= .coreferenceResolved
+        let shouldReportAntecedent = controller.phase == .coreferenceDemo
+        let properSelectedTerms: Set<String> = (isProperPhase && beat >= .cursorClickingProperNoun) ? ["Transformer"] : []
+        let corefTerms: Set<String> = isCorefAntecedentActive ? ["Transformer"] : []
+
+        let isWordCursorMounted = isProperPhase && beat >= .translationExpanded && beat <= .properNounLookupOpened
+        let wordCursorSpec: OnboardingWordCursorSpec? = isWordCursorMounted
+            ? OnboardingWordCursorSpec(
+                term: "Transformer",
+                isMounted: true,
+                hasArrived: beat >= .cursorApproachingProperNoun,
+                isClicking: beat == .cursorClickingProperNoun,
+                hasClicked: beat >= .properNounLookupOpened,
+                opacity: (beat == .cursorApproachingProperNoun || beat == .cursorClickingProperNoun) ? 1.0 : 0.0,
+                approachOffset: CGSize(width: 58, height: 34),
+                anchorTarget: .unit11ProperNounWord
+            )
+            : nil
+
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 14) {
+                OnboardingTokenizedSentenceView(
+                    unit: OnboardingArticleFixture.unit11,
+                    fontSize: fontSize,
+                    fontWeight: .regular,
+                    theme: controller.selectedTheme,
+                    palette: palette,
+                    properSelectedTerms: properSelectedTerms,
+                    corefHighlightedTerms: corefTerms,
+                    cursorSpec: wordCursorSpec,
+                    cursorTracker: cursorTracker,
+                    anchorReport: shouldReportAntecedent
+                        ? OnboardingAnchorReportSpec(
+                            term: "Transformer",
+                            key: .antecedentWord,
+                            coordinateSpaceName: OnboardingReaderStageView.contentCoordinateSpaceName
+                        )
+                        : nil
+                )
+                .equatable()
+                .opacity(isFocused ? 1.0 : (isCorefAntecedentActive ? 0.92 : onboardingDefaultUnfocusedOpacity(for: 11, controller: controller)))
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if isFocused {
+                    OnboardingSimulatedTranslateActionPills(
+                        isTranslateActive: controller.isUnit11TranslationVisible || (isProperPhase && beat == .cursorClickingTranslate),
+                        isClickingTranslate: isProperPhase && beat == .cursorClickingTranslate,
+                        isCursorMounted: isProperPhase && beat <= .cursorApproachingProperNoun,
+                        hasCursorArrived: beat >= .cursorApproachingTranslate,
+                        hasCursorClicked: beat >= .translationExpanded,
+                        cursorOpacity: (beat >= .cursorApproachingTranslate && beat <= .translationExpanded) ? 1.0 : 0.0,
+                        palette: palette,
+                        cursorTracker: cursorTracker,
+                        anchorTarget: .unit11TranslateButton
+                    )
+                }
+            }
+            .zIndex(10)
+
+            if controller.isUnit11TranslationVisible {
+                onboardingRealStyleTranslationBlock(
+                    text: OnboardingPhase43Fixtures.unit11Zh,
+                    isFocused: isFocused,
+                    baseBodySize: baseBodySize,
+                    palette: palette
+                )
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            if isLookupVisible {
+                OnboardingProperNounLookupTrayView(
+                    spec: OnboardingPhase43Fixtures.transformerProperNounSpec,
+                    palette: palette
+                )
+                .equatable()
+                .padding(.top, 14)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            if isCalloutVisible {
+                OnboardingWarmCalloutCard(
+                    systemImage: "sparkles",
+                    title: OnboardingPhase43Fixtures.properNounCalloutTitle,
+                    detail: OnboardingPhase43Fixtures.properNounCalloutDetail,
+                    style: .stageFeature,
+                    palette: palette
+                )
+                .equatable()
+                .padding(.top, 12)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace)
+        .animation(.easeOut(duration: 0.24), value: controller.isUnit11TranslationVisible)
+        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28), value: isLookupVisible)
+        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28), value: isCalloutVisible)
+        .animation(.easeOut(duration: 0.24), value: isCorefAntecedentActive)
+    }
+}
+
+// MARK: - Unit 12 (Phase 4-3 #6): Cross-Sentence Coreference Resolution + Warm Callout
+
+private struct OnboardingUnit12Card: View {
+    let controller: OnboardingController
+    let cursorTracker: SimulatedCursorPositionTracker
+    let focusCardNamespace: Namespace.ID
+
+    private var connectedModelId: String? {
+        if case let .connected(outcome) = controller.aiChoiceResult {
+            return outcome.primaryModelId
+        }
+        return nil
+    }
+
+    var body: some View {
+        let palette = controller.palette
+        let baseBodySize = controller.selectedFontSize.bodyFontSize
+        let isFocused = controller.focusedUnitIndex == 12
+        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: baseBodySize, isFocused: isFocused)
+        let isCorefPhase = controller.phase == .coreferenceDemo
+        let beat = controller.coreferenceDemoBeat
+        let isCorefResolved = isCorefPhase && beat >= .coreferenceResolved
+        let isCalloutVisible = isCorefPhase && beat >= .calloutRevealed
+
+        let corefTerms: Set<String> = (isCorefPhase && beat >= .cursorClickingPronoun) ? ["It"] : []
+        let isWordCursorMounted = isCorefPhase && beat >= .translationExpanded && beat <= .coreferenceResolved
+        let wordCursorSpec: OnboardingWordCursorSpec? = isWordCursorMounted
+            ? OnboardingWordCursorSpec(
+                term: "It",
+                isMounted: true,
+                hasArrived: beat >= .cursorApproachingPronoun,
+                isClicking: beat == .cursorClickingPronoun,
+                hasClicked: beat >= .coreferenceResolved,
+                opacity: (beat == .cursorApproachingPronoun || beat == .cursorClickingPronoun) ? 1.0 : 0.0,
+                approachOffset: CGSize(width: 48, height: 30),
+                anchorTarget: .unit12PronounWord
+            )
+            : nil
+
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 14) {
+                OnboardingTokenizedSentenceView(
+                    unit: OnboardingArticleFixture.unit12,
+                    fontSize: fontSize,
+                    fontWeight: .regular,
+                    theme: controller.selectedTheme,
+                    palette: palette,
+                    corefHighlightedTerms: corefTerms,
+                    cursorSpec: wordCursorSpec,
+                    cursorTracker: cursorTracker,
+                    anchorReport: isCorefPhase
+                        ? OnboardingAnchorReportSpec(
+                            term: "It",
+                            key: .pronounWord,
+                            coordinateSpaceName: OnboardingReaderStageView.contentCoordinateSpaceName
+                        )
+                        : nil
+                )
+                .equatable()
+                .opacity(isFocused ? 1.0 : onboardingDefaultUnfocusedOpacity(for: 12, controller: controller))
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if isFocused {
+                    OnboardingSimulatedTranslateActionPills(
+                        isTranslateActive: controller.isUnit12TranslationVisible || (isCorefPhase && beat == .cursorClickingTranslate),
+                        isClickingTranslate: isCorefPhase && beat == .cursorClickingTranslate,
+                        isCursorMounted: isCorefPhase && beat <= .cursorApproachingPronoun,
+                        hasCursorArrived: beat >= .cursorApproachingTranslate,
+                        hasCursorClicked: beat >= .translationExpanded,
+                        cursorOpacity: (beat >= .cursorApproachingTranslate && beat <= .translationExpanded) ? 1.0 : 0.0,
+                        palette: palette,
+                        cursorTracker: cursorTracker,
+                        anchorTarget: .unit12TranslateButton
+                    )
+                }
+            }
+            .zIndex(10)
+
+            if controller.isUnit12TranslationVisible {
+                onboardingRealStyleTranslationBlock(
+                    text: OnboardingPhase43Fixtures.unit12Zh,
+                    isFocused: isFocused,
+                    baseBodySize: baseBodySize,
+                    palette: palette
+                )
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            if isCorefResolved {
+                OnboardingCoreferenceLookupTrayView(
+                    spec: OnboardingPhase43Fixtures.coreferenceSpec,
+                    connectedModelId: connectedModelId,
+                    palette: palette
+                )
+                .equatable()
+                .padding(.top, 14)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            if isCalloutVisible {
+                OnboardingWarmCalloutCard(
+                    systemImage: "arrow.turn.up.left",
+                    title: OnboardingPhase43Fixtures.coreferenceCalloutTitle,
+                    detail: OnboardingPhase43Fixtures.coreferenceCalloutDetail,
+                    style: .stageFeature,
+                    palette: palette
+                )
+                .equatable()
+                .padding(.top, 12)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace, topPadding: 8)
+        .animation(.easeOut(duration: 0.24), value: controller.isUnit12TranslationVisible)
+        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28), value: isCorefResolved)
+        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28), value: isCalloutVisible)
     }
 }

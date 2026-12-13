@@ -228,7 +228,21 @@ final class OnboardingPerfTests: XCTestCase {
             }
             controller.declineAIConnection()
             host.layoutSubtreeIfNeeded()
-            controller.completePhase42()
+            controller.advanceFromPhase42ToPhase43()
+            host.layoutSubtreeIfNeeded()
+            for beat in OnboardingProperNounDemoBeat.allCases where beat != .focusArrived {
+                controller.applyProperNounDemoBeat(beat)
+                host.layoutSubtreeIfNeeded()
+            }
+            controller.advanceFromProperNounDemoToCoreferenceDemo()
+            host.layoutSubtreeIfNeeded()
+            for beat in OnboardingCoreferenceDemoBeat.allCases where beat != .focusArrived {
+                controller.applyCoreferenceDemoBeat(beat)
+                host.layoutSubtreeIfNeeded()
+            }
+            controller.beginTransitionToMainApp()
+            host.layoutSubtreeIfNeeded()
+            controller.completeTransitionToMainApp()
             host.layoutSubtreeIfNeeded()
         }
 
@@ -246,7 +260,7 @@ final class OnboardingPerfTests: XCTestCase {
         print(String(format: "[ONBOARDING-PERF] TOTAL=%.2fms", totalMs))
 
         // Cleanup
-        host.rootView = OnboardingPreviewRootView(controller: OnboardingController(speechService: SilentPerfSpeechSynthesizer(), initialPhase: .completed))
+        host.rootView = OnboardingPreviewRootView(controller: OnboardingController(speechService: SilentPerfSpeechSynthesizer(), initialPhase: .enteredMainApp))
 
         // 效能守門：即便在未最佳化 Debug 建置下，單幀平均仍須遠低於 60fps 預算（16.67ms）
         XCTAssertLessThan(closingMs / 9.0, 8.0, "4-1 收尾運鏡單拍平均應低於 8ms")

@@ -98,6 +98,7 @@ struct SettingsView: View {
 
                 appearanceAndReadingSection
                 AISettingsSectionView(appState: appState, palette: palette)
+                onboardingReplaySection
                 shortcutsSection
                 backupSection
                 licensesSection
@@ -385,6 +386,35 @@ struct SettingsView: View {
         }
         .buttonStyle(.plain)
         .help(isPreviewing ? "停止試聽" : "以目前語速試聽英文例句")
+    }
+
+    // MARK: - Onboarding Replay Section (#105)
+
+    private var onboardingReplaySection: some View {
+        settingsGroup(title: "互動導覽") {
+            settingsRow(
+                title: "重新觀看導覽",
+                subtitle: "重播外觀主題、閱讀字級、朗讀語速與 AI 閱讀輔助互動介紹"
+            ) {
+                Button {
+                    appState.triggerReplayOnboarding()
+                } label: {
+                    Label("重播導覽", systemImage: "arrow.counterclockwise")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(palette.inkPrimary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .stroke(palette.borderStrong, lineWidth: 1)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .pointingHandHover()
+            }
+        }
     }
 
     // MARK: - Keyboard Shortcuts Section

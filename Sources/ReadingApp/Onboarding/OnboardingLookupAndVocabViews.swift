@@ -911,29 +911,14 @@ public struct OnboardingMainNavSidebarView: View, Equatable {
     }
 
     private func sidebarGuidanceCard(title: String, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 5) {
-                Image(systemName: "arrow.up.circle.fill")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(palette.accent)
-                Text(title)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(palette.accent)
-            }
-
-            Text(detail)
-                .font(.system(size: 12, weight: .regular))
-                .foregroundStyle(palette.inkSecondary)
-                .lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(11)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.accentSoft.opacity(0.75), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(palette.accent.opacity(0.30), lineWidth: 1)
+        OnboardingWarmCalloutCard(
+            systemImage: "arrow.up.circle.fill",
+            title: title,
+            detail: detail,
+            style: .sidebarCompact,
+            palette: palette
         )
+        .equatable()
     }
 }
 

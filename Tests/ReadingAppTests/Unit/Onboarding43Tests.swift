@@ -1,0 +1,593 @@
+import AppKit
+import Foundation
+import SwiftUI
+import XCTest
+@testable import ReadingApp
+@testable import ReadingCore
+
+@MainActor
+private final class FakePhase43SpeechSynthesizer: SpeechSynthesizing {
+    private(set) var isSpeaking: Bool = false
+    private(set) var currentText: String? = nil
+    var speechRate: SpeechRate = .standard
+    var onSpeakingStateChanged: (@MainActor (Bool) -> Void)? = nil
+
+    func speak(_ text: String) {
+        isSpeaking = true
+        currentText = text
+        onSpeakingStateChanged?(true)
+    }
+
+    func toggleSpeak(_ text: String) {
+        if isSpeaking && currentText == text {
+            stop()
+        } else {
+            speak(text)
+        }
+    }
+
+    func stop() {
+        isSpeaking = false
+        currentText = nil
+        onSpeakingStateChanged?(false)
+    }
+}
+
+private enum FakePhase43VerifyError: LocalizedError {
+    case message(String)
+    var errorDescription: String? {
+        switch self {
+        case .message(let text): return text
+        }
+    }
+}
+
+@MainActor
+private final class FakePhase43AIVerifier: OnboardingAIVerifying {
+    var nextResult: Result<OnboardingAIConnectionOutcome, Error> = .success(
+        OnboardingAIConnectionOutcome(
+            provider: .google,
+            primaryModelId: "gemini-2.5-flash",
+            discoveredCount: 3,
+            primaryInputTokenLimit: 1_048_576
+        )
+    )
+    private(set) var requests: [OnboardingAIConnectionRequest] = []
+
+    func verifyAndConnect(_ request: OnboardingAIConnectionRequest) async throws -> OnboardingAIConnectionOutcome {
+        requests.append(request)
+        return try nextResult.get()
+    }
+}
+
+/// Phase 4-3 導覽進階 AI 閱讀輔助（#103 專有名詞辨識、#104 指代釐清、#105 紙頁柔光轉場與獨立沙盒主程式、#106 真實零額度 AI 驗證與設定頁連動）單元測試。
+@MainActor
+final class Onboarding43Tests: XCTestCase {
+
+    // MARK: - #103 第 5 句（專有名詞辨識）、從 4-3 開始起跳與右下角未接 AI 補接入口
+
+    func testPhase43ArticleFixturesContainUnits11And12WithCleanProperNounAndCoreferenceSpecs() {
+        XCTAssertEqual(OnboardingArticleFixture.phase43Units.count, 2)
+        XCTAssertEqual(OnboardingArticleFixture.allUnits.count, 13)
+        XCTAssertEqual(OnboardingArticleFixture.allUnits.map(\.id), Array(0...12))
+
+        XCTAssertEqual(
+            OnboardingArticleFixture.unit11.text,
+            "Modern Transformer architectures reshaped how language tools understand context."
+        )
+        XCTAssertEqual(
+            OnboardingArticleFixture.unit11.highlights,
+            [OnboardingTextHighlight(term: "Transformer", kind: .properNoun)]
+        )
+        XCTAssertEqual(
+            OnboardingArticleFixture.unit12.text,
+            "It lets readers follow whole passages instead of memorizing isolated words."
+        )
+
+        let properSpec = OnboardingPhase43Fixtures.transformerProperNounSpec
+        XCTAssertEqual(properSpec.headword, "Transformer")
+        XCTAssertEqual(properSpec.badgeLabel, "專有名詞")
+        XCTAssertEqual(properSpec.counterpartEnglish, "transformer")
+        XCTAssertTrue(properSpec.counterpartZhBrief.contains("變壓器"))
+        XCTAssertFalse(properSpec.explanationZh.contains("字卡測驗"), "第 5 句專有名詞說明不可提及字卡測驗")
+        XCTAssertFalse(OnboardingPhase43Fixtures.properNounCalloutDetail.contains("字卡測驗"))
+
+        let corefSpec = OnboardingPhase43Fixtures.coreferenceSpec
+        XCTAssertEqual(corefSpec.pronoun, "It")
+        XCTAssertEqual(corefSpec.targetTerm, "Transformer")
+        XCTAssertEqual(corefSpec.targetUnitId, 11)
+        XCTAssertFalse(corefSpec.summaryZh.isEmpty)
+    }
+
+    func testJumpToPhase43StartPreservesExpandedStateAndStartsAtUnit11ProperNounDemo() {
+        let speech = FakePhase43SpeechSynthesizer()
+        let controller = OnboardingController(speechService: speech, initialPhase: .speechRateSelection)
+        controller.selectTheme(.dark)
+        controller.selectFontSize(.large)
+        controller.selectSpeechRateAndAudition(.fast)
+        XCTAssertTrue(controller.isSpeaking)
+
+        controller.jumpToPhase43Start()
+
+        XCTAssertFalse(controller.isSpeaking)
+        XCTAssertEqual(controller.phase, .properNounDemo)
+        XCTAssertTrue(controller.phase.isPhase43)
+        XCTAssertEqual(controller.focusedUnitIndex, 11)
+        XCTAssertEqual(controller.properNounDemoBeat, .focusArrived)
+        XCTAssertTrue(controller.isTitleTranslationVisible)
+        XCTAssertTrue(controller.isClosingTranslationVisible)
+        XCTAssertTrue(controller.isUnit7TranslationVisible)
+        XCTAssertTrue(controller.isUnit8TranslationVisible)
+        XCTAssertTrue(controller.isUnit9TranslationVisible)
+        XCTAssertNotNil(controller.unit10DisplayedTranslation)
+        XCTAssertFalse(controller.isUnit11TranslationVisible)
+        XCTAssertEqual(controller.selectedTheme, .dark)
+        XCTAssertEqual(controller.selectedFontSize, .large)
+        XCTAssertEqual(controller.selectedSpeechRate, .fast)
+        XCTAssertTrue(controller.isCursorHidden, "模擬鼠標開頭點擊期間暫隱藏真實鼠標")
+        XCTAssertFalse(controller.isLateAIConnectButtonVisible, "真實鼠標隱藏期間同步隱藏右下角可點按鈕")
+
+        controller.applyProperNounDemoBeat(.properNounLookupOpened)
+        XCTAssertFalse(controller.isCursorHidden)
+        XCTAssertTrue(controller.isLateAIConnectButtonVisible, "查詞卡展開、真實鼠標恢復後，未接 AI 應顯示右下角補接小按鈕")
+    }
+
+    func testUnit11ProperNounDemoBeatsAndLateAIConnectHidesReminderInUnit11AndUnit12() async {
+        let speech = FakePhase43SpeechSynthesizer()
+        let verifier = FakePhase43AIVerifier()
+        let controller = OnboardingController(
+            speechService: speech,
+            aiVerifier: verifier,
+            initialPhase: .aiOutcomeShowcase
+        )
+
+        // 先從 4-2 結尾無縫銜接進入 4-3 第 5 句
+        controller.advanceFromPhase42ToPhase43()
+        XCTAssertEqual(controller.phase, .properNounDemo)
+        XCTAssertEqual(controller.focusedUnitIndex, 11)
+        XCTAssertTrue(controller.isCursorHidden)
+        XCTAssertFalse(controller.isSkipAvailable)
+        XCTAssertFalse(controller.isLateAIConnectButtonVisible)
+
+        controller.applyProperNounDemoBeat(.translationExpanded)
+        XCTAssertTrue(controller.isUnit11TranslationVisible)
+        XCTAssertTrue(controller.isCursorHidden)
+
+        controller.applyProperNounDemoBeat(.properNounLookupOpened)
+        XCTAssertFalse(controller.isCursorHidden, "查詞卡開啟後恢復真實鼠標，方便點擊右下角補接按鈕或略過")
+        XCTAssertTrue(controller.isSkipAvailable)
+        XCTAssertTrue(controller.isLateAIConnectButtonVisible)
+
+        controller.applyProperNounDemoBeat(.calloutRevealed)
+        XCTAssertTrue(controller.isLateAIConnectButtonVisible)
+
+        // 點擊右下角未接 AI 補接小按鈕：暫停運鏡並開啟同一個 AI 接入視窗
+        let genBeforePause = controller.phase42Generation
+        controller.presentLateAIConnectSheet()
+        XCTAssertTrue(controller.isPausedForLateAIConnect)
+        XCTAssertTrue(controller.isAIPitchSheetPresented)
+        XCTAssertFalse(controller.isCursorHidden)
+        XCTAssertFalse(controller.isLateAIConnectButtonVisible, "彈窗開啟期間隱藏右下角按鈕避免重複觸發")
+        XCTAssertEqual(controller.phase42Generation, genBeforePause + 1)
+
+        // 驗證失敗不離開第 5 句
+        verifier.nextResult = .failure(FakePhase43VerifyError.message("金鑰錯誤，請再試一次"))
+        controller.updateAIKeyDraft("bad-key")
+        await controller.confirmAIConnection()
+        XCTAssertEqual(controller.phase, .properNounDemo)
+        XCTAssertTrue(controller.isAIPitchSheetPresented)
+        XCTAssertEqual(controller.aiVerificationError, "金鑰錯誤，請再試一次")
+
+        // 補接成功後留在本階段續播，且後續不再顯示補接小按鈕
+        verifier.nextResult = .success(
+            OnboardingAIConnectionOutcome(
+                provider: .google,
+                primaryModelId: "gemini-2.5-flash",
+                discoveredCount: 4,
+                primaryInputTokenLimit: 1_048_576
+            )
+        )
+        controller.updateAIKeyDraft("AIza-valid-key")
+        await controller.confirmAIConnection()
+
+        XCTAssertEqual(controller.phase, .properNounDemo)
+        XCTAssertTrue(controller.hasConnectedAI)
+        XCTAssertEqual(controller.verifiedAIConnectionRequest?.apiKey, "AIza-valid-key")
+        XCTAssertFalse(controller.isAIPitchSheetPresented)
+        XCTAssertFalse(controller.isPausedForLateAIConnect)
+        XCTAssertFalse(controller.isLateAIConnectButtonVisible, "補接成功後第 5 句不再顯示右下角提醒")
+
+        // 推進至第 6 句後仍不顯示補接按鈕
+        controller.advanceFromProperNounDemoToCoreferenceDemo()
+        XCTAssertEqual(controller.phase, .coreferenceDemo)
+        XCTAssertEqual(controller.focusedUnitIndex, 12)
+        XCTAssertFalse(controller.isLateAIConnectButtonVisible, "已在第 5 句補接成功者，第 6 句不應重複顯示補接提醒")
+    }
+
+    // MARK: - #104 第 6 句（指代釐清）運鏡推進與未接 AI 補接互動
+
+    func testUnit12CoreferenceDemoBeatsDeclineLateConnectResumesAndBeginsTransition() {
+        let speech = FakePhase43SpeechSynthesizer()
+        let controller = OnboardingController(speechService: speech, initialPhase: .coreferenceDemo)
+
+        XCTAssertEqual(controller.phase, .coreferenceDemo)
+        XCTAssertEqual(controller.focusedUnitIndex, 12)
+        XCTAssertEqual(controller.coreferenceDemoBeat, .focusArrived)
+        XCTAssertFalse(controller.isUnit12TranslationVisible)
+        XCTAssertTrue(controller.isCursorHidden)
+        XCTAssertFalse(controller.isLateAIConnectButtonVisible)
+
+        controller.applyCoreferenceDemoBeat(.translationExpanded)
+        XCTAssertTrue(controller.isUnit12TranslationVisible)
+
+        controller.applyCoreferenceDemoBeat(.coreferenceResolved)
+        XCTAssertFalse(controller.isCursorHidden)
+        XCTAssertTrue(controller.isSkipAvailable)
+        XCTAssertTrue(controller.isLateAIConnectButtonVisible)
+
+        controller.applyCoreferenceDemoBeat(.calloutRevealed)
+        XCTAssertTrue(controller.isLateAIConnectButtonVisible)
+
+        // 點開右下角補接視窗後選擇維持離線，仍留在本階段並恢復運鏡
+        controller.presentLateAIConnectSheet()
+        XCTAssertTrue(controller.isAIPitchSheetPresented)
+        XCTAssertTrue(controller.isPausedForLateAIConnect)
+
+        let genBeforeDecline = controller.phase42Generation
+        controller.declineAIConnection()
+        XCTAssertEqual(controller.phase, .coreferenceDemo)
+        XCTAssertFalse(controller.isAIPitchSheetPresented)
+        XCTAssertFalse(controller.isPausedForLateAIConnect)
+        XCTAssertEqual(controller.aiChoiceResult, .declinedOffline)
+        XCTAssertTrue(controller.isLateAIConnectButtonVisible)
+        XCTAssertEqual(controller.phase42Generation, genBeforeDecline + 1)
+
+        // 第 6 句結束後觸發方案 C 轉場進入主應用程式
+        controller.beginTransitionToMainApp()
+        XCTAssertEqual(controller.phase, .transitioningToMainApp)
+        XCTAssertFalse(controller.didSkip)
+        XCTAssertFalse(controller.isCursorHidden)
+        XCTAssertFalse(controller.isSkipAvailable)
+        XCTAssertFalse(controller.isLateAIConnectButtonVisible)
+
+        controller.applyTransitionBeat(.paperLifting)
+        XCTAssertEqual(controller.transitionBeat, .paperLifting)
+        controller.applyTransitionBeat(.glowRevealingApp)
+        XCTAssertEqual(controller.transitionBeat, .glowRevealingApp)
+        controller.applyTransitionBeat(.settlingFocus)
+        XCTAssertEqual(controller.transitionBeat, .settlingFocus)
+
+        controller.completeTransitionToMainApp()
+        XCTAssertEqual(controller.phase, .enteredMainApp)
+        XCTAssertFalse(controller.isCursorHidden)
+        XCTAssertFalse(controller.isSkipAvailable)
+    }
+
+    // MARK: - #105 方案 C 轉場（正常結束與中途略過）、隔離沙盒乾淨度、4-1 設定同步與設定頁重播入口
+
+    func testSandboxHostCreatesIsolatedFreshDirectorySyncsPreferencesKeepsZeroDataAndReplays() throws {
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("onboarding43-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let speech = FakePhase43SpeechSynthesizer()
+        let hostA = OnboardingSandboxHost.makePreviewHost(
+            baseTempDirectory: tempRoot,
+            aiTransport: FakeMockAITransport { _ in AIHTTPResponse(statusCode: 200, data: Data("{}".utf8)) },
+            aiVerifier: FakePhase43AIVerifier(),
+            speechService: speech,
+            loadReferenceDictionary: false,
+            cleanupDirectoryOnDeinit: false
+        )
+        let hostB = OnboardingSandboxHost.makePreviewHost(
+            baseTempDirectory: tempRoot,
+            aiTransport: FakeMockAITransport { _ in AIHTTPResponse(statusCode: 200, data: Data("{}".utf8)) },
+            aiVerifier: FakePhase43AIVerifier(),
+            speechService: FakePhase43SpeechSynthesizer(),
+            loadReferenceDictionary: false,
+            cleanupDirectoryOnDeinit: false
+        )
+
+        // 每次啟動皆從頭開始，且各自擁有獨立暫存沙盒（絕不觸碰正式 Application Support/Glossa）
+        XCTAssertEqual(hostA.controller.phase, .iconReveal)
+        XCTAssertEqual(hostB.controller.phase, .iconReveal)
+        XCTAssertNotEqual(hostA.sandboxDirectory, hostB.sandboxDirectory)
+        XCTAssertFalse(hostA.sandboxDirectory.path.contains("Application Support/Glossa"))
+        XCTAssertEqual(hostA.sandboxAppState.articles.count, 0)
+        XCTAssertEqual(hostA.sandboxAppState.vocabCounts.all, 0)
+
+        // 模擬 4-1 選完外觀、字級、語速，並經歷 4-2 收錄示範單字 critical，最後從 4-3 略過進入主程式
+        hostA.controller.selectTheme(.dark)
+        hostA.controller.selectFontSize(.xlarge)
+        hostA.controller.selectSpeechRateAndAudition(.fast)
+        hostA.controller.jumpToPhase43Start()
+        XCTAssertEqual(hostA.controller.savedOnboardingVocabLemma, "critical")
+
+        hostA.controller.applyProperNounDemoBeat(.properNounLookupOpened)
+        XCTAssertTrue(hostA.controller.isSkipAvailable)
+        hostA.controller.skip()
+        XCTAssertEqual(hostA.controller.phase, .transitioningToMainApp)
+        XCTAssertTrue(hostA.controller.didSkip)
+
+        // 轉場同步至沙盒主應用程式
+        hostA.syncOnboardingChoicesToSandboxIfNeeded()
+        hostA.controller.completeTransitionToMainApp()
+        XCTAssertEqual(hostA.controller.phase, .enteredMainApp)
+
+        // 驗證 4-1 設定無縫套用、文章庫與單字庫保持 0 筆（無殘留 critical）
+        XCTAssertEqual(hostA.sandboxAppState.preferences.theme, .dark)
+        XCTAssertEqual(hostA.sandboxAppState.preferences.fontSize, .xlarge)
+        XCTAssertEqual(hostA.sandboxAppState.preferences.speechRate, .fast)
+        XCTAssertEqual(hostA.sandboxAppState.destination, .articles)
+        XCTAssertFalse(hostA.sandboxAppState.sidebarCollapsed)
+        XCTAssertEqual(hostA.sandboxAppState.articles.count, 0, "沙盒文章庫必須是乾淨 0 篇")
+        XCTAssertEqual(hostA.sandboxAppState.vocabCounts.all, 0, "4-2 導覽示範單字 critical 不得殘留進沙盒單字庫")
+
+        // 設定頁「重播導覽」按鈕透過 AppState 接縫重新觸發完整導覽流程
+        hostA.sandboxAppState.destination = .settings
+        hostA.sandboxAppState.triggerReplayOnboarding()
+        XCTAssertEqual(hostA.controller.phase, .iconReveal)
+        XCTAssertFalse(hostA.controller.didSkip)
+        XCTAssertFalse(hostA.didSyncToSandbox)
+
+        // 若未掛載外層宿主（單獨使用 AppState），呼叫 triggerReplayOnboarding 安全回退並顯示提示不崩潰
+        hostA.sandboxAppState.onReplayOnboarding = nil
+        hostA.sandboxAppState.triggerReplayOnboarding()
+        XCTAssertNotNil(hostA.sandboxAppState.toastMessage)
+    }
+
+    // MARK: - #106 真實零生成額度 AI 驗證器（Mock HTTP 全 5 家供應商）與沙盒設定頁連動
+
+    func testZeroQuotaAIVerifierValidatesAllFiveProvidersUsingOnlyGetEndpoints() async throws {
+        var recordedRequests: [URLRequest] = []
+        let transport = FakeMockAITransport { request in
+            recordedRequests.append(request)
+            let url = request.url?.absoluteString ?? ""
+            XCTAssertEqual(request.httpMethod, "GET", "零額度驗證僅允許 GET 端點，嚴禁呼叫生成 POST 端點")
+
+            if url.contains("generativelanguage.googleapis.com") {
+                XCTAssertEqual(request.value(forHTTPHeaderField: "x-goog-api-key"), "AIza-test")
+                let json = """
+                {"models":[
+                  {"name":"models/embedding-001","supportedGenerationMethods":["embedContent"]},
+                  {"name":"models/gemini-2.5-pro","displayName":"Gemini 2.5 Pro","supportedGenerationMethods":["generateContent"],"inputTokenLimit":1048576},
+                  {"name":"models/gemini-2.5-flash","displayName":"Gemini 2.5 Flash","supportedGenerationMethods":["generateContent"],"inputTokenLimit":1048576}
+                ]}
+                """
+                return AIHTTPResponse(statusCode: 200, data: Data(json.utf8))
+            }
+            if url.contains("api.openai.com") {
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer sk-openai-test")
+                let json = #"{"data":[{"id":"whisper-1"},{"id":"gpt-4.1-mini","context_window":1047576}]}"#
+                return AIHTTPResponse(statusCode: 200, data: Data(json.utf8))
+            }
+            if url.contains("api.anthropic.com") {
+                XCTAssertEqual(request.value(forHTTPHeaderField: "x-api-key"), "sk-ant-test")
+                XCTAssertEqual(request.value(forHTTPHeaderField: "anthropic-version"), "2023-06-01")
+                let json = #"{"data":[{"id":"claude-3-5-haiku-20241022","display_name":"Claude 3.5 Haiku"}]}"#
+                return AIHTTPResponse(statusCode: 200, data: Data(json.utf8))
+            }
+            if url.contains("openrouter.ai/api/v1/key") {
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer sk-or-test")
+                return AIHTTPResponse(statusCode: 200, data: Data(#"{"data":{"label":"ok"}}"#.utf8))
+            }
+            if url.contains("openrouter.ai/api/v1/models") {
+                let json = #"{"data":[{"id":"google/gemini-2.5-flash","context_length":1000000}]}"#
+                return AIHTTPResponse(statusCode: 200, data: Data(json.utf8))
+            }
+            if url.contains("localhost:11434/v1/models") {
+                let json = #"{"data":[{"id":"qwen2.5:7b","context_length":32768}]}"#
+                return AIHTTPResponse(statusCode: 200, data: Data(json.utf8))
+            }
+            return AIHTTPResponse(statusCode: 404, data: Data())
+        }
+
+        let verifier = ZeroQuotaOnboardingAIVerifier(transport: transport)
+
+        let google = try await verifier.verifyAndConnect(.init(provider: .google, apiKey: "AIza-test"))
+        XCTAssertEqual(google.primaryModelId, "gemini-2.5-flash")
+        XCTAssertEqual(google.discoveredCount, 2)
+        XCTAssertEqual(google.primaryInputTokenLimit, 1_048_576)
+
+        let openai = try await verifier.verifyAndConnect(.init(provider: .openai, apiKey: "sk-openai-test"))
+        XCTAssertEqual(openai.primaryModelId, "gpt-4.1-mini")
+        XCTAssertEqual(openai.discoveredCount, 2)
+
+        let anthropic = try await verifier.verifyAndConnect(.init(provider: .anthropic, apiKey: "sk-ant-test"))
+        XCTAssertEqual(anthropic.primaryModelId, "claude-3-5-haiku-20241022")
+
+        let openrouter = try await verifier.verifyAndConnect(.init(provider: .openrouter, apiKey: "sk-or-test"))
+        XCTAssertEqual(openrouter.primaryModelId, "google/gemini-2.5-flash")
+
+        let local = try await verifier.verifyAndConnect(
+            .init(provider: .openaiCompatible, apiKey: "", customBaseURL: "http://localhost:11434/v1")
+        )
+        XCTAssertEqual(local.primaryModelId, "qwen2.5:7b")
+        XCTAssertEqual(local.primaryInputTokenLimit, 32_768)
+
+        XCTAssertEqual(recordedRequests.count, 6, "OpenRouter 額外走 /key + /models，其餘 4 家各走 /models，皆無生成呼叫")
+    }
+
+    func testZeroQuotaAIVerifierReturnsClearTraditionalChineseErrorsOnFailure() async {
+        // 1. 空白金鑰（非本機供應商）
+        do {
+            let verifier = ZeroQuotaOnboardingAIVerifier(transport: FakeMockAITransport { _ in
+                XCTFail("空白金鑰不得發起網路請求")
+                return AIHTTPResponse(statusCode: 500, data: Data())
+            })
+            _ = try await verifier.verifyAndConnect(.init(provider: .google, apiKey: "   "))
+            XCTFail("應丟出 missingAPIKey")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("API Key"))
+        }
+
+        // 2. 無效金鑰（HTTP 401）
+        do {
+            let verifier = ZeroQuotaOnboardingAIVerifier(transport: FakeMockAITransport { _ in
+                AIHTTPResponse(statusCode: 401, data: Data(#"{"error":{"message":"API key not valid"}}"#.utf8))
+            })
+            _ = try await verifier.verifyAndConnect(.init(provider: .openai, apiKey: "sk-invalid"))
+            XCTFail("應丟出 invalidAPIKey")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("無效"))
+        }
+
+        // 3. OpenRouter 失效金鑰於 /key 即刻攔截（不誤判 200 /models）
+        do {
+            let verifier = ZeroQuotaOnboardingAIVerifier(transport: FakeMockAITransport { req in
+                if req.url?.path.hasSuffix("/key") == true {
+                    return AIHTTPResponse(statusCode: 401, data: Data(#"{"error":{"message":"User not found"}}"#.utf8))
+                }
+                return AIHTTPResponse(statusCode: 200, data: Data(#"{"data":[{"id":"m1"}]}"#.utf8))
+            })
+            _ = try await verifier.verifyAndConnect(.init(provider: .openrouter, apiKey: "sk-or-bad"))
+            XCTFail("OpenRouter 無效金鑰應被 /key 攔截")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("無效"))
+        }
+
+        // 4. 錯誤自訂端點網址
+        do {
+            let verifier = ZeroQuotaOnboardingAIVerifier(transport: FakeMockAITransport { _ in
+                AIHTTPResponse(statusCode: 200, data: Data())
+            })
+            _ = try await verifier.verifyAndConnect(
+                .init(provider: .openaiCompatible, apiKey: "", customBaseURL: "not-a-valid-url")
+            )
+            XCTFail("錯誤網址應拋出錯誤")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("端點網址"))
+        }
+
+        // 5. 網路錯誤
+        do {
+            let verifier = ZeroQuotaOnboardingAIVerifier(transport: FakeMockAITransport { _ in
+                throw URLError(.notConnectedToInternet)
+            })
+            _ = try await verifier.verifyAndConnect(.init(provider: .anthropic, apiKey: "sk-ant-offline"))
+            XCTFail("網路斷線應拋出錯誤")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("無法連線"))
+        }
+
+        // 6. 端點回傳空模型清單
+        do {
+            let verifier = ZeroQuotaOnboardingAIVerifier(transport: FakeMockAITransport { _ in
+                AIHTTPResponse(statusCode: 200, data: Data(#"{"data":[]}"#.utf8))
+            })
+            _ = try await verifier.verifyAndConnect(
+                .init(provider: .openaiCompatible, apiKey: "", customBaseURL: "http://localhost:11434/v1")
+            )
+            XCTFail("空模型清單應拋出錯誤")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("未回傳任何可用文字模型"))
+        }
+    }
+
+    func testLateAIConnectInPhase43SyncsVerifiedSettingsToIsolatedSandboxWithoutTouchingKeychain() async throws {
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("onboarding43-ai-sync-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let transport = FakeMockAITransport { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            let json = #"{"data":[{"id":"claude-3-5-haiku-20241022","display_name":"Claude 3.5 Haiku","max_input_tokens":200000}]}"#
+            return AIHTTPResponse(statusCode: 200, data: Data(json.utf8))
+        }
+
+        let host = OnboardingSandboxHost.makePreviewHost(
+            baseTempDirectory: tempRoot,
+            aiTransport: transport,
+            speechService: FakePhase43SpeechSynthesizer(),
+            initialPhase: .properNounDemo,
+            loadReferenceDictionary: false,
+            cleanupDirectoryOnDeinit: false
+        )
+
+        // 在第 5 句透過右下角補接小按鈕填入 Anthropic 金鑰並通過零額度驗證
+        host.controller.presentLateAIConnectSheet()
+        host.controller.selectAIProvider(.anthropic)
+        host.controller.updateAIKeyDraft("sk-ant-sandbox-only-key")
+        await host.controller.confirmAIConnection()
+
+        XCTAssertTrue(host.controller.hasConnectedAI)
+        XCTAssertFalse(host.controller.isLateAIConnectButtonVisible)
+
+        // 推進到第 6 句後轉場進入沙盒主應用程式
+        host.controller.advanceFromProperNounDemoToCoreferenceDemo()
+        host.controller.beginTransitionToMainApp()
+        host.syncOnboardingChoicesToSandboxIfNeeded()
+        host.controller.completeTransitionToMainApp()
+
+        // 驗證沙盒主應用程式設定頁即時連動，且完全隔離於純記憶體金鑰庫
+        XCTAssertEqual(host.sandboxAppState.apiKey(for: .anthropic), "sk-ant-sandbox-only-key")
+        XCTAssertEqual(host.sandboxAppState.aiSettings.queue.first?.provider, .anthropic)
+        XCTAssertEqual(host.sandboxAppState.aiSettings.queue.first?.modelId, "claude-3-5-haiku-20241022")
+        XCTAssertEqual(host.sandboxAppState.aiSettings.queue.first?.inputTokenLimit, 200_000)
+        XCTAssertEqual(host.sandboxAppState.articles.count, 0)
+        XCTAssertEqual(host.sandboxAppState.vocabCounts.all, 0)
+    }
+
+    // MARK: - Phase 4-3 視覺狀態與三主題渲染驗證
+
+    func testPhase43ProperNounCoreferenceAndPlanCTransitionRenderCleanlyAcrossThemes() throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("onboarding43-render-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let hostView = NSHostingView(rootView: AnyView(EmptyView()))
+        hostView.frame = NSRect(origin: .zero, size: CGSize(width: 1140, height: 740))
+        defer {
+            hostView.rootView = AnyView(EmptyView())
+            hostView.layoutSubtreeIfNeeded()
+        }
+
+        for theme in [AppTheme.paper, .light, .dark] {
+            let sandboxHost = OnboardingSandboxHost.makePreviewHost(
+                baseTempDirectory: tempRoot,
+                aiTransport: FakeMockAITransport { _ in AIHTTPResponse(statusCode: 200, data: Data("{}".utf8)) },
+                aiVerifier: FakePhase43AIVerifier(),
+                speechService: FakePhase43SpeechSynthesizer(),
+                initialPhase: .properNounDemo,
+                loadReferenceDictionary: false,
+                cleanupDirectoryOnDeinit: false
+            )
+            sandboxHost.controller.selectTheme(theme)
+            sandboxHost.controller.applyProperNounDemoBeat(.calloutRevealed)
+
+            hostView.rootView = AnyView(OnboardingPreviewHostView(host: sandboxHost))
+            hostView.layoutSubtreeIfNeeded()
+            XCTAssertEqual(hostView.frame.width, 1140)
+
+            sandboxHost.controller.advanceFromProperNounDemoToCoreferenceDemo()
+            sandboxHost.controller.applyCoreferenceDemoBeat(.calloutRevealed)
+            hostView.layoutSubtreeIfNeeded()
+
+            sandboxHost.controller.beginTransitionToMainApp()
+            for beat in OnboardingTransitionBeat.allCases {
+                sandboxHost.controller.applyTransitionBeat(beat)
+                hostView.layoutSubtreeIfNeeded()
+            }
+
+            sandboxHost.controller.completeTransitionToMainApp()
+            hostView.layoutSubtreeIfNeeded()
+            XCTAssertEqual(sandboxHost.sandboxAppState.preferences.theme, theme)
+        }
+    }
+}
+
+private final class FakeMockAITransport: AIHTTPTransport, @unchecked Sendable {
+    private let handler: (URLRequest) throws -> AIHTTPResponse
+
+    init(handler: @escaping (URLRequest) throws -> AIHTTPResponse) {
+        self.handler = handler
+    }
+
+    func send(_ request: URLRequest) async throws -> AIHTTPResponse {
+        try handler(request)
+    }
+}

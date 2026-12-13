@@ -55,9 +55,10 @@ public struct OnboardingUnit: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Phase 4-1 ＋ Phase 4-2 固定導覽文章內容與順序：
+/// Phase 4-1 ＋ Phase 4-2 ＋ Phase 4-3 固定導覽文章內容與順序：
 /// - 4-1（Units 0~6）：英文標題（0）→ 正文第 1 句（1，朗讀語速試聽句）→ 作者的話 4 句（2~5）→ 設定結語句（6）
 /// - 4-2（Units 7~10）：互動翻譯與切句（7）→ 點字查詳情與單字庫詞族（8）→ 多包一字補選片語（9）→ 離線翻車與 AI 語境升級（10）
+/// - 4-3（Units 11~12）：專有名詞自動辨識（11）→ 跨句指代釐清（12）
 public enum OnboardingArticleFixture {
     public static let titleEnglish = "Welcome to Glossa. Learn English naturally through reading."
     public static let titleTranslationZh = "歡迎使用 Glossa，從閱讀中輕鬆學英文！"
@@ -157,12 +158,30 @@ public enum OnboardingArticleFixture {
         isAuthorNote: false
     )
 
+    public static let unit11 = OnboardingUnit(
+        id: 11,
+        text: OnboardingPhase43Fixtures.unit11English,
+        isTitle: false,
+        isAuthorNote: false,
+        highlights: [
+            OnboardingTextHighlight(term: "Transformer", kind: .properNoun)
+        ]
+    )
+
+    public static let unit12 = OnboardingUnit(
+        id: 12,
+        text: OnboardingPhase43Fixtures.unit12English,
+        isTitle: false,
+        isAuthorNote: false
+    )
+
     public static let phase41Units: [OnboardingUnit] = [titleUnit, firstBodyUnit] + authorUnits + [closingUnit]
     public static let phase42Units: [OnboardingUnit] = [unit7, unit8, unit9, unit10]
-    public static let allUnits: [OnboardingUnit] = phase41Units + phase42Units
+    public static let phase43Units: [OnboardingUnit] = [unit11, unit12]
+    public static let allUnits: [OnboardingUnit] = phase41Units + phase42Units + phase43Units
 }
 
-/// Phase 4-1 ＋ Phase 4-2 導覽狀態機階段。
+/// Phase 4-1 ＋ Phase 4-2 ＋ Phase 4-3 導覽狀態機階段。
 public enum OnboardingPhase: Int, CaseIterable, Comparable, Equatable, Sendable {
     case iconReveal = 1
     case morphToReader = 2
@@ -177,7 +196,10 @@ public enum OnboardingPhase: Int, CaseIterable, Comparable, Equatable, Sendable 
     case manualPhraseExpandDemo = 11
     case aiTranslationPitchDemo = 12
     case aiOutcomeShowcase = 13
-    case completed = 14
+    case properNounDemo = 14
+    case coreferenceDemo = 15
+    case transitioningToMainApp = 16
+    case enteredMainApp = 17
 
     public static func < (lhs: OnboardingPhase, rhs: OnboardingPhase) -> Bool {
         lhs.rawValue < rhs.rawValue
@@ -198,7 +220,10 @@ public enum OnboardingPhase: Int, CaseIterable, Comparable, Equatable, Sendable 
              .manualPhraseExpandDemo,
              .aiTranslationPitchDemo,
              .aiOutcomeShowcase,
-             .completed:
+             .properNounDemo,
+             .coreferenceDemo,
+             .transitioningToMainApp,
+             .enteredMainApp:
             return false
         }
     }
@@ -220,12 +245,20 @@ public enum OnboardingPhase: Int, CaseIterable, Comparable, Equatable, Sendable 
              .speechRateSelection,
              .closingNoteDemo,
              .phase41CompletedHold,
-             .completed:
+             .properNounDemo,
+             .coreferenceDemo,
+             .transitioningToMainApp,
+             .enteredMainApp:
             return false
         }
     }
 
-    /// 是否處於全程自動運鏡動畫期間（開場與 4-1 收尾翻譯；4-2 第 2/3/4 句為前半自動運鏡、後半交由使用者互動）。
+    /// 是否處於 Phase 4-3 進階 AI 閱讀輔助導覽階段（Units 11~12）。
+    public var isPhase43: Bool {
+        self == .properNounDemo || self == .coreferenceDemo
+    }
+
+    /// 是否處於全程自動運鏡動畫期間（開場與 4-1 收尾翻譯；4-2/4-3 為前半自動運鏡、後半恢復鼠標）。
     public var isAutomatedCinema: Bool {
         isIntroSequence || self == .closingNoteDemo
     }
@@ -245,7 +278,10 @@ public enum OnboardingPhase: Int, CaseIterable, Comparable, Equatable, Sendable 
              .manualPhraseExpandDemo,
              .aiTranslationPitchDemo,
              .aiOutcomeShowcase,
-             .completed:
+             .properNounDemo,
+             .coreferenceDemo,
+             .transitioningToMainApp,
+             .enteredMainApp:
             return false
         }
     }
@@ -360,7 +396,53 @@ public enum OnboardingAIChoiceResult: Equatable, Sendable {
     case declinedOffline
 }
 
-/// Phase 4-1 ＋ Phase 4-2 導覽狀態控制器（純記憶體隔離，透過 `SpeechSynthesizing` 與 `OnboardingAIVerifying` 接縫支援離線測試）。
+// MARK: - Phase 4-3 Sub-States & Timeline Beats
+
+/// Phase 4-3 第 5 句（Unit 11）：專有名詞自動辨識運鏡節拍。
+public enum OnboardingProperNounDemoBeat: Int, CaseIterable, Comparable, Equatable, Sendable {
+    case focusArrived = 0
+    case cursorApproachingTranslate = 1
+    case cursorClickingTranslate = 2
+    case translationExpanded = 3
+    case cursorApproachingProperNoun = 4
+    case cursorClickingProperNoun = 5
+    case properNounLookupOpened = 6
+    case calloutRevealed = 7
+
+    public static func < (lhs: OnboardingProperNounDemoBeat, rhs: OnboardingProperNounDemoBeat) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+}
+
+/// Phase 4-3 第 6 句（Unit 12）：指代釐清跨句連線運鏡節拍。
+public enum OnboardingCoreferenceDemoBeat: Int, CaseIterable, Comparable, Equatable, Sendable {
+    case focusArrived = 0
+    case cursorApproachingTranslate = 1
+    case cursorClickingTranslate = 2
+    case translationExpanded = 3
+    case cursorApproachingPronoun = 4
+    case cursorClickingPronoun = 5
+    case coreferenceResolved = 6
+    case calloutRevealed = 7
+
+    public static func < (lhs: OnboardingCoreferenceDemoBeat, rhs: OnboardingCoreferenceDemoBeat) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+}
+
+/// Phase 4-3 方案 C「紙頁上浮＋柔光過渡」轉場節拍。
+public enum OnboardingTransitionBeat: Int, CaseIterable, Comparable, Equatable, Sendable {
+    case idle = 0
+    case paperLifting = 1
+    case glowRevealingApp = 2
+    case settlingFocus = 3
+
+    public static func < (lhs: OnboardingTransitionBeat, rhs: OnboardingTransitionBeat) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+}
+
+/// Phase 4-1 ＋ Phase 4-2 ＋ Phase 4-3 導覽狀態控制器（透過 `SpeechSynthesizing` 與 `OnboardingAIVerifying` 接縫支援離線測試）。
 @MainActor @Observable
 public final class OnboardingController {
     public private(set) var phase: OnboardingPhase { didSet { syncDerivedState() } }
@@ -395,21 +477,37 @@ public final class OnboardingController {
     public var aiCustomBaseURLDraft: String = ""
     public private(set) var isVerifyingAI: Bool = false
     public private(set) var aiVerificationError: String? = nil
-    public private(set) var aiChoiceResult: OnboardingAIChoiceResult = .none
+    public private(set) var aiChoiceResult: OnboardingAIChoiceResult = .none { didSet { syncDerivedState() } }
+    public private(set) var verifiedAIConnectionRequest: OnboardingAIConnectionRequest? = nil
     public private(set) var phase42Generation: Int = 0
 
-    /// 左側設定欄僅於三個設定步驟出現；開場、收尾運鏡、4-2 與完成階段全程隱藏。
+    // Phase 4-3 狀態屬性
+    public private(set) var properNounDemoBeat: OnboardingProperNounDemoBeat = .focusArrived { didSet { syncDerivedState() } }
+    public private(set) var coreferenceDemoBeat: OnboardingCoreferenceDemoBeat = .focusArrived { didSet { syncDerivedState() } }
+    public private(set) var transitionBeat: OnboardingTransitionBeat = .idle
+    public private(set) var isUnit11TranslationVisible: Bool
+    public private(set) var isUnit12TranslationVisible: Bool
+    public private(set) var isPausedForLateAIConnect: Bool = false { didSet { syncDerivedState() } }
+
+    /// 左側設定欄僅於三個設定步驟出現；開場、收尾運鏡、4-2、4-3 與轉場後全程隱藏。
     public private(set) var isLeftSidebarVisible: Bool = false
     /// 自動運鏡期間隱藏真實系統鼠標；以儲存屬性快取，僅於實際翻轉時通知觀察者，避免節拍細微推進重繪整頁。
     public private(set) var isCursorHidden: Bool = true
-    /// 略過按鈕僅於 4-1 收尾結語句翻譯完成起至 4-2 結束前，且「真實鼠標可見」時才浮現。
+    /// 略過按鈕僅於 4-1 收尾結語句翻譯完成起至 4-3 結束前，且「真實鼠標可見」時才浮現。
     public private(set) var isSkipAvailable: Bool = false
     /// 當前聚焦句索引：僅在焦點實際移動到不同句子時通知觀察者。
     public private(set) var focusedUnitIndex: Int? = nil
+    /// 第 5 句／第 6 句未接入 AI 時，畫面右下角補接小按鈕是否顯示。
+    public private(set) var isLateAIConnectButtonVisible: Bool = false
 
-    private var skippedFromPhase41Hold: Bool = false { didSet { syncDerivedState() } }
+    private var skippedFromUnitIndex: Int? = nil { didSet { syncDerivedState() } }
     private let speechService: any SpeechSynthesizing
     private let aiVerifier: any OnboardingAIVerifying
+
+    public var hasConnectedAI: Bool {
+        if case .connected = aiChoiceResult { return true }
+        return false
+    }
 
     public init(
         speechService: any SpeechSynthesizing = SystemSpeechService(),
@@ -426,6 +524,8 @@ public final class OnboardingController {
         self.isUnit7TranslationVisible = initialPhase > .interactiveTranslatePrompt
         self.isUnit8TranslationVisible = initialPhase > .vocabLookupAndLibraryDemo
         self.isUnit9TranslationVisible = initialPhase > .manualPhraseExpandDemo
+        self.isUnit11TranslationVisible = initialPhase > .properNounDemo
+        self.isUnit12TranslationVisible = initialPhase > .coreferenceDemo
         if initialPhase > .vocabLookupAndLibraryDemo {
             self.criticalFamiliarity = .unknown
             self.savedOnboardingVocabLemma = "critical"
@@ -462,22 +562,32 @@ public final class OnboardingController {
             phraseDemoBeat < .awaitingUserExpandRight
         case .aiTranslationPitchDemo:
             !isAIPitchSheetPresented
+        case .properNounDemo:
+            properNounDemoBeat < .properNounLookupOpened && !isAIPitchSheetPresented
+        case .coreferenceDemo:
+            coreferenceDemoBeat < .coreferenceResolved && !isAIPitchSheetPresented
         case .themeSelection,
              .fontSizeSelection,
              .speechRateSelection,
              .phase41CompletedHold,
              .interactiveTranslatePrompt,
              .aiOutcomeShowcase,
-             .completed:
+             .transitioningToMainApp,
+             .enteredMainApp:
             false
         }
         if isCursorHidden != nextCursorHidden {
             isCursorHidden = nextCursorHidden
         }
 
-        let nextSkipAvailable = !nextCursorHidden && (phase == .phase41CompletedHold || phase.isPhase42)
+        let nextSkipAvailable = !nextCursorHidden && (phase == .phase41CompletedHold || phase.isPhase42 || phase.isPhase43)
         if isSkipAvailable != nextSkipAvailable {
             isSkipAvailable = nextSkipAvailable
+        }
+
+        let nextLateAIButtonVisible = !nextCursorHidden && phase.isPhase43 && !hasConnectedAI && !isAIPitchSheetPresented
+        if isLateAIConnectButtonVisible != nextLateAIButtonVisible {
+            isLateAIConnectButtonVisible = nextLateAIButtonVisible
         }
 
         let nextFocused: Int? = switch phase {
@@ -507,8 +617,12 @@ public final class OnboardingController {
             9
         case .aiTranslationPitchDemo, .aiOutcomeShowcase:
             10
-        case .completed:
-            skippedFromPhase41Hold ? 6 : 10
+        case .properNounDemo:
+            11
+        case .coreferenceDemo:
+            12
+        case .transitioningToMainApp, .enteredMainApp:
+            skippedFromUnitIndex ?? 12
         }
         if focusedUnitIndex != nextFocused {
             focusedUnitIndex = nextFocused
@@ -545,7 +659,10 @@ public final class OnboardingController {
              .manualPhraseExpandDemo,
              .aiTranslationPitchDemo,
              .aiOutcomeShowcase,
-             .completed:
+             .properNounDemo,
+             .coreferenceDemo,
+             .transitioningToMainApp,
+             .enteredMainApp:
             break
         }
     }
@@ -595,7 +712,10 @@ public final class OnboardingController {
              .manualPhraseExpandDemo,
              .aiTranslationPitchDemo,
              .aiOutcomeShowcase,
-             .completed:
+             .properNounDemo,
+             .coreferenceDemo,
+             .transitioningToMainApp,
+             .enteredMainApp:
             break
         }
     }
@@ -618,14 +738,17 @@ public final class OnboardingController {
              .manualPhraseExpandDemo,
              .aiTranslationPitchDemo,
              .aiOutcomeShowcase,
-             .completed:
+             .properNounDemo,
+             .coreferenceDemo,
+             .transitioningToMainApp,
+             .enteredMainApp:
             break
         }
     }
 
     public func jumpToSettingsStep(_ target: OnboardingPhase) {
         guard target.isSettingsStep else { return }
-        guard phase.isSettingsStep || phase == .phase41CompletedHold || phase == .completed else { return }
+        guard phase.isSettingsStep || phase == .phase41CompletedHold || phase == .enteredMainApp else { return }
         if phase == .speechRateSelection && target != .speechRateSelection {
             stopSpeech()
         }
@@ -693,7 +816,7 @@ public final class OnboardingController {
         closingBeat = .translationExpanded
         isClosingTranslationVisible = true
         didSkip = false
-        skippedFromPhase41Hold = false
+        skippedFromUnitIndex = nil
         phase = .phase41CompletedHold
     }
 
@@ -889,9 +1012,11 @@ public final class OnboardingController {
         aiVerificationError = nil
     }
 
-    /// Unit 10 分支 A（驗證並接入）：透過可注入 `OnboardingAIVerifying` 接縫驗證並切換為語境精準譯文。
+    /// Unit 10 分支 A 或 4-3 右下角補接入口（驗證並接入）：透過可注入 `OnboardingAIVerifying` 接縫驗證並記錄憑證與結果。
     public func confirmAIConnection() async {
-        guard phase == .aiTranslationPitchDemo, !isVerifyingAI else { return }
+        let isValidContext = phase == .aiTranslationPitchDemo || (phase.isPhase43 && isPausedForLateAIConnect)
+        guard isValidContext, !isVerifyingAI else { return }
+        let startPhase = phase
         let generation = phase42Generation
         isVerifyingAI = true
         aiVerificationError = nil
@@ -904,19 +1029,25 @@ public final class OnboardingController {
 
         do {
             let outcome = try await aiVerifier.verifyAndConnect(request)
-            guard phase42Generation == generation, phase == .aiTranslationPitchDemo else {
+            guard phase42Generation == generation, phase == startPhase else {
                 isVerifyingAI = false
                 return
             }
             isVerifyingAI = false
             aiVerificationError = nil
             aiChoiceResult = .connected(outcome)
+            verifiedAIConnectionRequest = request
             isAIPitchSheetPresented = false
             isUnit10BlunderStyle = false
             unit10DisplayedTranslation = OnboardingPhase42Fixtures.unit10AIContextualZh
-            phase = .aiOutcomeShowcase
+            if startPhase == .aiTranslationPitchDemo {
+                phase = .aiOutcomeShowcase
+            } else {
+                isPausedForLateAIConnect = false
+                phase42Generation += 1
+            }
         } catch {
-            guard phase42Generation == generation, phase == .aiTranslationPitchDemo else {
+            guard phase42Generation == generation, phase == startPhase else {
                 isVerifyingAI = false
                 return
             }
@@ -925,41 +1056,155 @@ public final class OnboardingController {
         }
     }
 
-    /// Unit 10 分支 B（先不用，維持離線翻譯）：關閉彈窗並呈現暖心離線安心提示。
+    /// Unit 10 分支 B 或 4-3 右下角補接入口（先不用，維持離線翻譯）：關閉彈窗並依所在階段續播。
     public func declineAIConnection() {
-        guard phase == .aiTranslationPitchDemo else { return }
+        let isValidContext = phase == .aiTranslationPitchDemo || (phase.isPhase43 && isPausedForLateAIConnect)
+        guard isValidContext else { return }
         isVerifyingAI = false
         aiVerificationError = nil
         aiChoiceResult = .declinedOffline
         isAIPitchSheetPresented = false
         isUnit10BlunderStyle = false
         unit10DisplayedTranslation = OnboardingPhase42Fixtures.unit10OfflineReassuranceZh
-        phase = .aiOutcomeShowcase
+        if phase == .aiTranslationPitchDemo {
+            phase = .aiOutcomeShowcase
+        } else {
+            isPausedForLateAIConnect = false
+            phase42Generation += 1
+        }
     }
 
-    /// Unit 10 展示完成後進入最終完成摘要階段。
-    public func completePhase42() {
+    // MARK: - Phase 4-3 Controls (Units 11 ~ 12 & Plan C Transition)
+
+    /// Unit 10 展示完成後，跨過主題分隔線進入 Phase 4-3 第 5 句（專有名詞自動辨識）。
+    public func advanceFromPhase42ToPhase43() {
         guard phase == .aiOutcomeShowcase else { return }
-        skippedFromPhase41Hold = false
-        phase = .completed
+        skippedFromUnitIndex = nil
+        isMainNavSidebarVisible = false
+        workspaceMode = .reader
+        properNounDemoBeat = .focusArrived
+        isUnit11TranslationVisible = false
+        isPausedForLateAIConnect = false
+        phase = .properNounDemo
+    }
+
+    /// 預覽專用「從 4-3 開始」跳轉入口：
+    /// 立即停音、保留 4-1／4-2 已展開狀態並直接進入第 5 句（Unit 11 專有名詞辨識）。
+    public func jumpToPhase43Start() {
+        stopSpeech()
+        didSkip = false
+        skippedFromUnitIndex = nil
+        introBeat = .pullBackToFullPage
+        closingBeat = .translationExpanded
+        isTitleTranslationVisible = true
+        isClosingTranslationVisible = true
+        isUnit7TranslationVisible = true
+        isUnit8TranslationVisible = true
+        isUnit9TranslationVisible = true
+        criticalFamiliarity = .unknown
+        savedOnboardingVocabLemma = "critical"
+        isPhraseExpandedToFigureOut = true
+        isUnit10BlunderStyle = false
+        if unit10DisplayedTranslation == nil {
+            unit10DisplayedTranslation = hasConnectedAI
+                ? OnboardingPhase42Fixtures.unit10AIContextualZh
+                : OnboardingPhase42Fixtures.unit10OfflineReassuranceZh
+        }
+        workspaceMode = .reader
+        isMainNavSidebarVisible = false
+        isAIPitchSheetPresented = false
+        isVerifyingAI = false
+        aiVerificationError = nil
+        isPausedForLateAIConnect = false
+        properNounDemoBeat = .focusArrived
+        coreferenceDemoBeat = .focusArrived
+        transitionBeat = .idle
+        isUnit11TranslationVisible = false
+        isUnit12TranslationVisible = false
+        phase = .properNounDemo
+        phase42Generation += 1
+    }
+
+    /// Unit 11：推進專有名詞自動辨識運鏡節拍。
+    public func applyProperNounDemoBeat(_ beat: OnboardingProperNounDemoBeat) {
+        guard phase == .properNounDemo else { return }
+        properNounDemoBeat = beat
+        isUnit11TranslationVisible = beat >= .translationExpanded
+    }
+
+    /// Unit 11 -> Unit 12：推進至第 6 句跨句指代釐清示範。
+    public func advanceFromProperNounDemoToCoreferenceDemo() {
+        guard phase == .properNounDemo else { return }
+        isUnit11TranslationVisible = true
+        coreferenceDemoBeat = .focusArrived
+        isUnit12TranslationVisible = false
+        isPausedForLateAIConnect = false
+        phase = .coreferenceDemo
+    }
+
+    /// Unit 12：推進跨句指代釐清運鏡節拍。
+    public func applyCoreferenceDemoBeat(_ beat: OnboardingCoreferenceDemoBeat) {
+        guard phase == .coreferenceDemo else { return }
+        coreferenceDemoBeat = beat
+        isUnit12TranslationVisible = beat >= .translationExpanded
+    }
+
+    /// 第 5 句或第 6 句右下角補接 AI 小按鈕：暫停當前自動節拍並彈出既有 AI API 接入視窗。
+    public func presentLateAIConnectSheet() {
+        guard phase.isPhase43, !hasConnectedAI, !isAIPitchSheetPresented else { return }
+        isPausedForLateAIConnect = true
+        aiVerificationError = nil
+        isAIPitchSheetPresented = true
+        phase42Generation += 1
+    }
+
+    /// 第 6 句演繹完畢後，進入方案 C「紙頁上浮＋柔光過渡」轉場。
+    public func beginTransitionToMainApp() {
+        guard phase == .coreferenceDemo else { return }
+        stopSpeech()
+        isAIPitchSheetPresented = false
+        isPausedForLateAIConnect = false
+        isVerifyingAI = false
+        aiVerificationError = nil
+        isUnit12TranslationVisible = true
+        skippedFromUnitIndex = nil
+        didSkip = false
+        transitionBeat = .idle
+        phase = .transitioningToMainApp
+        phase42Generation += 1
+    }
+
+    /// 推進方案 C「紙頁上浮＋柔光過渡」三拍轉場節拍。
+    public func applyTransitionBeat(_ beat: OnboardingTransitionBeat) {
+        guard phase == .transitioningToMainApp else { return }
+        transitionBeat = beat
+    }
+
+    /// 轉場光暈收束完成，正式交由全新空白主應用程式接管畫面。
+    public func completeTransitionToMainApp() {
+        guard phase == .transitioningToMainApp else { return }
+        transitionBeat = .settlingFocus
+        phase = .enteredMainApp
     }
 
     // MARK: - Skip, Replay & Lifecycle
 
-    /// 略過僅於 4-1 收尾結語句翻譯完成（`phase41CompletedHold`）起至 4-2 結束前生效；
-    /// 立即停音、收起彈窗與左側選單、切回閱讀模式、標記 `didSkip` 並進入 `completed`（同時遞增 `phase42Generation` 中斷進行中動畫）。
+    /// 略過僅於 4-1 收尾結語句翻譯完成（`phase41CompletedHold`）起至 4-3 結束前生效；
+    /// 立即停音、收起彈窗與左側選單、標記 `didSkip` 並直接觸發方案 C 柔光轉場進入全新沙盒主應用程式。
     public func skip() {
         guard isSkipAvailable else { return }
-        let wasAtPhase41Hold = (phase == .phase41CompletedHold)
+        let currentFocus = focusedUnitIndex
         stopSpeech()
         isAIPitchSheetPresented = false
+        isPausedForLateAIConnect = false
         isVerifyingAI = false
         aiVerificationError = nil
         isMainNavSidebarVisible = false
         workspaceMode = .reader
         didSkip = true
-        skippedFromPhase41Hold = wasAtPhase41Hold
-        phase = .completed
+        skippedFromUnitIndex = currentFocus
+        transitionBeat = .idle
+        phase = .transitioningToMainApp
         phase42Generation += 1
     }
 
@@ -1009,7 +1254,14 @@ public final class OnboardingController {
         isVerifyingAI = false
         aiVerificationError = nil
         aiChoiceResult = .none
-        skippedFromPhase41Hold = false
+        verifiedAIConnectionRequest = nil
+        properNounDemoBeat = .focusArrived
+        coreferenceDemoBeat = .focusArrived
+        transitionBeat = .idle
+        isUnit11TranslationVisible = false
+        isUnit12TranslationVisible = false
+        isPausedForLateAIConnect = false
+        skippedFromUnitIndex = nil
         if resetDrafts {
             selectedAIProvider = .google
             aiKeyDraft = ""
@@ -1032,7 +1284,10 @@ public final class OnboardingController {
              .manualPhraseExpandDemo,
              .aiTranslationPitchDemo,
              .aiOutcomeShowcase,
-             .completed:
+             .properNounDemo,
+             .coreferenceDemo,
+             .transitioningToMainApp,
+             .enteredMainApp:
             return .pullBackToFullPage
         }
     }

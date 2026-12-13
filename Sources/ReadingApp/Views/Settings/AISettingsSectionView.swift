@@ -41,6 +41,9 @@ struct AISettingsSectionView: View {
             )
         }
         .onAppear {
+            if let configuredProvider = appState.aiSettings.queue.first?.provider {
+                selectedProvider = configuredProvider
+            }
             syncProviderDrafts()
         }
         .onChange(of: selectedProvider) { _, _ in

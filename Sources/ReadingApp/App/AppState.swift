@@ -52,6 +52,9 @@ public final class AppState {
     public var isImportingWebArticle: Bool = false
     public var webImportError: String? = nil
 
+    /// 供外層宿主（例如 `OnboardingSandboxHost`）注入的「重播導覽」回呼接縫（#105）。
+    @ObservationIgnored public var onReplayOnboarding: (@MainActor () -> Void)? = nil
+
     // MARK: - Flashcard Quiz State (#36, #37, #39, #41)
 
     public var dueActiveQuizCount: Int = 0
@@ -185,6 +188,16 @@ public final class AppState {
     public func openVocabLibrary() {
         stopSpeaking()
         destination = .vocab
+    }
+
+    /// 由設定頁「重播導覽」按鈕觸發：停止朗讀並透過外層宿主回呼接縫重新啟動導覽流程。
+    public func triggerReplayOnboarding() {
+        stopSpeaking()
+        if let onReplayOnboarding {
+            onReplayOnboarding()
+        } else {
+            showToast("導覽預覽將於正式整合後於主程式內開啟")
+        }
     }
 
     // MARK: - Web URL Import Preview & Confirm (#33)

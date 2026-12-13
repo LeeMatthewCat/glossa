@@ -78,7 +78,8 @@ final class Onboarding41ControllerTests: XCTestCase {
         let units = OnboardingArticleFixture.allUnits
         XCTAssertEqual(OnboardingArticleFixture.phase41Units.count, 7, "Phase 4-1 應為 1 句標題 + 1 句首句試聽 + 4 句作者的話 + 1 句設定結語")
         XCTAssertEqual(OnboardingArticleFixture.phase42Units.count, 4, "Phase 4-2 應接續 4 句文章內核心功能教學")
-        XCTAssertEqual(units.count, 11, "完整導覽文章應為 4-1（7 句）+ 4-2（4 句）共 11 句")
+        XCTAssertEqual(OnboardingArticleFixture.phase43Units.count, 2, "Phase 4-3 應接續 2 句進階 AI 閱讀輔助導覽")
+        XCTAssertEqual(units.count, 13, "完整導覽文章應為 4-1（7 句）+ 4-2（4 句）+ 4-3（2 句）共 13 句")
         XCTAssertTrue(units[0].isTitle)
         XCTAssertEqual(units[0].text, "Welcome to Glossa. Learn English naturally through reading.")
         XCTAssertEqual(OnboardingArticleFixture.titleTranslationZh, "歡迎使用 Glossa，從閱讀中輕鬆學英文！")
@@ -199,7 +200,7 @@ final class Onboarding41ControllerTests: XCTestCase {
 
         settingsController.skip()
         XCTAssertTrue(settingsController.didSkip)
-        XCTAssertEqual(settingsController.phase, .completed)
+        XCTAssertEqual(settingsController.phase, .transitioningToMainApp)
         XCTAssertFalse(settingsController.isSkipAvailable)
         XCTAssertEqual(settingsController.focusedUnitIndex, 6)
     }

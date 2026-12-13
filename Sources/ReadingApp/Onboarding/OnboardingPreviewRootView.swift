@@ -27,8 +27,9 @@ private struct OnboardingIntroTaskKey: Equatable {
     let replayGeneration: Int
 }
 
-/// Phase 4-1 ＋ Phase 4-2 獨立導覽展示 App 根視圖：
-/// 整合 6 拍電影運鏡開場、左側動畫滑出設定欄、4-1 收尾結語句、4-2 第 1~4 句互動與電影運鏡（翻譯、查詞三段熟悉度、單字庫詞族、多包一字片語、離線翻車與 AI 接入彈窗），以及無縫原位鼠標交棒。
+/// Phase 4-1 ＋ Phase 4-2 ＋ Phase 4-3 獨立導覽展示 App 根視圖：
+/// 整合 6 拍電影運鏡開場、左側動畫滑出設定欄、4-1 收尾結語句、4-2 第 1~4 句互動與電影運鏡、
+/// 4-3 第 5~6 句專有名詞辨識與跨句指代釐清、未接 AI 右下角補接入口，以及方案 C「紙頁上浮＋柔光過渡」轉場。
 public struct OnboardingPreviewRootView: View {
     @Bindable var controller: OnboardingController
     @State private var introHasAppeared: Bool = false
@@ -45,17 +46,6 @@ public struct OnboardingPreviewRootView: View {
 
     private var shouldHideRealCursor: Bool {
         controller.isCursorHidden || isAwaitingSidebarCursorHandoff
-    }
-
-    private var aiStatusSummaryLabel: String {
-        switch controller.aiChoiceResult {
-        case let .connected(outcome):
-            return "AI 已接入（\(shortAIProviderName(outcome.provider))）"
-        case .declinedOffline:
-            return "離線翻譯"
-        case .none:
-            return "離線翻譯"
-        }
     }
 
     public var body: some View {
@@ -82,29 +72,37 @@ public struct OnboardingPreviewRootView: View {
                 introIconAndMorphStage
             }
 
-            // Phase 4-2 第 4 句：AI 模型接入與四條安心條款詢問彈窗
+            // Phase 4-2 第 4 句 ／ Phase 4-3 右下角補接：AI 模型接入與四條安心條款詢問彈窗
             if controller.isAIPitchSheetPresented {
                 aiPitchModalOverlay
                     .zIndex(20)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
 
-            // 完成整個 Phase 4-2（或略過）後，於畫面底部呈現設定摘要、AI 狀態與重播控制列
-            if controller.phase == .completed {
+            // Phase 4-3 第 5~6 句：未接入 AI 時於右下角提供輕量補接小按鈕
+            if controller.isLateAIConnectButtonVisible {
                 VStack {
                     Spacer()
-                    completedBottomBar
-                        .padding(.bottom, 22)
+                    HStack {
+                        Spacer()
+                        OnboardingUnconnectedAIReminderButton(palette: palette) {
+                            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28)) {
+                                controller.presentLateAIConnectSheet()
+                            }
+                        }
+                    }
                 }
-                .zIndex(25)
+                .padding(.trailing, 24)
+                .padding(.bottom, 22)
+                .zIndex(22)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
-            // 右上角控制列：預覽專用低調「從 4-2 開始」跳轉入口 ＋ 「略過」按鈕
+            // 右上角控制列：預覽專用低調「從 4-3 開始」跳轉入口 ＋ 「略過」按鈕
             OnboardingTopRightControlsView(
                 controller: controller,
                 isAwaitingSidebarCursorHandoff: isAwaitingSidebarCursorHandoff,
-                onJumpToPhase42: triggerJumpToPhase42Start,
+                onJumpToPhase43: triggerJumpToPhase43Start,
                 onSkip: {
                     isAwaitingSidebarCursorHandoff = false
                     withAnimation(.easeOut(duration: 0.25)) {
@@ -287,96 +285,12 @@ public struct OnboardingPreviewRootView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - Completed Bottom Summary Pill
-
-    private var completedBottomBar: some View {
-        HStack(spacing: 14) {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(palette.accent)
-                    .frame(width: 7, height: 7)
-
-                Text(controller.didSkip ? "已略過後續導覽" : "導覽已完成")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(palette.inkPrimary)
-
-                Text("·")
-                    .foregroundStyle(palette.inkMuted)
-
-                Text("\(controller.selectedTheme.labelZh) / \(controller.selectedFontSize.labelZh) \(Int(controller.selectedFontSize.bodyFontSize))pt / \(controller.selectedSpeechRate.displayTitle) \(controller.selectedSpeechRate.onboardingMultiplierLabel) / \(aiStatusSummaryLabel)")
-                    .font(.system(size: 12.5))
-                    .monospacedDigit()
-                    .foregroundStyle(palette.inkSecondary)
-                    .lineLimit(1)
-            }
-
-            Rectangle()
-                .fill(palette.borderHairline)
-                .frame(width: 1, height: 18)
-
-            Button {
-                withAnimation(.easeOut(duration: 0.28)) {
-                    controller.returnToSettings()
-                }
-            } label: {
-                Text("微調設定")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(palette.inkSecondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(palette.bgHover, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .pointingHandHover()
-
-            Button {
-                introHasAppeared = false
-                morphExpanded = false
-                isAwaitingSidebarCursorHandoff = false
-                controller.replayFromBeginning()
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 11.5, weight: .semibold))
-                    Text("重播導覽")
-                        .font(.system(size: 12.5, weight: .semibold))
-                }
-                .foregroundStyle(palette.accentInk)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5.5)
-                .background(palette.accent, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .pointingHandHover()
-        }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 11)
-        .background(palette.bgSurface, in: Capsule())
-        .overlay(
-            Capsule()
-                .stroke(palette.borderHairline, lineWidth: 1)
-        )
-        .shadow(color: palette.cardShadow.opacity(1.8), radius: 18, x: 0, y: 8)
-    }
-
-    private func triggerJumpToPhase42Start() {
+    private func triggerJumpToPhase43Start() {
         introHasAppeared = true
         morphExpanded = true
         isAwaitingSidebarCursorHandoff = false
         withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.32)) {
-            controller.jumpToPhase42Start()
-        }
-    }
-
-    private func shortAIProviderName(_ provider: AIProviderKind) -> String {
-        switch provider {
-        case .google: return "Google AI"
-        case .openai: return "OpenAI"
-        case .anthropic: return "Claude"
-        case .openrouter: return "OpenRouter"
-        case .openaiCompatible: return "本機模型"
+            controller.jumpToPhase43Start()
         }
     }
 
@@ -477,6 +391,12 @@ public struct OnboardingPreviewRootView: View {
             await runUnit10AIPitchChoreography(generation: generation)
         case .aiOutcomeShowcase:
             await runUnit10OutcomeShowcase(generation: generation)
+        case .properNounDemo:
+            await runUnit11ProperNounChoreography(generation: generation)
+        case .coreferenceDemo:
+            await runUnit12CoreferenceChoreography(generation: generation)
+        case .transitioningToMainApp:
+            await runPlanCTransitionChoreography(generation: generation)
         default:
             break
         }
@@ -714,18 +634,114 @@ public struct OnboardingPreviewRootView: View {
         }
     }
 
-    /// Unit 10 選擇接入 AI 或維持離線後，讓使用者看清回文章頁的升級結果／安心提示，再浮現底部摘要膠囊進入 completed。
+    /// Unit 10 選擇接入 AI 或維持離線後，讓使用者看清回文章頁的升級結果／安心提示，再跨過主題分隔線銜接 Phase 4-3 第 5 句。
     @MainActor
     private func runUnit10OutcomeShowcase(generation: Int) async {
-        let holdMs: Int = {
-            if case .connected = controller.aiChoiceResult {
-                return 2000
-            }
-            return 1800
-        }()
+        let holdMs: Int = controller.hasConnectedAI ? 2000 : 1800
         guard await sleepWhile(phase: .aiOutcomeShowcase, generation: generation, milliseconds: holdMs) else { return }
-        withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.38)) {
-            controller.completePhase42()
+        withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.42)) {
+            controller.advanceFromPhase42ToPhase43()
+        }
+    }
+
+    /// Phase 4-3 第 5 句（Unit 11）：翻譯 → 點 Transformer → 顯示專有名詞解釋與一般詞條對照 → 暖色說明卡，支援補接 AI 暫停與無縫續播。
+    @MainActor
+    private func runUnit11ProperNounChoreography(generation: Int) async {
+        guard !controller.isPausedForLateAIConnect else { return }
+
+        if controller.properNounDemoBeat == .focusArrived {
+            guard await sleepWhile(phase: .properNounDemo, generation: generation, milliseconds: 560) else { return }
+        }
+
+        let timeline: [(OnboardingProperNounDemoBeat, Int)] = [
+            (.cursorApproachingTranslate, 560),
+            (.cursorClickingTranslate, 320),
+            (.translationExpanded, 780),
+            (.cursorApproachingProperNoun, 620),
+            (.cursorClickingProperNoun, 340),
+            (.properNounLookupOpened, 780),
+            (.calloutRevealed, 4200)
+        ]
+
+        for (beat, holdMs) in timeline {
+            if controller.properNounDemoBeat < beat {
+                if beat == .properNounLookupOpened {
+                    cursorTracker.warpRealCursorToSimulatedTip(for: .unit11ProperNounWord)
+                }
+                withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.32)) {
+                    controller.applyProperNounDemoBeat(beat)
+                }
+                guard await sleepWhile(phase: .properNounDemo, generation: generation, milliseconds: holdMs) else { return }
+            }
+        }
+
+        // 若是補接視窗關閉後從 calloutRevealed 恢復續播，給予短暫緩衝讓使用者看清右下角狀態變化再推進下一句
+        if controller.properNounDemoBeat == .calloutRevealed {
+            guard await sleepWhile(phase: .properNounDemo, generation: generation, milliseconds: 1100) else { return }
+        }
+
+        withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.42)) {
+            controller.advanceFromProperNounDemoToCoreferenceDemo()
+        }
+    }
+
+    /// Phase 4-3 第 6 句（Unit 12）：翻譯 → 點代名詞 It → 跨句連線指回第 5 句 Transformer ＋ 指代釐清卡 → 暖色說明卡 → 進入方案 C 轉場。
+    @MainActor
+    private func runUnit12CoreferenceChoreography(generation: Int) async {
+        guard !controller.isPausedForLateAIConnect else { return }
+
+        if controller.coreferenceDemoBeat == .focusArrived {
+            guard await sleepWhile(phase: .coreferenceDemo, generation: generation, milliseconds: 560) else { return }
+        }
+
+        let timeline: [(OnboardingCoreferenceDemoBeat, Int)] = [
+            (.cursorApproachingTranslate, 560),
+            (.cursorClickingTranslate, 320),
+            (.translationExpanded, 780),
+            (.cursorApproachingPronoun, 600),
+            (.cursorClickingPronoun, 340),
+            (.coreferenceResolved, 920),
+            (.calloutRevealed, 4400)
+        ]
+
+        for (beat, holdMs) in timeline {
+            if controller.coreferenceDemoBeat < beat {
+                if beat == .coreferenceResolved {
+                    cursorTracker.warpRealCursorToSimulatedTip(for: .unit12PronounWord)
+                }
+                withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.32)) {
+                    controller.applyCoreferenceDemoBeat(beat)
+                }
+                guard await sleepWhile(phase: .coreferenceDemo, generation: generation, milliseconds: holdMs) else { return }
+            }
+        }
+
+        if controller.coreferenceDemoBeat == .calloutRevealed {
+            guard await sleepWhile(phase: .coreferenceDemo, generation: generation, milliseconds: 1100) else { return }
+        }
+
+        withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.40)) {
+            controller.beginTransitionToMainApp()
+        }
+    }
+
+    /// 方案 C「紙頁上浮＋柔光過渡」三拍轉場時間軸：
+    /// ① 導覽紙頁微幅上浮淡出並綻放暖紙柔光 → ② 柔光中浮現主程式側邊欄與空白文章庫輪廓 → ③ 光暈收束定格並交棒給主應用程式。
+    @MainActor
+    private func runPlanCTransitionChoreography(generation: Int) async {
+        let beats: [(OnboardingTransitionBeat, Int)] = [
+            (.paperLifting, 420),
+            (.glowRevealingApp, 520),
+            (.settlingFocus, 420)
+        ]
+        for (beat, holdMs) in beats {
+            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.46)) {
+                controller.applyTransitionBeat(beat)
+            }
+            guard await sleepWhile(phase: .transitioningToMainApp, generation: generation, milliseconds: holdMs) else { return }
+        }
+        withAnimation(.easeOut(duration: 0.24)) {
+            controller.completeTransitionToMainApp()
         }
     }
 }
@@ -734,21 +750,24 @@ public struct OnboardingPreviewRootView: View {
 private struct OnboardingTopRightControlsView: View {
     let controller: OnboardingController
     let isAwaitingSidebarCursorHandoff: Bool
-    let onJumpToPhase42: () -> Void
+    let onJumpToPhase43: () -> Void
     let onSkip: () -> Void
 
     var body: some View {
         let palette = controller.palette
         let shouldHideRealCursor = controller.isCursorHidden || isAwaitingSidebarCursorHandoff
-        let isJumpTo42ButtonVisible = !shouldHideRealCursor
+        let isTransitionOrDone = controller.phase == .transitioningToMainApp || controller.phase == .enteredMainApp
+        let isJumpTo43ButtonVisible = !shouldHideRealCursor
+            && !isTransitionOrDone
+            && !controller.isAIPitchSheetPresented
             && !(controller.phase == .interactiveTranslatePrompt && !controller.isUnit7TranslationVisible)
 
         VStack {
             HStack {
                 Spacer()
                 HStack(spacing: 8) {
-                    Button(action: onJumpToPhase42) {
-                        Text("從 4-2 開始")
+                    Button(action: onJumpToPhase43) {
+                        Text("從 4-3 開始")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(palette.inkMuted)
                             .padding(.horizontal, 9)
@@ -762,10 +781,10 @@ private struct OnboardingTopRightControlsView: View {
                     }
                     .buttonStyle(.plain)
                     .pointingHandHover()
-                    .opacity(isJumpTo42ButtonVisible ? 0.88 : 0.0)
-                    .allowsHitTesting(isJumpTo42ButtonVisible)
-                    .animation(.easeOut(duration: 0.28), value: isJumpTo42ButtonVisible)
-                    .help("直接跳至 Phase 4-2 第 1 句預覽")
+                    .opacity(isJumpTo43ButtonVisible ? 0.88 : 0.0)
+                    .allowsHitTesting(isJumpTo43ButtonVisible)
+                    .animation(.easeOut(duration: 0.28), value: isJumpTo43ButtonVisible)
+                    .help("直接跳至 Phase 4-3 第 5 句（專有名詞辨識）預覽")
 
                     Button(action: onSkip) {
                         Text("略過")

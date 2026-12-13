@@ -90,8 +90,8 @@ final class Onboarding42ControllerTests: XCTestCase {
 
     func testPhase42ArticleUnitsFixturesAndReassuranceClausesMatchSpec() async throws {
         let allUnits = OnboardingArticleFixture.allUnits
-        XCTAssertEqual(allUnits.count, 11)
-        XCTAssertEqual(allUnits.map(\.id), Array(0...10))
+        XCTAssertEqual(allUnits.count, 13)
+        XCTAssertEqual(allUnits.map(\.id), Array(0...12))
 
         XCTAssertEqual(OnboardingArticleFixture.unit7.text, "Need a quick check on any sentence? Tap Translate or press T anytime.")
         XCTAssertEqual(OnboardingPhase42Fixtures.unit7Zh, "想快速確認任何一句的意思嗎？隨時點「翻譯」或按 T 鍵就能看懂。")
@@ -174,10 +174,10 @@ final class Onboarding42ControllerTests: XCTestCase {
         XCTAssertTrue(controller.isCursorHidden)
         XCTAssertFalse(controller.isSkipAvailable)
 
-        // 4-1 結語句展開中文並原位交棒鼠標後，先進入停留階段（不會提前跳出 completed 底部摘要列）
+        // 4-1 結語句展開中文並原位交棒鼠標後，先進入停留階段（不會提前跳往主應用程式）
         controller.completeClosingDemo()
         XCTAssertEqual(controller.phase, .phase41CompletedHold)
-        XCTAssertNotEqual(controller.phase, .completed)
+        XCTAssertNotEqual(controller.phase, .enteredMainApp)
         XCTAssertEqual(controller.focusedUnitIndex, 6)
         XCTAssertTrue(controller.isTitleTranslationVisible)
         XCTAssertTrue(controller.isClosingTranslationVisible)
@@ -493,12 +493,11 @@ final class Onboarding42ControllerTests: XCTestCase {
         XCTAssertFalse(controller.isCursorHidden)
         XCTAssertTrue(controller.isSkipAvailable)
 
-        // 展示完成後進入最終 completed 摘要階段
-        controller.completePhase42()
-        XCTAssertEqual(controller.phase, .completed)
-        XCTAssertEqual(controller.focusedUnitIndex, 10)
+        // 展示完成後跨過分隔線銜接至 Phase 4-3 第 5 句（專有名詞辨識）
+        controller.advanceFromPhase42ToPhase43()
+        XCTAssertEqual(controller.phase, .properNounDemo)
+        XCTAssertEqual(controller.focusedUnitIndex, 11)
         XCTAssertFalse(controller.didSkip)
-        XCTAssertFalse(controller.isSkipAvailable)
         XCTAssertEqual(controller.unit10DisplayedTranslation, OnboardingPhase42Fixtures.unit10AIContextualZh)
     }
 
@@ -553,10 +552,9 @@ final class Onboarding42ControllerTests: XCTestCase {
         XCTAssertEqual(controller.unit10DisplayedTranslation, OnboardingPhase42Fixtures.unit10OfflineReassuranceZh)
         XCTAssertFalse(controller.isCursorHidden)
 
-        controller.completePhase42()
-        XCTAssertEqual(controller.phase, .completed)
-        XCTAssertEqual(controller.focusedUnitIndex, 10)
-        XCTAssertFalse(controller.isSkipAvailable)
+        controller.advanceFromPhase42ToPhase43()
+        XCTAssertEqual(controller.phase, .properNounDemo)
+        XCTAssertEqual(controller.focusedUnitIndex, 11)
         XCTAssertFalse(controller.didSkip)
     }
 
@@ -588,14 +586,14 @@ final class Onboarding42ControllerTests: XCTestCase {
             XCTAssertEqual(controller.workspaceMode, .vocabLibrary)
 
             controller.skip()
-            XCTAssertEqual(controller.phase, .completed)
+            XCTAssertEqual(controller.phase, .transitioningToMainApp)
             XCTAssertTrue(controller.didSkip)
             XCTAssertFalse(controller.isMainNavSidebarVisible)
             XCTAssertEqual(controller.workspaceMode, .reader)
             XCTAssertEqual(controller.phase42Generation, genBefore + 1)
         }
 
-        // 2. 在第 1 句互動階段（真實鼠標可見）：可立即略過並停止朗讀進入 completed
+        // 2. 在第 1 句互動階段（真實鼠標可見）：可立即略過並停止朗讀進入方案 C 轉場
         do {
             let speech = FakePhase42SpeechSynthesizer()
             let controller = OnboardingController(speechService: speech)
@@ -607,14 +605,14 @@ final class Onboarding42ControllerTests: XCTestCase {
 
             let genBefore = controller.phase42Generation
             controller.skip()
-            XCTAssertEqual(controller.phase, .completed)
+            XCTAssertEqual(controller.phase, .transitioningToMainApp)
             XCTAssertTrue(controller.didSkip)
             XCTAssertFalse(controller.isSpeaking)
             XCTAssertFalse(controller.isSkipAvailable)
             XCTAssertEqual(controller.phase42Generation, genBefore + 1)
         }
 
-        // 3. 在 AI 接入畫面彈出且驗證等待途中略過（真實鼠標可見）：立即關閉彈窗進入 completed，且後續非同步回呼不得覆寫狀態
+        // 3. 在 AI 接入畫面彈出且驗證等待途中略過（真實鼠標可見）：立即關閉彈窗進入方案 C 轉場，且後續非同步回呼不得覆寫狀態
         do {
             let speech = FakePhase42SpeechSynthesizer()
             let verifier = FakeOnboardingAIVerifier()
@@ -639,7 +637,7 @@ final class Onboarding42ControllerTests: XCTestCase {
             XCTAssertTrue(controller.isVerifyingAI)
 
             controller.skip()
-            XCTAssertEqual(controller.phase, .completed)
+            XCTAssertEqual(controller.phase, .transitioningToMainApp)
             XCTAssertTrue(controller.didSkip)
             XCTAssertFalse(controller.isAIPitchSheetPresented)
             XCTAssertFalse(controller.isVerifyingAI)
@@ -647,7 +645,7 @@ final class Onboarding42ControllerTests: XCTestCase {
             resumeVerification?.resume()
             await verifyTask.value
 
-            XCTAssertEqual(controller.phase, .completed)
+            XCTAssertEqual(controller.phase, .transitioningToMainApp)
             XCTAssertEqual(controller.aiChoiceResult, .none)
         }
     }
@@ -714,7 +712,7 @@ final class Onboarding42ControllerTests: XCTestCase {
         assertRenders(c10Connect, size: CGSize(width: 920, height: 620))
         await c10Connect.confirmAIConnection()
         assertRenders(c10Connect)
-        c10Connect.completePhase42()
+        c10Connect.advanceFromPhase42ToPhase43()
         assertRenders(c10Connect)
 
         let c10Decline = OnboardingController(
@@ -724,7 +722,7 @@ final class Onboarding42ControllerTests: XCTestCase {
         c10Decline.applyAIPitchBeat(.presentingAISheet)
         c10Decline.declineAIConnection()
         assertRenders(c10Decline)
-        c10Decline.completePhase42()
+        c10Decline.advanceFromPhase42ToPhase43()
         assertRenders(c10Decline)
     }
 
@@ -744,7 +742,7 @@ final class Onboarding42ControllerTests: XCTestCase {
         win.orderBack(nil)
         defer {
             host.rootView = OnboardingPreviewRootView(
-                controller: OnboardingController(speechService: speech, initialPhase: .completed)
+                controller: OnboardingController(speechService: speech, initialPhase: .enteredMainApp)
             )
             win.orderOut(nil)
         }

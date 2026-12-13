@@ -117,11 +117,18 @@ public struct OnboardingAIConnectionOutcome: Equatable, Sendable {
     public let provider: AIProviderKind
     public let primaryModelId: String
     public let discoveredCount: Int
+    public let primaryInputTokenLimit: Int?
 
-    public init(provider: AIProviderKind, primaryModelId: String, discoveredCount: Int) {
+    public init(
+        provider: AIProviderKind,
+        primaryModelId: String,
+        discoveredCount: Int,
+        primaryInputTokenLimit: Int? = nil
+    ) {
         self.provider = provider
         self.primaryModelId = primaryModelId
         self.discoveredCount = discoveredCount
+        self.primaryInputTokenLimit = primaryInputTokenLimit
     }
 }
 
