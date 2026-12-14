@@ -22,3 +22,6 @@ tools/dict-builder/.cache/
 *.sqlite-wal
 *.sqlite-shm
 data/reference.sqlite
+
+# Local scratch & prototypes
+.scratch/

@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 184" width="1200" height="184" role="img" aria-label="開始使用：區分一般下載安裝與從原始碼自行打包">
+  <defs>
+    <linearGradient id="paperQS" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FAF7F0"/>
+      <stop offset="100%" stop-color="#F5EFE4"/>
+    </linearGradient>
+    <pattern id="gridQS" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#8C4A27" fill-opacity="0.08"/>
+    </pattern>
+  </defs>
+
+  <rect x="1" y="1" width="1198" height="182" rx="18" fill="url(#paperQS)" stroke="#DFD5C6" stroke-width="1.5"/>
+  <rect x="650" y="12" width="536" height="160" rx="14" fill="url(#gridQS)"/>
+  <rect x="1" y="28" width="5" height="128" rx="2.5" fill="#8C4A27"/>
+
+  <!-- Left Editorial Header -->
+  <rect x="34" y="28" width="128" height="28" rx="14" fill="#8C4A27"/>
+  <text x="98" y="47" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700" fill="#FAF7F0">QUICK START</text>
+
+  <text x="34" y="102" font-family="-apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', sans-serif" font-size="30" font-weight="700" fill="#231E1A">開始使用</text>
+  <text x="172" y="100" font-family="-apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', sans-serif" font-size="19" font-weight="500" fill="#8C4A27">一般下載安裝 · 原始碼自行打包</text>
+  <text x="34" y="138" font-family="-apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', sans-serif" font-size="15.5" fill="#5B534B">一般使用者僅需 macOS 15.0+ 即可執行；自行從原始碼建置才需 Swift 6.0 工具鏈。</text>
+
+  <!-- Right Dual-Track Cards -->
+  <rect x="676" y="26" width="236" height="132" rx="14" fill="#FFFFFF" stroke="#DFD5C6" stroke-width="1.2"/>
+  <rect x="694" y="42" width="96" height="24" rx="12" fill="#2E8B57" fill-opacity="0.12"/>
+  <text x="742" y="58" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', sans-serif" font-size="11.5" font-weight="600" fill="#1F6B41">一般使用者</text>
+  <text x="694" y="92" font-family="-apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', sans-serif" font-size="16" font-weight="700" fill="#231E1A">下載安裝版</text>
+  <text x="694" y="118" font-family="-apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', sans-serif" font-size="12.5" fill="#5B534B">僅需 macOS 15.0+</text>
+  <text x="694" y="138" font-family="-apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', sans-serif" font-size="12" fill="#766D64">免安裝 Xcode 或開發工具</text>
+
+  <rect x="928" y="26" width="236" height="132" rx="14" fill="#FFFFFF" stroke="#DFD5C6" stroke-width="1.2"/>
+  <rect x="946" y="42" width="96" height="24" rx="12" fill="#8C4A27" fill-opacity="0.12"/>
+  <text x="994" y="58" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', sans-serif" font-size="11.5" font-weight="600" fill="#8C4A27">開發者自建</text>
+  <text x="946" y="92" font-family="-apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', sans-serif" font-size="16" font-weight="700" fill="#231E1A">從原始碼打包</text>
+  <text x="946" y="118" font-family="-apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', sans-serif" font-size="12.5" fill="#5B534B">需 Swift 6.0 工具鏈</text>
+  <text x="946" y="138" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#766D64">package-mac-app.sh</text>
+</svg>

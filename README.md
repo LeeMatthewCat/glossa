@@ -1,0 +1,165 @@
+<div align="center">
+  <img src="assets/readme/hero.gif" alt="Glossa — 專為 macOS 打造的英文精讀與詞彙記憶工作台" width="920" />
+</div>
+
+<p align="center">
+  <strong>Glossa</strong> 是一款以 Swift 6 與 SwiftUI 打造的原生 macOS 英文閱讀與詞彙記憶工作台。<br/>
+  把「聚焦句精讀、零延遲離線查詞、FSRS 間隔重複與多模型 AI 輔助」收斂在同一個乾淨的本機視窗裡。
+</p>
+
+<p align="center">
+  <a href="#實機畫面一覽">實機畫面</a> ·
+  <a href="#核心特色">核心特色</a> ·
+  <a href="#架構與設計細節">架構與設計細節</a> ·
+  <a href="#開始使用">開始使用</a> ·
+  <a href="#授權條款">授權條款</a>
+</p>
+
+## 實機畫面一覽
+
+以下皆為 Glossa 實機渲染畫面（暖紙主題，亦內建淺色與深色主題）：
+
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="assets/readme/screenshot-reader.png" alt="聚焦句閱讀器與單字標記" width="420" /><br/>
+      <strong>聚焦句精讀與熟悉度標記</strong><br/>
+      <sub>上下鍵逐句切換聚焦句、展開語境翻譯，並依單字熟悉度即時呈現色彩標記。</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="assets/readme/screenshot-coref.png" alt="代詞連結與指代釐清" width="420" /><br/>
+      <strong>指代釐清與代詞連結</strong><br/>
+      <sub>點擊句中代詞（如 <code>it</code>、<code>which</code>、<code>that</code>），自動畫出青色折線指向先行詞並展開語境說明。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="assets/readme/screenshot-vocab.png" alt="單字庫、詞條標籤與關聯詞族" width="420" /><br/>
+      <strong>單字庫、詞條標籤與關聯詞族</strong><br/>
+      <sub>統一管理主動單字、<code>#期中考</code>／<code>#學測</code> 標籤與考前暫存，右側同步串連其他詞性、近義字與原句出處。</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="assets/readme/screenshot-quiz.png" alt="FSRS 字卡測驗與原句提示" width="420" /><br/>
+      <strong>FSRS 字卡測驗</strong><br/>
+      <sub>帶出文章原句與高亮目標詞提示記憶，依作答回饋動態排程下一次複習時間。</sub>
+    </td>
+  </tr>
+</table>
+
+## 核心特色
+
+<p align="center">
+  <img src="assets/readme/feature-01-read.svg" alt="01 讀得深：聚焦句精讀、網頁與 X 長文匯入、片語與指代釐清" width="920" />
+</p>
+
+- **聚焦句閱讀**：文章以「聚焦句」為單位推進，搭配鍵盤快捷鍵（方向鍵切換、`Space` 開關查詞、`T` 展開翻譯、`R` 朗讀、`1/2/3` 標記熟悉度）維持閱讀節奏，不需頻繁切出視窗。
+- **多元匯入與富文本保留**：支援貼上純文字／Markdown、直接輸入網頁連結擷取正文與圖片，也支援匯入 **X（Twitter）貼文串與長文（Articles）**，保留標題、引述、清單與本機圖片快取。
+- **片語與指代釐清**：支援連續片語與拆分式片語（例如 `take ... for granted`），點擊單字即可依「專有名詞 > 最長片語 > 指代釐清 > 單字」順序仲裁；點擊代詞時以折線直接指向同句或跨句先行詞，若先行詞超出畫面則提供邊緣跳轉按鈕。
+- **專有名詞辨識與獨立收錄**：自動偵測技術術語、縮寫與版本號（如 `SQLite`、`GPT-4o`、`Claude 3.5`），並可與同拼法的一般單字分開管理。
+
+<p align="center">
+  <img src="assets/readme/feature-02-lookup.svg" alt="02 查得快：零延遲離線詞庫、詞形還原與詞族延伸" width="920" />
+</p>
+
+- **零延遲離線查詞**：內建本地 SQLite 詞典並串接 macOS 系統內建詞典與離線翻譯，沒有網路也能即時查詞與查例句。
+- **自動詞形還原**：點擊動詞變化、複數或比較級時自動對應回原型（lemma），單字庫不產生重複詞條。
+- **其他詞性與關聯字延伸**：收錄一個主動單字時，系統自動帶入詞族中的其他詞性（如 `subtle` → `subtlety`、`subtly`）與常見近義／形似關聯字，在閱讀其他文章遇到時會以淡色提示，幫助自然累積詞彙網。
+- **單字庫與原句回溯**：所有收錄詞條都能反查出現過的文章原句，點一下「回到該句」直接跳回閱讀器對應位置。
+
+<p align="center">
+  <img src="assets/readme/feature-03-memory.svg" alt="03 記得牢：FSRS 間隔重複與考前暫存標籤刷題雙軌" width="920" />
+</p>
+
+- **FSRS 間隔重複演算法**：字卡測驗以 FSRS（Free Spaced Repetition Scheduler）計算每張詞卡的穩定度、難度與下次複習時間，支援目標保留率微調、錯題收尾與熟詞陪考，並可隨時回退上一題修正誤按。
+- **詞條標籤與考前暫存**：支援多對多詞條標籤（如 `#期中考`、`#學測`）與批次匯入。考前批次匯入的單字會先進入中性灰的「考前暫存」，直接用標籤刷題高頻抽考，不會灌爆隔天的每日 FSRS 清單；既有主動單字在標籤刷題時仍會與 FSRS 連動，避免同一天重複考。
+- **考後平滑接軌長期記憶**：考前暫存的標籤在 7 天後自動接軌（亦可手動提前轉入）長期複習池，每日僅少量帶入（預設至多 2 題），考完試也能無痛把重點字轉成長期記憶。
+
+<p align="center">
+  <img src="assets/readme/feature-04-ai.svg" alt="04 AI 靈活賦能：多模型優先佇列、自動降級與離線運作" width="920" />
+</p>
+
+- **多供應商優先佇列**：支援 Google Gemini、OpenAI、Anthropic、OpenRouter 以及任意 OpenAI-compatible 端點（含 Ollama、LM Studio 等本機模型），可在設定頁自訂優先順序與動態探索可用模型。
+- **遇限流自動接手**：當主力模型觸發 HTTP `429` 速率限制時，排程器自動將該模型放入冷卻並無縫切換至佇列中的下一個可用模型，不中斷閱讀流程。
+- **金鑰安全與零 AI 完整運作**：API 金鑰僅保存在 macOS Keychain，匯出 SQLite 資料庫備份時絕不包含金鑰；未設定任何 AI 金鑰時，離線詞典、系統離線翻譯、語音朗讀與 FSRS 測驗仍全部正常運作。
+
+## 架構與設計細節
+
+Glossa 採用純 Swift 6 雙模組設計，將資料模型、排程演算法與系統介面清楚切分，無第三方套件依賴，直接連結系統內建 `sqlite3` 與 Apple 原生框架。
+
+### 模組分層
+
+| 模組 | 路徑 | 職責 |
+| --- | --- | --- |
+| **`ReadingCore`** | `Sources/ReadingCore/` | 純資料與業務邏輯層：SQLite 資料庫讀寫、文章分句與富文本區塊解析、離線詞典與詞形還原、FSRS 演算法、標籤與考前暫存雙軌邏輯、多模型 AI 佇列排程與版本化快取。 |
+| **`ReadingApp`** | `Sources/ReadingApp/` | macOS 原生 SwiftUI 介面層：閱讀器聚焦句排版與連線疊層（`ReaderConnectorOverlayCanvas`）、查詞抽屜、單字庫與四維篩選、字卡測驗介面、三套主題（淺色／暖紙／深色）、Keychain 儲存與開發沙盒。 |
+
+### 核心工程設計
+
+1. **三層資料隔離與安全備份**
+   - **唯讀參考詞典（`reference.sqlite`）**：隨 App 封裝，負責零延遲查詞、詞形還原與詞族關聯查詢。
+   - **個人資料庫（`user.sqlite`）**：保存文章庫、閱讀進度、單字熟悉度與 FSRS 狀態、詞條標籤及各項 AI 分析快取，支援單檔匯出／匯入備份。
+   - **安全憑證與圖片快取**：所有 AI 供應商 API 金鑰隔離存放於 macOS Keychain，絕不寫入 SQLite；網頁與 X 長文圖片快取於本機獨立目錄，刪除文章時同步清理。
+
+2. **統一富文本管線與點擊仲裁**
+   - 不論輸入來源為純文字、Markdown、網頁正文或 X 貼文串／長文（`FxTwitterParser`），都會先正規化為統一的 `ArticleBlock` 結構，再切分為帶格式標記的聚焦句（`FocusUnit`）。
+   - 閱讀器點擊任意詞彙時，依固定優先序 **`專有名詞 > 最長片語 > 指代釐清 > 單字`** 進行仲裁，並在下方查詞抽屜提供模式切換與左右擴展選取（支援手動框選多詞片語）。
+   - 一般閱讀模式下不對片語加底線，避免滿頁線條干擾視線；點擊拆分式片語或代詞時才動態計算幾何座標並繪製非重疊連線。
+
+3. **FSRS 記憶引擎與考前暫存隔離**
+   - 每個主動單字維護完整的 FSRS 狀態（`stability`、`difficulty`、`dueAt`、`reps`、`lapses`、`lastReviewAt`），並透過 `lastFsrsUpgradeAt` 確保同一個主動單字在標籤刷題與每日測驗之間不會同日重複升級。
+   - 考前暫存（`cramStaged`）與長期複習池分離，只有在標籤超過 7 天未刷題或使用者手動轉入後，才以每日上限控制的方式逐步併入 FSRS 排程。
+
+4. **有界上下文 AI 排程與獨立快取升版**
+   - 送往 AI 的句子翻譯、語境詞義與指代釐清皆採用有界滑動視窗（`AIContextWindow`：文章標題＋聚焦句＋前後最多各 2 句），並依模型的 `inputTokenLimit` 自動縮減視窗與惰性分塊掃描片語，兼顧品質與 Token 成本。
+   - 專有名詞偵測、片語掃描與指代釐清各自維護獨立的 `cache_version`，演算法或提示詞升級時僅針對異動的項目重新計算，不會讓其他已快取結果整批失效。
+
+5. **原生視覺細節與隔離開發工具**
+   - 打包腳本自動配置雙軌圖示：在 macOS 15 呈現平面圖示（`AppIcon.icns`），於 macOS 26+ 自動啟用 Liquid Glass 圖示（`Assets.car`）。
+   - 內建獨立沙盒腳本（`scripts/run-dev-sandbox.sh` 與 `scripts/run-onboarding-preview.sh`），以獨立 Bundle ID、隔離資料夾與腳本化假 AI 傳輸層運行，不影響本機正式資料也不消耗真實 API 額度。
+
+## 開始使用
+
+<p align="center">
+  <img src="assets/readme/section-quickstart.svg" alt="開始使用：區分一般下載安裝與開發者從原始碼打包" width="920" />
+</p>
+
+### 方式一：下載安裝版（一般使用者）
+
+- **系統需求**：**macOS 15.0（Sequoia）或以上版本**（不需要安裝 Xcode 或任何開發工具）。
+- **取得方式**：正式版打包內容尚在整理中，完成後將於本倉庫的 **GitHub Releases** 頁面發布 `.dmg`／`.app` 安裝檔。
+
+### 方式二：從原始碼自行建置與打包（開發者）
+
+如果你希望直接編譯最新版本或參與開發，才需要安裝開發工具鏈：
+
+- **建置需求**：macOS 15.0+ 與 **Swift 6.0 工具鏈**（安裝 Xcode 或 Apple Command Line Tools：`xcode-select --install`）。
+
+```bash
+# 1. 取得原始碼
+git clone https://github.com/LeeMatthewCat/glossa.git
+cd glossa
+
+# 2. 編譯並封裝為標準 macOS App（產出位於 dist/Glossa.app）
+bash scripts/package-mac-app.sh
+
+# 3. 開啟應用程式
+open dist/Glossa.app
+```
+
+> **離線詞典說明**：`data/reference.sqlite`（約 42 MB）因檔案體積較大未直接納入 Git 追蹤，倉庫內附有輕量範例詞典 `data/sample_reference.sqlite` 供快速體驗與開發使用。
+
+#### 開發者沙盒與導覽預覽
+
+若想在不影響正式資料、不連網的情況下體驗完整片語／指代釐清流程或初次啟動導覽，可直接執行：
+
+```bash
+# 啟動隔離開發沙盒（內建範例文章與腳本化假 AI，資料獨立存放於 ~/Library/Caches/Glossa-Sandbox/）
+bash scripts/run-dev-sandbox.sh
+
+# 預覽初次啟動導覽流程
+bash scripts/run-onboarding-preview.sh
+```
+
+## 授權條款
+
+本專案採用 [GNU General Public License v3.0（GPL v3）](LICENSE) 授權釋出。
