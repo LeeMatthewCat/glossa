@@ -1,0 +1,169 @@
+<div align="center">
+  <img src="assets/readme/hero.en.gif" alt="Glossa — A Native macOS English Reading & Vocabulary Workbench" width="920" />
+</div>
+
+<p align="center">
+  <strong>Glossa</strong> is a native macOS English reading and vocabulary workbench built with Swift 6 and SwiftUI.<br/>
+  It brings focus-unit deep reading, zero-latency offline lookup, FSRS spaced repetition, and flexible multi-model AI together in one calm local window.
+</p>
+
+<p align="center">
+  <a href="README.md">繁體中文</a> · <strong>English</strong>
+</p>
+
+<p align="center">
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#core-features">Core Features</a> ·
+  <a href="#architecture--design">Architecture &amp; Design</a> ·
+  <a href="#getting-started">Getting Started</a> ·
+  <a href="#license">License</a>
+</p>
+
+## Screenshots
+
+All screenshots below are rendered live from Glossa (shown in the Warm Paper theme; Light and Dark themes are also built in. The app UI is currently in Traditional Chinese for English learners):
+
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="assets/readme/screenshot-reader.png" alt="Focused Reader and familiarity highlights" width="420" /><br/>
+      <strong>Focused Reading &amp; Familiarity Highlights</strong><br/>
+      <sub>Step through articles sentence by sentence with arrow keys, toggle contextual translations, and see live color-coded vocabulary highlights.</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="assets/readme/screenshot-coref.png" alt="Pronoun linking and coreference resolution" width="420" /><br/>
+      <strong>Coreference Resolution &amp; Pronoun Linking</strong><br/>
+      <sub>Click any pronoun (such as <code>it</code>, <code>which</code>, or <code>that</code>) to draw a teal polyline directly to its antecedent alongside a contextual explanation.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="assets/readme/screenshot-vocab.png" alt="Vocabulary library, tags, and word families" width="420" /><br/>
+      <strong>Vocabulary Library, Tags &amp; Word Families</strong><br/>
+      <sub>Manage active words, <code>#Midterm</code> / <code>#GSAT</code> tags, and exam cram staging together—with POS siblings, synonyms, and source sentences linked on the right.</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="assets/readme/screenshot-quiz.png" alt="FSRS flashcard quiz with source sentence hint" width="420" /><br/>
+      <strong>FSRS Flashcard Quiz</strong><br/>
+      <sub>Review with original article sentences and highlighted target words while FSRS schedules each card's optimal next review interval.</sub>
+    </td>
+  </tr>
+</table>
+
+## Core Features
+
+<p align="center">
+  <img src="assets/readme/feature-01-read.en.svg" alt="01 Read Deeply: Focus-unit reading, web and X Articles import, phrases, and coreference resolution" width="920" />
+</p>
+
+- **Focus-Unit Reading**: Move through articles one sentence at a time with full keyboard control (arrow keys to navigate, `Space` to toggle lookup, `T` for translation, `R` for speech, `1/2/3` to rate familiarity) without breaking reading flow.
+- **Rich Multi-Source Import**: Paste plain text or Markdown, extract clean articles and images directly from web URLs, or import **X (Twitter) threads and long-form Articles**—preserving headings, quotes, lists, and a local image cache.
+- **Phrases & Coreference Resolution**: Handles both contiguous and discontinuous phrases (such as `take ... for granted`) using deterministic tap arbitration (`Proper Noun > Longest Phrase > Coreference > Word`). Clicking a pronoun draws a non-overlapping polyline to its in-sentence or cross-sentence antecedent, with edge jump buttons when the target is off-screen.
+- **Proper Noun Detection & Separation**: Automatically detects technical terms, acronyms, and versioned names (`SQLite`, `GPT-4o`, `Claude 3.5`), stored independently from identically spelled common words.
+
+<p align="center">
+  <img src="assets/readme/feature-02-lookup.en.svg" alt="02 Look Up Fast: Zero-latency offline dictionary, lemmatization, and word families" width="920" />
+</p>
+
+- **Zero-Latency Offline Dictionary**: Bundles a local SQLite reference dictionary with silent fallback to macOS System Dictionary and Apple offline translation, keeping lookups instant even with no internet connection.
+- **Automatic Lemmatization**: Clicking inflected verbs, plurals, or comparatives resolves cleanly to the base lemma so your vocabulary library stays duplicate-free.
+- **POS Siblings & Related Word Families**: Saving an active word automatically surfaces other parts of speech (e.g., `subtle` → `subtlety`, `subtly`) plus curated synonyms and confusables, subtly highlighted in future articles to build a connected lexical network.
+- **Source Sentence Backlinks**: Every saved entry tracks every article sentence where it appeared—click once to jump straight back to that exact sentence in the reader.
+
+<p align="center">
+  <img src="assets/readme/feature-03-memory.en.svg" alt="03 Remember Longer: FSRS spaced repetition and dual-track exam tag cramming" width="920" />
+</p>
+
+- **FSRS Spaced Repetition**: Flashcard quizzes use FSRS (Free Spaced Repetition Scheduler) to track stability, difficulty, and due intervals with configurable desired retention, wrong-answer wrap-ups, anchor cards, and instant rewind-and-revise.
+- **Vocabulary Tags & Exam Cram Staging**: Organize entries with many-to-many tags (e.g., `#Midterm`, `#GSAT`) and bulk import. Bulk-imported words enter a neutral-gray **Cram Staged** state so you can drill them intensively via Tag Cram without flooding tomorrow's daily FSRS queue—while existing active words remain synced with FSRS to avoid duplicate reviews on the same day.
+- **Smooth Post-Exam Handoff**: Staged cram tags automatically graduate into long-term FSRS review after 7 days (or earlier on demand), trickling in at a controlled daily cap (at most 2 cards per day) so exam prep turns into lasting retention effortlessly.
+
+<p align="center">
+  <img src="assets/readme/feature-04-ai.en.svg" alt="04 Flexible AI: Multi-provider priority queue, 429 failover, and offline readiness" width="920" />
+</p>
+
+- **Multi-Provider Priority Queue**: Plug in Google Gemini, OpenAI, Anthropic, OpenRouter, or any OpenAI-compatible endpoint (including local Ollama and LM Studio), with custom priority ordering and dynamic model discovery.
+- **Automatic Rate-Limit Failover**: When your primary model hits an HTTP `429` rate limit, the orchestrator puts it on cooldown and seamlessly falls back to the next available model in the queue.
+- **Keychain Isolation & Zero-AI Mode**: API keys live exclusively in macOS Keychain and are never exported with SQLite database backups. With zero AI keys configured, the offline dictionary, Apple offline translation, speech synthesis, and FSRS quizzes still work in full.
+
+## Architecture & Design
+
+Glossa is built as a pure Swift 6 two-target package with zero third-party dependencies, linking directly against system `sqlite3` and native Apple frameworks.
+
+### Module Structure
+
+| Target | Path | Responsibilities |
+| --- | --- | --- |
+| **`ReadingCore`** | `Sources/ReadingCore/` | Data & domain layer: SQLite persistence, sentence splitting and unified rich-block parsing, offline dictionary & lemmatization, FSRS engine, dual-track tag/cram scheduling, multi-provider AI queue orchestrator, and versioned caches. |
+| **`ReadingApp`** | `Sources/ReadingApp/` | Native macOS SwiftUI shell: focus-unit reader and connector overlay (`ReaderConnectorOverlayCanvas`), inline lookup tray, 4-dimensional vocabulary filtering, flashcard quiz UI, three themes (Light / Warm Paper / Dark), Keychain integration, and isolated dev sandbox. |
+
+### Key Engineering Decisions
+
+1. **Three-Layer Data Isolation & Safe Backups**
+   - **Read-Only Reference Dictionary (`reference.sqlite`)**: Bundled with the app for instant offline lookup, lemmatization, and word-family expansion.
+   - **Personal Database (`user.sqlite`)**: Stores articles, reading progress, familiarity and FSRS states, vocabulary tags, and AI analysis caches, with single-file export/import backup.
+   - **Credentials & Image Cache**: Provider API keys are stored exclusively in macOS Keychain and never serialized into SQLite; article images are cached locally and cleaned up automatically when an article is deleted.
+
+2. **Unified Rich-Text Pipeline & Tap Arbitration**
+   - Plain text, Markdown, web extractions, and X threads / long-form Articles (`FxTwitterParser`) all normalize into a single `ArticleBlock` representation before splitting into styled `FocusUnit` items.
+   - Word taps follow a strict arbitration hierarchy—**`Proper Noun > Longest Phrase > Coreference > Word`**—with mode switching and left/right span expansion inside the lookup tray.
+   - Phrases stay visually clean (no noisy underlines) during normal reading; geometric connectors are computed on demand when inspecting discontinuous phrases or pronouns.
+
+3. **FSRS Engine & Dual-Track Cram Isolation**
+   - Each active word stores full FSRS state (`stability`, `difficulty`, `dueAt`, `reps`, `lapses`, `lastReviewAt`) plus `lastFsrsUpgradeAt` so tag-cram sessions and daily reviews never double-upgrade a word on the same day.
+   - `cramStaged` entries stay isolated from daily FSRS until a tag crosses the 7-day inactivity threshold or is manually handed off, after which they merge gradually under a strict daily cap.
+
+4. **Bounded-Context AI & Independent Cache Versioning**
+   - Sentence translations, contextual word senses, and coreference lookups send a bounded sliding context window (`AIContextWindow`: article title + focus sentence + up to ±2 neighboring sentences) that auto-shrinks for smaller model context limits, paired with lazy chunked phrase scanning.
+   - Proper-noun detection, phrase scanning, and coreference resolution each carry an independent `cache_version`, so upgrading one prompt or algorithm never invalidates unrelated cached results.
+
+5. **Native Polish & Isolated Developer Sandboxes**
+   - Packaging scripts ship dual-track app icons: the flat macOS 15 icon (`AppIcon.icns`) and the macOS 26+ Liquid Glass icon (`Assets.car`).
+   - Built-in sandbox launchers (`scripts/run-dev-sandbox.sh` and `scripts/run-onboarding-preview.sh`) run under a separate Bundle ID, isolated cache directory, and scripted mock AI transport—safe for local testing without touching real user data or spending API quota.
+
+## Getting Started
+
+<p align="center">
+  <img src="assets/readme/section-quickstart.en.svg" alt="Getting Started: Download app vs Build from source" width="920" />
+</p>
+
+### Option 1: Download Installer (End Users)
+
+- **Requirements**: **macOS 15.0 (Sequoia) or later** (no Xcode or developer tools required).
+- **Download**: Prebuilt `.dmg` / `.app` packages are being finalized and will be published on this repository's **GitHub Releases** page.
+
+### Option 2: Build & Package from Source (Developers)
+
+Only needed if you want to compile the latest source yourself or contribute:
+
+- **Build Requirements**: macOS 15.0+ and the **Swift 6.0 toolchain** (Xcode or Apple Command Line Tools via `xcode-select --install`).
+
+```bash
+# 1. Clone the repository
+git clone https://github.com/LeeMatthewCat/glossa.git
+cd glossa
+
+# 2. Build and package a standard macOS app bundle (outputs to dist/Glossa.app)
+bash scripts/package-mac-app.sh
+
+# 3. Launch Glossa
+open dist/Glossa.app
+```
+
+> **Offline Dictionary Note**: `data/reference.sqlite` (~42 MB) is excluded from Git due to file size; a lightweight sample dictionary (`data/sample_reference.sqlite`) is included in the repository for quick local testing and development.
+
+#### Developer Sandbox & Onboarding Preview
+
+To try the full phrase/coreference flow or onboarding walkthrough offline without touching your real library:
+
+```bash
+# Launch the isolated dev sandbox (includes sample articles & scripted mock AI under ~/Library/Caches/Glossa-Sandbox/)
+bash scripts/run-dev-sandbox.sh
+
+# Preview the first-launch onboarding flow
+bash scripts/run-onboarding-preview.sh
+```
+
+## License
+
+This project is licensed under the [GNU General Public License v3.0 (GPL v3)](LICENSE).

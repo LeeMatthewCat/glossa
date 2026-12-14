@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 184" width="1200" height="184" role="img" aria-label="04 Flexible AI: Multi-provider priority queue, 429 fallback, and offline readiness">
+  <defs>
+    <linearGradient id="paper04en" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FAF7F0"/>
+      <stop offset="100%" stop-color="#F5EFE4"/>
+    </linearGradient>
+    <pattern id="grid04en" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#175C66" fill-opacity="0.09"/>
+    </pattern>
+  </defs>
+
+  <rect x="1" y="1" width="1198" height="182" rx="18" fill="url(#paper04en)" stroke="#DFD5C6" stroke-width="1.5"/>
+  <rect x="700" y="12" width="486" height="160" rx="14" fill="url(#grid04en)"/>
+  <rect x="1" y="28" width="5" height="128" rx="2.5" fill="#175C66"/>
+
+  <rect x="34" y="28" width="44" height="30" rx="8" fill="#175C66"/>
+  <text x="56" y="48" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="700" fill="#FFFFFF">04</text>
+  <rect x="88" y="30" width="154" height="26" rx="13" fill="#1D7682" fill-opacity="0.12" stroke="#175C66" stroke-opacity="0.28"/>
+  <text x="165" y="47" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="600" fill="#175C66">MULTI-MODEL AI</text>
+
+  <text x="34" y="102" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="29" font-weight="700" fill="#231E1A">Flexible AI</text>
+  <text x="196" y="100" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="18.5" font-weight="500" fill="#175C66">Priority Queue · Auto Fallback &amp; Offline Ready</text>
+  <text x="34" y="138" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="15" fill="#5B534B">Connect cloud or local Ollama models with 429 cooldown failover and Keychain isolation.</text>
+
+  <rect x="720" y="24" width="446" height="136" rx="14" fill="#FFFFFF" stroke="#DFD5C6" stroke-width="1.2"/>
+  <text x="742" y="50" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12" font-weight="600" fill="#175C66">Priority Failover Queue (HTTP 429 Cooldown)</text>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" font-weight="600">
+    <rect x="742" y="68" width="102" height="32" rx="8" fill="#1D7682" fill-opacity="0.14" stroke="#175C66" stroke-opacity="0.4"/>
+    <text x="793" y="89" text-anchor="middle" fill="#175C66">1. Gemini</text>
+
+    <path d="M 850 84 H 872" stroke="#8C4A27" stroke-width="1.8"/>
+    <polygon points="875,84 869,80 869,88" fill="#8C4A27"/>
+
+    <rect x="880" y="68" width="116" height="32" rx="8" fill="#F2ECE0" stroke="#DFD5C6"/>
+    <text x="938" y="89" text-anchor="middle" fill="#5B534B">2. OpenAI</text>
+
+    <path d="M 1002 84 H 1024" stroke="#8C4A27" stroke-width="1.8"/>
+    <polygon points="1027,84 1021,80 1021,88" fill="#8C4A27"/>
+
+    <rect x="1032" y="68" width="112" height="32" rx="8" fill="#F2ECE0" stroke="#DFD5C6"/>
+    <text x="1088" y="89" text-anchor="middle" fill="#5B534B">3. Ollama</text>
+  </g>
+
+  <line x1="742" y1="118" x2="1144" y2="118" stroke="#EDE5D8"/>
+  <text x="742" y="140" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12" fill="#766D64">Full offline dictionary, FSRS quiz, and Apple translation without AI</text>
+</svg>

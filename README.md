@@ -8,6 +8,10 @@
 </p>
 
 <p align="center">
+  <strong>繁體中文</strong> · <a href="README.en.md">English</a>
+</p>
+
+<p align="center">
   <a href="#實機畫面一覽">實機畫面</a> ·
   <a href="#核心特色">核心特色</a> ·
   <a href="#架構與設計細節">架構與設計細節</a> ·

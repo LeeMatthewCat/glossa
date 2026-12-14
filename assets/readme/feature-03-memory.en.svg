@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 184" width="1200" height="184" role="img" aria-label="03 Remember Longer: FSRS spaced repetition and dual-track exam cram staging">
+  <defs>
+    <linearGradient id="paper03en" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FAF7F0"/>
+      <stop offset="100%" stop-color="#F5EFE4"/>
+    </linearGradient>
+    <pattern id="grid03en" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#2E8B57" fill-opacity="0.09"/>
+    </pattern>
+  </defs>
+
+  <rect x="1" y="1" width="1198" height="182" rx="18" fill="url(#paper03en)" stroke="#DFD5C6" stroke-width="1.5"/>
+  <rect x="700" y="12" width="486" height="160" rx="14" fill="url(#grid03en)"/>
+  <rect x="1" y="28" width="5" height="128" rx="2.5" fill="#2E8B57"/>
+
+  <rect x="34" y="28" width="44" height="30" rx="8" fill="#2E8B57"/>
+  <text x="56" y="48" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="700" fill="#FFFFFF">03</text>
+  <rect x="88" y="30" width="154" height="26" rx="13" fill="#2E8B57" fill-opacity="0.11" stroke="#2E8B57" stroke-opacity="0.26"/>
+  <text x="165" y="47" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="600" fill="#1F6B41">FSRS &amp; TAG CRAM</text>
+
+  <text x="34" y="102" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="29" font-weight="700" fill="#231E1A">Remember Longer</text>
+  <text x="308" y="100" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="18.5" font-weight="500" fill="#1F6B41">FSRS &amp; Exam Tag Cramming</text>
+  <text x="34" y="138" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="15" fill="#5B534B">Daily FSRS scheduling paired with isolated cram staging so bulk lists never flood reviews.</text>
+
+  <rect x="720" y="24" width="446" height="136" rx="14" fill="#FFFFFF" stroke="#DFD5C6" stroke-width="1.2"/>
+
+  <text x="742" y="50" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12" font-weight="600" fill="#1F6B41">Long-Term · FSRS</text>
+  <path d="M 744 102 C 770 64, 796 64, 824 90 C 846 58, 882 58, 922 76" fill="none" stroke="#2E8B57" stroke-width="2.4" stroke-linecap="round"/>
+  <circle cx="824" cy="90" r="3.5" fill="#C98A0C"/>
+  <circle cx="922" cy="76" r="3.5" fill="#2E8B57"/>
+  <text x="742" y="132" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="11.5" fill="#766D64">7-day auto-handoff</text>
+
+  <line x1="946" y1="38" x2="946" y2="146" stroke="#EDE5D8" stroke-width="1.2"/>
+
+  <text x="966" y="50" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12" font-weight="600" fill="#5B534B">Cram Track · Tags</text>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12.5" font-weight="600">
+    <rect x="966" y="66" width="90" height="30" rx="15" fill="#8A8177" fill-opacity="0.14" stroke="#8A8177" stroke-opacity="0.35"/>
+    <text x="1011" y="86" text-anchor="middle" fill="#5B534B">#Midterm</text>
+
+    <rect x="1064" y="66" width="76" height="30" rx="15" fill="#8C4A27" fill-opacity="0.12" stroke="#8C4A27" stroke-opacity="0.30"/>
+    <text x="1102" y="86" text-anchor="middle" fill="#8C4A27">#GSAT</text>
+  </g>
+  <text x="966" y="124" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="11.5" fill="#766D64">High-freq · Zero duplicate</text>
+</svg>

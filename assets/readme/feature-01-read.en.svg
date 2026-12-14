@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 184" width="1200" height="184" role="img" aria-label="01 Deep Reading: Focus-unit reading, X Articles import, phrases, and coreference resolution">
+  <defs>
+    <linearGradient id="paper01en" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FAF7F0"/>
+      <stop offset="100%" stop-color="#F5EFE4"/>
+    </linearGradient>
+    <pattern id="grid01en" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#8C4A27" fill-opacity="0.08"/>
+    </pattern>
+  </defs>
+
+  <rect x="1" y="1" width="1198" height="182" rx="18" fill="url(#paper01en)" stroke="#DFD5C6" stroke-width="1.5"/>
+  <rect x="700" y="12" width="486" height="160" rx="14" fill="url(#grid01en)"/>
+  <rect x="1" y="28" width="5" height="128" rx="2.5" fill="#8C4A27"/>
+
+  <rect x="34" y="28" width="44" height="30" rx="8" fill="#8C4A27"/>
+  <text x="56" y="48" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="700" fill="#FAF7F0">01</text>
+  <rect x="88" y="30" width="136" height="26" rx="13" fill="#8C4A27" fill-opacity="0.10" stroke="#8C4A27" stroke-opacity="0.24"/>
+  <text x="156" y="47" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="600" fill="#8C4A27">DEEP READING</text>
+
+  <text x="34" y="102" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="29" font-weight="700" fill="#231E1A">Read Deeply</text>
+  <text x="228" y="100" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="18.5" font-weight="500" fill="#8C4A27">Focus Units · Phrases &amp; Coreference</text>
+  <text x="34" y="138" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="15" fill="#5B534B">Import web pages &amp; X Articles cleanly; link split phrases and pronouns visually.</text>
+
+  <rect x="720" y="24" width="446" height="136" rx="14" fill="#FFFFFF" stroke="#DFD5C6" stroke-width="1.2"/>
+  <text x="742" y="52" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12" font-weight="600" fill="#766D64">Focus Unit · Smart Tap Arbitration</text>
+  <rect x="1020" y="36" width="126" height="22" rx="11" fill="#B46A20" fill-opacity="0.15"/>
+  <text x="1083" y="51" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="11" font-weight="600" fill="#7F4212">Discontinuous</text>
+
+  <rect x="740" y="72" width="44" height="26" rx="6" fill="#B46A20" fill-opacity="0.16"/>
+  <rect x="898" y="72" width="94" height="26" rx="6" fill="#B46A20" fill-opacity="0.16"/>
+  <text x="746" y="90" font-family="Georgia, serif" font-size="16.5" font-weight="700" fill="#7F4212">take</text>
+  <text x="790" y="90" font-family="Georgia, serif" font-size="16.5" fill="#5B534B">his mentorship</text>
+  <text x="904" y="90" font-family="Georgia, serif" font-size="16.5" font-weight="700" fill="#7F4212">for granted</text>
+  <path d="M 762 100 Q 854 118 945 100" fill="none" stroke="#B46A20" stroke-width="1.8" stroke-dasharray="4 3"/>
+
+  <line x1="742" y1="120" x2="1144" y2="120" stroke="#EDE5D8"/>
+  <text x="742" y="142" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12.5" fill="#175C66" font-weight="600">Proper Noun  &gt;  Longest Phrase  &gt;  Coref  &gt;  Word</text>
+</svg>
