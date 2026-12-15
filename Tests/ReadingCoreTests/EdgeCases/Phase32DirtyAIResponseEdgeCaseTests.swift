@@ -425,7 +425,10 @@ final class Phase32DirtyAIResponseEdgeCaseTests: XCTestCase {
     func testTapArbitrationSafelyBoundsChecksCorruptedCachedPhrasePositions() throws {
         let db = try UserDatabase(path: ":memory:")
         let service = ReadingService(userDB: db, referenceDictionary: try TestFixtureBuilder.makeSampleReferenceDictionary())
-        try service.saveAISettingsConfig(AISettingsConfig(phraseDetectionEnabled: true))
+        try service.saveAISettingsConfig(AISettingsConfig(
+            textModels: [AIModelConfig(provider: .google, modelId: "gemini-2.5-flash")],
+            phraseDetectionEnabled: true
+        ))
 
         let article = try service.importArticle(
             title: "Corrupt Cache",

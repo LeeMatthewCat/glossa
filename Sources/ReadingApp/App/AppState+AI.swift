@@ -3,6 +3,66 @@ import ReadingCore
 
 // MARK: - AI Settings, Queue, Translation, Word Sense, Proper Noun & Backfill Coordination (Phase 3-1)
 
+public enum AIProviderConnectionStatus: Equatable, Sendable {
+    case connected
+    case unconfigured
+    case authInvalid
+
+    public var displayLabel: String {
+        switch self {
+        case .connected: return "已連線"
+        case .unconfigured: return "未設定"
+        case .authInvalid: return "金鑰無效（已暫停）"
+        }
+    }
+}
+
+public struct AIProviderModelSearchResult: Equatable, Sendable {
+    public let directAddModelId: String?
+    public let directAddAlreadyInQueue: Bool
+    public let filteredModels: [AIDiscoveredModel]
+
+    public init(
+        directAddModelId: String?,
+        directAddAlreadyInQueue: Bool,
+        filteredModels: [AIDiscoveredModel]
+    ) {
+        self.directAddModelId = directAddModelId
+        self.directAddAlreadyInQueue = directAddAlreadyInQueue
+        self.filteredModels = filteredModels
+    }
+}
+
+public enum AIProviderModelPickerHelper {
+    public static func evaluate(
+        query: String,
+        discoveredModels: [AIDiscoveredModel],
+        existingModels: [AIModelConfig],
+        provider: AIProviderKind
+    ) -> AIProviderModelSearchResult {
+        let raw = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = raw.lowercased()
+        let filtered: [AIDiscoveredModel]
+        if lower.isEmpty {
+            filtered = discoveredModels
+        } else {
+            filtered = discoveredModels.filter {
+                $0.id.lowercased().contains(lower) || $0.displayName.lowercased().contains(lower)
+            }
+        }
+        let exactInDiscovered = discoveredModels.contains { $0.id.lowercased() == lower }
+        let directId = (!raw.isEmpty && !exactInDiscovered) ? raw : nil
+        let alreadyInQueue = directId != nil && existingModels.contains {
+            $0.provider == provider && $0.modelId.lowercased() == lower
+        }
+        return AIProviderModelSearchResult(
+            directAddModelId: directId,
+            directAddAlreadyInQueue: alreadyInQueue,
+            filteredModels: filtered
+        )
+    }
+}
+
 extension AppState {
     public var currentAIDate: Date {
         service.aiOrchestrator.currentDate
@@ -13,6 +73,44 @@ extension AppState {
         try? service.saveAISettingsConfig(updated)
         aiRuntimeRevision += 1
         dataRevision += 1
+    }
+
+    public func providerConnectionStatus(for provider: AIProviderKind) -> AIProviderConnectionStatus {
+        if service.isProviderAuthInvalid(provider) {
+            return .authInvalid
+        }
+        let hasKey = ((try? service.apiKey(for: provider)) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .isEmpty == false
+        if hasKey {
+            return .connected
+        }
+        if provider.supportsCustomBaseURL {
+            let hasURL = !aiSettings.customOpenAIBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let usedInQueues = aiSettings.textModels.contains(where: { $0.provider == provider })
+                || aiSettings.decisionModels.contains(where: { $0.provider == provider })
+            if hasURL && (aiSettings.customOpenAIEnabled || usedInQueues) {
+                return .connected
+            }
+        }
+        return .unconfigured
+    }
+
+    public func saveProviderConfiguration(
+        provider: AIProviderKind,
+        apiKey: String?,
+        customBaseURL: String? = nil
+    ) {
+        saveAPIKey(apiKey, for: provider)
+        if provider.supportsCustomBaseURL {
+            var updated = aiSettings
+            let cleanedURL = (customBaseURL ?? updated.customOpenAIBaseURL)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            updated.customOpenAIBaseURL = cleanedURL.isEmpty ? provider.defaultBaseURL : cleanedURL
+            let cleanedKey = (apiKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            updated.customOpenAIEnabled = !cleanedURL.isEmpty || !cleanedKey.isEmpty
+            saveAISettings(updated)
+        }
     }
 
     public func apiKey(for provider: AIProviderKind) -> String {
@@ -39,9 +137,9 @@ extension AppState {
         customBaseURL: String? = nil
     ) async throws -> [AIDiscoveredModel] {
         let effectiveBase = customBaseURL ?? aiSettings.customOpenAIBaseURL
-        if provider.supportsCustomBaseURL && effectiveBase != aiSettings.customOpenAIBaseURL {
+        if provider.supportsCustomBaseURL {
             var updated = aiSettings
-            updated.customOpenAIBaseURL = effectiveBase
+            updated.customOpenAIBaseURL = effectiveBase.trimmingCharacters(in: .whitespacesAndNewlines)
             saveAISettings(updated)
         }
         let models = try await service.discoverAIModels(
@@ -51,52 +149,121 @@ extension AppState {
         )
         // Persist key & clear any prior invalid-key pause once verified by successful discovery.
         try? service.setAPIKey(apiKeyDraft, for: provider)
-        aiRuntimeRevision += 1
+        if provider.supportsCustomBaseURL {
+            var updated = aiSettings
+            updated.customOpenAIEnabled = true
+            saveAISettings(updated)
+        } else {
+            aiRuntimeRevision += 1
+        }
         return models
     }
 
-    public func addModelToAIQueue(_ model: AIModelConfig) {
+    private func mutateAIQueue(
+        _ queue: AIModelQueueKind,
+        _ mutate: (inout [AIModelConfig], inout AISettingsConfig) -> Bool
+    ) {
         var updated = aiSettings
-        if !updated.queue.contains(where: { $0.id == model.id }) {
-            updated.queue.append(model)
-            saveAISettings(updated)
+        var list = updated.models(for: queue)
+        guard mutate(&list, &updated) else { return }
+        updated.setModels(list, for: queue)
+        saveAISettings(updated)
+    }
+
+    public func addModelToAIQueue(_ model: AIModelConfig, queue: AIModelQueueKind = .text) {
+        mutateAIQueue(queue) { list, updated in
+            guard !list.contains(where: { $0.id == model.id }) else { return false }
+            list.append(model)
+            if model.provider.supportsCustomBaseURL {
+                updated.customOpenAIEnabled = true
+            }
+            return true
         }
     }
 
-    public func removeAIModel(at index: Int) {
-        guard index >= 0 && index < aiSettings.queue.count else { return }
-        var updated = aiSettings
-        updated.queue.remove(at: index)
-        saveAISettings(updated)
+    public func removeAIModel(at index: Int, queue: AIModelQueueKind = .text) {
+        mutateAIQueue(queue) { list, _ in
+            guard index >= 0 && index < list.count else { return false }
+            list.remove(at: index)
+            return true
+        }
+        if queue == .text && aiSettings.textModels.isEmpty {
+            downgradeLockedTextSelectionIfNeeded()
+        }
     }
 
-    public func moveAIModel(from index: Int, by delta: Int) {
-        let target = index + delta
-        guard index >= 0 && index < aiSettings.queue.count,
-              target >= 0 && target < aiSettings.queue.count else { return }
-        var updated = aiSettings
-        updated.queue.swapAt(index, target)
-        saveAISettings(updated)
+    public func moveAIModel(from index: Int, by delta: Int, queue: AIModelQueueKind = .text) {
+        mutateAIQueue(queue) { list, _ in
+            let target = index + delta
+            guard index >= 0 && index < list.count,
+                  target >= 0 && target < list.count else { return false }
+            list.swapAt(index, target)
+            return true
+        }
     }
 
     public func updateAIModelLimits(
         modelConfigId: String,
+        queue: AIModelQueueKind = .text,
         rpmLimit: Int?,
         tpmLimit: Int?,
         rpdLimit: Int?
     ) {
-        guard let idx = aiSettings.queue.firstIndex(where: { $0.id == modelConfigId }) else { return }
+        mutateAIQueue(queue) { list, _ in
+            guard let idx = list.firstIndex(where: { $0.id == modelConfigId }) else { return false }
+            list[idx].rpmLimit = rpmLimit.flatMap { $0 > 0 ? $0 : nil }
+            list[idx].tpmLimit = tpmLimit.flatMap { $0 > 0 ? $0 : nil }
+            list[idx].rpdLimit = rpdLimit.flatMap { $0 > 0 ? $0 : nil }
+            return true
+        }
+    }
+
+    private func downgradeLockedTextSelectionIfNeeded() {
+        guard var sel = readerSelection else { return }
+        if (sel.mode == .phrase && !aiSettings.effectivePhraseDetectionEnabled)
+            || (sel.mode == .coreference && !aiSettings.effectiveCoreferenceEnabled) {
+            manualExpandDebounceTask?.cancel()
+            sel.mode = .word
+            sel.activeSpan = sel.singleWordSpan
+            sel.isManualExpandPending = false
+            sel.coreferenceResolution = nil
+            sel.isCoreferenceLoading = false
+            readerSelection = sel
+        }
+    }
+
+    public func setAIFeatureEnabled(_ enabled: Bool, for feature: AIFeatureKind) {
         var updated = aiSettings
-        updated.queue[idx].rpmLimit = rpmLimit.flatMap { $0 > 0 ? $0 : nil }
-        updated.queue[idx].tpmLimit = tpmLimit.flatMap { $0 > 0 ? $0 : nil }
-        updated.queue[idx].rpdLimit = rpdLimit.flatMap { $0 > 0 ? $0 : nil }
+        updated.setFeatureDesiredEnabled(enabled, for: feature)
         saveAISettings(updated)
+
+        if !enabled {
+            switch feature {
+            case .phraseDetection:
+                if var sel = readerSelection, sel.mode == .phrase {
+                    manualExpandDebounceTask?.cancel()
+                    sel.mode = .word
+                    sel.activeSpan = sel.singleWordSpan
+                    sel.isManualExpandPending = false
+                    readerSelection = sel
+                }
+            case .coreference:
+                if var sel = readerSelection, sel.mode == .coreference {
+                    manualExpandDebounceTask?.cancel()
+                    sel.mode = .word
+                    sel.activeSpan = sel.singleWordSpan
+                    sel.coreferenceResolution = nil
+                    sel.isCoreferenceLoading = false
+                    readerSelection = sel
+                }
+            case .translation, .lookupAndBackfill, .properNounDetection:
+                break
+            }
+        }
     }
 
     public func setProperNounDetectionMode(_ mode: ProperNounDetectionMode) {
-        var updated = aiSettings
-        updated.properNounDetectionMode = mode
-        saveAISettings(updated)
+        setAIFeatureEnabled(mode != .disabled, for: .properNounDetection)
     }
 
     public func notifyInvalidAIProvidersIfNeeded(_ providers: [AIProviderKind], degradedToOffline: Bool = false) {

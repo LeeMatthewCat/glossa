@@ -182,7 +182,7 @@ final class Onboarding42ControllerTests: XCTestCase {
         XCTAssertTrue(controller.isTitleTranslationVisible)
         XCTAssertTrue(controller.isClosingTranslationVisible)
         XCTAssertFalse(controller.isCursorHidden)
-        XCTAssertTrue(controller.isSkipAvailable)
+        XCTAssertFalse(controller.isSkipAvailable)
 
         let genBefore = controller.phase42Generation
         controller.advanceFromPhase41HoldToPhase42()
@@ -191,7 +191,7 @@ final class Onboarding42ControllerTests: XCTestCase {
         XCTAssertTrue(controller.phase.isPhase42)
         XCTAssertEqual(controller.focusedUnitIndex, 7)
         XCTAssertFalse(controller.isCursorHidden, "第 1 句需交由使用者親手點擊翻譯或按 T")
-        XCTAssertTrue(controller.isSkipAvailable)
+        XCTAssertFalse(controller.isSkipAvailable)
         XCTAssertFalse(controller.isUnit7TranslationVisible)
         XCTAssertEqual(controller.phase42Generation, genBefore + 1)
         XCTAssertEqual(controller.selectedTheme, .dark)
@@ -214,7 +214,7 @@ final class Onboarding42ControllerTests: XCTestCase {
         XCTAssertTrue(controller.isClosingTranslationVisible)
         XCTAssertFalse(controller.isUnit7TranslationVisible)
         XCTAssertFalse(controller.isCursorHidden)
-        XCTAssertTrue(controller.isSkipAvailable)
+        XCTAssertFalse(controller.isSkipAvailable)
         XCTAssertFalse(controller.didSkip)
         XCTAssertEqual(controller.phase42Generation, initialGen + 1)
 
@@ -342,7 +342,7 @@ final class Onboarding42ControllerTests: XCTestCase {
         // 主選單到位後恢復真實鼠標，等待使用者親手點擊「單字庫」
         controller.applyVocabDemoBeat(.awaitingVocabNavClick)
         XCTAssertFalse(controller.isCursorHidden, "提示點擊「單字庫」時須恢復真實鼠標交給使用者操作")
-        XCTAssertTrue(controller.isSkipAvailable)
+        XCTAssertFalse(controller.isSkipAvailable)
         XCTAssertEqual(controller.workspaceMode, .reader)
 
         // 使用者親手點擊「單字庫」進入單字庫頁
@@ -414,7 +414,7 @@ final class Onboarding42ControllerTests: XCTestCase {
         // 原位交棒給使用者，恢復真實鼠標與鍵盤 → 操作
         controller.applyPhraseDemoBeat(.awaitingUserExpandRight)
         XCTAssertFalse(controller.isCursorHidden, "交由使用者操作「多包一字 →」時須恢復真實鼠標")
-        XCTAssertTrue(controller.isSkipAvailable)
+        XCTAssertFalse(controller.isSkipAvailable)
         XCTAssertFalse(controller.isPhraseExpandedToFigureOut)
 
         // 尚未親手多包一字展開片語前，按 ↓ 不得跳往第 4 句
@@ -469,7 +469,7 @@ final class Onboarding42ControllerTests: XCTestCase {
         controller.applyAIPitchBeat(.presentingAISheet)
         XCTAssertTrue(controller.isAIPitchSheetPresented)
         XCTAssertFalse(controller.isCursorHidden, "AI 接入畫面彈出時必須立即恢復真實鼠標供使用者選擇")
-        XCTAssertTrue(controller.isSkipAvailable)
+        XCTAssertFalse(controller.isSkipAvailable)
 
         // 切換服務商並填入金鑰後選擇「驗證並接入」
         controller.selectAIProvider(.openai)
@@ -491,7 +491,7 @@ final class Onboarding42ControllerTests: XCTestCase {
         XCTAssertEqual(controller.phase, .aiOutcomeShowcase)
         XCTAssertEqual(controller.focusedUnitIndex, 10)
         XCTAssertFalse(controller.isCursorHidden)
-        XCTAssertTrue(controller.isSkipAvailable)
+        XCTAssertFalse(controller.isSkipAvailable)
 
         // 展示完成後跨過分隔線銜接至 Phase 4-3 第 5 句（專有名詞辨識）
         controller.advanceFromPhase42ToPhase43()
@@ -560,94 +560,41 @@ final class Onboarding42ControllerTests: XCTestCase {
 
     // MARK: - 4-2 鼠標隱藏與略過鈕同步規則、以及互動階段安全略過保證
 
-    func testMidPhase42SkipHiddenWhileCursorHiddenAndSafelyDismissesInteractiveOverlays() async {
-        // 1. 在第 2 句前半自動運鏡（鼠標隱藏）期間：略過按鈕同步隱藏且不可觸發
-        do {
-            let speech = FakePhase42SpeechSynthesizer()
-            let controller = OnboardingController(speechService: speech, initialPhase: .vocabLookupAndLibraryDemo)
-            controller.applyVocabDemoBeat(.mainSidebarSlidingOut)
-            XCTAssertTrue(controller.isCursorHidden)
-            XCTAssertTrue(controller.isMainNavSidebarVisible)
-            XCTAssertEqual(controller.workspaceMode, .reader)
-            XCTAssertFalse(controller.isSkipAvailable, "凡隱藏真實鼠標期間，略過按鈕必須同步隱藏")
+    func testMidPhase42SkipIsDisabledAcrossAllPhase42Stages() {
+        let speech = FakePhase42SpeechSynthesizer()
+        let controller = OnboardingController(speechService: speech)
+        controller.jumpToPhase42Start()
+        XCTAssertFalse(controller.isCursorHidden)
+        XCTAssertFalse(controller.isSkipAvailable, "Phase 4-2 不顯示略過按鈕")
 
-            let genBefore = controller.phase42Generation
-            controller.skip()
-            XCTAssertEqual(controller.phase, .vocabLookupAndLibraryDemo)
-            XCTAssertFalse(controller.didSkip)
-            XCTAssertEqual(controller.phase42Generation, genBefore)
+        let genBefore = controller.phase42Generation
+        controller.skip()
+        XCTAssertEqual(controller.phase, .interactiveTranslatePrompt)
+        XCTAssertEqual(controller.stepSkipBeat, .idle)
+        XCTAssertEqual(controller.phase42Generation, genBefore)
 
-            // 進入單字庫後真實鼠標已交給使用者，此時若略過應安全收合側邊欄並切回閱讀器進入 completed
-            controller.applyVocabDemoBeat(.awaitingVocabNavClick)
-            controller.openVocabLibraryFromSidebar()
-            controller.applyVocabDemoBeat(.highlightingWordFamily)
-            XCTAssertFalse(controller.isCursorHidden)
-            XCTAssertTrue(controller.isSkipAvailable)
-            XCTAssertEqual(controller.workspaceMode, .vocabLibrary)
+        // 進入單字庫與片語擴充與 AI 接入彈窗時皆不顯示略過按鈕
+        controller.triggerInteractiveUnit7Translation()
+        controller.advanceFromInteractiveUnit7ToUnit8()
+        controller.applyVocabDemoBeat(.awaitingVocabNavClick)
+        controller.openVocabLibraryFromSidebar()
+        XCTAssertFalse(controller.isSkipAvailable)
+        controller.skip()
+        XCTAssertEqual(controller.phase, .vocabLookupAndLibraryDemo)
 
-            controller.skip()
-            XCTAssertEqual(controller.phase, .transitioningToMainApp)
-            XCTAssertTrue(controller.didSkip)
-            XCTAssertFalse(controller.isMainNavSidebarVisible)
-            XCTAssertEqual(controller.workspaceMode, .reader)
-            XCTAssertEqual(controller.phase42Generation, genBefore + 1)
-        }
+        controller.returnToReaderFromVocabLibrary()
+        controller.advanceFromVocabDemoToPhraseDemo()
+        controller.applyPhraseDemoBeat(.awaitingUserExpandRight)
+        XCTAssertFalse(controller.isSkipAvailable)
+        controller.skip()
+        XCTAssertEqual(controller.phase, .manualPhraseExpandDemo)
 
-        // 2. 在第 1 句互動階段（真實鼠標可見）：可立即略過並停止朗讀進入方案 C 轉場
-        do {
-            let speech = FakePhase42SpeechSynthesizer()
-            let controller = OnboardingController(speechService: speech)
-            controller.jumpToPhase42Start()
-            controller.triggerInteractiveUnit7Translation()
-            controller.toggleInteractiveUnit7Speech()
-            XCTAssertFalse(controller.isCursorHidden)
-            XCTAssertTrue(controller.isSkipAvailable)
-
-            let genBefore = controller.phase42Generation
-            controller.skip()
-            XCTAssertEqual(controller.phase, .transitioningToMainApp)
-            XCTAssertTrue(controller.didSkip)
-            XCTAssertFalse(controller.isSpeaking)
-            XCTAssertFalse(controller.isSkipAvailable)
-            XCTAssertEqual(controller.phase42Generation, genBefore + 1)
-        }
-
-        // 3. 在 AI 接入畫面彈出且驗證等待途中略過（真實鼠標可見）：立即關閉彈窗進入方案 C 轉場，且後續非同步回呼不得覆寫狀態
-        do {
-            let speech = FakePhase42SpeechSynthesizer()
-            let verifier = FakeOnboardingAIVerifier()
-            var resumeVerification: CheckedContinuation<Void, Never>?
-            verifier.suspensionHook = {
-                await withCheckedContinuation { continuation in
-                    resumeVerification = continuation
-                }
-            }
-
-            let controller = OnboardingController(
-                speechService: speech,
-                aiVerifier: verifier,
-                initialPhase: .aiTranslationPitchDemo
-            )
-            controller.applyAIPitchBeat(.presentingAISheet)
-
-            let verifyTask = Task {
-                await controller.confirmAIConnection()
-            }
-            await Task.yield()
-            XCTAssertTrue(controller.isVerifyingAI)
-
-            controller.skip()
-            XCTAssertEqual(controller.phase, .transitioningToMainApp)
-            XCTAssertTrue(controller.didSkip)
-            XCTAssertFalse(controller.isAIPitchSheetPresented)
-            XCTAssertFalse(controller.isVerifyingAI)
-
-            resumeVerification?.resume()
-            await verifyTask.value
-
-            XCTAssertEqual(controller.phase, .transitioningToMainApp)
-            XCTAssertEqual(controller.aiChoiceResult, .none)
-        }
+        controller.triggerInteractivePhraseExpandRight()
+        controller.advanceFromPhraseDemoToAIPitch()
+        controller.applyAIPitchBeat(.presentingAISheet)
+        XCTAssertFalse(controller.isSkipAvailable)
+        controller.skip()
+        XCTAssertEqual(controller.phase, .aiTranslationPitchDemo)
     }
 
     // MARK: - Phase 4-2 全關鍵視覺狀態與三主題渲染驗證

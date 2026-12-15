@@ -1452,7 +1452,9 @@ public final class UserDatabase: @unchecked Sendable {
             showExtendedHighlights: map["showExtendedHighlights"].map { $0 != "false" } ?? true,
             speechRate: map["speechRate"].flatMap(SpeechRate.init(rawValue:)) ?? .standard,
             showEnglishDefinitions: map["showEnglishDefinitions"].map { $0 == "true" } ?? false,
-            desiredRetention: desiredRetention
+            desiredRetention: desiredRetention,
+            autoSpeakOnLookup: map["autoSpeakOnLookup"].map { $0 == "true" } ?? false,
+            autoSpeakOnQuiz: map["autoSpeakOnQuiz"].map { $0 == "true" } ?? false
         )
     }
 
@@ -1465,7 +1467,9 @@ public final class UserDatabase: @unchecked Sendable {
             ("showExtendedHighlights", prefs.showExtendedHighlights ? "true" : "false"),
             ("speechRate", prefs.speechRate.rawValue),
             ("showEnglishDefinitions", prefs.showEnglishDefinitions ? "true" : "false"),
-            ("desiredRetention", String(format: "%.2f", clampedRetention))
+            ("desiredRetention", String(format: "%.2f", clampedRetention)),
+            ("autoSpeakOnLookup", prefs.autoSpeakOnLookup ? "true" : "false"),
+            ("autoSpeakOnQuiz", prefs.autoSpeakOnQuiz ? "true" : "false")
         ]
         try db.inTransaction {
             for (key, value) in pairs {
@@ -1476,6 +1480,27 @@ public final class UserDatabase: @unchecked Sendable {
             }
         }
         bumpPreferencesVersion()
+    }
+
+    // MARK: - Onboarding Completion Flag
+
+    private static let onboardingCompletedKey = "hasCompletedOnboarding"
+
+    public func fetchOnboardingCompleted() throws -> Bool? {
+        guard let raw = try db.query(
+            "SELECT value FROM preferences WHERE key = ? LIMIT 1;",
+            bindings: [.text(Self.onboardingCompletedKey)]
+        ).first?.text(0) else {
+            return nil
+        }
+        return raw == "true"
+    }
+
+    public func saveOnboardingCompleted(_ completed: Bool, now: Date = Date()) throws {
+        try db.execute(
+            "INSERT INTO preferences (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;",
+            bindings: [.text(Self.onboardingCompletedKey), .text(completed ? "true" : "false"), .real(now.timeIntervalSince1970)]
+        )
     }
 
     // MARK: - AI Settings Config (Key-Free; API Keys Live Exclusively in APIKeyStoring / Keychain)

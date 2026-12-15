@@ -678,6 +678,7 @@ final class EndToEndLibraryAndReaderFlowTests: XCTestCase {
             referenceDictionary: try Self.makeMiniRefDict()
         )
         let appState = AppState(service: service)
+        appState.addModelToAIQueue(AIModelConfig(provider: .google, modelId: "gemini-2.5-flash"), queue: .text)
 
         // 1. 閱讀階段：匯入含不連續片語的文章，並建立片語快取
         let article = try service.importArticle(

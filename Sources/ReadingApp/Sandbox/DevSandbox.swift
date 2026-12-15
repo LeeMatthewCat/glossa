@@ -84,10 +84,15 @@ enum DevSandbox {
     @discardableResult
     static func seed(service: ReadingService, userDB: UserDatabase) throws -> SeededArticles {
         var config = (try? service.getAISettingsConfig()) ?? AISettingsConfig()
-        if config.queue.isEmpty {
-            config.queue = [sandboxModel]
+        if config.textModels.isEmpty {
+            config.textModels = [sandboxModel]
+            if config.decisionModels.isEmpty {
+                config.decisionModels = [
+                    AIModelConfig(provider: .google, modelId: "gemini-decision-1", inputTokenLimit: 128_000)
+                ]
+            }
             config.phraseDetectionEnabled = true
-            config.properNounDetectionMode = .geminiDecision1
+            config.properNounDetectionEnabled = true
             try service.saveAISettingsConfig(config)
         }
 

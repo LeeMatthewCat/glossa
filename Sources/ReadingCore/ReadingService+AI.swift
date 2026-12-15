@@ -6,11 +6,28 @@ extension ReadingService {
     // MARK: - AI Settings & Key Isolation (#60)
 
     public func getAISettingsConfig() throws -> AISettingsConfig {
-        try userDB.fetchAISettingsConfig()
+        var config = try userDB.fetchAISettingsConfig()
+        if config.needsLegacyDecisionMigration {
+            config.needsLegacyDecisionMigration = false
+            config.schemaVersion = AISettingsConfig.currentSchemaVersion
+            if config.properNounDetectionEnabled && config.decisionModels.isEmpty {
+                if let googleKey = try? aiOrchestrator.apiKey(for: .google),
+                   !googleKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    config.decisionModels = [
+                        AIModelConfig(provider: .google, modelId: "gemini-decision-1", inputTokenLimit: 128_000)
+                    ]
+                }
+            }
+            try? userDB.saveAISettingsConfig(config, now: aiOrchestrator.currentDate)
+        }
+        return config
     }
 
     public func saveAISettingsConfig(_ config: AISettingsConfig, now: Date = Date()) throws {
-        try userDB.saveAISettingsConfig(config, now: now)
+        var persisted = config
+        persisted.schemaVersion = AISettingsConfig.currentSchemaVersion
+        persisted.needsLegacyDecisionMigration = false
+        try userDB.saveAISettingsConfig(persisted, now: now)
     }
 
     public func apiKey(for provider: AIProviderKind) throws -> String? {
@@ -29,9 +46,15 @@ extension ReadingService {
         aiOrchestrator.runtimeStatus(for: model)
     }
 
-    public func hasEligibleAIModel() -> Bool {
-        guard let config = try? userDB.fetchAISettingsConfig() else { return false }
-        return aiOrchestrator.hasAnyEligibleModel(in: config)
+    public func hasEligibleAIModel(in queue: AIModelQueueKind = .text) -> Bool {
+        guard let config = try? getAISettingsConfig() else { return false }
+        return aiOrchestrator.hasAnyEligibleModel(in: config, queue: queue)
+    }
+
+    public func hasEligibleAIModel(for feature: AIFeatureKind) -> Bool {
+        guard let config = try? getAISettingsConfig() else { return false }
+        guard config.isFeatureEffectiveEnabled(feature) else { return false }
+        return aiOrchestrator.hasAnyEligibleModel(in: config, queue: feature.requiredQueue)
     }
 
     /// Dynamically discovers available models & context limits from the provider's list-models API.
@@ -89,13 +112,17 @@ extension ReadingService {
             throw ReadingCoreError.invalidFocusIndex(focusIndex)
         }
 
+        let config = try getAISettingsConfig()
+        guard config.isFeatureEffectiveEnabled(.translation) else {
+            throw AIError.noAvailableModel(newlyInvalidProviders: [])
+        }
+
         if !forceRefresh && skipModelId == nil,
            let cached = try userDB.fetchTranslation(articleId: articleId, focusIndex: focusIndex),
            cached.isAITranslation {
             return AISentenceTranslationOutcome(translation: cached)
         }
 
-        let config = try userDB.fetchAISettingsConfig()
         let result = try await aiOrchestrator.executeTextTask(
             config: config,
             skipModelId: skipModelId,
@@ -192,12 +219,16 @@ extension ReadingService {
             throw ReadingCoreError.invalidFocusIndex(focusIndex)
         }
 
+        let config = try getAISettingsConfig()
+        guard config.isFeatureEffectiveEnabled(.lookupAndBackfill) else {
+            throw AIError.noAvailableModel(newlyInvalidProviders: [])
+        }
+
         if !forceRefresh && skipModelId == nil,
            let cached = try userDB.fetchContextualWordSense(articleId: articleId, focusIndex: focusIndex, lemma: normalized) {
             return ContextualWordSenseOutcome(sense: cached)
         }
 
-        let config = try userDB.fetchAISettingsConfig()
         let result = try await aiOrchestrator.executeTextTask(
             config: config,
             skipModelId: skipModelId,
@@ -313,7 +344,7 @@ extension ReadingService {
         forTokenGroups tokenGroups: [Int: [TextToken]],
         showExtendedHighlights: Bool? = nil
     ) throws -> [Int: [Int: HighlightStyle]] {
-        let detectionEnabled = (try? userDB.fetchAISettingsConfig().properNounDetectionMode) != .disabled
+        let detectionEnabled = (try? getAISettingsConfig().isFeatureEffectiveEnabled(.properNounDetection)) ?? false
         let detected = detectionEnabled
             ? ((try? userDB.fetchProperNounDetectionCache(articleId: articleId)?.detected) ?? [])
             : []
@@ -324,9 +355,9 @@ extension ReadingService {
         )
     }
 
-    /// Returns cached AI-detected multi-word proper noun lemmas for a given focus unit (empty when disabled).
+    /// Returns cached AI-detected multi-word proper noun lemmas for a given focus unit (empty when disabled or locked).
     public func activeDetectedMultiWordProperNouns(articleId: String, focusIndex: Int) -> Set<String> {
-        guard (try? userDB.fetchAISettingsConfig().properNounDetectionMode) != .disabled,
+        guard (try? getAISettingsConfig().isFeatureEffectiveEnabled(.properNounDetection)) == true,
               let detected = try? userDB.fetchProperNounDetectionCache(articleId: articleId)?.detected else {
             return []
         }
@@ -597,12 +628,16 @@ extension ReadingService {
         return allUpper || hasInternalUpper || hasDigit || raw.count >= 6
     }
 
-    /// Runs batched concurrent `Gemini Decision 1` calls (80 candidates/batch, max 3 concurrent, capped at 2,000)
-    /// and caches results with `cache_version = "3-3"` only when candidates are empty or at least one batch succeeds.
+    /// Runs batched concurrent decision-queue calls (80 candidates/batch, max 3 concurrent, capped at 2,000)
+    /// strictly using `decisionModels` (never falling back to `textModels`), and caches results with `cache_version = "3-3"`
+    /// only when candidates are empty or at least one batch succeeds.
     public func detectArticleProperNounsIfNeeded(articleId: String) async throws -> ArticleProperNounDetectionOutcome {
-        let config = try userDB.fetchAISettingsConfig()
-        if config.properNounDetectionMode == .disabled {
+        let config = try getAISettingsConfig()
+        guard config.properNounDetectionEnabled else {
             return ArticleProperNounDetectionOutcome(detected: [], fromCache: false, wasDisabled: true)
+        }
+        guard !config.isFeatureLocked(.properNounDetection) else {
+            return ArticleProperNounDetectionOutcome(detected: [], fromCache: false, wasDisabled: false)
         }
 
         if let cached = try userDB.fetchProperNounDetectionCache(articleId: articleId),
@@ -615,11 +650,12 @@ extension ReadingService {
         }
 
         let candidates = extractProperNounCandidates(for: article, maxCandidates: Self.maxProperNounDetectionCandidates)
+        let primaryDecisionModelId = config.decisionModels.first(where: \.isEnabled)?.modelId ?? ""
         guard !candidates.isEmpty else {
             _ = try userDB.upsertProperNounDetectionCache(
                 ArticleProperNounDetectionCache(
                     articleId: articleId,
-                    decisionModel: config.properNounDetectionMode.rawValue,
+                    decisionModel: primaryDecisionModelId,
                     detected: [],
                     cacheVersion: AICacheVersion.properNounTarget,
                     updatedAt: aiOrchestrator.currentDate,
@@ -630,7 +666,7 @@ extension ReadingService {
         }
 
         // Pre-verify credentials once up front so key-read errors or invalid auth never storm across concurrent batches.
-        try aiOrchestrator.ensureDecisionModelCredentialsReady()
+        try aiOrchestrator.ensureDecisionQueueCredentialsReady(in: config)
 
         let batchSize = max(1, Self.properNounDecisionBatchSize)
         var batches: [[DetectedProperNoun]] = []
@@ -651,18 +687,18 @@ extension ReadingService {
         """
 
         enum BatchOutcome: Sendable {
-            case success(selected: [String], newlyInvalid: [AIProviderKind])
+            case success(selected: [String], modelId: String, newlyInvalid: [AIProviderKind])
             case failure(error: any Error, newlyInvalid: [AIProviderKind], shouldAbortAll: Bool)
             case cancelled
         }
 
         let orchestrator = self.aiOrchestrator
-        let modelId = config.properNounDetectionMode.rawValue
         let articleTitle = article.title
         let maxConcurrency = max(1, min(Self.maxProperNounDecisionConcurrency, batches.count))
 
         var selectedLower: Set<String> = []
         var succeededBatches = 0
+        var lastUsedModelId = primaryDecisionModelId
         var newlyInvalidProviders: [AIProviderKind] = []
         var lastError: (any Error)? = nil
         var abortError: (any Error)? = nil
@@ -681,18 +717,24 @@ extension ReadingService {
                 Candidates (\(batch.count)):
                 \(candidateLines)
                 """
+                let estimatedTokens = max(64, (systemPrompt.count + userPrompt.count) / 3)
                 group.addTask {
                     do {
                         try Task.checkCancellation()
-                        let response = try await orchestrator.executeDecisionModel(
-                            modelId: modelId,
-                            systemPrompt: systemPrompt,
-                            userPrompt: userPrompt,
-                            maxOutputTokens: 1024
-                        )
+                        let response = try await orchestrator.executeDecisionTask(
+                            config: config,
+                            maxOutputTokens: 1024,
+                            expectJSON: true
+                        ) { _ in
+                            (systemPrompt, userPrompt, estimatedTokens)
+                        }
                         switch Self.parseProperNounListResult(response.text) {
                         case .valid(let terms):
-                            return .success(selected: terms, newlyInvalid: response.newlyInvalidProviders)
+                            return .success(
+                                selected: terms,
+                                modelId: response.modelId,
+                                newlyInvalid: response.newlyInvalidProviders
+                            )
                         case .invalidFormat:
                             return .failure(
                                 error: AIError.decodingError("專有名詞決策模型回傳格式無效。"),
@@ -726,8 +768,9 @@ extension ReadingService {
 
             while let outcome = await group.next() {
                 switch outcome {
-                case .success(let terms, let invalid):
+                case .success(let terms, let usedModelId, let invalid):
                     succeededBatches += 1
+                    lastUsedModelId = usedModelId
                     for term in terms {
                         selectedLower.insert(term.lowercased())
                     }
@@ -768,7 +811,7 @@ extension ReadingService {
         _ = try userDB.upsertProperNounDetectionCache(
             ArticleProperNounDetectionCache(
                 articleId: articleId,
-                decisionModel: config.properNounDetectionMode.rawValue,
+                decisionModel: lastUsedModelId,
                 detected: matched,
                 cacheVersion: AICacheVersion.properNounTarget,
                 updatedAt: aiOrchestrator.currentDate,
@@ -823,7 +866,7 @@ extension ReadingService {
         focusIndex: Int,
         now: Date? = nil
     ) throws -> [VocabEntry] {
-        guard try userDB.fetchAISettingsConfig().properNounDetectionMode != .disabled else {
+        guard try getAISettingsConfig().isFeatureEffectiveEnabled(.properNounDetection) else {
             return []
         }
         guard let detected = try userDB.fetchProperNounDetectionCache(articleId: articleId)?.detected,
@@ -872,7 +915,10 @@ extension ReadingService {
         }
         let units = article.focusUnits
         let safeIndex = min(max(focusIndex, 0), max(0, units.count - 1))
-        let config = try userDB.fetchAISettingsConfig()
+        let config = try getAISettingsConfig()
+        guard config.isFeatureEffectiveEnabled(.lookupAndBackfill) else {
+            throw AIError.noAvailableModel(newlyInvalidProviders: [])
+        }
 
         let result = try await aiOrchestrator.executeTextTask(
             config: config,
@@ -971,7 +1017,10 @@ extension ReadingService {
             return DictionaryBackfillOutcome(record: record, fromCache: true)
         }
 
-        let config = try userDB.fetchAISettingsConfig()
+        let config = try getAISettingsConfig()
+        guard config.isFeatureEffectiveEnabled(.lookupAndBackfill) else {
+            throw AIError.noAvailableModel(newlyInvalidProviders: [])
+        }
         let missingPOSHints: [String] = existingRef?.missingChineseDefinitions.map { def in
             let enPart = def.en.isEmpty ? "" : " (\(def.en))"
             return "\(def.pos)\(enPart)"

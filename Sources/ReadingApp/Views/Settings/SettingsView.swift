@@ -26,21 +26,40 @@ struct SettingsView: View {
         ("上一句聚焦句（未選字時亦可用 ←）", ["↑", "←"]),
         ("下一句聚焦句（未選字時亦可用 →）", ["↓", "→"]),
         ("選字查詞時，向左／向右多包一字", ["←", "→"]),
-        ("展開／收合目前聚焦句（或標題）的整句中文翻譯", ["T"]),
+        ("展開／收合目前聚焦句的整句中文翻譯", ["T"]),
         ("展開／收合查詞區與單字庫例句的中文翻譯", ["⌘ + T"]),
         ("朗讀／停止目前聚焦句（或標題）", ["R"]),
         ("朗讀／停止目前查詞區所選單字或片語", ["⌘ + R"]),
         ("開關目前聚焦句的句下查詞區", ["Space"]),
-        ("查詞區設定不會／不熟／已掌握（未收錄將直接收錄）", ["1", "2", "3"]),
+        ("查詞區設定不會／不熟／已掌握", ["1", "2", "3"]),
         ("查詞區將目前詞條從單字庫移除", ["0"]),
-        ("測驗字卡：顯示答案／開關例句與挖空翻譯／回溯改答／評分", ["Space", "E", "T", "←", "→", "1", "2", "3"]),
-        ("一次關閉查詞區、收合翻譯、停止朗讀與關閉彈窗", ["Esc"])
+        ("字卡測驗：翻面／例句／翻譯／回溯／不會・會", ["Space", "E", "T", "←", "1", "2"]),
+        ("一次關閉查詞區、收合翻譯、停止朗讀與彈窗", ["Esc"])
     ]
 
-    static let retentionOptions: [(value: Double, title: String)] = [
-        (0.80, "80% 輕鬆"),
-        (0.85, "85% 標準"),
-        (0.90, "90% 嚴格")
+    struct RetentionTierOption: Identifiable, Hashable {
+        let value: Double
+        let title: String
+        let description: String
+        var id: Double { value }
+    }
+
+    static let retentionOptions: [RetentionTierOption] = [
+        RetentionTierOption(
+            value: 0.80,
+            title: "80% 輕鬆",
+            description: "複習間隔拉很長、每天題量最少，適合輕鬆維持印象，但偶爾會忘記。"
+        ),
+        RetentionTierOption(
+            value: 0.85,
+            title: "85% 標準（推薦）",
+            description: "記憶率與每日題量最平衡，適合多數人長期累積單字。"
+        ),
+        RetentionTierOption(
+            value: 0.90,
+            title: "90% 嚴格",
+            description: "複習間隔明顯縮短、題量比 85% 多出許多，適合考前衝刺或要求極低遺忘率。"
+        )
     ]
 
     private static let fallbackLicenses: [LicenseAttribution] = [
@@ -90,23 +109,20 @@ struct SettingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
+            VStack(alignment: .leading, spacing: 22) {
                 Text("設定")
-                    .font(.system(size: 26, weight: .bold))
+                    .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(palette.inkPrimary)
-                    .padding(.leading, appState.sidebarCollapsed ? 24 : 0)
+                    .padding(.leading, appState.sidebarCollapsed ? 28 : 0)
 
-                appearanceAndReadingSection
-                AISettingsSectionView(appState: appState, palette: palette)
-                onboardingReplaySection
-                shortcutsSection
-                backupSection
-                licensesSection
+                topTabsBar
+
+                tabContent
             }
-            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: 820, alignment: .leading)
             .padding(.horizontal, 36)
-            .padding(.top, 34)
-            .padding(.bottom, 84)
+            .padding(.top, 32)
+            .padding(.bottom, 96)
             .frame(maxWidth: .infinity)
         }
         .background(palette.bgCanvas)
@@ -126,87 +142,132 @@ struct SettingsView: View {
                 pendingImportURL = nil
             }
         } message: {
-            Text("匯入備份檔「\(pendingImportURL?.lastPathComponent ?? "")」將會取代本機現有的所有文章、翻譯快取、單字庫與設定。建議先匯出目前資料作為備份。")
+            Text("匯入備份檔「\(pendingImportURL?.lastPathComponent ?? "")」將會取代本機現有的所有文章、翻譯快取、單字庫與偏好設定。建議先匯出目前資料作為備份。")
         }
     }
 
-    // MARK: - Appearance & Reading Section
+    // MARK: - Top 5 Pill Tabs (#108)
 
-    private var appearanceAndReadingSection: some View {
-        settingsGroup(title: "外觀與閱讀") {
+    private var topTabsBar: some View {
+        HStack(spacing: 4) {
+            ForEach(SettingsTab.allCases) { tab in
+                let isSelected = appState.selectedSettingsTab == tab
+                Button {
+                    withAnimation(.easeOut(duration: 0.15)) {
+                        appState.selectedSettingsTab = tab
+                    }
+                } label: {
+                    Text(tab.displayTitle)
+                        .font(.system(size: 13.5, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? palette.inkPrimary : palette.inkSecondary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(isSelected ? palette.bgSurface : Color.clear)
+                                .shadow(color: isSelected ? Color.black.opacity(0.08) : .clear, radius: 3, y: 1)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .pointingHandHover()
+            }
+        }
+        .padding(4)
+        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
+    private var tabContent: some View {
+        switch appState.selectedSettingsTab {
+        case .appearance:
+            appearanceTabView
+        case .speechAndQuiz:
+            VStack(alignment: .leading, spacing: 22) {
+                speechSection
+                fsrsQuizSection
+            }
+        case .ai:
+            AISettingsSectionView(appState: appState, palette: palette)
+        case .dataBackup:
+            backupSection
+        case .helpAndGuide:
+            VStack(alignment: .leading, spacing: 22) {
+                onboardingReplaySection
+                shortcutsSection
+                licensesSection
+            }
+        }
+    }
+
+    // MARK: - Tab 1: 外觀與閱讀 (#108, #110)
+
+    private var appearanceTabView: some View {
+        let currentFont = appState.preferences.fontSize
+        let canAdjustInArticle = appState.canAdjustFontSizeInArticle
+        let fontSubtitle = canAdjustInArticle
+            ? "目前為「\(currentFont.labelZh)」（\(Int(currentFont.bodyFontSize)) pt）；可跳轉至真實文章中邊看邊調"
+            : "目前為「\(currentFont.labelZh)」（\(Int(currentFont.bodyFontSize)) pt）；請先匯入至少一篇文章才能在文章中即時調整"
+
+        return settingsGroup(title: "外觀與閱讀選項") {
             VStack(spacing: 0) {
                 // 1. Theme selector
                 settingsRow(
                     title: "外觀主題",
-                    subtitle: "切換淺色、暖紙與深色底色，自動適配五種螢光筆對比效果"
+                    subtitle: "切換淺色、暖紙與深色底色，自動適配螢光筆對比"
                 ) {
-                    HStack(spacing: 6) {
-                        ForEach(Self.themeOrder, id: \.self) { theme in
-                            themeOptionButton(theme)
-                        }
-                    }
+                    themeSegmentedControl
                 }
 
                 rowDivider
 
-                // 2. Font size selector + live English preview
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(alignment: .center, spacing: 16) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("閱讀文字大小")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(palette.inkPrimary)
-                            Text("目前為「\(appState.preferences.fontSize.labelZh)」（\(Int(appState.preferences.fontSize.bodyFontSize)) pt）")
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(palette.inkMuted)
-                        }
-
-                        Spacer(minLength: 12)
-
-                        fontSizeSelector
-                    }
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("即時字級預覽")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(palette.inkMuted)
-                        Text("Deep reading rewards patience: every clear sentence becomes a quiet anchor for lasting vocabulary.")
-                            .font(.custom("Georgia", size: appState.preferences.fontSize.bodyFontSize))
-                            .foregroundStyle(palette.inkPrimary)
-                            .lineSpacing(6)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(palette.borderHairline, lineWidth: 1)
-                    )
-                }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 15)
-
-                rowDivider
-
-                // 3. Speech rate selector + live preview (#21)
+                // 2. Font size selector + In-Article live adjustment button (#110)
                 settingsRow(
-                    title: "朗讀速度",
-                    subtitle: "套用於文章整句、查詞單字與單字庫例句朗讀（目前為「\(appState.preferences.speechRate.displayTitle)」）"
+                    title: "閱讀文字大小",
+                    subtitle: fontSubtitle
                 ) {
-                    HStack(spacing: 8) {
-                        speechRateSelector
-                        speechPreviewButton
+                    HStack(spacing: 10) {
+                        fontSizeSelector
+
+                        Button {
+                            _ = appState.openInArticleFontSizeAdjustment()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "book")
+                                    .font(.system(size: 12, weight: .semibold))
+                                Text("在文章中調整")
+                                    .font(.system(size: 13, weight: .semibold))
+                            }
+                            .foregroundStyle(canAdjustInArticle ? palette.accent : palette.inkMuted)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(
+                                canAdjustInArticle ? palette.accentSoft : palette.bgSurfaceSoft,
+                                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .stroke(canAdjustInArticle ? palette.accent : palette.borderHairline, lineWidth: 1)
+                            )
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!canAdjustInArticle)
+                        .opacity(canAdjustInArticle ? 1.0 : 0.45)
+                        .help(canAdjustInArticle ? "跳轉至目前閱讀中（或上次閱讀）的文章即時預覽字級" : "文章庫尚未匯入文章，匯入後即可在文章中即時調整字級")
                     }
                 }
 
                 rowDivider
 
-                // 4. Extended highlights toggle
+                // 3. Extended highlights toggle
                 settingsRow(
                     title: "文章中顯示其他詞性與關聯字標記",
-                    subtitle: "以柔和淡紫虛線底線標示其他詞性、以淡粉虛線底線標示關聯字"
+                    subtitle: "以淡紫虛線標示其他詞性、以淡粉虛線標示關聯字"
                 ) {
                     Toggle(
                         "文章中顯示其他詞性與關聯字標記",
@@ -224,10 +285,10 @@ struct SettingsView: View {
 
                 rowDivider
 
-                // 5. English definitions toggle (#28)
+                // 4. English definitions toggle
                 settingsRow(
                     title: "顯示單字英文釋義",
-                    subtitle: "在查詞區與單字庫的中文釋義下方顯示英文釋義；若該詞性無中文仍會自動保留英文"
+                    subtitle: "在查詞區與單字庫的中文釋義下方顯示英文釋義"
                 ) {
                     Toggle(
                         "顯示單字英文釋義",
@@ -242,63 +303,191 @@ struct SettingsView: View {
                     .toggleStyle(.switch)
                     .tint(palette.accent)
                 }
+            }
+        }
+    }
+
+    private var themeSegmentedControl: some View {
+        HStack(spacing: 2) {
+            ForEach(Self.themeOrder, id: \.self) { theme in
+                let isSelected = appState.preferences.theme == theme
+                let preview = ThemePalette.forTheme(theme)
+
+                Button {
+                    appState.updatePreferences { $0.theme = theme }
+                } label: {
+                    HStack(spacing: 6) {
+                        ZStack {
+                            Circle()
+                                .fill(preview.bgCanvas)
+                                .frame(width: 13, height: 13)
+                            Circle()
+                                .fill(preview.accent)
+                                .frame(width: 5, height: 5)
+                        }
+                        .overlay(
+                            Circle()
+                                .stroke(preview.borderStrong, lineWidth: 1)
+                        )
+
+                        Text(theme.labelZh)
+                            .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                            .foregroundStyle(isSelected ? palette.inkPrimary : palette.inkSecondary)
+                    }
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(isSelected ? palette.bgSurface : Color.clear)
+                            .shadow(color: isSelected ? Color.black.opacity(0.08) : .clear, radius: 2, y: 1)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .themedSurface(fill: palette.bgSurfaceSoft, border: palette.borderHairline, cornerRadius: 8)
+    }
+
+    // MARK: - Tab 2: 朗讀與測驗 (#111)
+
+    private var speechSection: some View {
+        settingsGroup(title: "朗讀設定") {
+            VStack(spacing: 0) {
+                settingsRow(
+                    title: "朗讀速度",
+                    subtitle: "套用於整句、查詞與例句朗讀（目前為「\(appState.preferences.speechRate.displayTitle)」）"
+                ) {
+                    HStack(spacing: 10) {
+                        speechRateSelector
+                        speechPreviewButton
+                    }
+                }
 
                 rowDivider
 
-                // 6. FSRS target retention selector (#32)
                 settingsRow(
-                    title: "FSRS 測驗目標保留率",
-                    subtitle: "控制字卡測驗的複習間隔：保留率越低題量越輕鬆，越高則複習更嚴格（預設 85% 標準）"
+                    title: "查詞時自動發音",
+                    subtitle: "在閱讀區點擊單字展開句下查詞區時，自動朗讀該單字"
                 ) {
-                    retentionSelector
+                    Toggle(
+                        "查詞時自動發音",
+                        isOn: Binding(
+                            get: { appState.preferences.autoSpeakOnLookup },
+                            set: { newValue in
+                                appState.updatePreferences { $0.autoSpeakOnLookup = newValue }
+                            }
+                        )
+                    )
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(palette.accent)
+                }
+
+                rowDivider
+
+                settingsRow(
+                    title: "測驗時自動朗讀單字",
+                    subtitle: "字卡測驗出題時自動朗讀英文詞條，強化聽讀連結"
+                ) {
+                    Toggle(
+                        "測驗時自動朗讀單字",
+                        isOn: Binding(
+                            get: { appState.preferences.autoSpeakOnQuiz },
+                            set: { newValue in
+                                appState.updatePreferences { $0.autoSpeakOnQuiz = newValue }
+                            }
+                        )
+                    )
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(palette.accent)
                 }
             }
         }
     }
 
-    private func themeOptionButton(_ theme: AppTheme) -> some View {
-        let isSelected = appState.preferences.theme == theme
-        let preview = ThemePalette.forTheme(theme)
-
-        return Button {
-            appState.updatePreferences { $0.theme = theme }
-        } label: {
-            HStack(spacing: 6) {
-                ZStack {
-                    Circle()
-                        .fill(preview.bgCanvas)
-                        .frame(width: 14, height: 14)
-                    Circle()
-                        .fill(preview.accent)
-                        .frame(width: 5, height: 5)
+    private var fsrsQuizSection: some View {
+        settingsGroup(title: "字卡測驗（FSRS 間隔重複）") {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("FSRS 測驗目標保留率")
+                        .font(.system(size: 14.5, weight: .medium))
+                        .foregroundStyle(palette.inkPrimary)
+                    Text("設定下次測驗見到字卡時，你希望自己還記得的比例；數值越高越不容易忘，但每日待複習題數會明顯增加。")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(palette.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .overlay(
-                    Circle()
-                        .stroke(preview.borderStrong, lineWidth: 1)
-                )
+                .padding(.horizontal, 18)
+                .padding(.top, 14)
+                .padding(.bottom, 12)
 
-                Text(theme.labelZh)
-                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? palette.accent : palette.inkSecondary)
+                HStack(alignment: .top, spacing: 10) {
+                    ForEach(Self.retentionOptions) { option in
+                        let isSelected = abs(appState.preferences.desiredRetention - option.value) < 0.005
+                        Button {
+                            appState.updatePreferences { $0.desiredRetention = option.value }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(alignment: .center, spacing: 6) {
+                                    Text(option.title)
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .foregroundStyle(isSelected ? palette.accent : palette.inkPrimary)
+                                        .lineLimit(1)
+
+                                    Spacer(minLength: 4)
+
+                                    ZStack {
+                                        Circle()
+                                            .stroke(isSelected ? palette.accent : palette.borderStrong, lineWidth: 1.5)
+                                            .frame(width: 14, height: 14)
+                                        if isSelected {
+                                            Circle()
+                                                .fill(palette.accent)
+                                                .frame(width: 7, height: 7)
+                                        }
+                                    }
+                                }
+
+                                Text(option.description)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(palette.inkMuted)
+                                    .lineSpacing(2)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 13)
+                            .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
+                            .background(
+                                isSelected ? palette.accentSoft : palette.bgSurfaceSoft,
+                                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .stroke(isSelected ? palette.accent : palette.borderHairline, lineWidth: 1.5)
+                            )
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .pointingHandHover()
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 18)
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isSelected ? palette.bgActive : palette.bgSurfaceSoft)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .stroke(isSelected ? palette.accent : palette.borderHairline, lineWidth: 1)
-            )
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
     }
+
+    // MARK: - Segmented Controls & Speech Preview
 
     private func settingsSegmentedControl<Item: Hashable>(
         items: [Item],
-        spacing: CGFloat = 3,
+        spacing: CGFloat = 2,
         fontSize: CGFloat = 13,
         horizontalPadding: CGFloat = 11,
         label: @escaping (Item) -> String,
@@ -317,7 +506,7 @@ struct SettingsView: View {
                         .background(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .fill(selected ? palette.bgSurface : Color.clear)
-                                .shadow(color: selected ? Color.black.opacity(0.06) : .clear, radius: 2, y: 1)
+                                .shadow(color: selected ? Color.black.opacity(0.08) : .clear, radius: 2, y: 1)
                         )
                         .contentShape(Rectangle())
                 }
@@ -326,15 +515,6 @@ struct SettingsView: View {
         }
         .padding(3)
         .themedSurface(fill: palette.bgSurfaceSoft, border: palette.borderHairline, cornerRadius: 8)
-    }
-
-    private var retentionSelector: some View {
-        settingsSegmentedControl(
-            items: Self.retentionOptions.map(\.value),
-            label: { val in Self.retentionOptions.first(where: { $0.value == val })?.title ?? "" },
-            isSelected: { abs(appState.preferences.desiredRetention - $0) < 0.005 },
-            onSelect: { val in appState.updatePreferences { $0.desiredRetention = val } }
-        )
     }
 
     private var fontSizeSelector: some View {
@@ -388,93 +568,13 @@ struct SettingsView: View {
         .help(isPreviewing ? "停止試聽" : "以目前語速試聽英文例句")
     }
 
-    // MARK: - Onboarding Replay Section (#105)
-
-    private var onboardingReplaySection: some View {
-        settingsGroup(title: "互動導覽") {
-            settingsRow(
-                title: "重新觀看導覽",
-                subtitle: "重播外觀主題、閱讀字級、朗讀語速與 AI 閱讀輔助互動介紹"
-            ) {
-                Button {
-                    appState.triggerReplayOnboarding()
-                } label: {
-                    Label("重播導覽", systemImage: "arrow.counterclockwise")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(palette.inkPrimary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .stroke(palette.borderStrong, lineWidth: 1)
-                        )
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .pointingHandHover()
-            }
-        }
-    }
-
-    // MARK: - Keyboard Shortcuts Section
-
-    private var shortcutsSection: some View {
-        settingsGroup(title: "鍵盤快捷鍵參考") {
-            let columns = [
-                GridItem(.flexible(), spacing: 24, alignment: .leading),
-                GridItem(.flexible(), spacing: 24, alignment: .leading)
-            ]
-
-            LazyVGrid(columns: columns, spacing: 12) {
-                ForEach(Array(Self.shortcuts.enumerated()), id: \.offset) { _, item in
-                    HStack(alignment: .center, spacing: 10) {
-                        Text(item.description)
-                            .font(.system(size: 13))
-                            .foregroundStyle(palette.inkSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        Spacer(minLength: 8)
-
-                        HStack(spacing: 4) {
-                            ForEach(Array(item.keys.enumerated()), id: \.offset) { idx, key in
-                                if idx > 0 {
-                                    Text("/")
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(palette.inkMuted)
-                                }
-                                keycap(key)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 2)
-                }
-            }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 15)
-        }
-    }
-
-    private func keycap(_ label: String) -> some View {
-        Text(label)
-            .font(.system(size: 12, weight: .semibold, design: .monospaced))
-            .foregroundStyle(palette.inkPrimary)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .stroke(palette.borderStrong, lineWidth: 1)
-            )
-    }
-
-    // MARK: - Personal Database Backup Section
+    // MARK: - Tab 4: 資料與備份 (#108)
 
     private var backupSection: some View {
         settingsGroup(title: "個人資料庫備份") {
             settingsRow(
                 title: "本機 SQLite 資料庫",
-                subtitle: "文章、整句翻譯快取、單字庫、專有名詞筆記與偏好設定皆完整存於本機"
+                subtitle: "所有文章、整句翻譯快取、單字庫、專有名詞筆記、詞條標籤與偏好設定皆完整存於本機（不含 API Key）"
             ) {
                 HStack(spacing: 8) {
                     Button {
@@ -513,56 +613,152 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Open-Source Dictionary Licenses Section
+    // MARK: - Tab 5: 說明與教學 (#108)
+
+    private var onboardingReplaySection: some View {
+        settingsGroup(title: "互動導覽") {
+            settingsRow(
+                title: "重新觀看導覽",
+                subtitle: "重播外觀主題、閱讀字級、朗讀語速與 AI 閱讀輔助的互動式介紹"
+            ) {
+                Button {
+                    appState.triggerReplayOnboarding()
+                } label: {
+                    Label("重播導覽", systemImage: "arrow.counterclockwise")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(palette.inkPrimary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .stroke(palette.borderStrong, lineWidth: 1)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .pointingHandHover()
+            }
+        }
+    }
+
+    private var shortcutsSection: some View {
+        settingsGroup(title: "鍵盤快捷鍵參考") {
+            let columns = [
+                GridItem(.flexible(), spacing: 24, alignment: .leading),
+                GridItem(.flexible(), spacing: 24, alignment: .leading)
+            ]
+
+            LazyVGrid(columns: columns, spacing: 12) {
+                ForEach(Array(Self.shortcuts.enumerated()), id: \.offset) { _, item in
+                    HStack(alignment: .center, spacing: 10) {
+                        Text(item.description)
+                            .font(.system(size: 13))
+                            .foregroundStyle(palette.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Spacer(minLength: 8)
+
+                        HStack(spacing: 4) {
+                            ForEach(Array(item.keys.enumerated()), id: \.offset) { _, key in
+                                keycap(key)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 16)
+        }
+    }
+
+    private func keycap(_ label: String) -> some View {
+        Text(label)
+            .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+            .foregroundStyle(palette.inkPrimary)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2.5)
+            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .stroke(palette.borderStrong, lineWidth: 1)
+            )
+    }
 
     private var licensesSection: some View {
         let licenses = loadedLicenses.isEmpty ? Self.fallbackLicenses : loadedLicenses
 
         return settingsGroup(title: "開源詞典資料與授權鳴謝") {
-            DisclosureGroup(isExpanded: $showLicenses) {
-                VStack(alignment: .leading, spacing: 11) {
-                    ForEach(licenses) { item in
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(item.name)
-                                    .font(.system(size: 13.5, weight: .semibold))
-                                    .foregroundStyle(palette.inkPrimary)
+            VStack(spacing: 0) {
+                Button {
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        showLicenses.toggle()
+                    }
+                } label: {
+                    HStack(alignment: .center, spacing: 18) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("查看詞典資料來源與授權條款（\(licenses.count) 項）")
+                                .font(.system(size: 14.5, weight: .medium))
+                                .foregroundStyle(palette.inkPrimary)
+                            Text("Glossa 離線詞典完全採用開源語料與授權資料建置")
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(palette.inkMuted)
+                        }
 
-                                Text(item.license)
-                                    .font(.system(size: 11.5, weight: .medium))
-                                    .foregroundStyle(palette.accent)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 1.5)
-                                    .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        Spacer(minLength: 12)
 
-                                Spacer(minLength: 4)
+                        Text(showLicenses ? "收合" : "展開")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(palette.accent)
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 14)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .pointingHandHover()
 
-                                if let urlStr = item.url, let url = URL(string: urlStr) {
-                                    Link("來源", destination: url)
-                                        .font(.system(size: 12))
+                if showLicenses {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(licenses) { item in
+                            VStack(alignment: .leading, spacing: 3) {
+                                Rectangle()
+                                    .fill(palette.borderHairline)
+                                    .frame(height: 1)
+                                    .padding(.bottom, 8)
+
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text(item.name)
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .foregroundStyle(palette.inkPrimary)
+
+                                    Spacer(minLength: 4)
+
+                                    Text(item.license)
+                                        .font(.system(size: 12, weight: .medium))
                                         .foregroundStyle(palette.accent)
+
+                                    if let urlStr = item.url, let url = URL(string: urlStr) {
+                                        Link("來源", destination: url)
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(palette.inkMuted)
+                                    }
+                                }
+
+                                if let note = item.note, !note.isEmpty {
+                                    Text(note)
+                                        .font(.system(size: 12.5))
+                                        .foregroundStyle(palette.inkMuted)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
-
-                            if let note = item.note, !note.isEmpty {
-                                Text(note)
-                                    .font(.system(size: 12.5))
-                                    .foregroundStyle(palette.inkMuted)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
                         }
-                        .padding(.top, 2)
                     }
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 16)
                 }
-                .padding(.top, 10)
-            } label: {
-                Text("開源詞典資料與授權鳴謝")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(palette.inkPrimary)
             }
-            .tint(palette.inkSecondary)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 14)
             .onAppear {
                 if loadedLicenses.isEmpty {
                     loadedLicenses = appState.service.dictionaryLicenses()
@@ -576,7 +772,7 @@ struct SettingsView: View {
     private func settingsGroup<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 13.5, weight: .semibold))
                 .foregroundStyle(palette.inkSecondary)
 
             content()
@@ -597,7 +793,7 @@ struct SettingsView: View {
         HStack(alignment: .center, spacing: 18) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.system(size: 14.5, weight: .medium))
                     .foregroundStyle(palette.inkPrimary)
                 Text(subtitle)
                     .font(.system(size: 12.5))

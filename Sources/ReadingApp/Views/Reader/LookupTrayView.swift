@@ -678,7 +678,7 @@ struct LookupTrayView: View {
                     if !effectiveLoading,
                        contextualSense != nil,
                        let onRetryContextualSense,
-                       appState.service.hasEligibleAIModel() {
+                       appState.service.hasEligibleAIModel(for: .lookupAndBackfill) {
                         Button("換個模型重翻", action: onRetryContextualSense)
                             .buttonStyle(.plain)
                             .font(.system(size: 11.5, weight: .medium))

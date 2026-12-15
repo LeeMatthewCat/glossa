@@ -198,8 +198,9 @@ public enum OnboardingPhase: Int, CaseIterable, Comparable, Equatable, Sendable 
     case aiOutcomeShowcase = 13
     case properNounDemo = 14
     case coreferenceDemo = 15
-    case transitioningToMainApp = 16
-    case enteredMainApp = 17
+    case outroShowcase = 16
+    case transitioningToMainApp = 17
+    case enteredMainApp = 18
 
     public static func < (lhs: OnboardingPhase, rhs: OnboardingPhase) -> Bool {
         lhs.rawValue < rhs.rawValue
@@ -222,6 +223,7 @@ public enum OnboardingPhase: Int, CaseIterable, Comparable, Equatable, Sendable 
              .aiOutcomeShowcase,
              .properNounDemo,
              .coreferenceDemo,
+             .outroShowcase,
              .transitioningToMainApp,
              .enteredMainApp:
             return false
@@ -247,6 +249,7 @@ public enum OnboardingPhase: Int, CaseIterable, Comparable, Equatable, Sendable 
              .phase41CompletedHold,
              .properNounDemo,
              .coreferenceDemo,
+             .outroShowcase,
              .transitioningToMainApp,
              .enteredMainApp:
             return false
@@ -258,9 +261,9 @@ public enum OnboardingPhase: Int, CaseIterable, Comparable, Equatable, Sendable 
         self == .properNounDemo || self == .coreferenceDemo
     }
 
-    /// 是否處於全程自動運鏡動畫期間（開場與 4-1 收尾翻譯；4-2/4-3 為前半自動運鏡、後半恢復鼠標）。
+    /// 是否處於全程自動運鏡動畫期間（開場、4-1 收尾翻譯與 4-3 收尾滑過 README／結尾畫面）。
     public var isAutomatedCinema: Bool {
-        isIntroSequence || self == .closingNoteDemo
+        isIntroSequence || self == .closingNoteDemo || self == .outroShowcase
     }
 
     /// 是否處於左側設定欄滑出引導的三個設定步驟。
@@ -280,6 +283,7 @@ public enum OnboardingPhase: Int, CaseIterable, Comparable, Equatable, Sendable 
              .aiOutcomeShowcase,
              .properNounDemo,
              .coreferenceDemo,
+             .outroShowcase,
              .transitioningToMainApp,
              .enteredMainApp:
             return false
@@ -430,6 +434,21 @@ public enum OnboardingCoreferenceDemoBeat: Int, CaseIterable, Comparable, Equata
     }
 }
 
+/// Phase 4-3 收尾運鏡節拍：快速滑過英文 README 文字 → 上浮柔光轉場至結尾品牌頁（「導覽結束！」）→ 再次上浮柔光回主程式。
+public enum OnboardingOutroBeat: Int, CaseIterable, Comparable, Equatable, Sendable {
+    case idle = 0
+    case glidingReadme = 1
+    case liftingReaderToGlow = 2
+    case revealingFarewellCard = 3
+    case farewellIconCentered = 4
+    case farewellWordmarkRevealed = 5
+    case farewellWordmarkRetracted = 6
+
+    public static func < (lhs: OnboardingOutroBeat, rhs: OnboardingOutroBeat) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+}
+
 /// Phase 4-3 方案 C「紙頁上浮＋柔光過渡」轉場節拍。
 public enum OnboardingTransitionBeat: Int, CaseIterable, Comparable, Equatable, Sendable {
     case idle = 0
@@ -484,16 +503,26 @@ public final class OnboardingController {
     // Phase 4-3 狀態屬性
     public private(set) var properNounDemoBeat: OnboardingProperNounDemoBeat = .focusArrived { didSet { syncDerivedState() } }
     public private(set) var coreferenceDemoBeat: OnboardingCoreferenceDemoBeat = .focusArrived { didSet { syncDerivedState() } }
+    public private(set) var outroBeat: OnboardingOutroBeat = .idle { didSet { syncDerivedState() } }
+    public private(set) var readmeGlideAnchorIndex: Int? = nil
     public private(set) var transitionBeat: OnboardingTransitionBeat = .idle
+    public private(set) var stepSkipBeat: OnboardingTransitionBeat = .idle { didSet { syncDerivedState() } }
+    public private(set) var pendingStepSkipTarget: OnboardingPhase? = nil
     public private(set) var isUnit11TranslationVisible: Bool
     public private(set) var isUnit12TranslationVisible: Bool
     public private(set) var isPausedForLateAIConnect: Bool = false { didSet { syncDerivedState() } }
+
+    /// 是否正在呈現「導覽結束！」結尾品牌畫面（含第一次上浮柔光切換進場與第二次上浮柔光離開進主程式）。
+    public var isShowingOutroFarewell: Bool {
+        (phase == .outroShowcase && outroBeat >= .liftingReaderToGlow)
+            || (phase == .transitioningToMainApp && !didSkip && outroBeat >= .farewellIconCentered)
+    }
 
     /// 左側設定欄僅於三個設定步驟出現；開場、收尾運鏡、4-2、4-3 與轉場後全程隱藏。
     public private(set) var isLeftSidebarVisible: Bool = false
     /// 自動運鏡期間隱藏真實系統鼠標；以儲存屬性快取，僅於實際翻轉時通知觀察者，避免節拍細微推進重繪整頁。
     public private(set) var isCursorHidden: Bool = true
-    /// 略過按鈕僅於 4-1 收尾結語句翻譯完成起至 4-3 結束前，且「真實鼠標可見」時才浮現。
+    /// 略過按鈕僅於 Phase 4-3（專有名詞與指代釐清）且「真實鼠標可見」、未開啟 AI 彈窗與非步驟轉場中時才浮現。
     public private(set) var isSkipAvailable: Bool = false
     /// 當前聚焦句索引：僅在焦點實際移動到不同句子時通知觀察者。
     public private(set) var focusedUnitIndex: Int? = nil
@@ -554,7 +583,7 @@ public final class OnboardingController {
         }
 
         let nextCursorHidden: Bool = switch phase {
-        case .iconReveal, .morphToReader, .focusTranslateDemo, .closingNoteDemo:
+        case .iconReveal, .morphToReader, .focusTranslateDemo, .closingNoteDemo, .outroShowcase:
             true
         case .vocabLookupAndLibraryDemo:
             vocabDemoBeat < .awaitingVocabNavClick
@@ -580,12 +609,12 @@ public final class OnboardingController {
             isCursorHidden = nextCursorHidden
         }
 
-        let nextSkipAvailable = !nextCursorHidden && (phase == .phase41CompletedHold || phase.isPhase42 || phase.isPhase43)
+        let nextSkipAvailable = !nextCursorHidden && phase.isPhase43 && !isAIPitchSheetPresented && stepSkipBeat == .idle
         if isSkipAvailable != nextSkipAvailable {
             isSkipAvailable = nextSkipAvailable
         }
 
-        let nextLateAIButtonVisible = !nextCursorHidden && phase.isPhase43 && !hasConnectedAI && !isAIPitchSheetPresented
+        let nextLateAIButtonVisible = !nextCursorHidden && phase.isPhase43 && !hasConnectedAI && !isAIPitchSheetPresented && stepSkipBeat == .idle
         if isLateAIConnectButtonVisible != nextLateAIButtonVisible {
             isLateAIConnectButtonVisible = nextLateAIButtonVisible
         }
@@ -621,6 +650,8 @@ public final class OnboardingController {
             11
         case .coreferenceDemo:
             12
+        case .outroShowcase:
+            nil
         case .transitioningToMainApp, .enteredMainApp:
             skippedFromUnitIndex ?? 12
         }
@@ -661,6 +692,7 @@ public final class OnboardingController {
              .aiOutcomeShowcase,
              .properNounDemo,
              .coreferenceDemo,
+             .outroShowcase,
              .transitioningToMainApp,
              .enteredMainApp:
             break
@@ -694,6 +726,14 @@ public final class OnboardingController {
         selectedFontSize = fontSize
     }
 
+    /// 靜默套用主程式既有偏好（不觸發朗讀），供正式 App 初始化與設定頁重播導覽同步初始值。
+    public func applyInitialPreferences(_ prefs: AppPreferences) {
+        selectedTheme = prefs.theme
+        selectedFontSize = prefs.fontSize
+        selectedSpeechRate = prefs.speechRate
+        speechService.speechRate = prefs.speechRate
+    }
+
     public func goToNextSettingsStep() {
         switch phase {
         case .themeSelection:
@@ -714,6 +754,7 @@ public final class OnboardingController {
              .aiOutcomeShowcase,
              .properNounDemo,
              .coreferenceDemo,
+             .outroShowcase,
              .transitioningToMainApp,
              .enteredMainApp:
             break
@@ -740,6 +781,7 @@ public final class OnboardingController {
              .aiOutcomeShowcase,
              .properNounDemo,
              .coreferenceDemo,
+             .outroShowcase,
              .transitioningToMainApp,
              .enteredMainApp:
             break
@@ -1118,7 +1160,11 @@ public final class OnboardingController {
         isPausedForLateAIConnect = false
         properNounDemoBeat = .focusArrived
         coreferenceDemoBeat = .focusArrived
+        outroBeat = .idle
+        readmeGlideAnchorIndex = nil
         transitionBeat = .idle
+        stepSkipBeat = .idle
+        pendingStepSkipTarget = nil
         isUnit11TranslationVisible = false
         isUnit12TranslationVisible = false
         phase = .properNounDemo
@@ -1158,8 +1204,8 @@ public final class OnboardingController {
         phase42Generation += 1
     }
 
-    /// 第 6 句演繹完畢後，進入方案 C「紙頁上浮＋柔光過渡」轉場。
-    public func beginTransitionToMainApp() {
+    /// 第 6 句演繹完畢後，進入收尾運鏡：快速滑過英文 README → 上浮柔光切換至「導覽結束！」畫面。
+    public func beginOutroShowcase() {
         guard phase == .coreferenceDemo else { return }
         stopSpeech()
         isAIPitchSheetPresented = false
@@ -1169,6 +1215,41 @@ public final class OnboardingController {
         isUnit12TranslationVisible = true
         skippedFromUnitIndex = nil
         didSkip = false
+        readmeGlideAnchorIndex = nil
+        outroBeat = .glidingReadme
+        transitionBeat = .idle
+        phase = .outroShowcase
+        phase42Generation += 1
+    }
+
+    /// 推進快速滑過英文 README 時的捲動目標段落索引。
+    public func applyReadmeGlideAnchorIndex(_ index: Int?) {
+        guard phase == .outroShowcase else { return }
+        readmeGlideAnchorIndex = index
+    }
+
+    /// 推進收尾運鏡節拍（快速滑過 README → 第一次上浮柔光轉場 → 結尾品牌頁「導覽結束！」滑出與收回）。
+    public func applyOutroBeat(_ beat: OnboardingOutroBeat) {
+        guard phase == .outroShowcase else { return }
+        outroBeat = beat
+    }
+
+    /// 第 6 句或收尾結尾品牌頁完畢後，進入方案 C「紙頁上浮＋柔光過渡」轉場回到主程式。
+    public func beginTransitionToMainApp() {
+        guard phase == .coreferenceDemo || phase == .outroShowcase else { return }
+        let fromOutro = (phase == .outroShowcase)
+        stopSpeech()
+        isAIPitchSheetPresented = false
+        isPausedForLateAIConnect = false
+        isVerifyingAI = false
+        aiVerificationError = nil
+        isUnit12TranslationVisible = true
+        skippedFromUnitIndex = nil
+        didSkip = false
+        if !fromOutro {
+            outroBeat = .idle
+            readmeGlideAnchorIndex = nil
+        }
         transitionBeat = .idle
         phase = .transitioningToMainApp
         phase42Generation += 1
@@ -1189,22 +1270,62 @@ public final class OnboardingController {
 
     // MARK: - Skip, Replay & Lifecycle
 
-    /// 略過僅於 4-1 收尾結語句翻譯完成（`phase41CompletedHold`）起至 4-3 結束前生效；
-    /// 立即停音、收起彈窗與左側選單、標記 `didSkip` 並直接觸發方案 C 柔光轉場進入全新沙盒主應用程式。
+    /// 略過僅於專有名詞（Unit 11）與指代釐清（Unit 12）生效：
+    /// 透過「紙頁上浮＋柔光過渡」跳過當前步驟（專有名詞 → 指代釐清；指代釐清 → 快速掠過 README 收尾）。
     public func skip() {
         guard isSkipAvailable else { return }
-        let currentFocus = focusedUnitIndex
+        let target: OnboardingPhase
+        switch phase {
+        case .properNounDemo:
+            target = .coreferenceDemo
+        case .coreferenceDemo:
+            target = .outroShowcase
+        default:
+            return
+        }
         stopSpeech()
         isAIPitchSheetPresented = false
         isPausedForLateAIConnect = false
         isVerifyingAI = false
         aiVerificationError = nil
-        isMainNavSidebarVisible = false
-        workspaceMode = .reader
-        didSkip = true
-        skippedFromUnitIndex = currentFocus
-        transitionBeat = .idle
-        phase = .transitioningToMainApp
+        pendingStepSkipTarget = target
+        stepSkipBeat = .paperLifting
+        phase42Generation += 1
+    }
+
+    /// 步驟略過柔光轉場中點：在柔光覆蓋下切換至目標步驟（指代釐清或快速掠過 README）。
+    public func commitPendingStepSkip() {
+        guard let target = pendingStepSkipTarget else { return }
+        switch target {
+        case .coreferenceDemo:
+            isUnit11TranslationVisible = true
+            coreferenceDemoBeat = .focusArrived
+            isUnit12TranslationVisible = false
+            phase = .coreferenceDemo
+        case .outroShowcase:
+            isUnit12TranslationVisible = true
+            skippedFromUnitIndex = nil
+            didSkip = false
+            readmeGlideAnchorIndex = nil
+            outroBeat = .glidingReadme
+            transitionBeat = .idle
+            phase = .outroShowcase
+        default:
+            return
+        }
+        stepSkipBeat = .glowRevealingApp
+    }
+
+    /// 推進步驟略過的上浮柔光轉場節拍。
+    public func applyStepSkipBeat(_ beat: OnboardingTransitionBeat) {
+        guard pendingStepSkipTarget != nil || stepSkipBeat != .idle else { return }
+        stepSkipBeat = beat
+    }
+
+    /// 步驟略過柔光收束完畢，恢復正常運鏡時間軸。
+    public func completeStepSkipTransition() {
+        pendingStepSkipTarget = nil
+        stepSkipBeat = .idle
         phase42Generation += 1
     }
 
@@ -1257,7 +1378,11 @@ public final class OnboardingController {
         verifiedAIConnectionRequest = nil
         properNounDemoBeat = .focusArrived
         coreferenceDemoBeat = .focusArrived
+        outroBeat = .idle
+        readmeGlideAnchorIndex = nil
         transitionBeat = .idle
+        stepSkipBeat = .idle
+        pendingStepSkipTarget = nil
         isUnit11TranslationVisible = false
         isUnit12TranslationVisible = false
         isPausedForLateAIConnect = false
@@ -1286,6 +1411,7 @@ public final class OnboardingController {
              .aiOutcomeShowcase,
              .properNounDemo,
              .coreferenceDemo,
+             .outroShowcase,
              .transitioningToMainApp,
              .enteredMainApp:
             return .pullBackToFullPage

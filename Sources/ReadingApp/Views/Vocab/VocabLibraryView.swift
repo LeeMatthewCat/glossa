@@ -438,7 +438,7 @@ struct VocabLibraryView: View {
 
             let targets = appState.service.pendingOfflineTranslationTargets(for: afterSys)
             if !targets.isEmpty {
-                if appState.service.hasEligibleAIModel(),
+                if appState.service.hasEligibleAIModel(for: .lookupAndBackfill),
                    (try? appState.service.needsOnDemandAIDictionaryBackfill(lemma: current.lemma)) == true {
                     isRefreshingFallback = true
                     fallbackNotice = nil

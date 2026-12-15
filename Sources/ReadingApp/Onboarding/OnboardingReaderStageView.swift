@@ -146,6 +146,7 @@ private struct CursorTipAnchorView: NSViewRepresentable {
 /// 各句卡片皆拆分為獨立子視圖，藉由 `@Observable` 欄位級追蹤，任一節拍或互動只更新目標單句，其餘句子零重算。
 struct OnboardingReaderStageView: View {
     static let contentCoordinateSpaceName = "onboardingReaderContent"
+    static func readmeBlockScrollID(_ index: Int) -> String { "onboarding-readme-\(index)" }
 
     let controller: OnboardingController
     let cursorTracker: SimulatedCursorPositionTracker
@@ -273,6 +274,18 @@ struct OnboardingReaderStageView: View {
                         focusCardNamespace: focusCardNamespace
                     )
                     .id(12)
+
+                    if controller.phase >= .properNounDemo {
+                        OnboardingThematicBreakDivider(controller: controller)
+
+                        OnboardingReadmeAppendixView(
+                            selectedTheme: controller.selectedTheme,
+                            baseBodySize: controller.selectedFontSize.bodyFontSize,
+                            isGliding: controller.phase == .outroShowcase,
+                            palette: controller.palette
+                        )
+                        .equatable()
+                    }
                 }
                 .background {
                     if controller.phase == .coreferenceDemo {
@@ -410,6 +423,14 @@ private struct OnboardingScrollSyncView: View {
                 let anchor: UnitPoint = (current == 12) ? UnitPoint(x: 0.5, y: 0.72) : .center
                 withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.38)) {
                     proxy.scrollTo(current, anchor: anchor)
+                }
+            }
+            .onChange(of: controller.readmeGlideAnchorIndex) { _, newIndex in
+                guard let newIndex else { return }
+                let lastIndex = OnboardingPhase43Fixtures.readmeAppendixBlocks.count - 1
+                let anchor: UnitPoint = (newIndex >= lastIndex) ? .bottom : .center
+                withAnimation(.timingCurve(0.25, 0.1, 0.25, 1.0, duration: 0.15)) {
+                    proxy.scrollTo(OnboardingReaderStageView.readmeBlockScrollID(newIndex), anchor: anchor)
                 }
             }
     }
@@ -1719,5 +1740,136 @@ private struct OnboardingUnit12Card: View {
         .animation(.easeOut(duration: 0.24), value: controller.isUnit12TranslationVisible)
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28), value: isCorefResolved)
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28), value: isCalloutVisible)
+    }
+}
+
+// MARK: - Phase 4-3 Outro Appendix: English README Text (Images/GIFs Excluded)
+
+private struct OnboardingReadmeAppendixView: View, Equatable {
+    let selectedTheme: AppTheme
+    let baseBodySize: CGFloat
+    let isGliding: Bool
+    let palette: ThemePalette
+
+    nonisolated static func == (lhs: OnboardingReadmeAppendixView, rhs: OnboardingReadmeAppendixView) -> Bool {
+        lhs.selectedTheme == rhs.selectedTheme &&
+        lhs.baseBodySize == rhs.baseBodySize &&
+        lhs.isGliding == rhs.isGliding
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(OnboardingPhase43Fixtures.readmeAppendixBlocks) { block in
+                blockView(block)
+                    .id(OnboardingReaderStageView.readmeBlockScrollID(block.id))
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 4)
+        .animation(.easeOut(duration: 0.28), value: isGliding)
+    }
+
+    @ViewBuilder
+    private func blockView(_ block: OnboardingReadmeBlock) -> some View {
+        switch block.kind {
+        case .heading2:
+            Text(block.text)
+                .font(.system(
+                    size: RichFontMetrics.fontSize(for: .heading(2), baseBodySize: baseBodySize, isFocused: false),
+                    weight: .semibold,
+                    design: .serif
+                ))
+                .foregroundStyle(palette.inkPrimary)
+                .opacity(isGliding ? 0.92 : RichFontMetrics.unfocusedOpacity(for: .heading(2)))
+                .padding(.top, 16)
+                .padding(.bottom, 2)
+
+        case .heading3:
+            Text(block.text)
+                .font(.system(
+                    size: RichFontMetrics.fontSize(for: .heading(3), baseBodySize: baseBodySize, isFocused: false),
+                    weight: .semibold,
+                    design: .serif
+                ))
+                .foregroundStyle(palette.inkPrimary)
+                .opacity(isGliding ? 0.88 : RichFontMetrics.unfocusedOpacity(for: .heading(3)))
+                .padding(.top, 10)
+
+        case .paragraph:
+            Text(block.text)
+                .font(.system(
+                    size: RichFontMetrics.fontSize(for: .paragraph, baseBodySize: baseBodySize, isFocused: false),
+                    weight: .regular,
+                    design: .serif
+                ))
+                .foregroundStyle(palette.inkPrimary)
+                .lineSpacing(5)
+                .opacity(isGliding ? 0.82 : RichFontMetrics.unfocusedOpacity(for: .paragraph))
+                .fixedSize(horizontal: false, vertical: true)
+
+        case .bullet:
+            HStack(alignment: .top, spacing: 10) {
+                Text("•")
+                    .font(.system(
+                        size: RichFontMetrics.fontSize(for: .listItem, baseBodySize: baseBodySize, isFocused: false),
+                        weight: .semibold,
+                        design: .serif
+                    ))
+                    .foregroundStyle(palette.inkMuted)
+
+                bulletText(block)
+                    .lineSpacing(5)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .opacity(isGliding ? 0.82 : RichFontMetrics.unfocusedOpacity(for: .listItem))
+            .padding(.leading, 4)
+
+        case .quote:
+            HStack(alignment: .top, spacing: 12) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(selectedTheme.richQuoteBarColor)
+                    .frame(width: 3)
+
+                bulletText(block)
+                    .lineSpacing(5)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.vertical, 6)
+            .padding(.leading, 4)
+            .opacity(isGliding ? 0.80 : RichFontMetrics.unfocusedOpacity(for: .quote))
+
+        case .codeBlock:
+            Text(block.text)
+                .font(.system(size: max(12.5, baseBodySize * 0.66), weight: .regular, design: .monospaced))
+                .foregroundStyle(palette.inkPrimary)
+                .lineSpacing(4)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(selectedTheme.richCodeBackground, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .stroke(palette.borderHairline, lineWidth: 1)
+                )
+                .opacity(isGliding ? 0.84 : 0.48)
+                .padding(.vertical, 4)
+        }
+    }
+
+    private func bulletText(_ block: OnboardingReadmeBlock) -> Text {
+        let size = RichFontMetrics.fontSize(for: .listItem, baseBodySize: baseBodySize, isFocused: false)
+        if let leadBold = block.leadBold, !leadBold.isEmpty {
+            return Text("\(leadBold): ")
+                .font(.system(size: size, weight: .semibold, design: .serif))
+                .foregroundStyle(palette.inkPrimary)
+            + Text(block.text)
+                .font(.system(size: size, weight: .regular, design: .serif))
+                .foregroundStyle(palette.inkPrimary)
+        }
+        return Text(block.text)
+            .font(.system(size: size, weight: .regular, design: .serif))
+            .foregroundStyle(palette.inkPrimary)
     }
 }

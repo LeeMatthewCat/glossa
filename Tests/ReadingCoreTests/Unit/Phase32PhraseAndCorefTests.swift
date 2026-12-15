@@ -194,6 +194,10 @@ final class Phase32PhraseAndCorefTests: XCTestCase {
             userDB: userDB,
             referenceDictionary: try TestFixtureBuilder.makeSampleReferenceDictionary()
         )
+        try service.saveAISettingsConfig(AISettingsConfig(
+            textModels: [AIModelConfig(provider: .google, modelId: "gemini-2.5-flash")],
+            decisionModels: [AIModelConfig(provider: .google, modelId: "gemini-decision-1")]
+        ))
         let article = try service.importArticle(
             title: "Engineering Culture",
             rawBody: """

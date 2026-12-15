@@ -167,15 +167,15 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         }
     }
 
-    public func hasAnyEligibleModel(in config: AISettingsConfig) -> Bool {
-        firstEligibleModel(in: config) != nil
+    public func hasAnyEligibleModel(in config: AISettingsConfig, queue: AIModelQueueKind = .text) -> Bool {
+        firstEligibleModel(in: config, queue: queue) != nil
     }
 
-    public func firstEligibleModel(in config: AISettingsConfig) -> AIModelConfig? {
+    public func firstEligibleModel(in config: AISettingsConfig, queue: AIModelQueueKind = .text) -> AIModelConfig? {
         let (transport, store) = lock.withLock { (_transport, _keyStore) }
         guard transport != nil else { return nil }
         let now = currentDate
-        let candidates = orderedCandidateModels(in: config, skipModelId: nil)
+        let candidates = orderedCandidateModels(in: config, queue: queue, skipModelId: nil)
         if let immediate = candidates.first(where: {
             canUseModel($0, estimatedTokens: 0, now: now, keyStore: store, allowRPMWait: false)
         }) {
@@ -214,12 +214,49 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         expectJSON: Bool = false,
         promptBuilder: (AIModelConfig) -> (systemPrompt: String, userPrompt: String, estimatedTokens: Int)
     ) async throws -> AITextGenerationResponse {
+        try await executeTask(
+            in: .text,
+            config: config,
+            skipModelId: skipModelId,
+            maxOutputTokens: maxOutputTokens,
+            expectJSON: expectJSON,
+            promptBuilder: promptBuilder
+        )
+    }
+
+    /// Executes a batch classification task strictly against `config.decisionModels`.
+    /// Never falls back to `config.textModels` when empty or cooled down (ADR-0010).
+    public func executeDecisionTask(
+        config: AISettingsConfig,
+        skipModelId: String? = nil,
+        maxOutputTokens: Int = 1024,
+        expectJSON: Bool = true,
+        promptBuilder: (AIModelConfig) -> (systemPrompt: String, userPrompt: String, estimatedTokens: Int)
+    ) async throws -> AITextGenerationResponse {
+        try await executeTask(
+            in: .decision,
+            config: config,
+            skipModelId: skipModelId,
+            maxOutputTokens: maxOutputTokens,
+            expectJSON: expectJSON,
+            promptBuilder: promptBuilder
+        )
+    }
+
+    public func executeTask(
+        in queueKind: AIModelQueueKind,
+        config: AISettingsConfig,
+        skipModelId: String? = nil,
+        maxOutputTokens: Int = 512,
+        expectJSON: Bool = false,
+        promptBuilder: (AIModelConfig) -> (systemPrompt: String, userPrompt: String, estimatedTokens: Int)
+    ) async throws -> AITextGenerationResponse {
         let (transport, store, sleepFn) = lock.withLock { (_transport, _keyStore, _retrySleep) }
         guard let transport else {
             throw AIError.noAvailableModel(newlyInvalidProviders: [])
         }
 
-        let candidates = orderedCandidateModels(in: config, skipModelId: skipModelId)
+        let candidates = orderedCandidateModels(in: config, queue: queueKind, skipModelId: skipModelId)
         var newlyInvalidToToast: [AIProviderKind] = []
         var lastKeyReadError: (any Error)? = nil
         var roundCandidates = candidates
@@ -229,6 +266,7 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         var rpmWaitCount = 0
         let maxRPMWaitAttempts = 5
 
+        let allowTransientRetry = (queueKind == .text)
         while true {
             try Task.checkCancellation()
             var nextTransientRetry: [AIModelConfig] = []
@@ -317,7 +355,7 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
                         }
                         continue
                     default:
-                        if Self.isTransientError(error) {
+                        if allowTransientRetry && Self.isTransientError(error) {
                             nextTransientRetry.append(model)
                         }
                         continue
@@ -395,6 +433,33 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         return (transport, key)
     }
 
+    /// Verifies transport, provider auth state, and credentials across `config.decisionModels` once
+    /// before spawning concurrent batches. Never inspects `config.textModels` (ADR-0010).
+    public func ensureDecisionQueueCredentialsReady(in config: AISettingsConfig) throws {
+        let (transport, store) = lock.withLock { (_transport, _keyStore) }
+        guard transport != nil else {
+            throw AIError.noAvailableModel(newlyInvalidProviders: [])
+        }
+        let enabled = config.decisionModels.filter(\.isEnabled)
+        guard !enabled.isEmpty else {
+            throw AIError.noAvailableModel(newlyInvalidProviders: [])
+        }
+        var lastKeyReadError: (any Error)? = nil
+        for model in enabled {
+            do {
+                if try precheckProviderCredentials(model, keyStore: store) {
+                    return
+                }
+            } catch {
+                lastKeyReadError = error
+            }
+        }
+        if let lastKeyReadError {
+            throw lastKeyReadError
+        }
+        throw AIError.noAvailableModel(newlyInvalidProviders: [])
+    }
+
     /// Verifies transport, provider auth state, and Google AI Studio API key once before spawning concurrent batches.
     public func ensureDecisionModelCredentialsReady() throws {
         _ = try resolveDecisionModelContext()
@@ -453,8 +518,12 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         return String(format: "%04d-%02d-%02d", y, m, d)
     }
 
-    private func orderedCandidateModels(in config: AISettingsConfig, skipModelId: String?) -> [AIModelConfig] {
-        let enabled = config.queue.filter(\.isEnabled)
+    private func orderedCandidateModels(
+        in config: AISettingsConfig,
+        queue: AIModelQueueKind,
+        skipModelId: String?
+    ) -> [AIModelConfig] {
+        let enabled = config.models(for: queue).filter(\.isEnabled)
         guard let skipModelId, !skipModelId.isEmpty else { return enabled }
         guard let idx = enabled.firstIndex(where: { $0.modelId == skipModelId || $0.id == skipModelId }) else {
             return enabled

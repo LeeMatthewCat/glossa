@@ -87,17 +87,7 @@ extension AppState {
     public static let manualExpandDebounceNanoseconds: UInt64 = 500_000_000
 
     public func setPhraseDetectionEnabled(_ enabled: Bool) {
-        var updated = aiSettings
-        updated.phraseDetectionEnabled = enabled
-        saveAISettings(updated)
-
-        if !enabled, var sel = readerSelection, sel.mode == .phrase {
-            manualExpandDebounceTask?.cancel()
-            sel.mode = .word
-            sel.activeSpan = sel.singleWordSpan
-            sel.isManualExpandPending = false
-            readerSelection = sel
-        }
+        setAIFeatureEnabled(enabled, for: .phraseDetection)
     }
 
     @discardableResult
@@ -105,7 +95,7 @@ extension AppState {
         articleId: String,
         focusIndex: Int
     ) async -> [DetectedPhrase] {
-        guard aiSettings.phraseDetectionEnabled else { return [] }
+        guard aiSettings.effectivePhraseDetectionEnabled else { return [] }
         let outcome = await runAITask(fallback: nil, invalidProviders: { $0?.newlyInvalidProviders ?? [] }) {
             try await service.scanPhrasesForProgressIfNeeded(articleId: articleId, focusIndex: focusIndex)
         }
@@ -158,9 +148,10 @@ extension AppState {
             isManualExpandPending: false,
             manualContextualSense: nil,
             coreferenceResolution: cachedCoref,
-            isCoreferenceLoading: arbitration.primaryMode == .coreference && cachedCoref == nil && service.hasEligibleAIModel()
+            isCoreferenceLoading: arbitration.primaryMode == .coreference && cachedCoref == nil && service.hasEligibleAIModel(for: .coreference)
         )
         readerSelection = selection
+        speakLookupWordIfAutoEnabled(selection.activeSpan.surfaceText)
         return selection
     }
 
@@ -170,7 +161,7 @@ extension AppState {
         sel.isManualExpandPending = false
         switch newMode {
         case .phrase:
-            guard let phrase = sel.matchedPhrase, aiSettings.phraseDetectionEnabled, !sel.matchedPhraseTokenIds.isEmpty else {
+            guard let phrase = sel.matchedPhrase, aiSettings.effectivePhraseDetectionEnabled, !sel.matchedPhraseTokenIds.isEmpty else {
                 return
             }
             sel.mode = .phrase
@@ -189,6 +180,7 @@ extension AppState {
             sel.mode = .properNoun
             sel.activeSpan = proper
         case .coreference:
+            guard aiSettings.effectiveCoreferenceEnabled else { return }
             sel.mode = .coreference
             sel.activeSpan = sel.singleWordSpan
         }
@@ -223,7 +215,7 @@ extension AppState {
         sel.canExpandLeft = expanded.canExpandLeft
         sel.canExpandRight = expanded.canExpandRight
         sel.manualContextualSense = nil
-        let shouldQueryAI = service.hasEligibleAIModel()
+        let shouldQueryAI = service.hasEligibleAIModel(for: .lookupAndBackfill)
         sel.isManualExpandPending = shouldQueryAI
         readerSelection = sel
 
@@ -282,6 +274,14 @@ extension AppState {
         focusIndex: Int,
         wordIndex: Int
     ) async -> CoreferenceResolution? {
+        guard aiSettings.effectiveCoreferenceEnabled else {
+            mutateActiveCoreferenceSelection(articleId: articleId, focusIndex: focusIndex, wordIndex: wordIndex) {
+                $0.isCoreferenceLoading = false
+                $0.coreferenceResolution = nil
+                $0.mode = .word
+            }
+            return nil
+        }
         if let cached = try? service.cachedCoreferenceResolution(
             articleId: articleId,
             focusIndex: focusIndex,
@@ -294,7 +294,7 @@ extension AppState {
             return cached
         }
 
-        guard service.hasEligibleAIModel() else {
+        guard service.hasEligibleAIModel(for: .coreference) else {
             mutateActiveCoreferenceSelection(articleId: articleId, focusIndex: focusIndex, wordIndex: wordIndex) {
                 $0.isCoreferenceLoading = false
                 $0.mode = .word

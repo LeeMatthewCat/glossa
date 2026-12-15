@@ -44,6 +44,7 @@ final class Phase32AppStateAndGeometryTests: XCTestCase {
         let service = ReadingService(userDB: userDB, aiTransport: transport, apiKeyStore: keyStore)
         let appState = AppState(service: service)
         appState.addModelToAIQueue(AIModelConfig(provider: .google, modelId: "gemini-2.5-flash", inputTokenLimit: 128_000))
+        appState.addModelToAIQueue(AIModelConfig(provider: .google, modelId: "gemini-decision-1", inputTokenLimit: 128_000), queue: .decision)
 
         let article = try service.importArticle(
             title: "Resilient Systems",

@@ -114,6 +114,7 @@ final class Phase31AIAppStateTests: XCTestCase {
         )
         let appState = AppState(service: service)
         appState.addModelToAIQueue(AIModelConfig(provider: .google, modelId: "gemma-4-31b-it"))
+        appState.addModelToAIQueue(AIModelConfig(provider: .google, modelId: "gemini-decision-1"), queue: .decision)
 
         // reloadAll() must NEVER trigger background AI backfill
         _ = try service.collectActiveWord(lemma: "quantization", displayForm: "quantization")

@@ -44,6 +44,9 @@ final class ProperNounCapAndCaseIsolationEdgeCaseTests: XCTestCase {
             aiTransport: transport,
             apiKeyStore: InMemoryAPIKeyStore(initialKeys: [.google: "AIza-valid"])
         )
+        try service.saveAISettingsConfig(AISettingsConfig(
+            decisionModels: [AIModelConfig(provider: .google, modelId: "gemini-decision-1")]
+        ))
 
         let article = try service.importArticle(
             title: "Attention Architecture",
@@ -90,6 +93,9 @@ final class ProperNounCapAndCaseIsolationEdgeCaseTests: XCTestCase {
             aiTransport: transport,
             apiKeyStore: InMemoryAPIKeyStore(initialKeys: [.google: "AIza-valid"])
         )
+        try service.saveAISettingsConfig(AISettingsConfig(
+            decisionModels: [AIModelConfig(provider: .google, modelId: "gemini-decision-1")]
+        ))
 
         // 使用者先手動將全小寫 kubernetes 收藏為一般單字
         _ = try service.collectActiveWord(lemma: "kubernetes", displayForm: "kubernetes")

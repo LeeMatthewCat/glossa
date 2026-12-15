@@ -29,12 +29,23 @@ final class ProperNounCachePoisoningEdgeCaseTests: XCTestCase {
             }
         }
 
+        final class ClockBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value = Date(timeIntervalSince1970: 1_765_000_000)
+            func now() -> Date { lock.withLock { value } }
+            func advance(by seconds: TimeInterval) { lock.withLock { value = value.addingTimeInterval(seconds) } }
+        }
+        let clock = ClockBox()
         let userDB = try UserDatabase(path: ":memory:")
         let service = ReadingService(
             userDB: userDB,
             aiTransport: ScriptedFailureTransport(),
-            apiKeyStore: InMemoryAPIKeyStore(initialKeys: [.google: "AIza-valid"])
+            apiKeyStore: InMemoryAPIKeyStore(initialKeys: [.google: "AIza-valid"]),
+            now: { clock.now() }
         )
+        try service.saveAISettingsConfig(AISettingsConfig(
+            decisionModels: [AIModelConfig(provider: .google, modelId: "gemini-decision-1")]
+        ))
         let article = try service.importArticle(
             title: "Cache Poisoning Guard",
             rawBody: "Teams deploy Kubernetes clusters reliably."
@@ -67,6 +78,9 @@ final class ProperNounCachePoisoningEdgeCaseTests: XCTestCase {
         XCTAssertEqual(cacheAfter.cacheVersion, "3-2")
         XCTAssertEqual(cacheAfter.detected, legacyDetected)
 
+        // 推進時鐘越過 429 冷卻期（60s）後再測格式損毀與恢復
+        clock.advance(by: 65)
+
         // 3. 格式損毀 -> 拋錯、保留 "3-2" 舊快取
         do {
             _ = try await service.detectArticleProperNounsIfNeeded(articleId: article.id)
@@ -97,6 +111,9 @@ final class ProperNounCachePoisoningEdgeCaseTests: XCTestCase {
             aiTransport: transport,
             apiKeyStore: InMemoryAPIKeyStore(initialKeys: [.google: "AIza-valid"])
         )
+        try service.saveAISettingsConfig(AISettingsConfig(
+            decisionModels: [AIModelConfig(provider: .google, modelId: "gemini-decision-1")]
+        ))
         let article = try service.importArticle(
             title: "the",
             rawBody: "the and to for in on."

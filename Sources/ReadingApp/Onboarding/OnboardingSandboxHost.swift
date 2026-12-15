@@ -15,17 +15,21 @@ public final class OnboardingSandboxHost {
     public private(set) var didSyncToSandbox: Bool = false
 
     private let shouldCleanupOnDeinit: Bool
+    private let persistOnboardingCompletion: Bool
 
     public init(
         sandboxDirectory: URL,
         controller: OnboardingController,
         sandboxAppState: AppState,
-        cleanupDirectoryOnDeinit: Bool = true
+        cleanupDirectoryOnDeinit: Bool = true,
+        persistOnboardingCompletion: Bool = false
     ) {
         self.sandboxDirectory = sandboxDirectory
         self.controller = controller
         self.sandboxAppState = sandboxAppState
         self.shouldCleanupOnDeinit = cleanupDirectoryOnDeinit
+        self.persistOnboardingCompletion = persistOnboardingCompletion
+        self.didSyncToSandbox = (controller.phase == .enteredMainApp)
 
         self.sandboxAppState.onReplayOnboarding = { [weak self] in
             self?.replayOnboarding()
@@ -92,7 +96,34 @@ public final class OnboardingSandboxHost {
             sandboxDirectory: sandboxDir,
             controller: controller,
             sandboxAppState: appState,
-            cleanupDirectoryOnDeinit: cleanupDirectoryOnDeinit
+            cleanupDirectoryOnDeinit: cleanupDirectoryOnDeinit,
+            persistOnboardingCompletion: false
+        )
+    }
+
+    /// 建立正式 App 宿主：僅於首次開啟時播放導覽，非首次則直接進入主畫面並保留原有資料與設定。
+    public static func makeMainAppHost(
+        appState: AppState,
+        aiTransport: any AIHTTPTransport = URLSessionAITransport(),
+        aiVerifier: (any OnboardingAIVerifying)? = nil,
+        speechService: any SpeechSynthesizing = SystemSpeechService(),
+        forceShowOnboarding: Bool? = nil
+    ) -> OnboardingSandboxHost {
+        let shouldShow = forceShowOnboarding ?? appState.shouldShowOnboardingOnLaunch()
+        let resolvedVerifier: any OnboardingAIVerifying = aiVerifier ?? ZeroQuotaOnboardingAIVerifier(transport: aiTransport)
+        let controller = OnboardingController(
+            speechService: speechService,
+            aiVerifier: resolvedVerifier,
+            initialPhase: shouldShow ? .iconReveal : .enteredMainApp
+        )
+        controller.applyInitialPreferences(appState.preferences)
+
+        return OnboardingSandboxHost(
+            sandboxDirectory: FileManager.default.temporaryDirectory,
+            controller: controller,
+            sandboxAppState: appState,
+            cleanupDirectoryOnDeinit: false,
+            persistOnboardingCompletion: true
         )
     }
 
@@ -131,11 +162,15 @@ public final class OnboardingSandboxHost {
 
         sandboxAppState.sidebarCollapsed = false
         sandboxAppState.destination = .articles
+        if persistOnboardingCompletion {
+            sandboxAppState.markOnboardingCompleted()
+        }
     }
 
-    /// 由沙盒主應用程式「設定」頁的「重播導覽」按鈕觸發，從頭重播完整導覽流程。
+    /// 由主程式或沙盒「設定」頁的「重播導覽」按鈕觸發，從頭重播完整導覽流程。
     public func replayOnboarding() {
         sandboxAppState.stopSpeaking()
+        controller.applyInitialPreferences(sandboxAppState.preferences)
         didSyncToSandbox = false
         controller.replayFromBeginning()
     }
@@ -253,7 +288,7 @@ public struct OnboardingPreviewHostView: View {
 }
 
 /// 方案 C 暖紙柔光光暈層：隨三拍轉場綻放、包覆並優雅收束，依深淺／暖紙主題自動調整色溫與亮度。
-private struct OnboardingPaperGlowVeilView: View {
+struct OnboardingPaperGlowVeilView: View {
     let beat: OnboardingTransitionBeat
     let theme: AppTheme
     let palette: ThemePalette

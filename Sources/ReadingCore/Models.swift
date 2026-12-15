@@ -1336,6 +1336,8 @@ public struct AppPreferences: Codable, Hashable, Sendable {
     public var speechRate: SpeechRate
     public var showEnglishDefinitions: Bool
     public var desiredRetention: Double
+    public var autoSpeakOnLookup: Bool
+    public var autoSpeakOnQuiz: Bool
 
     public init(
         theme: AppTheme = .paper,
@@ -1343,7 +1345,9 @@ public struct AppPreferences: Codable, Hashable, Sendable {
         showExtendedHighlights: Bool = true,
         speechRate: SpeechRate = .standard,
         showEnglishDefinitions: Bool = false,
-        desiredRetention: Double = 0.85
+        desiredRetention: Double = 0.85,
+        autoSpeakOnLookup: Bool = false,
+        autoSpeakOnQuiz: Bool = false
     ) {
         self.theme = theme
         self.fontSize = fontSize
@@ -1351,6 +1355,31 @@ public struct AppPreferences: Codable, Hashable, Sendable {
         self.speechRate = speechRate
         self.showEnglishDefinitions = showEnglishDefinitions
         self.desiredRetention = desiredRetention
+        self.autoSpeakOnLookup = autoSpeakOnLookup
+        self.autoSpeakOnQuiz = autoSpeakOnQuiz
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case theme
+        case fontSize
+        case showExtendedHighlights
+        case speechRate
+        case showEnglishDefinitions
+        case desiredRetention
+        case autoSpeakOnLookup
+        case autoSpeakOnQuiz
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.theme = try container.decodeIfPresent(AppTheme.self, forKey: .theme) ?? .paper
+        self.fontSize = try container.decodeIfPresent(ReaderFontSize.self, forKey: .fontSize) ?? .standard
+        self.showExtendedHighlights = try container.decodeIfPresent(Bool.self, forKey: .showExtendedHighlights) ?? true
+        self.speechRate = try container.decodeIfPresent(SpeechRate.self, forKey: .speechRate) ?? .standard
+        self.showEnglishDefinitions = try container.decodeIfPresent(Bool.self, forKey: .showEnglishDefinitions) ?? false
+        self.desiredRetention = try container.decodeIfPresent(Double.self, forKey: .desiredRetention) ?? 0.85
+        self.autoSpeakOnLookup = try container.decodeIfPresent(Bool.self, forKey: .autoSpeakOnLookup) ?? false
+        self.autoSpeakOnQuiz = try container.decodeIfPresent(Bool.self, forKey: .autoSpeakOnQuiz) ?? false
     }
 }
 

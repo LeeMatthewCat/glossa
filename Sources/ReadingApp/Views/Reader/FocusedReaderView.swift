@@ -239,6 +239,28 @@ struct FocusedReaderView: View {
                                 .frame(height: proxy.size.height, alignment: .bottomLeading)
                             }
                         }
+                        .overlay(alignment: .bottomTrailing) {
+                            if appState.isInArticleFontSizeAdjusting {
+                                InArticleFontSizeCapsuleView(
+                                    selectedSize: appState.preferences.fontSize,
+                                    palette: palette,
+                                    onSelectSize: { newSize in
+                                        withAnimation(.easeOut(duration: 0.16)) {
+                                            appState.updatePreferences { $0.fontSize = newSize }
+                                        }
+                                    },
+                                    onConfirm: {
+                                        withAnimation(.easeOut(duration: 0.16)) {
+                                            appState.confirmInArticleFontSizeAdjustment()
+                                        }
+                                    }
+                                )
+                                .padding(.trailing, 20)
+                                .padding(.bottom, 20)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                            }
+                        }
+                        .animation(.easeOut(duration: 0.18), value: appState.isInArticleFontSizeAdjusting)
                         .coordinateSpace(name: "readerStage")
                         .onPreferenceChange(ReaderGeometryPreferenceKey.self) { updated in
                             if stageGeometries != updated {
@@ -309,7 +331,13 @@ struct FocusedReaderView: View {
             refreshHighlights()
             refreshActiveLookupIfOpen()
         }
-        .onChange(of: appState.aiSettings.phraseDetectionEnabled) { _, enabled in
+        .onChange(of: appState.aiSettings.effectivePhraseDetectionEnabled) { _, enabled in
+            if !enabled, let sel = appState.readerSelection, sel.articleId == articleId {
+                syncLocalSelectionMirror(from: sel)
+                openLookupForSelection(sel)
+            }
+        }
+        .onChange(of: appState.aiSettings.effectiveCoreferenceEnabled) { _, enabled in
             if !enabled, let sel = appState.readerSelection, sel.articleId == articleId {
                 syncLocalSelectionMirror(from: sel)
                 openLookupForSelection(sel)
@@ -546,7 +574,7 @@ struct FocusedReaderView: View {
     }
 
     private func schedulePhraseScan(focusIndex: Int) {
-        guard appState.aiSettings.phraseDetectionEnabled else { return }
+        guard appState.aiSettings.effectivePhraseDetectionEnabled else { return }
         phraseScanTask?.cancel()
         phraseScanTask = Task { @MainActor in
             _ = await appState.scanPhrasesForProgressIfNeeded(articleId: articleId, focusIndex: focusIndex)
@@ -808,7 +836,7 @@ struct FocusedReaderView: View {
         expandedTranslations.insert(unit.index)
 
         if let existing = cachedTranslations[unit.index] {
-            if !existing.isAITranslation && appState.service.hasEligibleAIModel() && !aiLoadingTranslations.contains(unit.index) {
+            if !existing.isAITranslation && appState.service.hasEligibleAIModel(for: .translation) && !aiLoadingTranslations.contains(unit.index) {
                 requestAITranslation(for: unit, skipModelId: nil, forceRefresh: false)
             }
             return
@@ -816,15 +844,15 @@ struct FocusedReaderView: View {
 
         if let dbCached = try? appState.service.cachedTranslation(articleId: articleId, focusIndex: unit.index) {
             cachedTranslations[unit.index] = dbCached
-            if !dbCached.isAITranslation && appState.service.hasEligibleAIModel() && !aiLoadingTranslations.contains(unit.index) {
+            if !dbCached.isAITranslation && appState.service.hasEligibleAIModel(for: .translation) && !aiLoadingTranslations.contains(unit.index) {
                 requestAITranslation(for: unit, skipModelId: nil, forceRefresh: false)
             }
             return
         }
 
-        // 0 ms offline translation + concurrent AI contextual upgrade
+        // 0 ms offline translation + concurrent AI contextual upgrade (only when AI translation is enabled)
         requestOfflineTranslation(for: unit)
-        if appState.service.hasEligibleAIModel() {
+        if appState.service.hasEligibleAIModel(for: .translation) {
             requestAITranslation(for: unit, skipModelId: nil, forceRefresh: false)
         }
     }
@@ -970,6 +998,7 @@ struct FocusedReaderView: View {
         selectedTokenIds = [token.id]
         let isDetectedProper = unitHighlights[unit.index]?[token.id] == .properNoun
         openFreshLookup(surfaceForm: token.text, preferProperNoun: isDetectedProper ? true : nil, unitIndex: unit.index)
+        appState.speakLookupWordIfAutoEnabled(token.text)
     }
 
     private func syncLocalSelectionMirror(from selection: ReaderSelectionState) {
@@ -1194,7 +1223,8 @@ struct FocusedReaderView: View {
     }
 
     private func activeContextualSense(for unitIndex: Int) -> ContextualWordSense? {
-        guard lookupHistory.entries.count <= 1,
+        guard appState.aiSettings.effectiveAILookupAndBackfillEnabled,
+              lookupHistory.entries.count <= 1,
               let lookup = activeLookupResult,
               !lookup.showingProperNoun else { return nil }
         return contextualSenseCache[contextualSenseKey(unitIndex: unitIndex, lemma: lookup.lemma)]
@@ -1215,7 +1245,9 @@ struct FocusedReaderView: View {
     ) {
         contextualSenseTask?.cancel()
         loadingContextualSenseKey = nil
-        guard !result.showingProperNoun, !result.lemma.isEmpty else { return }
+        guard appState.aiSettings.effectiveAILookupAndBackfillEnabled,
+              !result.showingProperNoun,
+              !result.lemma.isEmpty else { return }
 
         let key = contextualSenseKey(unitIndex: unitIndex, lemma: result.lemma)
         if !forceRefresh && skipModelId == nil {
@@ -1232,7 +1264,7 @@ struct FocusedReaderView: View {
             }
         }
 
-        guard appState.service.hasEligibleAIModel() else { return }
+        guard appState.service.hasEligibleAIModel(for: .lookupAndBackfill) else { return }
         loadingContextualSenseKey = key
         let surface = result.surfaceForm
         let lemma = result.lemma
@@ -1283,7 +1315,7 @@ struct FocusedReaderView: View {
         let targets = appState.service.pendingOfflineTranslationTargets(for: result)
         if !targets.isEmpty && !result.showingProperNoun {
             let term = result.lemma.isEmpty ? result.surfaceForm : result.lemma
-            if appState.service.hasEligibleAIModel(),
+            if appState.service.hasEligibleAIModel(for: .lookupAndBackfill),
                (try? appState.service.needsOnDemandAIDictionaryBackfill(lemma: term)) == true {
                 isLoadingFallback = true
                 let contextSentence = (focusedIndex >= 0 && focusedIndex < focusUnits.count) ? focusUnits[focusedIndex].text : nil
@@ -2112,7 +2144,7 @@ private struct FocusUnitRowView: View, Equatable {
 
                         if !isAITranslationLoading,
                            let record = translationRecord,
-                           appState.service.hasEligibleAIModel() {
+                           appState.service.hasEligibleAIModel(for: .translation) {
                             if record.isAITranslation {
                                 Button("換個模型重翻", action: onRetranslateWithNextModel)
                                     .buttonStyle(.plain)
@@ -2151,6 +2183,87 @@ private struct FocusUnitRowView: View, Equatable {
             }
         }
         .animation(.easeInOut(duration: 0.22), value: translationText)
+    }
+}
+
+// MARK: - In-Article Live Font Size Adjustment Capsule (#110)
+
+struct InArticleFontSizeCapsuleView: View {
+    let selectedSize: ReaderFontSize
+    let palette: ThemePalette
+    let onSelectSize: (ReaderFontSize) -> Void
+    let onConfirm: () -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("Aa")
+                .font(.custom("Georgia", size: 14))
+                .fontWeight(.bold)
+                .foregroundStyle(palette.inkMuted)
+                .padding(.trailing, 4)
+
+            HStack(spacing: 2) {
+                ForEach(ReaderFontSize.allCases, id: \.self) { size in
+                    let isSelected = selectedSize == size
+                    Button {
+                        onSelectSize(size)
+                    } label: {
+                        Text(size.labelZh)
+                            .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                            .foregroundStyle(isSelected ? palette.accent : palette.inkSecondary)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .background(
+                                isSelected ? palette.accentSoft : Color.clear,
+                                in: Capsule()
+                            )
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .pointingHandHover()
+                }
+            }
+
+            Rectangle()
+                .fill(palette.borderHairline)
+                .frame(width: 1, height: 18)
+                .padding(.horizontal, 5)
+
+            Button(action: onConfirm) {
+                Text("確定")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(palette.accentInk)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+                    .background(palette.accent, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .pointingHandHover()
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .padding(.vertical, 5)
+        .background {
+            Capsule()
+                .fill(.ultraThinMaterial)
+                .overlay(
+                    Capsule()
+                        .fill(palette.bgSurface.opacity(palette.colorScheme == .dark ? 0.78 : 0.84))
+                )
+        }
+        .overlay(
+            Capsule()
+                .stroke(palette.borderStrong, lineWidth: 1)
+        )
+        .shadow(
+            color: Color.black.opacity(palette.colorScheme == .dark ? 0.45 : 0.14),
+            radius: 18,
+            x: 0,
+            y: 8
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("文章內即時調整閱讀文字大小")
     }
 }
 

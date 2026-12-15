@@ -97,6 +97,73 @@ public enum AIProviderKind: String, Codable, CaseIterable, Hashable, Sendable, I
     }
 }
 
+public enum AIModelQueueKind: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
+    case text
+    case decision
+
+    public var id: String { rawValue }
+
+    public var displayTitle: String {
+        switch self {
+        case .text: return "文字模型"
+        case .decision: return "決策模型"
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .text: return "整句翻譯、查詞補全、片語偵測與指代釐清"
+        case .decision: return "專有名詞批次掃描，不跨清單退回文字模型"
+        }
+    }
+}
+
+public enum AIFeatureKind: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
+    case translation
+    case lookupAndBackfill
+    case phraseDetection
+    case coreference
+    case properNounDetection
+
+    public var id: String { rawValue }
+
+    public var requiredQueue: AIModelQueueKind {
+        self == .properNounDetection ? .decision : .text
+    }
+
+    public var displayTitle: String {
+        switch self {
+        case .translation: return "AI 整句翻譯"
+        case .lookupAndBackfill: return "AI 查詞與詞典補全"
+        case .phraseDetection: return "自動偵測片語"
+        case .coreference: return "指代釐清"
+        case .properNounDetection: return "自動偵測專有名詞"
+        }
+    }
+
+    public var descriptionText: String {
+        switch self {
+        case .translation:
+            return "關閉時自動改用 macOS 內建離線機翻（Apple Translation）"
+        case .lookupAndBackfill:
+            return "關閉時僅使用離線詞典與系統字典／翻譯，不跑 AI 語境釋義"
+        case .phraseDetection:
+            return "關閉時不自動掃描文章片語，僅保留離線詞典匹配與手動多包一字"
+        case .coreference:
+            return "關閉時停用指代釐清先行詞對應與閱讀區連線提示"
+        case .properNounDetection:
+            return "由決策模型批次掃描文章；關閉時仍可手動標記，不動既有詞條"
+        }
+    }
+
+    public var emptyQueueLockHint: String {
+        switch requiredQueue {
+        case .text: return "需先加入至少一個文字模型"
+        case .decision: return "需先加入至少一個決策模型"
+        }
+    }
+}
+
 public enum ProperNounDetectionMode: String, Codable, CaseIterable, Hashable, Sendable {
     case geminiDecision1 = "gemini-decision-1"
     case disabled = "off"
@@ -185,38 +252,231 @@ public struct AIModelConfig: Identifiable, Codable, Hashable, Sendable {
 }
 
 public struct AISettingsConfig: Codable, Hashable, Sendable {
-    public var queue: [AIModelConfig]
+    public static let currentSchemaVersion = 2
+
+    public var schemaVersion: Int
+    public var textModels: [AIModelConfig]
+    public var decisionModels: [AIModelConfig]
     public var customOpenAIBaseURL: String
-    public var properNounDetectionMode: ProperNounDetectionMode
+    public var customOpenAIEnabled: Bool
+    public var aiTranslationEnabled: Bool
+    public var aiLookupAndBackfillEnabled: Bool
     public var phraseDetectionEnabled: Bool
+    public var coreferenceEnabled: Bool
+    public var properNounDetectionEnabled: Bool
+
+    /// Transient flag set only when decoding a pre-Phase-5-1 v1 config without `schemaVersion`.
+    var needsLegacyDecisionMigration: Bool = false
+
+    /// Backward-compatible alias for `textModels`.
+    public var queue: [AIModelConfig] {
+        get { textModels }
+        set { textModels = newValue }
+    }
+
+    /// Backward-compatible bridge for legacy callers/tests.
+    public var properNounDetectionMode: ProperNounDetectionMode {
+        get { properNounDetectionEnabled ? .geminiDecision1 : .disabled }
+        set { properNounDetectionEnabled = (newValue != .disabled) }
+    }
 
     public init(
-        queue: [AIModelConfig] = [],
+        textModels: [AIModelConfig] = [],
+        decisionModels: [AIModelConfig] = [],
+        customOpenAIBaseURL: String = AIProviderKind.openaiCompatible.defaultBaseURL,
+        customOpenAIEnabled: Bool = false,
+        aiTranslationEnabled: Bool = true,
+        aiLookupAndBackfillEnabled: Bool = true,
+        phraseDetectionEnabled: Bool = true,
+        coreferenceEnabled: Bool = true,
+        properNounDetectionEnabled: Bool = true,
+        schemaVersion: Int = AISettingsConfig.currentSchemaVersion
+    ) {
+        self.schemaVersion = schemaVersion
+        self.textModels = textModels
+        self.decisionModels = decisionModels
+        self.customOpenAIBaseURL = customOpenAIBaseURL
+        self.customOpenAIEnabled = customOpenAIEnabled
+        self.aiTranslationEnabled = aiTranslationEnabled
+        self.aiLookupAndBackfillEnabled = aiLookupAndBackfillEnabled
+        self.phraseDetectionEnabled = phraseDetectionEnabled
+        self.coreferenceEnabled = coreferenceEnabled
+        self.properNounDetectionEnabled = properNounDetectionEnabled
+        self.needsLegacyDecisionMigration = false
+    }
+
+    /// Compatibility initializer for existing callers using `queue:`.
+    public init(
+        queue: [AIModelConfig],
+        decisionModels: [AIModelConfig] = [],
         customOpenAIBaseURL: String = AIProviderKind.openaiCompatible.defaultBaseURL,
         properNounDetectionMode: ProperNounDetectionMode = .geminiDecision1,
         phraseDetectionEnabled: Bool = true
     ) {
-        self.queue = queue
-        self.customOpenAIBaseURL = customOpenAIBaseURL
-        self.properNounDetectionMode = properNounDetectionMode
-        self.phraseDetectionEnabled = phraseDetectionEnabled
+        self.init(
+            textModels: queue,
+            decisionModels: decisionModels,
+            customOpenAIBaseURL: customOpenAIBaseURL,
+            aiTranslationEnabled: true,
+            aiLookupAndBackfillEnabled: true,
+            phraseDetectionEnabled: phraseDetectionEnabled,
+            coreferenceEnabled: true,
+            properNounDetectionEnabled: properNounDetectionMode != .disabled
+        )
+    }
+
+    /// Compatibility initializer for callers passing only `properNounDetectionMode:`.
+    public init(
+        properNounDetectionMode: ProperNounDetectionMode,
+        decisionModels: [AIModelConfig] = [],
+        phraseDetectionEnabled: Bool = true
+    ) {
+        self.init(
+            textModels: [],
+            decisionModels: decisionModels,
+            phraseDetectionEnabled: phraseDetectionEnabled,
+            properNounDetectionEnabled: properNounDetectionMode != .disabled
+        )
+    }
+
+    public func models(for queueKind: AIModelQueueKind) -> [AIModelConfig] {
+        switch queueKind {
+        case .text: return textModels
+        case .decision: return decisionModels
+        }
+    }
+
+    public mutating func setModels(_ models: [AIModelConfig], for queueKind: AIModelQueueKind) {
+        switch queueKind {
+        case .text: textModels = models
+        case .decision: decisionModels = models
+        }
+    }
+
+    public func isFeatureDesiredEnabled(_ feature: AIFeatureKind) -> Bool {
+        switch feature {
+        case .translation: return aiTranslationEnabled
+        case .lookupAndBackfill: return aiLookupAndBackfillEnabled
+        case .phraseDetection: return phraseDetectionEnabled
+        case .coreference: return coreferenceEnabled
+        case .properNounDetection: return properNounDetectionEnabled
+        }
+    }
+
+    public mutating func setFeatureDesiredEnabled(_ enabled: Bool, for feature: AIFeatureKind) {
+        switch feature {
+        case .translation: aiTranslationEnabled = enabled
+        case .lookupAndBackfill: aiLookupAndBackfillEnabled = enabled
+        case .phraseDetection: phraseDetectionEnabled = enabled
+        case .coreference: coreferenceEnabled = enabled
+        case .properNounDetection: properNounDetectionEnabled = enabled
+        }
+    }
+
+    public func isFeatureLocked(_ feature: AIFeatureKind) -> Bool {
+        models(for: feature.requiredQueue).filter(\.isEnabled).isEmpty
+    }
+
+    public func isFeatureEffectiveEnabled(_ feature: AIFeatureKind) -> Bool {
+        isFeatureDesiredEnabled(feature) && !isFeatureLocked(feature)
+    }
+
+    public var effectiveAITranslationEnabled: Bool { isFeatureEffectiveEnabled(.translation) }
+    public var effectiveAILookupAndBackfillEnabled: Bool { isFeatureEffectiveEnabled(.lookupAndBackfill) }
+    public var effectivePhraseDetectionEnabled: Bool { isFeatureEffectiveEnabled(.phraseDetection) }
+    public var effectiveCoreferenceEnabled: Bool { isFeatureEffectiveEnabled(.coreference) }
+    public var effectiveProperNounDetectionEnabled: Bool { isFeatureEffectiveEnabled(.properNounDetection) }
+
+    public static func == (lhs: AISettingsConfig, rhs: AISettingsConfig) -> Bool {
+        lhs.schemaVersion == rhs.schemaVersion
+            && lhs.textModels == rhs.textModels
+            && lhs.decisionModels == rhs.decisionModels
+            && lhs.customOpenAIBaseURL == rhs.customOpenAIBaseURL
+            && lhs.customOpenAIEnabled == rhs.customOpenAIEnabled
+            && lhs.aiTranslationEnabled == rhs.aiTranslationEnabled
+            && lhs.aiLookupAndBackfillEnabled == rhs.aiLookupAndBackfillEnabled
+            && lhs.phraseDetectionEnabled == rhs.phraseDetectionEnabled
+            && lhs.coreferenceEnabled == rhs.coreferenceEnabled
+            && lhs.properNounDetectionEnabled == rhs.properNounDetectionEnabled
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(schemaVersion)
+        hasher.combine(textModels)
+        hasher.combine(decisionModels)
+        hasher.combine(customOpenAIBaseURL)
+        hasher.combine(customOpenAIEnabled)
+        hasher.combine(aiTranslationEnabled)
+        hasher.combine(aiLookupAndBackfillEnabled)
+        hasher.combine(phraseDetectionEnabled)
+        hasher.combine(coreferenceEnabled)
+        hasher.combine(properNounDetectionEnabled)
     }
 
     private enum CodingKeys: String, CodingKey {
+        case schemaVersion
+        case textModels
+        case decisionModels
         case queue
         case customOpenAIBaseURL
+        case customOpenAIEnabled
         case properNounDetectionMode
+        case aiTranslationEnabled
+        case aiLookupAndBackfillEnabled
         case phraseDetectionEnabled
+        case coreferenceEnabled
+        case properNounDetectionEnabled
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.queue = try container.decodeIfPresent([AIModelConfig].self, forKey: .queue) ?? []
+        let decodedVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion)
+        self.schemaVersion = decodedVersion ?? Self.currentSchemaVersion
+
+        if let explicitText = try container.decodeIfPresent([AIModelConfig].self, forKey: .textModels) {
+            self.textModels = explicitText
+        } else {
+            self.textModels = try container.decodeIfPresent([AIModelConfig].self, forKey: .queue) ?? []
+        }
+
+        let explicitDecision = try container.decodeIfPresent([AIModelConfig].self, forKey: .decisionModels)
+        self.decisionModels = explicitDecision ?? []
+
         self.customOpenAIBaseURL = try container.decodeIfPresent(String.self, forKey: .customOpenAIBaseURL)
             ?? AIProviderKind.openaiCompatible.defaultBaseURL
-        self.properNounDetectionMode = try container.decodeIfPresent(ProperNounDetectionMode.self, forKey: .properNounDetectionMode)
-            ?? .geminiDecision1
+        self.customOpenAIEnabled = try container.decodeIfPresent(Bool.self, forKey: .customOpenAIEnabled)
+            ?? (self.textModels.contains(where: { $0.provider == .openaiCompatible })
+                || self.decisionModels.contains(where: { $0.provider == .openaiCompatible }))
+
+        self.aiTranslationEnabled = try container.decodeIfPresent(Bool.self, forKey: .aiTranslationEnabled) ?? true
+        self.aiLookupAndBackfillEnabled = try container.decodeIfPresent(Bool.self, forKey: .aiLookupAndBackfillEnabled) ?? true
         self.phraseDetectionEnabled = try container.decodeIfPresent(Bool.self, forKey: .phraseDetectionEnabled) ?? true
+        self.coreferenceEnabled = try container.decodeIfPresent(Bool.self, forKey: .coreferenceEnabled) ?? true
+
+        if let explicitProper = try container.decodeIfPresent(Bool.self, forKey: .properNounDetectionEnabled) {
+            self.properNounDetectionEnabled = explicitProper
+        } else if let legacyMode = try container.decodeIfPresent(ProperNounDetectionMode.self, forKey: .properNounDetectionMode) {
+            self.properNounDetectionEnabled = (legacyMode != .disabled)
+        } else {
+            self.properNounDetectionEnabled = true
+        }
+
+        // Only trigger one-time legacy decision migration if this JSON came from pre-v2 (no schemaVersion & no decisionModels key)
+        self.needsLegacyDecisionMigration = (decodedVersion == nil && explicitDecision == nil)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(Self.currentSchemaVersion, forKey: .schemaVersion)
+        try container.encode(textModels, forKey: .textModels)
+        try container.encode(decisionModels, forKey: .decisionModels)
+        try container.encode(customOpenAIBaseURL, forKey: .customOpenAIBaseURL)
+        try container.encode(customOpenAIEnabled, forKey: .customOpenAIEnabled)
+        try container.encode(aiTranslationEnabled, forKey: .aiTranslationEnabled)
+        try container.encode(aiLookupAndBackfillEnabled, forKey: .aiLookupAndBackfillEnabled)
+        try container.encode(phraseDetectionEnabled, forKey: .phraseDetectionEnabled)
+        try container.encode(coreferenceEnabled, forKey: .coreferenceEnabled)
+        try container.encode(properNounDetectionEnabled, forKey: .properNounDetectionEnabled)
     }
 }
 

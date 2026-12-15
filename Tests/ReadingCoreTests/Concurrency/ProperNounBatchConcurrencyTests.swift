@@ -109,6 +109,9 @@ final class ProperNounBatchConcurrencyTests: XCTestCase {
             aiTransport: transport,
             apiKeyStore: InMemoryAPIKeyStore(initialKeys: [.google: "AIza-valid"])
         )
+        try service.saveAISettingsConfig(AISettingsConfig(
+            decisionModels: [AIModelConfig(provider: .google, modelId: "gemini-decision-1")]
+        ))
         let article = try service.importArticle(
             title: "Distributed Systems Deep Dive",
             rawBody: terms.joined(separator: " and ") + "."
@@ -160,6 +163,9 @@ final class ProperNounBatchConcurrencyTests: XCTestCase {
             aiTransport: transport,
             apiKeyStore: InMemoryAPIKeyStore(initialKeys: [.google: "AIza-valid"])
         )
+        try service.saveAISettingsConfig(AISettingsConfig(
+            decisionModels: [AIModelConfig(provider: .google, modelId: "gemini-decision-1")]
+        ))
         let article = try service.importArticle(
             title: "Partial Failure Resilience",
             rawBody: terms.joined(separator: " and ") + "."
@@ -193,6 +199,9 @@ final class ProperNounBatchConcurrencyTests: XCTestCase {
             aiTransport: transport,
             apiKeyStore: InMemoryAPIKeyStore(initialKeys: [.google: "AIza-invalid"])
         )
+        try service.saveAISettingsConfig(AISettingsConfig(
+            decisionModels: [AIModelConfig(provider: .google, modelId: "gemini-decision-1")]
+        ))
         let article = try service.importArticle(
             title: "Auth Abort Test",
             rawBody: terms.joined(separator: " and ") + "."
@@ -233,6 +242,9 @@ final class ProperNounBatchConcurrencyTests: XCTestCase {
             aiTransport: transport,
             apiKeyStore: InMemoryAPIKeyStore(initialKeys: [.google: "AIza-forbidden"])
         )
+        try service.saveAISettingsConfig(AISettingsConfig(
+            decisionModels: [AIModelConfig(provider: .google, modelId: "gemini-decision-1")]
+        ))
         let article = try service.importArticle(
             title: "Forbidden 403 Abort Test",
             rawBody: terms.joined(separator: " and ") + "."
@@ -272,6 +284,9 @@ final class ProperNounBatchConcurrencyTests: XCTestCase {
             aiTransport: transport,
             apiKeyStore: keyStore
         )
+        try service.saveAISettingsConfig(AISettingsConfig(
+            decisionModels: [AIModelConfig(provider: .google, modelId: "gemini-decision-1")]
+        ))
         let article = try service.importArticle(
             title: "Key Read Failure Abort",
             rawBody: terms.joined(separator: " and ") + "."

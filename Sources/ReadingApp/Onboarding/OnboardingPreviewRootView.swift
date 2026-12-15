@@ -27,11 +27,17 @@ private struct OnboardingIntroTaskKey: Equatable {
     let replayGeneration: Int
 }
 
+private struct OnboardingStepSkipTaskKey: Equatable {
+    let isAttachedToWindow: Bool
+    let target: OnboardingPhase?
+}
+
 /// Phase 4-1 ＋ Phase 4-2 ＋ Phase 4-3 獨立導覽展示 App 根視圖：
 /// 整合 6 拍電影運鏡開場、左側動畫滑出設定欄、4-1 收尾結語句、4-2 第 1~4 句互動與電影運鏡、
 /// 4-3 第 5~6 句專有名詞辨識與跨句指代釐清、未接 AI 右下角補接入口，以及方案 C「紙頁上浮＋柔光過渡」轉場。
 public struct OnboardingPreviewRootView: View {
     @Bindable var controller: OnboardingController
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var introHasAppeared: Bool = false
     @State private var morphExpanded: Bool = false
     @State private var isAwaitingSidebarCursorHandoff: Bool = false
@@ -54,22 +60,44 @@ public struct OnboardingPreviewRootView: View {
                 .ignoresSafeArea()
 
             // 主閱讀舞台／單字庫詞族展示 ＋ 左側滑出設定欄或主導覽列
-            if controller.phase != .iconReveal {
+            if shouldMountWorkspaceStage {
                 OnboardingWorkspaceStageView(
                     controller: controller,
                     cursorTracker: cursorTracker,
                     keepTitleCursorForSidebarHandoff: isAwaitingSidebarCursorHandoff,
                     isAttachedToWindow: isAttachedToWindow
                 )
-                .opacity(controller.phase == .morphToReader ? (morphExpanded ? 1.0 : 0.0) : 1.0)
-                .scaleEffect(controller.phase == .morphToReader ? (morphExpanded ? 1.0 : 0.92) : 1.0)
+                .offset(y: workspaceOutroLiftOffset)
+                .opacity(workspaceStageOpacity)
+                .scaleEffect(workspaceStageScale)
+                .blur(radius: workspaceOutroBlur)
+                .allowsHitTesting(controller.stepSkipBeat == .idle)
                 .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.78), value: morphExpanded)
                 .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.40), value: controller.phase)
+                .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.46), value: controller.outroBeat)
+                .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.44), value: controller.stepSkipBeat)
             }
 
             // 拍 1~4：平面分層向量圖標登場、字標滑出／收回、放大優雅過渡進真實閱讀頁
             if controller.phase == .iconReveal || controller.phase == .morphToReader {
                 introIconAndMorphStage
+            }
+
+            // 4-3 收尾結尾頁：與開場同構的向量圖標＋「導覽結束！」字標滑出／收回
+            if controller.isShowingOutroFarewell {
+                outroFarewellBrandStage
+                    .zIndex(15)
+            }
+
+            // 上浮柔光轉場層：用於 4-3 專有名詞／指代釐清略過跳步，以及收尾從英文 README 轉場至「導覽結束！」品牌頁
+            if let activePaperGlowBeat {
+                OnboardingPaperGlowVeilView(
+                    beat: activePaperGlowBeat,
+                    theme: controller.selectedTheme,
+                    palette: palette
+                )
+                .allowsHitTesting(false)
+                .zIndex(25)
             }
 
             // Phase 4-2 第 4 句 ／ Phase 4-3 右下角補接：AI 模型接入與四條安心條款詢問彈窗
@@ -98,14 +126,12 @@ public struct OnboardingPreviewRootView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
-            // 右上角控制列：預覽專用低調「從 4-3 開始」跳轉入口 ＋ 「略過」按鈕
+            // 右上角控制列：僅於專有名詞與指代釐清階段顯示「略過」按鈕
             OnboardingTopRightControlsView(
                 controller: controller,
-                isAwaitingSidebarCursorHandoff: isAwaitingSidebarCursorHandoff,
-                onJumpToPhase43: triggerJumpToPhase43Start,
                 onSkip: {
                     isAwaitingSidebarCursorHandoff = false
-                    withAnimation(.easeOut(duration: 0.25)) {
+                    withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.44)) {
                         controller.skip()
                     }
                 }
@@ -154,11 +180,18 @@ public struct OnboardingPreviewRootView: View {
             phase: controller.phase,
             generation: controller.phase42Generation
         )) {
-            guard isAttachedToWindow else { return }
+            guard isAttachedToWindow, controller.stepSkipBeat == .idle else { return }
             await runCurrentPhaseChoreography(
                 phase: controller.phase,
                 generation: controller.phase42Generation
             )
+        }
+        .task(id: OnboardingStepSkipTaskKey(
+            isAttachedToWindow: isAttachedToWindow,
+            target: controller.pendingStepSkipTarget
+        )) {
+            guard isAttachedToWindow, let target = controller.pendingStepSkipTarget else { return }
+            await runStepSkipGlowChoreography(target: target)
         }
         .onDisappear {
             isAttachedToWindow = false
@@ -229,6 +262,162 @@ public struct OnboardingPreviewRootView: View {
         controller.phase == .morphToReader
     }
 
+    private var shouldMountWorkspaceStage: Bool {
+        if controller.phase == .iconReveal { return false }
+        if controller.phase == .outroShowcase && controller.outroBeat >= .farewellIconCentered {
+            return false
+        }
+        if controller.phase == .transitioningToMainApp && controller.isShowingOutroFarewell {
+            return false
+        }
+        return true
+    }
+
+    private var workspaceStageOpacity: Double {
+        if controller.phase == .morphToReader {
+            return morphExpanded ? 1.0 : 0.0
+        }
+        if controller.stepSkipBeat != .idle {
+            switch controller.stepSkipBeat {
+            case .idle, .settlingFocus: return 1.0
+            case .paperLifting: return 0.22
+            case .glowRevealingApp: return 0.84
+            }
+        }
+        if controller.phase == .outroShowcase {
+            switch controller.outroBeat {
+            case .idle, .glidingReadme: return 1.0
+            case .liftingReaderToGlow: return 0.22
+            case .revealingFarewellCard, .farewellIconCentered, .farewellWordmarkRevealed, .farewellWordmarkRetracted:
+                return 0.0
+            }
+        }
+        return 1.0
+    }
+
+    private var workspaceStageScale: CGFloat {
+        if controller.phase == .morphToReader {
+            return morphExpanded ? 1.0 : 0.92
+        }
+        if controller.stepSkipBeat != .idle, !reduceMotion {
+            switch controller.stepSkipBeat {
+            case .idle, .settlingFocus: return 1.0
+            case .paperLifting: return 0.985
+            case .glowRevealingApp: return 0.996
+            }
+        }
+        if controller.phase == .outroShowcase && !reduceMotion && controller.outroBeat >= .liftingReaderToGlow {
+            return 0.985
+        }
+        return 1.0
+    }
+
+    private var workspaceOutroLiftOffset: CGFloat {
+        if controller.stepSkipBeat == .paperLifting && !reduceMotion {
+            return -28
+        }
+        return (controller.phase == .outroShowcase && !reduceMotion && controller.outroBeat >= .liftingReaderToGlow) ? -28 : 0
+    }
+
+    private var workspaceOutroBlur: CGFloat {
+        if controller.stepSkipBeat != .idle {
+            switch controller.stepSkipBeat {
+            case .idle, .settlingFocus: return 0
+            case .paperLifting: return 4.5
+            case .glowRevealingApp: return 1.8
+            }
+        }
+        return (controller.phase == .outroShowcase && controller.outroBeat >= .liftingReaderToGlow) ? 4.5 : 0
+    }
+
+    private var activePaperGlowBeat: OnboardingTransitionBeat? {
+        if controller.stepSkipBeat != .idle {
+            return controller.stepSkipBeat
+        }
+        guard controller.phase == .outroShowcase else { return nil }
+        switch controller.outroBeat {
+        case .liftingReaderToGlow: return .paperLifting
+        case .revealingFarewellCard: return .glowRevealingApp
+        case .farewellIconCentered: return .settlingFocus
+        default: return nil
+        }
+    }
+
+    private var outroFarewellBrandStage: some View {
+        let isOutroPhase = controller.phase == .outroShowcase
+        let beat = controller.outroBeat
+        let isOpen = isOutroPhase && beat == .farewellWordmarkRevealed
+        let isRetracted = beat == .farewellWordmarkRetracted
+        let revealOpacity: Double = {
+            guard isOutroPhase else { return 1.0 }
+            switch beat {
+            case .idle, .glidingReadme: return 0.0
+            case .liftingReaderToGlow: return 0.24
+            case .revealingFarewellCard: return 0.88
+            case .farewellIconCentered, .farewellWordmarkRevealed, .farewellWordmarkRetracted:
+                return 1.0
+            }
+        }()
+        let revealScale: CGFloat = {
+            guard isOutroPhase, !reduceMotion else { return 1.0 }
+            switch beat {
+            case .idle, .glidingReadme, .liftingReaderToGlow: return 0.985
+            case .revealingFarewellCard: return 0.996
+            case .farewellIconCentered, .farewellWordmarkRevealed, .farewellWordmarkRetracted:
+                return 1.0
+            }
+        }()
+        let revealBlur: CGFloat = {
+            guard isOutroPhase else { return 0 }
+            switch beat {
+            case .idle, .glidingReadme, .liftingReaderToGlow: return 6.0
+            case .revealingFarewellCard: return 1.5
+            case .farewellIconCentered, .farewellWordmarkRevealed, .farewellWordmarkRetracted:
+                return 0
+            }
+        }()
+
+        return ZStack {
+            HStack(spacing: 0) {
+                OnboardingFlatIconView(
+                    theme: controller.selectedTheme,
+                    size: 124,
+                    showSquircleTile: true
+                )
+                .shadow(color: palette.cardShadow.opacity(1.6), radius: 22, x: 0, y: 12)
+                .scaleEffect(isRetracted ? 1.04 : 1.0)
+                .zIndex(2)
+
+                ZStack(alignment: .leading) {
+                    Text(OnboardingPhase43Fixtures.outroFarewellWordmark)
+                        .font(.system(size: 40, weight: .bold, design: .serif))
+                        .tracking(1.0)
+                        .foregroundStyle(palette.inkPrimary)
+                        .fixedSize()
+                        .offset(x: isOpen ? 30 : -240)
+                        .opacity(isOpen ? 1.0 : 0.0)
+                }
+                .frame(width: isOpen ? 260 : 0, height: 76, alignment: .leading)
+                .clipped()
+                .padding(.leading, isOpen ? -14 : 0)
+                .zIndex(1)
+            }
+            .animation(
+                isRetracted
+                    ? .timingCurve(0.4, 0, 0.2, 1, duration: 0.34)
+                    : .timingCurve(0.22, 1, 0.36, 1, duration: 0.80),
+                value: isOpen
+            )
+            .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.34), value: isRetracted)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .opacity(revealOpacity)
+        .scaleEffect(revealScale)
+        .blur(radius: revealBlur)
+        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.48), value: beat)
+        .allowsHitTesting(false)
+    }
+
     private var introIconAndMorphStage: some View {
         ZStack {
             if isMorphing {
@@ -283,15 +472,6 @@ public struct OnboardingPreviewRootView: View {
             .allowsHitTesting(false)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func triggerJumpToPhase43Start() {
-        introHasAppeared = true
-        morphExpanded = true
-        isAwaitingSidebarCursorHandoff = false
-        withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.32)) {
-            controller.jumpToPhase43Start()
-        }
     }
 
     // MARK: - Keyboard Event Handling (Safe with TextField / SecureField Focus)
@@ -395,6 +575,8 @@ public struct OnboardingPreviewRootView: View {
             await runUnit11ProperNounChoreography(generation: generation)
         case .coreferenceDemo:
             await runUnit12CoreferenceChoreography(generation: generation)
+        case .outroShowcase:
+            await runOutroShowcaseChoreography(generation: generation)
         case .transitioningToMainApp:
             await runPlanCTransitionChoreography(generation: generation)
         default:
@@ -721,6 +903,42 @@ public struct OnboardingPreviewRootView: View {
         }
 
         withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.40)) {
+            controller.beginOutroShowcase()
+        }
+    }
+
+    /// 4-3 收尾運鏡時間軸：
+    /// ① 1 秒內快速滑過英文 README 純文字 → ② 第一次上浮柔光轉場進入結尾品牌頁 →
+    /// ③ 圖標與「導覽結束！」滑出／收回 → ④ 進入第二次上浮柔光轉場回到主程式。
+    @MainActor
+    private func runOutroShowcaseChoreography(generation: Int) async {
+        // 先稍待第 6 句展開卡收合，順勢露出 --- 與英文 README
+        guard await sleepWhile(phase: .outroShowcase, generation: generation, milliseconds: OnboardingPhase43Fixtures.readmeGlideLeadInMs) else { return }
+
+        // 1. 1 秒內快速滑過英文 README 全文
+        for index in OnboardingPhase43Fixtures.readmeGlideWaypointIndices {
+            controller.applyReadmeGlideAnchorIndex(index)
+            guard await sleepWhile(phase: .outroShowcase, generation: generation, milliseconds: OnboardingPhase43Fixtures.readmeGlideStepIntervalMs) else { return }
+        }
+        guard await sleepWhile(phase: .outroShowcase, generation: generation, milliseconds: OnboardingPhase43Fixtures.readmeGlideSettleMs) else { return }
+
+        // 2. 第一次上浮柔光轉場 → 浮現開場同構畫面（「導覽結束！」）
+        let outroBeats: [(OnboardingOutroBeat, Int)] = [
+            (.liftingReaderToGlow, 420),
+            (.revealingFarewellCard, 520),
+            (.farewellIconCentered, 380),
+            (.farewellWordmarkRevealed, 1450),
+            (.farewellWordmarkRetracted, 460)
+        ]
+        for (beat, holdMs) in outroBeats {
+            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.46)) {
+                controller.applyOutroBeat(beat)
+            }
+            guard await sleepWhile(phase: .outroShowcase, generation: generation, milliseconds: holdMs) else { return }
+        }
+
+        // 3. 第二次上浮柔光轉場 → 回到主應用程式
+        withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.40)) {
             controller.beginTransitionToMainApp()
         }
     }
@@ -744,63 +962,54 @@ public struct OnboardingPreviewRootView: View {
             controller.completeTransitionToMainApp()
         }
     }
+
+    /// 專有名詞／指代釐清按「略過」後的上浮柔光三拍跳步轉場。
+    @MainActor
+    private func runStepSkipGlowChoreography(target: OnboardingPhase) async {
+        try? await Task.sleep(for: .milliseconds(360))
+        guard !Task.isCancelled, controller.pendingStepSkipTarget == target else { return }
+
+        withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.44)) {
+            controller.commitPendingStepSkip()
+        }
+        try? await Task.sleep(for: .milliseconds(360))
+        guard !Task.isCancelled, controller.pendingStepSkipTarget == target else { return }
+
+        withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.36)) {
+            controller.applyStepSkipBeat(.settlingFocus)
+        }
+        try? await Task.sleep(for: .milliseconds(260))
+        guard !Task.isCancelled, controller.pendingStepSkipTarget == target else { return }
+
+        controller.completeStepSkipTransition()
+    }
 }
 
-/// 隔離右上角控制列對 `isCursorHidden` / `isSkipAvailable` / `isUnit7TranslationVisible` 的追蹤。
+/// 隔離右上角「略過」按鈕（僅於專有名詞與指代釐清階段顯示）。
 private struct OnboardingTopRightControlsView: View {
     let controller: OnboardingController
-    let isAwaitingSidebarCursorHandoff: Bool
-    let onJumpToPhase43: () -> Void
     let onSkip: () -> Void
 
     var body: some View {
         let palette = controller.palette
-        let shouldHideRealCursor = controller.isCursorHidden || isAwaitingSidebarCursorHandoff
-        let isTransitionOrDone = controller.phase == .transitioningToMainApp || controller.phase == .enteredMainApp
-        let isJumpTo43ButtonVisible = !shouldHideRealCursor
-            && !isTransitionOrDone
-            && !controller.isAIPitchSheetPresented
-            && !(controller.phase == .interactiveTranslatePrompt && !controller.isUnit7TranslationVisible)
 
         VStack {
             HStack {
                 Spacer()
-                HStack(spacing: 8) {
-                    Button(action: onJumpToPhase43) {
-                        Text("從 4-3 開始")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(palette.inkMuted)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
-                            .background(palette.bgCanvas.opacity(0.78), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .stroke(palette.borderHairline.opacity(0.85), lineWidth: 1)
-                            )
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .pointingHandHover()
-                    .opacity(isJumpTo43ButtonVisible ? 0.88 : 0.0)
-                    .allowsHitTesting(isJumpTo43ButtonVisible)
-                    .animation(.easeOut(duration: 0.28), value: isJumpTo43ButtonVisible)
-                    .help("直接跳至 Phase 4-3 第 5 句（專有名詞辨識）預覽")
-
-                    Button(action: onSkip) {
-                        Text("略過")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(palette.inkMuted)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(palette.bgCanvas.opacity(0.78), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .pointingHandHover()
-                    .opacity(controller.isSkipAvailable ? 1.0 : 0.0)
-                    .allowsHitTesting(controller.isSkipAvailable)
-                    .animation(.easeOut(duration: 0.32), value: controller.isSkipAvailable)
+                Button(action: onSkip) {
+                    Text("略過")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(palette.inkMuted)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(palette.bgCanvas.opacity(0.78), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .pointingHandHover()
+                .opacity(controller.isSkipAvailable ? 1.0 : 0.0)
+                .allowsHitTesting(controller.isSkipAvailable)
+                .animation(.easeOut(duration: 0.32), value: controller.isSkipAvailable)
             }
             .padding(.top, 12)
             .padding(.trailing, 18)

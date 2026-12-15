@@ -297,20 +297,39 @@ final class Onboarding43Tests: XCTestCase {
         XCTAssertEqual(hostA.sandboxAppState.articles.count, 0)
         XCTAssertEqual(hostA.sandboxAppState.vocabCounts.all, 0)
 
-        // 模擬 4-1 選完外觀、字級、語速，並經歷 4-2 收錄示範單字 critical，最後從 4-3 略過進入主程式
+        // 模擬 4-1 選完外觀、字級、語速，並經歷 4-2 收錄示範單字 critical，最後從 4-3 依序略過步驟進入主程式
         hostA.controller.selectTheme(.dark)
         hostA.controller.selectFontSize(.xlarge)
         hostA.controller.selectSpeechRateAndAudition(.fast)
         hostA.controller.jumpToPhase43Start()
         XCTAssertEqual(hostA.controller.savedOnboardingVocabLemma, "critical")
 
+        // 專有名詞按略過 -> 上浮柔光轉場 -> 指代釐清
         hostA.controller.applyProperNounDemoBeat(.properNounLookupOpened)
         XCTAssertTrue(hostA.controller.isSkipAvailable)
         hostA.controller.skip()
-        XCTAssertEqual(hostA.controller.phase, .transitioningToMainApp)
-        XCTAssertTrue(hostA.controller.didSkip)
+        XCTAssertEqual(hostA.controller.stepSkipBeat, .paperLifting)
+        XCTAssertEqual(hostA.controller.pendingStepSkipTarget, .coreferenceDemo)
+        hostA.controller.commitPendingStepSkip()
+        XCTAssertEqual(hostA.controller.phase, .coreferenceDemo)
+        XCTAssertEqual(hostA.controller.stepSkipBeat, .glowRevealingApp)
+        hostA.controller.applyStepSkipBeat(.settlingFocus)
+        hostA.controller.completeStepSkipTransition()
+        XCTAssertEqual(hostA.controller.stepSkipBeat, .idle)
+
+        // 指代釐清按略過 -> 上浮柔光轉場 -> 快速掠過 README 收尾
+        hostA.controller.applyCoreferenceDemoBeat(.coreferenceResolved)
+        XCTAssertTrue(hostA.controller.isSkipAvailable)
+        hostA.controller.skip()
+        XCTAssertEqual(hostA.controller.stepSkipBeat, .paperLifting)
+        XCTAssertEqual(hostA.controller.pendingStepSkipTarget, .outroShowcase)
+        hostA.controller.commitPendingStepSkip()
+        XCTAssertEqual(hostA.controller.phase, .outroShowcase)
+        XCTAssertEqual(hostA.controller.outroBeat, .glidingReadme)
+        hostA.controller.completeStepSkipTransition()
 
         // 轉場同步至沙盒主應用程式
+        hostA.controller.beginTransitionToMainApp()
         hostA.syncOnboardingChoicesToSandboxIfNeeded()
         hostA.controller.completeTransitionToMainApp()
         XCTAssertEqual(hostA.controller.phase, .enteredMainApp)
@@ -567,7 +586,15 @@ final class Onboarding43Tests: XCTestCase {
             sandboxHost.controller.applyCoreferenceDemoBeat(.calloutRevealed)
             hostView.layoutSubtreeIfNeeded()
 
+            sandboxHost.controller.beginOutroShowcase()
+            sandboxHost.controller.applyReadmeGlideAnchorIndex(OnboardingPhase43Fixtures.readmeGlideWaypointIndices.last)
+            for outroBeat in OnboardingOutroBeat.allCases where outroBeat != .idle {
+                sandboxHost.controller.applyOutroBeat(outroBeat)
+                hostView.layoutSubtreeIfNeeded()
+            }
+
             sandboxHost.controller.beginTransitionToMainApp()
+            XCTAssertTrue(sandboxHost.controller.isShowingOutroFarewell)
             for beat in OnboardingTransitionBeat.allCases {
                 sandboxHost.controller.applyTransitionBeat(beat)
                 hostView.layoutSubtreeIfNeeded()
@@ -577,6 +604,151 @@ final class Onboarding43Tests: XCTestCase {
             hostView.layoutSubtreeIfNeeded()
             XCTAssertEqual(sandboxHost.sandboxAppState.preferences.theme, theme)
         }
+    }
+
+    func testPhase43OutroReadmeFixtureAndDualGlowTransitionStateMachine() {
+        let blocks = OnboardingPhase43Fixtures.readmeAppendixBlocks
+        XCTAssertFalse(blocks.isEmpty)
+        XCTAssertEqual(OnboardingPhase43Fixtures.outroFarewellWordmark, "導覽結束！")
+
+        // 確認英文 README 文字完整且不含圖片 / GIF / SVG / HTML 標籤
+        let combined = blocks.map { [$0.leadBold ?? "", $0.text].joined(separator: " ") }.joined(separator: "\n")
+        XCTAssertTrue(combined.contains("Glossa is a native macOS English reading"))
+        XCTAssertTrue(combined.contains("Core Features"))
+        XCTAssertTrue(combined.contains("Architecture & Design"))
+        XCTAssertTrue(combined.contains("Getting Started"))
+        XCTAssertTrue(combined.contains("GNU General Public License v3.0"))
+        XCTAssertFalse(combined.contains("<img"))
+        XCTAssertFalse(combined.contains(".gif"))
+        XCTAssertFalse(combined.contains(".png"))
+        XCTAssertFalse(combined.contains(".svg"))
+
+        let waypoints = OnboardingPhase43Fixtures.readmeGlideWaypointIndices
+        XCTAssertEqual(waypoints.first, 0)
+        XCTAssertEqual(waypoints.last, blocks.count - 1)
+        XCTAssertTrue(waypoints.allSatisfy { blocks.indices.contains($0) })
+        XCTAssertLessThan(OnboardingPhase43Fixtures.readmeGlideTotalDurationMs, 1000, "快速掠過 README 全程必須在 1 秒內完成")
+
+        // 驗證第 6 句 -> 收尾滑過 README -> 第一次柔光切至「導覽結束！」 -> 第二次柔光回主程式
+        let controller = OnboardingController(speechService: FakePhase43SpeechSynthesizer(), initialPhase: .coreferenceDemo)
+        controller.beginOutroShowcase()
+        XCTAssertEqual(controller.phase, .outroShowcase)
+        XCTAssertTrue(controller.phase.isAutomatedCinema)
+        XCTAssertTrue(controller.isCursorHidden)
+        XCTAssertFalse(controller.isSkipAvailable)
+        XCTAssertFalse(controller.isLateAIConnectButtonVisible)
+        XCTAssertNil(controller.focusedUnitIndex)
+        XCTAssertEqual(controller.outroBeat, .glidingReadme)
+        XCTAssertFalse(controller.isShowingOutroFarewell)
+
+        controller.applyReadmeGlideAnchorIndex(waypoints.last)
+        XCTAssertEqual(controller.readmeGlideAnchorIndex, blocks.count - 1)
+
+        controller.applyOutroBeat(.liftingReaderToGlow)
+        XCTAssertTrue(controller.isShowingOutroFarewell)
+        controller.applyOutroBeat(.farewellWordmarkRevealed)
+        XCTAssertTrue(controller.isShowingOutroFarewell)
+        controller.applyOutroBeat(.farewellWordmarkRetracted)
+        XCTAssertTrue(controller.isShowingOutroFarewell)
+
+        // 進入第二次上浮柔光轉場時，仍維持顯示結尾品牌頁，不閃回文章閱讀區
+        controller.beginTransitionToMainApp()
+        XCTAssertEqual(controller.phase, .transitioningToMainApp)
+        XCTAssertFalse(controller.didSkip)
+        XCTAssertTrue(controller.isShowingOutroFarewell)
+
+        controller.completeTransitionToMainApp()
+        XCTAssertEqual(controller.phase, .enteredMainApp)
+        XCTAssertFalse(controller.isShowingOutroFarewell)
+
+        // 專有名詞與指代釐清按略過皆走上浮柔光跳步，不直接跳離導覽
+        let skippedProper = OnboardingController(speechService: FakePhase43SpeechSynthesizer(), initialPhase: .properNounDemo)
+        skippedProper.applyProperNounDemoBeat(.properNounLookupOpened)
+        XCTAssertTrue(skippedProper.isSkipAvailable)
+        skippedProper.skip()
+        XCTAssertEqual(skippedProper.stepSkipBeat, .paperLifting)
+        XCTAssertEqual(skippedProper.pendingStepSkipTarget, .coreferenceDemo)
+        XCTAssertFalse(skippedProper.isSkipAvailable, "上浮柔光跳步期間不可重複點擊略過")
+        skippedProper.commitPendingStepSkip()
+        XCTAssertEqual(skippedProper.phase, .coreferenceDemo)
+        XCTAssertEqual(skippedProper.stepSkipBeat, .glowRevealingApp)
+        skippedProper.completeStepSkipTransition()
+        XCTAssertEqual(skippedProper.stepSkipBeat, .idle)
+
+        skippedProper.applyCoreferenceDemoBeat(.coreferenceResolved)
+        XCTAssertTrue(skippedProper.isSkipAvailable)
+        skippedProper.skip()
+        XCTAssertEqual(skippedProper.stepSkipBeat, .paperLifting)
+        XCTAssertEqual(skippedProper.pendingStepSkipTarget, .outroShowcase)
+        skippedProper.commitPendingStepSkip()
+        XCTAssertEqual(skippedProper.phase, .outroShowcase)
+        XCTAssertEqual(skippedProper.outroBeat, .glidingReadme)
+        skippedProper.completeStepSkipTransition()
+        XCTAssertEqual(skippedProper.stepSkipBeat, .idle)
+    }
+
+    func testMainAppHostShowsOnboardingOnlyOnFirstLaunchAndSkipsForReturningOrExistingUsers() throws {
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("onboarding-main-host-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        // 1. 全新使用者首次開啟：應自動進入導覽；完成後寫入已導覽標記，第二次開啟直接進主畫面且保留設定
+        let freshDBPath = tempRoot.appendingPathComponent("fresh.sqlite").path
+        let freshService = try ReadingService(userDBPath: freshDBPath, apiKeyStore: InMemoryAPIKeyStore())
+        let freshAppState = AppState(service: freshService, didUserDatabaseExistBeforeLaunch: false)
+        let firstLaunchHost = OnboardingSandboxHost.makeMainAppHost(
+            appState: freshAppState,
+            aiVerifier: FakePhase43AIVerifier(),
+            speechService: FakePhase43SpeechSynthesizer()
+        )
+        XCTAssertEqual(firstLaunchHost.controller.phase, .iconReveal, "首次開啟正式 App 應顯示導覽")
+        XCTAssertEqual(try freshService.getOnboardingCompleted(), false)
+
+        firstLaunchHost.controller.selectTheme(.dark)
+        firstLaunchHost.controller.selectFontSize(.large)
+        firstLaunchHost.controller.jumpToPhase43Start()
+        firstLaunchHost.controller.advanceFromProperNounDemoToCoreferenceDemo()
+        firstLaunchHost.controller.beginTransitionToMainApp()
+        firstLaunchHost.syncOnboardingChoicesToSandboxIfNeeded()
+        firstLaunchHost.controller.completeTransitionToMainApp()
+        XCTAssertEqual(try freshService.getOnboardingCompleted(), true)
+
+        let secondLaunchService = try ReadingService(userDBPath: freshDBPath, apiKeyStore: InMemoryAPIKeyStore())
+        let secondLaunchState = AppState(service: secondLaunchService, didUserDatabaseExistBeforeLaunch: true)
+        let secondLaunchHost = OnboardingSandboxHost.makeMainAppHost(
+            appState: secondLaunchState,
+            aiVerifier: FakePhase43AIVerifier(),
+            speechService: FakePhase43SpeechSynthesizer()
+        )
+        XCTAssertEqual(secondLaunchHost.controller.phase, .enteredMainApp, "非首次開啟正式 App 不應再出現導覽")
+        XCTAssertEqual(secondLaunchState.preferences.theme, .dark)
+        XCTAssertEqual(secondLaunchState.preferences.fontSize, .large)
+
+        // 2. 更新前已使用過的既有資料庫（尚未有 hasCompletedOnboarding 鍵）：視為非首次，不打擾且不覆寫原本設定
+        let legacyDBPath = tempRoot.appendingPathComponent("legacy.sqlite").path
+        let legacyInitService = try ReadingService(userDBPath: legacyDBPath, apiKeyStore: InMemoryAPIKeyStore())
+        try legacyInitService.savePreferences(AppPreferences(theme: .light, fontSize: .xlarge, speechRate: .fast))
+        XCTAssertNil(try legacyInitService.getOnboardingCompleted())
+
+        let legacyReopenService = try ReadingService(userDBPath: legacyDBPath, apiKeyStore: InMemoryAPIKeyStore())
+        let legacyState = AppState(service: legacyReopenService, didUserDatabaseExistBeforeLaunch: true)
+        let legacyHost = OnboardingSandboxHost.makeMainAppHost(
+            appState: legacyState,
+            aiVerifier: FakePhase43AIVerifier(),
+            speechService: FakePhase43SpeechSynthesizer()
+        )
+        XCTAssertEqual(legacyHost.controller.phase, .enteredMainApp)
+        XCTAssertTrue(legacyHost.didSyncToSandbox, "略過首次導覽時不得以預設值覆寫老使用者偏好")
+        XCTAssertEqual(legacyState.preferences.theme, .light)
+        XCTAssertEqual(legacyState.preferences.fontSize, .xlarge)
+        XCTAssertEqual(legacyState.preferences.speechRate, .fast)
+        XCTAssertEqual(try legacyReopenService.getOnboardingCompleted(), true)
+
+        // 3. 在設定頁主動點「重播導覽」仍可從頭重播，且保留既有主題起點
+        legacyState.triggerReplayOnboarding()
+        XCTAssertEqual(legacyHost.controller.phase, .iconReveal)
+        XCTAssertEqual(legacyHost.controller.selectedTheme, .light)
     }
 }
 

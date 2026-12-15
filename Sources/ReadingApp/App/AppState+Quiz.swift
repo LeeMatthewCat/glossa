@@ -326,6 +326,15 @@ extension AppState {
         quizHintTranslationError = nil
     }
 
+    public func speakCurrentQuizCardIfAutoEnabled() {
+        guard preferences.autoSpeakOnQuiz,
+              (quizStage == .card || quizStage == .wrapup),
+              let card = currentQuizCard else {
+            return
+        }
+        speak(card.displayWord)
+    }
+
     public func goToPreviousQuizCard() {
         guard canRewindQuizCard else { return }
         stopSpeaking()
@@ -333,6 +342,7 @@ extension AppState {
         quizFlipped = false
         quizShowHint = false
         resetQuizHintTranslationState()
+        speakCurrentQuizCardIfAutoEnabled()
     }
 
     public func jumpToActiveQuizCard() {
@@ -350,6 +360,7 @@ extension AppState {
             return
         }
         quizViewIndex = quizActiveIndex
+        speakCurrentQuizCardIfAutoEnabled()
     }
 
     public func revealQuizAnswer() {
@@ -461,6 +472,8 @@ extension AppState {
                 quizStage = .checkpoint
                 refreshQuizSummary(now: now)
             }
+        } else {
+            speakCurrentQuizCardIfAutoEnabled()
         }
 
         return feedback
@@ -679,6 +692,9 @@ extension AppState {
         cachedCheckpointPlan = nil
         resetQuizHintTranslationState()
         quizStage = stage
+        if stage == .card || stage == .wrapup {
+            speakCurrentQuizCardIfAutoEnabled()
+        }
     }
 
     public func returnToQuizHome(now: Date = Date()) {

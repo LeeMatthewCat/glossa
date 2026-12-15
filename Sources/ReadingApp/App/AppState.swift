@@ -10,19 +10,50 @@ public enum MainDestination: Equatable {
     case settings
 }
 
+public enum SettingsTab: String, CaseIterable, Hashable, Sendable, Identifiable {
+    case appearance
+    case speechAndQuiz
+    case ai
+    case dataBackup
+    case helpAndGuide
+
+    public var id: String { rawValue }
+
+    public var displayTitle: String {
+        switch self {
+        case .appearance: return "外觀與閱讀"
+        case .speechAndQuiz: return "朗讀與測驗"
+        case .ai: return "AI 模型"
+        case .dataBackup: return "資料與備份"
+        case .helpAndGuide: return "說明與教學"
+        }
+    }
+}
+
 
 @MainActor @Observable
 public final class AppState {
     public let service: ReadingService
-    public let speechService: SystemSpeechService
+    public let speechService: any SpeechSynthesizing
     public let systemDictionarySheetPresenter: (any SystemDictionarySheetPresenting)?
     public var destination: MainDestination = .articles {
         didSet {
-            if destination == .vocab && vocabTagsNeedSync {
-                refreshVocabTags()
+            switch destination {
+            case .reader(let articleId):
+                lastOpenedArticleId = articleId
+            case .vocab:
+                isInArticleFontSizeAdjusting = false
+                if vocabTagsNeedSync {
+                    refreshVocabTags()
+                }
+            case .articles, .quiz, .settings:
+                isInArticleFontSizeAdjusting = false
             }
         }
     }
+    public var selectedSettingsTab: SettingsTab = .appearance
+    public var lastOpenedArticleId: String? = nil
+    public var isInArticleFontSizeAdjusting: Bool = false
     public var sidebarCollapsed: Bool = false
     public var preferences: AppPreferences
     public var aiSettings: AISettingsConfig = AISettingsConfig()
@@ -54,6 +85,8 @@ public final class AppState {
 
     /// 供外層宿主（例如 `OnboardingSandboxHost`）注入的「重播導覽」回呼接縫（#105）。
     @ObservationIgnored public var onReplayOnboarding: (@MainActor () -> Void)? = nil
+    /// 本次啟動開啟 SQLite 前，正式資料庫檔案是否已存在（用來辨識更新前就已使用過的老使用者）。
+    @ObservationIgnored public let didUserDatabaseExistBeforeLaunch: Bool
 
     // MARK: - Flashcard Quiz State (#36, #37, #39, #41)
 
@@ -97,6 +130,7 @@ public final class AppState {
     public init(systemDictionarySheetPresenter: (any SystemDictionarySheetPresenting)? = nil) {
         let userDBPath = Self.resolveUserDatabasePath()
         let refDBPath = Self.resolveReferenceDatabasePath()
+        self.didUserDatabaseExistBeforeLaunch = FileManager.default.fileExists(atPath: userDBPath)
         self.speechService = SystemSpeechService()
         self.systemDictionarySheetPresenter = systemDictionarySheetPresenter
 
@@ -133,12 +167,14 @@ public final class AppState {
 
     public init(
         service: ReadingService,
-        speechService: SystemSpeechService = SystemSpeechService(),
-        systemDictionarySheetPresenter: (any SystemDictionarySheetPresenting)? = nil
+        speechService: any SpeechSynthesizing = SystemSpeechService(),
+        systemDictionarySheetPresenter: (any SystemDictionarySheetPresenting)? = nil,
+        didUserDatabaseExistBeforeLaunch: Bool = false
     ) {
         self.service = service
         self.speechService = speechService
         self.systemDictionarySheetPresenter = systemDictionarySheetPresenter
+        self.didUserDatabaseExistBeforeLaunch = didUserDatabaseExistBeforeLaunch
         self.preferences = (try? service.getPreferences()) ?? AppPreferences()
         self.aiSettings = (try? service.getAISettingsConfig()) ?? AISettingsConfig()
         self.speechService.speechRate = self.preferences.speechRate
@@ -181,8 +217,56 @@ public final class AppState {
 
     public func openArticle(id: String, focusIndex: Int? = nil) {
         stopSpeaking()
+        lastOpenedArticleId = id
         pendingReaderFocusIndex = focusIndex
         destination = .reader(articleId: id)
+    }
+
+    public var canAdjustFontSizeInArticle: Bool {
+        !articles.isEmpty
+    }
+
+    /// 由設定頁「外觀與閱讀 → 在文章中調整」觸發：優先開啟目前閱讀中或上次閱讀的文章並浮出右下角字級膠囊（#110）。
+    @discardableResult
+    public func openInArticleFontSizeAdjustment() -> Bool {
+        guard !articles.isEmpty else {
+            showToast("文章庫尚未匯入任何文章，請先匯入文章後再調整")
+            return false
+        }
+        let targetArticleId: String
+        if case .reader(let currentId) = destination,
+           articles.contains(where: { $0.id == currentId }) {
+            targetArticleId = currentId
+        } else if let lastId = lastOpenedArticleId,
+                  articles.contains(where: { $0.id == lastId }) {
+            targetArticleId = lastId
+        } else {
+            targetArticleId = articles[0].id
+        }
+
+        stopSpeaking()
+        lastOpenedArticleId = targetArticleId
+        pendingReaderFocusIndex = nil
+        isInArticleFontSizeAdjusting = true
+        destination = .reader(articleId: targetArticleId)
+        return true
+    }
+
+    /// 確認文章內即時字級調整：持久化目前字級、收起右下角膠囊並直接停留在該文章繼續閱讀（#110）。
+    public func confirmInArticleFontSizeAdjustment() {
+        let currentSize = preferences.fontSize
+        updatePreferences { $0.fontSize = currentSize }
+        isInArticleFontSizeAdjusting = false
+        showToast("已套用「\(currentSize.labelZh)」文字大小，可直接繼續閱讀")
+    }
+
+    public func speakLookupWordIfAutoEnabled(_ text: String) {
+        guard preferences.autoSpeakOnLookup else { return }
+        let cleaned = text
+            .replacingOccurrences(of: " ... ", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return }
+        speak(cleaned)
     }
 
     public func openVocabLibrary() {
@@ -198,6 +282,23 @@ public final class AppState {
         } else {
             showToast("導覽預覽將於正式整合後於主程式內開啟")
         }
+    }
+
+    /// 判斷正式版首次開啟是否應自動播放導覽（既有用戶升級前已有資料庫者不重複打擾）。
+    public func shouldShowOnboardingOnLaunch() -> Bool {
+        if let completed = try? service.getOnboardingCompleted() {
+            return !completed
+        }
+        if didUserDatabaseExistBeforeLaunch {
+            try? service.saveOnboardingCompleted(true)
+            return false
+        }
+        try? service.saveOnboardingCompleted(false)
+        return true
+    }
+
+    public func markOnboardingCompleted() {
+        try? service.saveOnboardingCompleted(true)
     }
 
     // MARK: - Web URL Import Preview & Confirm (#33)

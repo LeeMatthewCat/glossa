@@ -722,7 +722,7 @@ final class ReaderPerfAndUITests: XCTestCase {
         let reloadedAppState = AppState(service: service)
         XCTAssertEqual(reloadedAppState.preferences.desiredRetention, 0.90, accuracy: 1e-6)
 
-        XCTAssertEqual(SettingsView.retentionOptions.map(\.title), ["80% 輕鬆", "85% 標準", "90% 嚴格"])
+        XCTAssertEqual(SettingsView.retentionOptions.map(\.title), ["80% 輕鬆", "85% 標準（推薦）", "90% 嚴格"])
         let shortcutKeys = SettingsView.shortcuts.flatMap(\.keys)
         XCTAssertTrue(shortcutKeys.contains("0"))
         XCTAssertTrue(shortcutKeys.contains("1"))

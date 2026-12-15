@@ -195,12 +195,12 @@ final class Onboarding41ControllerTests: XCTestCase {
         settingsController.completeClosingDemo()
         XCTAssertEqual(settingsController.phase, .phase41CompletedHold)
         XCTAssertFalse(settingsController.isCursorHidden)
-        XCTAssertTrue(settingsController.isSkipAvailable, "收尾句譯文顯示完且鼠標恢復後才浮現略過")
+        XCTAssertFalse(settingsController.isSkipAvailable, "略過按鈕僅於專有名詞與指代釐清階段顯示")
         XCTAssertEqual(settingsController.focusedUnitIndex, 6)
 
         settingsController.skip()
-        XCTAssertTrue(settingsController.didSkip)
-        XCTAssertEqual(settingsController.phase, .transitioningToMainApp)
+        XCTAssertFalse(settingsController.didSkip)
+        XCTAssertEqual(settingsController.phase, .phase41CompletedHold)
         XCTAssertFalse(settingsController.isSkipAvailable)
         XCTAssertEqual(settingsController.focusedUnitIndex, 6)
     }
@@ -334,7 +334,7 @@ final class Onboarding41ControllerTests: XCTestCase {
             controller.completeClosingDemo()
             XCTAssertEqual(controller.phase, .phase41CompletedHold)
             XCTAssertFalse(controller.isCursorHidden)
-            XCTAssertTrue(controller.isSkipAvailable)
+            XCTAssertFalse(controller.isSkipAvailable)
             XCTAssertEqual(controller.selectedTheme, .dark)
             XCTAssertEqual(controller.selectedFontSize, .large)
             XCTAssertEqual(controller.selectedSpeechRate, .slightlySlow)
@@ -405,6 +405,7 @@ final class Onboarding41ControllerTests: XCTestCase {
         XCTAssertTrue(mainScript.contains("Glossa.app"))
         XCTAssertTrue(mainScript.contains("local.glossa.app"))
         XCTAssertTrue(mainScript.contains("<string>Glossa</string>"))
+        XCTAssertTrue(mainScript.contains("OnboardingIcons"), "正式版 App 打包應包含導覽平面圖標資源")
         XCTAssertFalse(mainScript.contains("英文閱讀"))
 
         let sandboxScript = try String(contentsOf: repoRoot.appendingPathComponent("scripts/run-dev-sandbox.sh"), encoding: .utf8)

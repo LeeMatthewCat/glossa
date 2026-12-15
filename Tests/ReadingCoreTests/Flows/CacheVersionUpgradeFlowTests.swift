@@ -25,6 +25,7 @@ final class CacheVersionUpgradeFlowTests: XCTestCase {
         )
         try service.saveAISettingsConfig(AISettingsConfig(
             queue: [AIModelConfig(provider: .google, modelId: "gemma-4-31b-it")],
+            decisionModels: [AIModelConfig(provider: .google, modelId: "gemini-decision-1")],
             properNounDetectionMode: .geminiDecision1,
             phraseDetectionEnabled: true
         ))

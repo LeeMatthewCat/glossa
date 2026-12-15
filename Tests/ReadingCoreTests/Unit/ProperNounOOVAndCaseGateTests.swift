@@ -90,6 +90,9 @@ final class ProperNounOOVAndCaseGateTests: XCTestCase {
             aiTransport: transport,
             apiKeyStore: InMemoryAPIKeyStore(initialKeys: [.google: "AIza-valid"])
         )
+        try service.saveAISettingsConfig(AISettingsConfig(
+            decisionModels: [AIModelConfig(provider: .google, modelId: "gemini-decision-1")]
+        ))
 
         let article = try service.importArticle(
             title: "Stack Notes",
@@ -142,6 +145,9 @@ final class ProperNounOOVAndCaseGateTests: XCTestCase {
             aiTransport: transport,
             apiKeyStore: InMemoryAPIKeyStore(initialKeys: [.google: "AIza-valid"])
         )
+        try service.saveAISettingsConfig(AISettingsConfig(
+            decisionModels: [AIModelConfig(provider: .google, modelId: "gemini-decision-1")]
+        ))
 
         let article = try service.importArticle(
             title: "the",

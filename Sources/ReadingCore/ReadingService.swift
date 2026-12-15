@@ -2465,6 +2465,14 @@ public final class ReadingService: @unchecked Sendable {
         try userDB.savePreferences(preferences)
     }
 
+    public func getOnboardingCompleted() throws -> Bool? {
+        try userDB.fetchOnboardingCompleted()
+    }
+
+    public func saveOnboardingCompleted(_ completed: Bool) throws {
+        try userDB.saveOnboardingCompleted(completed)
+    }
+
     public func dictionaryLicenses() -> [LicenseAttribution] {
         referenceDictionary?.licenses() ?? []
     }

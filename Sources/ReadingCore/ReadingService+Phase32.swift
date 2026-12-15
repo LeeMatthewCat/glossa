@@ -125,9 +125,12 @@ extension ReadingService {
         articleId: String,
         focusIndex: Int
     ) async throws -> ArticlePhraseScanOutcome {
-        let config = try userDB.fetchAISettingsConfig()
+        let config = try getAISettingsConfig()
         guard config.phraseDetectionEnabled else {
             return ArticlePhraseScanOutcome(phrases: [], fromCache: false, wasDisabled: true)
+        }
+        guard !config.isFeatureLocked(.phraseDetection) else {
+            return ArticlePhraseScanOutcome(phrases: [], fromCache: false, wasDisabled: false)
         }
 
         guard let article = try userDB.fetchArticle(id: articleId) else {
@@ -410,7 +413,7 @@ extension ReadingService {
             }
         }
 
-        let enabledCount = config.queue.filter(\.isEnabled).count
+        let enabledCount = config.textModels.filter(\.isEnabled).count
         var accumulatedInvalid: [AIProviderKind] = []
         let response: AITextGenerationResponse
         if let skipId = preferSkipModelId, !skipId.isEmpty, enabledCount > 1 {
@@ -637,7 +640,7 @@ extension ReadingService {
         guard let tappedWordIndex = wordTokens.firstIndex(where: { $0.id == tappedTokenId }) else {
             let tappedTok = tokens.first(where: { $0.id == tappedTokenId })
             if let tappedTok, tappedTok.isNumeric {
-                let config = try userDB.fetchAISettingsConfig()
+                let config = try getAISettingsConfig()
                 if let properSpan = try resolveProperNounSpan(
                     articleId: articleId,
                     focusIndex: focusIndex,
@@ -694,7 +697,7 @@ extension ReadingService {
             matchedLemma: singleLemma
         )
         let singleBounds = canExpandSpan(tokens: tokens, currentSpan: singleSpan)
-        let config = try userDB.fetchAISettingsConfig()
+        let config = try getAISettingsConfig()
 
         // 1. Highest priority: Proper Noun (user-saved or cached AI-detected)
         let properSpan = try resolveProperNounSpan(
@@ -705,12 +708,12 @@ extension ReadingService {
             config: config
         )
 
-        // 2. Second priority: Longest matching detected phrase (skipped entirely when phraseDetectionEnabled == false)
+        // 2. Second priority: Longest matching detected phrase (skipped when phrase detection is off or locked)
         var bestPhrase: DetectedPhrase? = nil
         var bestPhraseTokenIds: [Int] = []
         var bestPhraseBridgeTokenIds: [Int] = []
 
-        if config.phraseDetectionEnabled {
+        if config.isFeatureEffectiveEnabled(.phraseDetection) {
             let unitPhrases = try cachedPhrases(articleId: articleId, focusIndex: focusIndex)
             let matching = unitPhrases.filter { $0.wordPositions.contains(tappedWordIndex) }
             if let winner = matching.sorted(by: { lhs, rhs in
@@ -732,9 +735,9 @@ extension ReadingService {
             }
         }
 
-        // 3. Third priority: Whitelisted coreference pronoun
+        // 3. Third priority: Whitelisted coreference pronoun (disabled when coreference switch is off or locked)
         let normWord = tappedToken.normalizedWord ?? WordTokenizer.normalizeSurfaceWord(tappedToken.text)
-        let isCorefCandidate = CoreferencePronounWhitelist.contains(normWord)
+        let isCorefCandidate = config.isFeatureEffectiveEnabled(.coreference) && CoreferencePronounWhitelist.contains(normWord)
 
         if let properSpan {
             let bounds = canExpandSpan(tokens: tokens, currentSpan: properSpan)
@@ -821,7 +824,7 @@ extension ReadingService {
                 generalByLemma[entry.lemma] = entry
             }
         }
-        if config.properNounDetectionMode != .disabled,
+        if config.isFeatureEffectiveEnabled(.properNounDetection),
            let detected = try userDB.fetchProperNounDetectionCache(articleId: articleId)?.detected {
             for item in detected where item.unitIndices.contains(focusIndex) {
                 properLemmas.insert(item.lemma)
@@ -929,13 +932,17 @@ extension ReadingService {
             return CoreferenceResolutionOutcome(resolution: nil)
         }
 
+        let config = try getAISettingsConfig()
+        guard config.coreferenceEnabled else {
+            return CoreferenceResolutionOutcome(resolution: nil)
+        }
+
         if !forceRefresh,
            let cached = try userDB.fetchCoreferenceResolution(articleId: articleId, focusIndex: focusIndex, tokenIndex: wordIndex),
            AICacheVersion.isUpToDate(cached.cacheVersion, target: AICacheVersion.coreferenceTarget) {
             return CoreferenceResolutionOutcome(resolution: cached, fromCache: true)
         }
 
-        let config = try userDB.fetchAISettingsConfig()
         var wordsByUnitIndex: [Int: [TextToken]] = [:]
 
         let result = try await aiOrchestrator.executeTextTask(
