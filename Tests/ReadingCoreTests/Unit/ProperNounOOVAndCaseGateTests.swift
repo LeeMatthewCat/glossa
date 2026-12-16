@@ -80,9 +80,14 @@ final class ProperNounOOVAndCaseGateTests: XCTestCase {
     }
 
     func testLowercaseOOVTermsEnterCandidatesAndPassUnifiedGateAcrossHighlightTapAndLookup() async throws {
-        let transport = MockAIHTTPTransport { _, _ in
-            let ok = #"{"candidates":[{"content":{"parts":[{"text":"{\"proper_nouns\":[\"kubernetes\",\"nginx\",\"sqlite\",\"pytorch\"]}"}]}}]}"#
-            return AIHTTPResponse(statusCode: 200, data: Data(ok.utf8))
+        let transport = MockAIHTTPTransport { req, _ in
+            return AIHTTPResponse(
+                statusCode: 200,
+                data: TestFixtureBuilder.googleDecisionsResponse(
+                    for: req,
+                    approvedTerms: ["kubernetes", "nginx", "sqlite", "pytorch"]
+                )
+            )
         }
         let service = ReadingService(
             userDB: try UserDatabase(path: ":memory:"),

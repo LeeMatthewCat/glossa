@@ -34,9 +34,11 @@ final class ProperNounCapAndCaseIsolationEdgeCaseTests: XCTestCase {
     }
 
     func testTransformerCaseCollisionEnforcesUnifiedGateAcrossHighlightTapAndLookup() async throws {
-        let transport = MockAIHTTPTransport { _, _ in
-            let ok = #"{"candidates":[{"content":{"parts":[{"text":"{\"proper_nouns\":[\"Transformer\"]}"}]}}]}"#
-            return AIHTTPResponse(statusCode: 200, data: Data(ok.utf8))
+        let transport = MockAIHTTPTransport { req, _ in
+            return AIHTTPResponse(
+                statusCode: 200,
+                data: TestFixtureBuilder.googleDecisionsResponse(for: req, approvedTerms: ["Transformer"])
+            )
         }
         let service = ReadingService(
             userDB: try UserDatabase(path: ":memory:"),
@@ -83,9 +85,11 @@ final class ProperNounCapAndCaseIsolationEdgeCaseTests: XCTestCase {
     }
 
     func testManualGeneralVocabForLowercaseOOVIsNeverOverriddenByAIDetection() async throws {
-        let transport = MockAIHTTPTransport { _, _ in
-            let ok = #"{"candidates":[{"content":{"parts":[{"text":"{\"proper_nouns\":[\"kubernetes\"]}"}]}}]}"#
-            return AIHTTPResponse(statusCode: 200, data: Data(ok.utf8))
+        let transport = MockAIHTTPTransport { req, _ in
+            return AIHTTPResponse(
+                statusCode: 200,
+                data: TestFixtureBuilder.googleDecisionsResponse(for: req, approvedTerms: ["kubernetes"])
+            )
         }
         let service = ReadingService(
             userDB: try UserDatabase(path: ":memory:"),

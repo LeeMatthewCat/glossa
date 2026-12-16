@@ -50,11 +50,11 @@ public struct RootShellView: View {
     private var sidebarView: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 9) {
-                Text("G")
-                    .font(.system(size: 14, weight: .bold, design: .serif))
-                    .foregroundStyle(palette.accentInk)
-                    .frame(width: 24, height: 24)
-                    .background(palette.accent, in: RoundedRectangle(cornerRadius: 7))
+                OnboardingFlatIconView(
+                    theme: appState.preferences.theme,
+                    size: 26,
+                    showSquircleTile: true
+                )
 
                 Text("Glossa")
                     .font(.system(size: 15, weight: .semibold))

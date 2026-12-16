@@ -5,9 +5,11 @@ import XCTest
 /// #89 含數字與尾端版本號專有名詞（GPT-4o、Web3、Gemini Decision 1、Llama 3、Claude 3.5）偵測、反白與整組點擊測試。
 final class ProperNounVersionNumberTests: XCTestCase {
     func testAlphanumericMixedWordsDetectedHighlightedTappedAndLookedUp() async throws {
-        let transport = MockAIHTTPTransport { _, _ in
-            let ok = #"{"candidates":[{"content":{"parts":[{"text":"{\"proper_nouns\":[\"GPT-4o\",\"Web3\"]}"}]}}]}"#
-            return AIHTTPResponse(statusCode: 200, data: Data(ok.utf8))
+        let transport = MockAIHTTPTransport { req, _ in
+            return AIHTTPResponse(
+                statusCode: 200,
+                data: TestFixtureBuilder.googleDecisionsResponse(for: req, approvedTerms: ["GPT-4o", "Web3"])
+            )
         }
         let service = ReadingService(
             userDB: try UserDatabase(path: ":memory:"),
@@ -52,9 +54,14 @@ final class ProperNounVersionNumberTests: XCTestCase {
     }
 
     func testTrailingVersionNumberAttachmentHighlightAndTapOnAnyWordOrTrailingDigit() async throws {
-        let transport = MockAIHTTPTransport { _, _ in
-            let ok = #"{"candidates":[{"content":{"parts":[{"text":"{\"proper_nouns\":[\"Gemini Decision 1\",\"Llama 3\",\"Claude 3.5\"]}"}]}}]}"#
-            return AIHTTPResponse(statusCode: 200, data: Data(ok.utf8))
+        let transport = MockAIHTTPTransport { req, _ in
+            return AIHTTPResponse(
+                statusCode: 200,
+                data: TestFixtureBuilder.googleDecisionsResponse(
+                    for: req,
+                    approvedTerms: ["Gemini Decision 1", "Llama 3", "Claude 3.5"]
+                )
+            )
         }
         let service = ReadingService(
             userDB: try UserDatabase(path: ":memory:"),

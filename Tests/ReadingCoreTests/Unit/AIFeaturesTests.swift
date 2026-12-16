@@ -203,9 +203,14 @@ final class AIFeaturesTests: XCTestCase {
     func testProperNounDetectionCapsAt1000CachesCollectsOnlyOnFocusArrivalAndExcludesFromQuiz() async throws {
         let transport = MockAIHTTPTransport { req, _ in
             let url = req.url?.absoluteString ?? ""
-            if url.contains("gemini-decision-1") {
-                let ok = #"{"candidates":[{"content":{"parts":[{"text":"{\"proper_nouns\":[\"Transformer\",\"Kubernetes\",\"Federal Reserve\"]}"}]}}]}"#
-                return AIHTTPResponse(statusCode: 200, data: Data(ok.utf8))
+            if url.hasSuffix("/v1beta/decisions") {
+                return AIHTTPResponse(
+                    statusCode: 200,
+                    data: TestFixtureBuilder.googleDecisionsResponse(
+                        for: req,
+                        approvedTerms: ["Transformer", "Kubernetes", "Federal Reserve"]
+                    )
+                )
             }
             if url.contains("gemma-4-31b-it") {
                 let body = req.httpBody.flatMap { String(data: $0, encoding: .utf8) } ?? ""

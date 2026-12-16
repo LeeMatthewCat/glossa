@@ -2,8 +2,16 @@ import Foundation
 
 /// Low-level HTTP encoder/decoder for multi-provider AI REST endpoints.
 public struct AIProviderClient: Sendable {
+    public static let googleModelsPageSize: Int = 1000
+    public static let maxGoogleModelListPages: Int = 20
+
     public struct RawGenerationResult: Sendable, Equatable {
         public let text: String
+        public let totalTokens: Int?
+    }
+
+    public struct RawDecisionEvaluationResult: Sendable, Equatable {
+        public let probabilitiesByQuestionId: [String: Double]
         public let totalTokens: Int?
     }
 
@@ -20,6 +28,40 @@ public struct AIProviderClient: Sendable {
         let cleanedKey = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if provider.requiresAPIKey && cleanedKey.isEmpty {
             throw AIError.missingAPIKey(provider: provider)
+        }
+
+        if provider == .google {
+            var allModels: [AIDiscoveredModel] = []
+            var seenIds: Set<String> = []
+            var seenPageTokens: Set<String> = []
+            var pageToken: String? = nil
+
+            for _ in 0..<Self.maxGoogleModelListPages {
+                try Task.checkCancellation()
+                let request = try buildListModelsRequest(
+                    provider: provider,
+                    apiKey: cleanedKey,
+                    customBaseURL: customBaseURL,
+                    pageToken: pageToken
+                )
+                let response = try await performTransport(request, transport: transport)
+                try validateHTTPResponse(response, provider: provider, modelId: "models")
+                let page = try decodeGoogleModelsPage(data: response.data)
+                for model in page.models {
+                    let key = model.id.lowercased()
+                    if seenIds.insert(key).inserted {
+                        allModels.append(model)
+                    }
+                }
+                guard let next = page.nextPageToken, !next.isEmpty else {
+                    break
+                }
+                guard seenPageTokens.insert(next).inserted else {
+                    break
+                }
+                pageToken = next
+            }
+            return allModels
         }
 
         let request = try buildListModelsRequest(
@@ -65,16 +107,98 @@ public struct AIProviderClient: Sendable {
         return try decodeGenerationResponse(provider: provider, data: response.data)
     }
 
+    // MARK: - Google Native Decisions API (0 Output Tokens)
+
+    public func evaluateGoogleDecisions(
+        modelId: String,
+        apiKey: String?,
+        input: String,
+        questions: [GoogleDecisionNoulQuestion],
+        transport: any AIHTTPTransport
+    ) async throws -> RawDecisionEvaluationResult {
+        let cleanedKey = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if cleanedKey.isEmpty {
+            throw AIError.missingAPIKey(provider: .google)
+        }
+        guard !questions.isEmpty else {
+            return RawDecisionEvaluationResult(probabilitiesByQuestionId: [:], totalTokens: 0)
+        }
+
+        let request = try buildGoogleDecisionsRequest(
+            modelId: modelId,
+            apiKey: cleanedKey,
+            input: input,
+            questions: questions
+        )
+        let response = try await performTransport(request, transport: transport)
+        try validateHTTPResponse(response, provider: .google, modelId: modelId)
+        return try decodeGoogleDecisionsResponse(data: response.data)
+    }
+
+    public func buildGoogleDecisionsRequest(
+        modelId: String,
+        apiKey: String,
+        input: String,
+        questions: [GoogleDecisionNoulQuestion]
+    ) throws -> URLRequest {
+        let base = try normalizedBaseURL(for: .google, customBaseURL: nil)
+        let trimmedModel = modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: "\(base)/decisions") else {
+            throw AIError.invalidEndpointURL("\(base)/decisions")
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        applyAuthHeaders(to: &request, provider: .google, apiKey: apiKey)
+
+        var questionsMap: [String: [String: Any]] = [:]
+        questionsMap.reserveCapacity(questions.count)
+        for question in questions {
+            questionsMap[question.id] = [
+                "type": "noul",
+                "instructions": question.instructions
+            ]
+        }
+
+        let payload: [String: Any] = [
+            "model": trimmedModel,
+            "input": input,
+            "questions": questionsMap
+        ]
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
+        return request
+    }
+
     // MARK: - Request Builders
 
     public func buildListModelsRequest(
         provider: AIProviderKind,
         apiKey: String,
-        customBaseURL: String?
+        customBaseURL: String?,
+        pageToken: String? = nil
     ) throws -> URLRequest {
         let base = try normalizedBaseURL(for: provider, customBaseURL: customBaseURL)
-        guard let url = URL(string: "\(base)/models") else {
-            throw AIError.invalidEndpointURL("\(base)/models")
+        let url: URL
+        if provider == .google {
+            guard var components = URLComponents(string: "\(base)/models") else {
+                throw AIError.invalidEndpointURL("\(base)/models")
+            }
+            var items = [URLQueryItem(name: "pageSize", value: "\(Self.googleModelsPageSize)")]
+            if let token = pageToken?.trimmingCharacters(in: .whitespacesAndNewlines), !token.isEmpty {
+                items.append(URLQueryItem(name: "pageToken", value: token))
+            }
+            components.queryItems = items
+            guard let built = components.url else {
+                throw AIError.invalidEndpointURL("\(base)/models")
+            }
+            url = built
+        } else {
+            guard let built = URL(string: "\(base)/models") else {
+                throw AIError.invalidEndpointURL("\(base)/models")
+            }
+            url = built
         }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
@@ -307,6 +431,46 @@ public struct AIProviderClient: Sendable {
         return nil
     }
 
+    private func decodeGoogleModelsPage(data: Data) throws -> (models: [AIDiscoveredModel], nextPageToken: String?) {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw AIError.decodingError("模型清單回應不是有效的 JSON。")
+        }
+        let rawModels = root["models"] as? [[String: Any]] ?? []
+        let parsed = rawModels.compactMap { item -> AIDiscoveredModel? in
+            guard let rawName = item["name"] as? String else { return nil }
+            let id = rawName.hasPrefix("models/") ? String(rawName.dropFirst("models/".count)) : rawName
+            guard !id.isEmpty else { return nil }
+
+            let methods = (item["supportedGenerationMethods"] as? [String]) ?? []
+            let lowerMethods = Set(methods.map { $0.lowercased() })
+            let supportsGenerateContent = lowerMethods.contains("generatecontent")
+            let supportsDecisionMethod = lowerMethods.contains { $0.contains("decision") }
+            let isDecisionNamed = AIModelConfig.isGoogleDecisionModelId(id)
+
+            let capability: AIModelCapability
+            if isDecisionNamed || (supportsDecisionMethod && !supportsGenerateContent) {
+                capability = .decisionOnly
+            } else if !lowerMethods.isEmpty && !supportsGenerateContent {
+                return nil
+            } else {
+                capability = .textGeneration
+            }
+
+            let displayName = (item["displayName"] as? String) ?? id
+            let inputLimit = item["inputTokenLimit"] as? Int
+            return AIDiscoveredModel(
+                id: id,
+                provider: .google,
+                displayName: displayName,
+                inputTokenLimit: inputLimit,
+                capability: capability
+            )
+        }
+        let nextToken = (root["nextPageToken"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (parsed, (nextToken?.isEmpty == false) ? nextToken : nil)
+    }
+
     private func decodeModelsResponse(provider: AIProviderKind, data: Data) throws -> [AIDiscoveredModel] {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw AIError.decodingError("模型清單回應不是有效的 JSON。")
@@ -314,19 +478,7 @@ public struct AIProviderClient: Sendable {
 
         switch provider {
         case .google:
-            let models = root["models"] as? [[String: Any]] ?? []
-            return models.compactMap { item -> AIDiscoveredModel? in
-                guard let rawName = item["name"] as? String else { return nil }
-                let id = rawName.hasPrefix("models/") ? String(rawName.dropFirst("models/".count)) : rawName
-                if let methods = item["supportedGenerationMethods"] as? [String],
-                   !methods.isEmpty,
-                   !methods.contains("generateContent") {
-                    return nil
-                }
-                let displayName = (item["displayName"] as? String) ?? id
-                let inputLimit = item["inputTokenLimit"] as? Int
-                return AIDiscoveredModel(id: id, provider: provider, displayName: displayName, inputTokenLimit: inputLimit)
-            }
+            return try decodeGoogleModelsPage(data: data).models
 
         case .openai, .openrouter, .openaiCompatible, .anthropic:
             let list = (root["data"] as? [[String: Any]]) ?? (root["models"] as? [[String: Any]]) ?? []
@@ -339,7 +491,13 @@ public struct AIProviderClient: Sendable {
                     ?? (item["max_input_tokens"] as? Int)
                     ?? (item["context_window"] as? Int)
                     ?? (item["input_token_limit"] as? Int)
-                return AIDiscoveredModel(id: id, provider: provider, displayName: displayName, inputTokenLimit: contextLimit)
+                return AIDiscoveredModel(
+                    id: id,
+                    provider: provider,
+                    displayName: displayName,
+                    inputTokenLimit: contextLimit,
+                    capability: .textGeneration
+                )
             }
         }
     }
@@ -398,5 +556,43 @@ public struct AIProviderClient: Sendable {
             let total = (inTok + outTok) > 0 ? (inTok + outTok) : nil
             return RawGenerationResult(text: text, totalTokens: total)
         }
+    }
+
+    private func decodeGoogleDecisionsResponse(data: Data) throws -> RawDecisionEvaluationResult {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw AIError.decodingError("Google Decisions API 回應不是有效的 JSON。")
+        }
+        guard let answers = root["answers"] as? [String: Any], !answers.isEmpty else {
+            throw AIError.decodingError("Google Decisions API 回應缺少 answers 欄位。")
+        }
+
+        var probabilities: [String: Double] = [:]
+        probabilities.reserveCapacity(answers.count)
+        for (questionId, rawEntry) in answers {
+            guard let entry = rawEntry as? [String: Any],
+                  let rawProb = entry["noul"] as? NSNumber,
+                  CFGetTypeID(rawProb) != CFBooleanGetTypeID() else {
+                throw AIError.decodingError("Google Decisions API 回應題目 \(questionId) 缺少有效 noul 機率。")
+            }
+            let prob = rawProb.doubleValue
+            guard prob.isFinite, prob >= 0.0, prob <= 1.0 else {
+                throw AIError.decodingError("Google Decisions API 回應機率超出 [0, 1] 範圍：\(prob)")
+            }
+            probabilities[questionId] = prob
+        }
+
+        let usage = root["usage"] as? [String: Any]
+        let usageMeta = root["usageMetadata"] as? [String: Any]
+        let totalTokens: Int? = (usage?["total_tokens"] as? Int)
+            ?? (usage?["totalTokens"] as? Int)
+            ?? (usage?["total_input_tokens"] as? Int)
+            ?? (usage?["totalInputTokens"] as? Int)
+            ?? (usageMeta?["totalTokenCount"] as? Int)
+            ?? (usageMeta?["promptTokenCount"] as? Int)
+
+        return RawDecisionEvaluationResult(
+            probabilitiesByQuestionId: probabilities,
+            totalTokens: totalTokens
+        )
     }
 }

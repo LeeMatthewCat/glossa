@@ -40,9 +40,13 @@ swift build --product ReadingApp
 pkill -f "$APP_NAME.app/Contents/MacOS" 2>/dev/null || true
 
 rm -rf "$APP_BUNDLE"
-mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
+mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources/OnboardingIcons"
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/ReadingApp"
 chmod +x "$APP_BUNDLE/Contents/MacOS/ReadingApp"
+
+if [[ -d "$ROOT_DIR/Resources/AppIconSource" ]]; then
+  cp "$ROOT_DIR/Resources/AppIconSource/"*.svg "$APP_BUNDLE/Contents/Resources/OnboardingIcons/"
+fi
 
 if [[ -f "$ROOT_DIR/data/reference.sqlite" ]]; then
   cp "$ROOT_DIR/data/reference.sqlite" "$APP_BUNDLE/Contents/Resources/reference.sqlite"

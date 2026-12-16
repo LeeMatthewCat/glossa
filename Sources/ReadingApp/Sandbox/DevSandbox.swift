@@ -181,10 +181,23 @@ final class DevSandboxScriptedTransport: AIHTTPTransport, @unchecked Sendable {
     var requestLog: [String] { lock.withLock { _log } }
 
     func send(_ request: URLRequest) async throws -> AIHTTPResponse {
-        let prompt = Self.flattenedPrompt(from: request)
         if latencyNanoseconds > 0 { try await Task.sleep(nanoseconds: latencyNanoseconds) }
         try Task.checkCancellation()
 
+        let urlStr = request.url?.absoluteString ?? ""
+        if request.httpMethod?.uppercased() == "GET", urlStr.contains("/models") {
+            let (kind, data) = Self.modelsListResponse(for: urlStr)
+            record(kind)
+            return AIHTTPResponse(statusCode: 200, data: data)
+        }
+
+        if urlStr.hasSuffix("/v1beta/decisions") {
+            let data = Self.nativeDecisionsResponse(for: request)
+            record("proper-noun-detect")
+            return AIHTTPResponse(statusCode: 200, data: data)
+        }
+
+        let prompt = Self.flattenedPrompt(from: request)
         guard let (kind, answer) = Self.answer(for: prompt) else {
             record("unhandled")
             return AIHTTPResponse(statusCode: 400, data: Data())
@@ -227,6 +240,99 @@ final class DevSandboxScriptedTransport: AIHTTPTransport, @unchecked Sendable {
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
               let s = String(data: data, encoding: .utf8) else { return "{}" }
         return s
+    }
+
+    static func modelsListResponse(for urlString: String) -> (kind: String, data: Data) {
+        if urlString.contains("generativelanguage.googleapis.com") {
+            if urlString.contains("pageToken=sandbox-page-2") {
+                let page2: [String: Any] = [
+                    "models": [
+                        [
+                            "name": "models/gemini-decision-2",
+                            "displayName": "Gemini Decision 2",
+                            "inputTokenLimit": 262_144,
+                            "supportedGenerationMethods": ["decisions"]
+                        ],
+                        [
+                            "name": "models/gemini-decision-1",
+                            "displayName": "Gemini Decision 1",
+                            "inputTokenLimit": 131_072,
+                            "supportedGenerationMethods": ["createDecision"]
+                        ],
+                        [
+                            "name": "models/gemma-3-27b-it",
+                            "displayName": "Gemma 3 27B IT",
+                            "inputTokenLimit": 131_072,
+                            "supportedGenerationMethods": ["generateContent"]
+                        ]
+                    ]
+                ]
+                return ("list-models(google:p2)", (try? JSONSerialization.data(withJSONObject: page2)) ?? Data())
+            } else {
+                let page1: [String: Any] = [
+                    "models": [
+                        [
+                            "name": "models/sandbox-scripted-model",
+                            "displayName": "Sandbox Scripted Model",
+                            "inputTokenLimit": 8_192,
+                            "supportedGenerationMethods": ["generateContent"]
+                        ],
+                        [
+                            "name": "models/gemini-2.5-flash",
+                            "displayName": "Gemini 2.5 Flash",
+                            "inputTokenLimit": 1_048_576,
+                            "supportedGenerationMethods": ["generateContent"]
+                        ],
+                        [
+                            "name": "models/gemini-2.5-flash-lite",
+                            "displayName": "Gemini 2.5 Flash Lite",
+                            "inputTokenLimit": 1_048_576,
+                            "supportedGenerationMethods": ["generateContent"]
+                        ]
+                    ],
+                    "nextPageToken": "sandbox-page-2"
+                ]
+                return ("list-models(google:p1)", (try? JSONSerialization.data(withJSONObject: page1)) ?? Data())
+            }
+        }
+        let openAIStyle: [String: Any] = [
+            "data": [
+                ["id": "gpt-4.1-mini", "context_window": 1_048_576],
+                ["id": "gpt-4.1-nano", "context_window": 1_048_576]
+            ]
+        ]
+        return ("list-models(other)", (try? JSONSerialization.data(withJSONObject: openAIStyle)) ?? Data())
+    }
+
+    static func nativeDecisionsResponse(for request: URLRequest) -> Data {
+        let approvedSet = Set(DevSandboxFixture.allApprovedProperNouns.map { $0.lowercased() })
+        guard let body = request.httpBody,
+              let root = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let questions = root["questions"] as? [String: [String: Any]] else {
+            return Data(#"{"answers":{},"usage":{"total_input_tokens":0,"total_output_tokens":0,"total_tokens":0}}"#.utf8)
+        }
+        var answers: [String: [String: Any]] = [:]
+        for (qId, qBody) in questions {
+            let instructions = (qBody["instructions"] as? String ?? "").lowercased()
+            let matched = approvedSet.contains { term in
+                instructions.contains("\"\(term)\"")
+            }
+            let prob: Double = matched ? 0.98 : 0.02
+            answers[qId] = [
+                "type": "noul",
+                "noul": prob,
+                "confidence": 0.98
+            ]
+        }
+        let payload: [String: Any] = [
+            "answers": answers,
+            "usage": [
+                "total_input_tokens": 120,
+                "total_output_tokens": 0,
+                "total_tokens": 120
+            ]
+        ]
+        return (try? JSONSerialization.data(withJSONObject: payload)) ?? Data()
     }
 
     // MARK: - Scripted answers

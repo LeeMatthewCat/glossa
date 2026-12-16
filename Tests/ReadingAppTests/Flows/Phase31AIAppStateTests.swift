@@ -85,9 +85,21 @@ final class Phase31AIAppStateTests: XCTestCase {
         let transport = StubAppAITransport { req in
             let url = req.url?.absoluteString ?? ""
             let body = req.httpBody.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-            if url.contains("gemini-decision-1") {
-                let ok = #"{"candidates":[{"content":{"parts":[{"text":"{\"proper_nouns\":[\"Transformer\",\"Kubernetes\"]}"}]}}]}"#
-                return AIHTTPResponse(statusCode: 200, data: Data(ok.utf8))
+            if url.hasSuffix("/v1beta/decisions") {
+                let root = req.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                let questions = root?["questions"] as? [String: [String: Any]] ?? [:]
+                var answers: [String: [String: Any]] = [:]
+                for (qId, qBody) in questions {
+                    let instr = (qBody["instructions"] as? String ?? "").lowercased()
+                    let prob: Double = (instr.contains("\"transformer\"") || instr.contains("\"kubernetes\"")) ? 0.99 : 0.01
+                    answers[qId] = ["type": "noul", "noul": prob, "confidence": 0.99]
+                }
+                let payload: [String: Any] = [
+                    "answers": answers,
+                    "usage": ["total_input_tokens": 50, "total_output_tokens": 0, "total_tokens": 50]
+                ]
+                let data = try JSONSerialization.data(withJSONObject: payload)
+                return AIHTTPResponse(statusCode: 200, data: data)
             }
             if body.contains("Target Word:") {
                 let ok = #"{"candidates":[{"content":{"parts":[{"text":"{\"pos\":\"動\",\"sense\":\"運行；執行\"}"}]}}]}"#

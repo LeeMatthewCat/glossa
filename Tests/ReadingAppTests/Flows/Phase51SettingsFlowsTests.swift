@@ -226,7 +226,8 @@ final class Phase51SettingsFlowsTests: XCTestCase {
             query: "gemini-decision-2",
             discoveredModels: discovered,
             existingModels: appState.aiSettings.decisionModels,
-            provider: .google
+            provider: .google,
+            targetQueue: .decision
         )
         XCTAssertTrue(customDecisionQuery.filteredModels.isEmpty)
         XCTAssertEqual(customDecisionQuery.directAddModelId, "gemini-decision-2")

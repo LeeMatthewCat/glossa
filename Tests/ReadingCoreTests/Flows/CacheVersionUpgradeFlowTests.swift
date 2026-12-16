@@ -8,9 +8,14 @@ final class CacheVersionUpgradeFlowTests: XCTestCase {
     func testSelectiveProperNounUpgradeSkipsPhraseAndCoreferenceAndPreservesManualVocab() async throws {
         let transport = MockAIHTTPTransport { req, _ in
             let url = req.url?.absoluteString ?? ""
-            if url.contains("gemini-decision-1") {
-                let ok = #"{"candidates":[{"content":{"parts":[{"text":"{\"proper_nouns\":[\"Transformer\",\"Kubernetes\"]}"}]}}]}"#
-                return AIHTTPResponse(statusCode: 200, data: Data(ok.utf8))
+            if url.hasSuffix("/v1beta/decisions") {
+                return AIHTTPResponse(
+                    statusCode: 200,
+                    data: TestFixtureBuilder.googleDecisionsResponse(
+                        for: req,
+                        approvedTerms: ["Transformer", "Kubernetes"]
+                    )
+                )
             }
             XCTFail("不應觸發片語或代詞的主文字模型請求：\(url)")
             return AIHTTPResponse(statusCode: 500, data: Data())

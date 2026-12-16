@@ -176,22 +176,61 @@ public enum ProperNounDetectionMode: String, Codable, CaseIterable, Hashable, Se
     }
 }
 
+public enum AIModelCapability: String, Codable, Hashable, Sendable {
+    case textGeneration
+    case decisionOnly
+
+    public var displayLabel: String {
+        switch self {
+        case .textGeneration: return "文字生成"
+        case .decisionOnly: return "Decisions API（0 輸出 Token）"
+        }
+    }
+}
+
 public struct AIDiscoveredModel: Identifiable, Codable, Hashable, Sendable {
     public let id: String
     public let provider: AIProviderKind
     public let displayName: String
     public let inputTokenLimit: Int?
+    public let capability: AIModelCapability
 
     public init(
         id: String,
         provider: AIProviderKind,
         displayName: String? = nil,
-        inputTokenLimit: Int? = nil
+        inputTokenLimit: Int? = nil,
+        capability: AIModelCapability = .textGeneration
     ) {
         self.id = id
         self.provider = provider
         self.displayName = displayName ?? id
         self.inputTokenLimit = inputTokenLimit
+        self.capability = capability
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, provider, displayName, inputTokenLimit, capability
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(String.self, forKey: .id)
+        self.provider = try container.decode(AIProviderKind.self, forKey: .provider)
+        self.displayName = try container.decodeIfPresent(String.self, forKey: .displayName) ?? self.id
+        self.inputTokenLimit = try container.decodeIfPresent(Int.self, forKey: .inputTokenLimit)
+        self.capability = try container.decodeIfPresent(AIModelCapability.self, forKey: .capability) ?? .textGeneration
+    }
+
+    public var isDecisionOnly: Bool {
+        capability == .decisionOnly
+    }
+
+    public func isEligible(for queue: AIModelQueueKind) -> Bool {
+        switch queue {
+        case .text: return capability == .textGeneration
+        case .decision: return true
+        }
     }
 
     public var formattedContextWindow: String {
@@ -224,6 +263,7 @@ public struct AIModelConfig: Identifiable, Codable, Hashable, Sendable {
     public var tpmLimit: Int?
     public var rpdLimit: Int?
     public var isEnabled: Bool
+    public var capability: AIModelCapability?
 
     public init(
         id: String? = nil,
@@ -233,7 +273,8 @@ public struct AIModelConfig: Identifiable, Codable, Hashable, Sendable {
         rpmLimit: Int? = nil,
         tpmLimit: Int? = nil,
         rpdLimit: Int? = nil,
-        isEnabled: Bool = true
+        isEnabled: Bool = true,
+        capability: AIModelCapability? = nil
     ) {
         let cleanedModel = modelId.trimmingCharacters(in: .whitespacesAndNewlines)
         self.id = id ?? "\(provider.rawValue)::\(cleanedModel)"
@@ -244,10 +285,28 @@ public struct AIModelConfig: Identifiable, Codable, Hashable, Sendable {
         self.tpmLimit = tpmLimit.flatMap { $0 > 0 ? $0 : nil }
         self.rpdLimit = rpdLimit.flatMap { $0 > 0 ? $0 : nil }
         self.isEnabled = isEnabled
+        self.capability = capability
     }
 
     public var formattedContextWindow: String {
         AIDiscoveredModel.formatTokenLimit(inputTokenLimit)
+    }
+
+    /// Identifies Google native Decisions API models (`gemini-decision-1`, `gemini-decision-2`, etc.).
+    public static func isGoogleDecisionModelId(_ modelId: String) -> Bool {
+        let lower = modelId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return lower.hasPrefix("gemini-decision")
+    }
+
+    /// True when this model uses Google's native `POST /v1beta/decisions` endpoint instead of text/JSON generation.
+    public var isGoogleNativeDecisionModel: Bool {
+        guard provider == .google else { return false }
+        return capability == .decisionOnly || Self.isGoogleDecisionModelId(modelId)
+    }
+
+    /// Human-readable execution mode badge displayed in the decision-queue list.
+    public var decisionExecutionModeLabel: String {
+        isGoogleNativeDecisionModel ? "Decisions API" : "JSON 分類"
     }
 }
 
@@ -558,6 +617,41 @@ public struct AITextGenerationResponse: Equatable, Sendable {
         self.text = text
         self.provider = provider
         self.modelId = modelId
+        self.totalTokens = totalTokens
+        self.newlyInvalidProviders = newlyInvalidProviders
+    }
+}
+
+public struct GoogleDecisionNoulQuestion: Equatable, Sendable {
+    public let id: String
+    public let instructions: String
+
+    public init(id: String, instructions: String) {
+        self.id = id
+        self.instructions = instructions
+    }
+}
+
+public struct AIDecisionClassificationResponse: Equatable, Sendable {
+    public let selectedTerms: [String]
+    public let provider: AIProviderKind
+    public let modelId: String
+    public let usedNativeDecisionsAPI: Bool
+    public let totalTokens: Int
+    public let newlyInvalidProviders: [AIProviderKind]
+
+    public init(
+        selectedTerms: [String],
+        provider: AIProviderKind,
+        modelId: String,
+        usedNativeDecisionsAPI: Bool,
+        totalTokens: Int,
+        newlyInvalidProviders: [AIProviderKind] = []
+    ) {
+        self.selectedTerms = selectedTerms
+        self.provider = provider
+        self.modelId = modelId
+        self.usedNativeDecisionsAPI = usedNativeDecisionsAPI
         self.totalTokens = totalTokens
         self.newlyInvalidProviders = newlyInvalidProviders
     }

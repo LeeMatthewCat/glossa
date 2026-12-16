@@ -243,6 +243,84 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         )
     }
 
+    /// Executes a candidate classification batch strictly against `config.decisionModels` (ADR-0010).
+    /// - Google `gemini-decision-*` models route natively to `POST /v1beta/decisions` (`noul` yes/no questions, 0 output tokens).
+    /// - Any general text model in `config.decisionModels` routes through JSON generation (`expectJSON: true`).
+    /// - Never falls back to `config.textModels` when empty, cooled down, or failing.
+    public func executeDecisionClassificationTask(
+        config: AISettingsConfig,
+        skipModelId: String? = nil,
+        candidateTerms: [String],
+        probabilityThreshold: Double = 0.5,
+        invalidFormatMessage: String = "決策模型回傳格式無效。",
+        nativeDecisionBuilder: (AIModelConfig) -> (input: String, questions: [GoogleDecisionNoulQuestion], estimatedTokens: Int),
+        jsonPromptBuilder: (AIModelConfig) -> (systemPrompt: String, userPrompt: String, estimatedTokens: Int),
+        jsonParser: (String) -> [String]?
+    ) async throws -> AIDecisionClassificationResponse {
+        let result = try await executeQueuedOperation(
+            in: .decision,
+            config: config,
+            skipModelId: skipModelId,
+            estimateTokens: { model in
+                if model.isGoogleNativeDecisionModel {
+                    return nativeDecisionBuilder(model).estimatedTokens
+                }
+                return jsonPromptBuilder(model).estimatedTokens
+            },
+            runModel: { model, key, transport in
+                if model.isGoogleNativeDecisionModel {
+                    let spec = nativeDecisionBuilder(model)
+                    let raw = try await client.evaluateGoogleDecisions(
+                        modelId: model.modelId,
+                        apiKey: key,
+                        input: spec.input,
+                        questions: spec.questions,
+                        transport: transport
+                    )
+                    var selected: [String] = []
+                    for (idx, q) in spec.questions.enumerated() where idx < candidateTerms.count {
+                        if let prob = raw.probabilitiesByQuestionId[q.id], prob >= probabilityThreshold {
+                            selected.append(candidateTerms[idx])
+                        }
+                    }
+                    return (
+                        value: (selected: selected, usedNative: true),
+                        totalTokens: raw.totalTokens ?? spec.estimatedTokens
+                    )
+                } else {
+                    let promptSpec = jsonPromptBuilder(model)
+                    let raw = try await client.generateText(
+                        provider: model.provider,
+                        modelId: model.modelId,
+                        apiKey: key,
+                        customBaseURL: model.provider.supportsCustomBaseURL ? config.customOpenAIBaseURL : nil,
+                        systemPrompt: promptSpec.systemPrompt,
+                        userPrompt: promptSpec.userPrompt,
+                        maxOutputTokens: 1024,
+                        expectJSON: true,
+                        transport: transport
+                    )
+                    guard let parsed = jsonParser(raw.text) else {
+                        throw AIError.decodingError(invalidFormatMessage)
+                    }
+                    return (
+                        value: (selected: parsed, usedNative: false),
+                        totalTokens: raw.totalTokens ?? promptSpec.estimatedTokens
+                    )
+                }
+            }
+        )
+
+        return AIDecisionClassificationResponse(
+            selectedTerms: result.value.selected,
+            provider: result.provider,
+            modelId: result.modelId,
+            usedNativeDecisionsAPI: result.value.usedNative,
+            totalTokens: result.totalTokens,
+            newlyInvalidProviders: result.newlyInvalidProviders
+        )
+    }
+
     public func executeTask(
         in queueKind: AIModelQueueKind,
         config: AISettingsConfig,
@@ -251,6 +329,48 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         expectJSON: Bool = false,
         promptBuilder: (AIModelConfig) -> (systemPrompt: String, userPrompt: String, estimatedTokens: Int)
     ) async throws -> AITextGenerationResponse {
+        let result = try await executeQueuedOperation(
+            in: queueKind,
+            config: config,
+            skipModelId: skipModelId,
+            estimateTokens: { model in
+                promptBuilder(model).estimatedTokens
+            },
+            runModel: { model, key, transport in
+                let promptSpec = promptBuilder(model)
+                let raw = try await client.generateText(
+                    provider: model.provider,
+                    modelId: model.modelId,
+                    apiKey: key,
+                    customBaseURL: model.provider.supportsCustomBaseURL ? config.customOpenAIBaseURL : nil,
+                    systemPrompt: promptSpec.systemPrompt,
+                    userPrompt: promptSpec.userPrompt,
+                    maxOutputTokens: maxOutputTokens,
+                    expectJSON: expectJSON,
+                    transport: transport
+                )
+                return (
+                    value: raw.text,
+                    totalTokens: raw.totalTokens ?? promptSpec.estimatedTokens
+                )
+            }
+        )
+        return AITextGenerationResponse(
+            text: result.value,
+            provider: result.provider,
+            modelId: result.modelId,
+            totalTokens: result.totalTokens,
+            newlyInvalidProviders: result.newlyInvalidProviders
+        )
+    }
+
+    private func executeQueuedOperation<Value>(
+        in queueKind: AIModelQueueKind,
+        config: AISettingsConfig,
+        skipModelId: String?,
+        estimateTokens: (AIModelConfig) -> Int,
+        runModel: (AIModelConfig, String?, any AIHTTPTransport) async throws -> (value: Value, totalTokens: Int)
+    ) async throws -> (value: Value, provider: AIProviderKind, modelId: String, totalTokens: Int, newlyInvalidProviders: [AIProviderKind]) {
         let (transport, store, sleepFn) = lock.withLock { (_transport, _keyStore, _retrySleep) }
         guard let transport else {
             throw AIError.noAvailableModel(newlyInvalidProviders: [])
@@ -259,6 +379,8 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         let candidates = orderedCandidateModels(in: config, queue: queueKind, skipModelId: skipModelId)
         var newlyInvalidToToast: [AIProviderKind] = []
         var lastKeyReadError: (any Error)? = nil
+        var lastDecodingError: AIError? = nil
+        var lastExecutionError: AIError? = nil
         var roundCandidates = candidates
         var transientAttemptRound = 0
         var exhaustedTransientIds: Set<String> = []
@@ -274,12 +396,12 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
 
             for model in roundCandidates {
                 try Task.checkCancellation()
-                let promptSpec = promptBuilder(model)
+                let estimatedTokens = estimateTokens(model)
                 let reservationResult: ReservationOutcome
                 do {
                     reservationResult = try tryReserveModel(
                         model,
-                        estimatedTokens: promptSpec.estimatedTokens,
+                        estimatedTokens: estimatedTokens,
                         keyStore: store
                     )
                 } catch {
@@ -319,24 +441,13 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
                     key = try? loadCachedAPIKey(for: model.provider, store: store)
                 }
                 do {
-                    let raw = try await client.generateText(
+                    let output = try await runModel(model, key, transport)
+                    commitReservation(reservation, actualTokens: output.totalTokens, now: currentDate)
+                    return (
+                        value: output.value,
                         provider: model.provider,
                         modelId: model.modelId,
-                        apiKey: key,
-                        customBaseURL: model.provider.supportsCustomBaseURL ? config.customOpenAIBaseURL : nil,
-                        systemPrompt: promptSpec.systemPrompt,
-                        userPrompt: promptSpec.userPrompt,
-                        maxOutputTokens: maxOutputTokens,
-                        expectJSON: expectJSON,
-                        transport: transport
-                    )
-                    let usedTokens = raw.totalTokens ?? promptSpec.estimatedTokens
-                    commitReservation(reservation, actualTokens: usedTokens, now: currentDate)
-                    return AITextGenerationResponse(
-                        text: raw.text,
-                        provider: model.provider,
-                        modelId: model.modelId,
-                        totalTokens: usedTokens,
+                        totalTokens: output.totalTokens,
                         newlyInvalidProviders: newlyInvalidToToast
                     )
                 } catch is CancellationError {
@@ -354,7 +465,11 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
                             newlyInvalidToToast.append(failedProvider)
                         }
                         continue
+                    case .decodingError:
+                        lastDecodingError = error
+                        continue
                     default:
+                        lastExecutionError = error
                         if allowTransientRetry && Self.isTransientError(error) {
                             nextTransientRetry.append(model)
                         }
@@ -403,6 +518,14 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
 
         if newlyInvalidToToast.isEmpty, let lastKeyReadError {
             throw lastKeyReadError
+        }
+        if newlyInvalidToToast.isEmpty, queueKind == .decision {
+            if let lastDecodingError {
+                throw lastDecodingError
+            }
+            if let lastExecutionError {
+                throw lastExecutionError
+            }
         }
         throw AIError.noAvailableModel(newlyInvalidProviders: newlyInvalidToToast)
     }

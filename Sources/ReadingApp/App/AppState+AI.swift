@@ -15,21 +15,32 @@ public enum AIProviderConnectionStatus: Equatable, Sendable {
         case .authInvalid: return "金鑰無效（已暫停）"
         }
     }
+
+    public var shortLabel: String {
+        switch self {
+        case .connected: return "已連線"
+        case .unconfigured: return "未設定"
+        case .authInvalid: return "金鑰無效"
+        }
+    }
 }
 
 public struct AIProviderModelSearchResult: Equatable, Sendable {
     public let directAddModelId: String?
     public let directAddAlreadyInQueue: Bool
     public let filteredModels: [AIDiscoveredModel]
+    public let hiddenDecisionOnlyCount: Int
 
     public init(
         directAddModelId: String?,
         directAddAlreadyInQueue: Bool,
-        filteredModels: [AIDiscoveredModel]
+        filteredModels: [AIDiscoveredModel],
+        hiddenDecisionOnlyCount: Int = 0
     ) {
         self.directAddModelId = directAddModelId
         self.directAddAlreadyInQueue = directAddAlreadyInQueue
         self.filteredModels = filteredModels
+        self.hiddenDecisionOnlyCount = hiddenDecisionOnlyCount
     }
 }
 
@@ -38,28 +49,209 @@ public enum AIProviderModelPickerHelper {
         query: String,
         discoveredModels: [AIDiscoveredModel],
         existingModels: [AIModelConfig],
-        provider: AIProviderKind
+        provider: AIProviderKind,
+        targetQueue: AIModelQueueKind = .text
     ) -> AIProviderModelSearchResult {
+        let queueEligible = discoveredModels.filter { $0.isEligible(for: targetQueue) }
+        let hiddenCount = discoveredModels.count - queueEligible.count
+
         let raw = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = raw.lowercased()
         let filtered: [AIDiscoveredModel]
         if lower.isEmpty {
-            filtered = discoveredModels
+            filtered = queueEligible
         } else {
-            filtered = discoveredModels.filter {
+            filtered = queueEligible.filter {
                 $0.id.lowercased().contains(lower) || $0.displayName.lowercased().contains(lower)
             }
         }
         let exactInDiscovered = discoveredModels.contains { $0.id.lowercased() == lower }
-        let directId = (!raw.isEmpty && !exactInDiscovered) ? raw : nil
+        let blockedAsDecisionOnlyForText = targetQueue == .text && (
+            discoveredModels.contains { $0.id.lowercased() == lower && $0.isDecisionOnly }
+                || (provider == .google && AIModelConfig.isGoogleDecisionModelId(raw))
+        )
+        let directId = (!raw.isEmpty && !exactInDiscovered && !blockedAsDecisionOnlyForText) ? raw : nil
         let alreadyInQueue = directId != nil && existingModels.contains {
             $0.provider == provider && $0.modelId.lowercased() == lower
         }
         return AIProviderModelSearchResult(
             directAddModelId: directId,
             directAddAlreadyInQueue: alreadyInQueue,
-            filteredModels: filtered
+            filteredModels: filtered,
+            hiddenDecisionOnlyCount: hiddenCount
         )
+    }
+
+    public static func modelSubtitle(
+        for model: AIDiscoveredModel,
+        targetQueue: AIModelQueueKind
+    ) -> String {
+        let modeDesc: String
+        if model.isDecisionOnly {
+            modeDesc = model.capability.displayLabel
+        } else if targetQueue == .decision {
+            modeDesc = "通用文字模型（以 JSON 分類執行）"
+        } else {
+            modeDesc = model.capability.displayLabel
+        }
+        return "Context \(model.formattedContextWindow) · \(modeDesc)"
+    }
+}
+
+/// State & auto-fetch coordinator for `AIProviderConfigSheet` (#116).
+@MainActor
+@Observable
+public final class AIProviderConfigSheetModel {
+    public let appState: AppState
+    public let allowProviderSwitching: Bool
+
+    public var selectedProvider: AIProviderKind
+    public var targetQueue: AIModelQueueKind
+    public var isProviderMenuOpen: Bool = false
+    public var apiKeyDraft: String = ""
+    public var customBaseURLDraft: String = ""
+    public var searchQuery: String = ""
+    public var isFetchingModels: Bool = false
+    public var fetchErrorMessage: String? = nil
+    public var discoveredModels: [AIDiscoveredModel] = []
+    public var hasFetchedOnce: Bool = false
+
+    private var activeFetchID: UUID? = nil
+
+    public init(
+        appState: AppState,
+        initialProvider: AIProviderKind,
+        initialTargetQueue: AIModelQueueKind,
+        allowProviderSwitching: Bool = false
+    ) {
+        self.appState = appState
+        self.allowProviderSwitching = allowProviderSwitching
+        self.selectedProvider = initialProvider
+        self.targetQueue = initialTargetQueue
+        syncDraftsFromAppState()
+    }
+
+    public var searchResult: AIProviderModelSearchResult {
+        AIProviderModelPickerHelper.evaluate(
+            query: searchQuery,
+            discoveredModels: discoveredModels,
+            existingModels: appState.aiSettings.models(for: targetQueue),
+            provider: selectedProvider,
+            targetQueue: targetQueue
+        )
+    }
+
+    public func loadInitialStateAndAutoFetchIfNeeded() async {
+        syncDraftsFromAppState()
+        if appState.hasStoredCredentials(for: selectedProvider) {
+            await fetchModels(isAuto: true)
+        }
+    }
+
+    public func selectProvider(_ provider: AIProviderKind) async {
+        isProviderMenuOpen = false
+        guard provider != selectedProvider else { return }
+        selectedProvider = provider
+        activeFetchID = nil
+        isFetchingModels = false
+        fetchErrorMessage = nil
+        discoveredModels = []
+        hasFetchedOnce = false
+        searchQuery = ""
+        syncDraftsFromAppState()
+
+        if appState.hasStoredCredentials(for: provider) {
+            await fetchModels(isAuto: true)
+        }
+    }
+
+    public func fetchModels(isAuto: Bool) async {
+        let provider = selectedProvider
+        let draftKey = apiKeyDraft
+        let customURL = customBaseURLDraft
+        let hasDraftCred = !draftKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || (provider.supportsCustomBaseURL && !customURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+        if isAuto && !hasDraftCred {
+            return
+        }
+
+        let fetchID = UUID()
+        activeFetchID = fetchID
+        fetchErrorMessage = nil
+        isFetchingModels = true
+
+        defer {
+            if activeFetchID == fetchID {
+                isFetchingModels = false
+            }
+        }
+
+        do {
+            let models = try await appState.discoverAIModels(
+                provider: provider,
+                apiKeyDraft: draftKey,
+                customBaseURL: provider.supportsCustomBaseURL ? customURL : nil
+            )
+            guard activeFetchID == fetchID, selectedProvider == provider else { return }
+            discoveredModels = models
+            hasFetchedOnce = true
+            fetchErrorMessage = nil
+            if !isAuto {
+                appState.showToast("已連線並讀取 \(provider.displayName) 可用模型（\(models.count) 個）")
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            guard activeFetchID == fetchID, selectedProvider == provider else { return }
+            fetchErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func addModel(
+        modelId: String,
+        inputTokenLimit: Int?,
+        capability: AIModelCapability? = nil
+    ) {
+        let cleaned = modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return }
+        let provider = selectedProvider
+        let resolvedCapability = capability
+            ?? discoveredModels.first(where: { $0.id.lowercased() == cleaned.lowercased() })?.capability
+        let config = AIModelConfig(
+            provider: provider,
+            modelId: cleaned,
+            inputTokenLimit: inputTokenLimit,
+            capability: resolvedCapability
+        )
+        if targetQueue == .text && (config.isGoogleNativeDecisionModel || resolvedCapability == .decisionOnly) {
+            appState.showToast("「\(cleaned)」為專用決策模型，請加入「決策模型」清單")
+            return
+        }
+        if !apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || provider.supportsCustomBaseURL {
+            appState.saveProviderConfiguration(
+                provider: provider,
+                apiKey: apiKeyDraft,
+                customBaseURL: provider.supportsCustomBaseURL ? customBaseURLDraft : nil
+            )
+        }
+        appState.addModelToAIQueue(config, queue: targetQueue)
+        searchQuery = ""
+        appState.showToast("已加入「\(targetQueue.displayTitle)」：\(cleaned)")
+    }
+
+    public func saveProviderConfiguration() {
+        appState.saveProviderConfiguration(
+            provider: selectedProvider,
+            apiKey: apiKeyDraft,
+            customBaseURL: selectedProvider.supportsCustomBaseURL ? customBaseURLDraft : nil
+        )
+        appState.showToast("已更新 \(selectedProvider.displayName) 設定")
+    }
+
+    private func syncDraftsFromAppState() {
+        apiKeyDraft = appState.apiKey(for: selectedProvider)
+        customBaseURLDraft = appState.aiSettings.customOpenAIBaseURL
     }
 }
 
@@ -79,21 +271,25 @@ extension AppState {
         if service.isProviderAuthInvalid(provider) {
             return .authInvalid
         }
+        return hasStoredCredentials(for: provider) ? .connected : .unconfigured
+    }
+
+    /// Returns true when the provider has a saved API key (or a configured custom OpenAI-compatible URL),
+    /// regardless of whether the key was later flagged invalid, so the config sheet knows whether to auto-verify.
+    public func hasStoredCredentials(for provider: AIProviderKind) -> Bool {
         let hasKey = ((try? service.apiKey(for: provider)) ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .isEmpty == false
         if hasKey {
-            return .connected
+            return true
         }
         if provider.supportsCustomBaseURL {
             let hasURL = !aiSettings.customOpenAIBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let usedInQueues = aiSettings.textModels.contains(where: { $0.provider == provider })
                 || aiSettings.decisionModels.contains(where: { $0.provider == provider })
-            if hasURL && (aiSettings.customOpenAIEnabled || usedInQueues) {
-                return .connected
-            }
+            return hasURL && (aiSettings.customOpenAIEnabled || usedInQueues)
         }
-        return .unconfigured
+        return false
     }
 
     public func saveProviderConfiguration(
@@ -171,6 +367,9 @@ extension AppState {
     }
 
     public func addModelToAIQueue(_ model: AIModelConfig, queue: AIModelQueueKind = .text) {
+        if queue == .text && (model.isGoogleNativeDecisionModel || model.capability == .decisionOnly) {
+            return
+        }
         mutateAIQueue(queue) { list, updated in
             guard !list.contains(where: { $0.id == model.id }) else { return false }
             list.append(model)

@@ -412,4 +412,41 @@ enum TestFixtureBuilder {
             systemDictionary: systemDictionary
         )
     }
+
+    /// Builds a mock Google native `POST /v1beta/decisions` response matching every `noul` question
+    /// in `request.httpBody` against `approvedTerms` (case-insensitive exact term match).
+    static func googleDecisionsResponse(
+        for request: URLRequest,
+        approvedTerms: [String],
+        totalTokens: Int = 40
+    ) -> Data {
+        let approvedSet = Set(approvedTerms.map { $0.lowercased() })
+        guard let body = request.httpBody,
+              let root = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let questions = root["questions"] as? [String: [String: Any]] else {
+            return Data(#"{"answers":{},"usage":{"total_input_tokens":0,"total_output_tokens":0,"total_tokens":0}}"#.utf8)
+        }
+        var answers: [String: [String: Any]] = [:]
+        for (qId, qBody) in questions {
+            let instructions = qBody["instructions"] as? String ?? ""
+            let matched = approvedSet.contains { term in
+                instructions.lowercased().contains("\"\(term)\"")
+            }
+            let prob: Double = matched ? 0.99 : 0.01
+            answers[qId] = [
+                "type": "noul",
+                "noul": prob,
+                "confidence": 0.99
+            ]
+        }
+        let payload: [String: Any] = [
+            "answers": answers,
+            "usage": [
+                "total_input_tokens": totalTokens,
+                "total_output_tokens": 0,
+                "total_tokens": totalTokens
+            ]
+        ]
+        return (try? JSONSerialization.data(withJSONObject: payload)) ?? Data()
+    }
 }

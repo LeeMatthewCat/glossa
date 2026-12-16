@@ -82,6 +82,16 @@ final class ProperNounBatchConcurrencyTests: XCTestCase {
         return (try? JSONSerialization.data(withJSONObject: envelope)) ?? Data()
     }
 
+    private static func firstCandidateTerm(in request: URLRequest, among terms: [String]) -> String? {
+        guard let body = request.httpBody,
+              let root = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let questions = root["questions"] as? [String: [String: Any]] else {
+            return nil
+        }
+        let instructionsJoined = questions.values.compactMap { $0["instructions"] as? String }.joined(separator: "\n")
+        return terms.first { instructionsJoined.contains("\"\($0)\"") }
+    }
+
     func testBatchesBy80WithMax3ConcurrentIncludesTitleAndCodeRules() async throws {
         let terms = Self.makeDistinctCapitalizedTerms(count: 250) // 4 batches: 80 + 80 + 80 + 10
         let tracker = AsyncConcurrencyTracker()
@@ -95,12 +105,15 @@ final class ProperNounBatchConcurrencyTests: XCTestCase {
             // 回傳本批的第一個詞，確認全部 4 批都會被合併
             let picked: [String]
             if callIdx <= 4 {
-                let candidatesInBody = terms.filter { body.contains($0) }
-                picked = candidatesInBody.first.map { [$0] } ?? []
+                let firstTerm = Self.firstCandidateTerm(in: req, among: terms)
+                picked = firstTerm.map { [$0] } ?? []
             } else {
                 picked = []
             }
-            return AIHTTPResponse(statusCode: 200, data: Self.geminiJSON(picked))
+            return AIHTTPResponse(
+                statusCode: 200,
+                data: TestFixtureBuilder.googleDecisionsResponse(for: req, approvedTerms: picked)
+            )
         }
 
         let userDB = try UserDatabase(path: ":memory:")
@@ -152,9 +165,12 @@ final class ProperNounBatchConcurrencyTests: XCTestCase {
                 // 第 2 批刻意失敗（500 伺服器錯誤）
                 return AIHTTPResponse(statusCode: 500, data: Data("internal error".utf8))
             }
-            let candidatesInBody = terms.filter { body.contains($0) }
-            let picked = candidatesInBody.first.map { [$0] } ?? []
-            return AIHTTPResponse(statusCode: 200, data: Self.geminiJSON(picked))
+            let firstTerm = Self.firstCandidateTerm(in: req, among: terms)
+            let picked = firstTerm.map { [$0] } ?? []
+            return AIHTTPResponse(
+                statusCode: 200,
+                data: TestFixtureBuilder.googleDecisionsResponse(for: req, approvedTerms: picked)
+            )
         }
 
         let userDB = try UserDatabase(path: ":memory:")

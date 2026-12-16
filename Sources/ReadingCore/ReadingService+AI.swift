@@ -308,6 +308,7 @@ extension ReadingService {
     public static let maxProperNounDetectionCandidates: Int = 2_000
     public static let properNounDecisionBatchSize: Int = 80
     public static let maxProperNounDecisionConcurrency: Int = 3
+    public static let properNounDecisionProbabilityThreshold: Double = 0.5
 
     enum ProperNounParseResult: Equatable, Sendable {
         case valid([String])
@@ -694,6 +695,9 @@ extension ReadingService {
 
         let orchestrator = self.aiOrchestrator
         let articleTitle = article.title
+        let focusUnitTextsByIndex: [Int: String] = Dictionary(
+            uniqueKeysWithValues: article.focusUnits.map { ($0.index, $0.text) }
+        )
         let maxConcurrency = max(1, min(Self.maxProperNounDecisionConcurrency, batches.count))
 
         var selectedLower: Set<String> = []
@@ -711,37 +715,63 @@ extension ReadingService {
                 guard !abortedDueToAuthOrKey, nextBatchIndex < batches.count else { return }
                 let batch = batches[nextBatchIndex]
                 nextBatchIndex += 1
+                let candidateTerms = batch.map(\.term)
                 let candidateLines = batch.enumerated().map { "\($0.offset + 1). \($0.element.term)" }.joined(separator: "\n")
                 let userPrompt = """
                 Article Title: \(articleTitle)
                 Candidates (\(batch.count)):
                 \(candidateLines)
                 """
-                let estimatedTokens = max(64, (systemPrompt.count + userPrompt.count) / 3)
+                let jsonEstimatedTokens = max(64, (systemPrompt.count + userPrompt.count) / 3)
+
+                // Build compact shared article context for Google Decisions API (title + unique sentences containing batch candidates)
+                let relevantUnitIndices = Array(Set(batch.flatMap(\.unitIndices))).sorted()
+                var contextLines: [String] = ["Article Title: \(articleTitle)"]
+                var charCount = articleTitle.count + 20
+                let maxSharedInputChars = 48_000
+                for unitIdx in relevantUnitIndices {
+                    guard let text = focusUnitTextsByIndex[unitIdx], !text.isEmpty else { continue }
+                    if charCount + text.count + 2 > maxSharedInputChars { break }
+                    contextLines.append(text)
+                    charCount += text.count + 1
+                }
+                let sharedDecisionInput = contextLines.joined(separator: "\n")
+                let nativeQuestions: [GoogleDecisionNoulQuestion] = batch.enumerated().map { offset, candidate in
+                    GoogleDecisionNoulQuestion(
+                        id: "c\(offset)",
+                        instructions: """
+                        In this article, is "\(candidate.term)" a genuine domain proper noun (brand, framework, protocol, library, database, developer tool, AI model, product, organization, institution, or versioned product/model name, regardless of capitalization), rather than a generic word, code variable, function name, file path, or ordinary person name?
+                        """
+                    )
+                }
+                let nativeEstimatedTokens = max(64, (sharedDecisionInput.count + nativeQuestions.count * 120) / 3)
+
                 group.addTask {
                     do {
                         try Task.checkCancellation()
-                        let response = try await orchestrator.executeDecisionTask(
+                        let response = try await orchestrator.executeDecisionClassificationTask(
                             config: config,
-                            maxOutputTokens: 1024,
-                            expectJSON: true
-                        ) { _ in
-                            (systemPrompt, userPrompt, estimatedTokens)
-                        }
-                        switch Self.parseProperNounListResult(response.text) {
-                        case .valid(let terms):
-                            return .success(
-                                selected: terms,
-                                modelId: response.modelId,
-                                newlyInvalid: response.newlyInvalidProviders
-                            )
-                        case .invalidFormat:
-                            return .failure(
-                                error: AIError.decodingError("專有名詞決策模型回傳格式無效。"),
-                                newlyInvalid: response.newlyInvalidProviders,
-                                shouldAbortAll: false
-                            )
-                        }
+                            candidateTerms: candidateTerms,
+                            probabilityThreshold: Self.properNounDecisionProbabilityThreshold,
+                            invalidFormatMessage: "專有名詞決策模型回傳格式無效。",
+                            nativeDecisionBuilder: { _ in
+                                (sharedDecisionInput, nativeQuestions, nativeEstimatedTokens)
+                            },
+                            jsonPromptBuilder: { _ in
+                                (systemPrompt, userPrompt, jsonEstimatedTokens)
+                            },
+                            jsonParser: { rawText in
+                                switch Self.parseProperNounListResult(rawText) {
+                                case .valid(let terms): return terms
+                                case .invalidFormat: return nil
+                                }
+                            }
+                        )
+                        return .success(
+                            selected: response.selectedTerms,
+                            modelId: response.modelId,
+                            newlyInvalid: response.newlyInvalidProviders
+                        )
                     } catch is CancellationError {
                         return .cancelled
                     } catch let error as AIError {

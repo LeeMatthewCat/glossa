@@ -134,11 +134,15 @@ final class Phase51SettingsAndDualQueueTests: XCTestCase {
                     headers: ["Retry-After": "120"]
                 )
             }
-            // Second decision model (Google gemini-decision-1) succeeds
-            if urlStr.contains("gemini-decision-1") {
+            // Second decision model (Google gemini-decision-1) succeeds via native /v1beta/decisions
+            if urlStr.hasSuffix("/v1beta/decisions") {
                 return AIHTTPResponse(
                     statusCode: 200,
-                    data: Data(#"{"candidates":[{"content":{"parts":[{"text":"{\"proper_nouns\":[\"Kubernetes\"]}"}]}}],"usageMetadata":{"totalTokenCount":40}}"#.utf8)
+                    data: TestFixtureBuilder.googleDecisionsResponse(
+                        for: req,
+                        approvedTerms: ["Kubernetes"],
+                        totalTokens: 40
+                    )
                 )
             }
             XCTFail("Unexpected request to non-decision model: \(urlStr)")

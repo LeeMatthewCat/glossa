@@ -19,12 +19,14 @@ final class ProperNounCachePoisoningEdgeCaseTests: XCTestCase {
                 case 2:
                     return AIHTTPResponse(statusCode: 429, data: Data("rate limited".utf8))
                 case 3:
-                    // HTTP 200 但回傳損毀的非 JSON 格式
-                    let bad = #"{"candidates":[{"content":{"parts":[{"text":"sorry, not valid json output"}]}}]}"#
+                    // HTTP 200 但回傳損毀的 Decisions API 回應格式
+                    let bad = #"{"answers":{"c0":{"type":"noul","noul":"not-a-number"}}}"#
                     return AIHTTPResponse(statusCode: 200, data: Data(bad.utf8))
                 default:
-                    let ok = #"{"candidates":[{"content":{"parts":[{"text":"{\"proper_nouns\":[\"Kubernetes\"]}"}]}}]}"#
-                    return AIHTTPResponse(statusCode: 200, data: Data(ok.utf8))
+                    return AIHTTPResponse(
+                        statusCode: 200,
+                        data: TestFixtureBuilder.googleDecisionsResponse(for: request, approvedTerms: ["Kubernetes"])
+                    )
                 }
             }
         }
