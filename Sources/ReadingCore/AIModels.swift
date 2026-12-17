@@ -229,7 +229,7 @@ public struct AIDiscoveredModel: Identifiable, Codable, Hashable, Sendable {
     public func isEligible(for queue: AIModelQueueKind) -> Bool {
         switch queue {
         case .text: return capability == .textGeneration
-        case .decision: return true
+        case .decision: return capability == .decisionOnly
         }
     }
 

@@ -14,7 +14,11 @@ Status: accepted
 
 - **Google 模型清單分頁與 Decisions API 原生接通**：
   - 呼叫 Google `GET /v1beta/models` 時須帶入 `pageSize=1000` 並追蹤 `nextPageToken` 直到取完所有分頁（設防呆頁數上限），避免超過預設 50 筆的模型被截斷。
-  - 模型清單解碼不可一刀切濾掉不含 `generateContent` 的項目；改為標記模型能力（文字生成 vs. 決策判斷），讓 `gemini-decision-1`、`gemini-decision-2` 能正確出現在「決策模型」挑選清單中，同時避免 0-output 決策模型被誤加入「文字模型」清單。
+  - 模型清單解碼改為三道關卡分類（Phase 5-1.5 / 5-1.6）：
+    1. 凡模型名稱以 `gemini-decision` 開頭，或 `supportedGenerationMethods` 含 `decision` 相關方法且不含 `generateContent`，歸類為專用決策模型（`decisionOnly`）。
+    2. 其餘不支援 `generateContent` 的模型（如純 `bidiGenerateContent` Live 連線或 `embedContent` 向量模型）直接濾除。
+    3. 針對 Google 仍標註 `generateContent` 的語音／Live／圖片／影片等非文字輸出模型，依模型名稱區段排除含 `live`、`tts`、`audio`、`image`、`imagen`、`veo`、`embedding`、`lyria`、`chirp` 關鍵字的項目，確保「文字模型」清單純淨。
+  - **目標清單嚴格過濾（Phase 5-1.6）**：挑選加入「文字模型」時僅顯示一般文字模型並隱藏專用決策模型；挑選加入「決策模型」時**僅顯示專用決策模型**，不再混入一般文字模型（進階使用者若仍欲以一般文字模型跑 JSON 分類，可透過搜尋框手動輸入完整 Model ID 直接加入）。設定視窗狀態列的「已載入 N 個可用模型」同步改為呈現目前目標清單實際可用的模型數。
   - 專有名詞批次掃描依模型類型分流：遇到 Google `gemini-decision-*` 模型時改走原生 `POST /v1beta/decisions`（單次請求共享上下文、每個候選詞為 `noul` 是非題、0 output token、依校準機率閾值判定，不寫死 `[0.01, 0.99]` 區間以相容 Decision 1 與 Decision 2）；其餘一般文字模型放進「決策模型」清單時則維持既有 JSON 生成路徑。
 - **「模型優先順序」加入模型體驗與供應商自訂選單**：
   - 開啟供應商設定 Sheet 時，若該供應商已有已儲存金鑰（或自訂端點已設定），自動背景觸發「驗證並讀取模型」並直接列出可用模型，無須每次手動點擊讀取。

@@ -29,17 +29,20 @@ public struct AIProviderModelSearchResult: Equatable, Sendable {
     public let directAddModelId: String?
     public let directAddAlreadyInQueue: Bool
     public let filteredModels: [AIDiscoveredModel]
+    public let eligibleModelCount: Int
     public let hiddenDecisionOnlyCount: Int
 
     public init(
         directAddModelId: String?,
         directAddAlreadyInQueue: Bool,
         filteredModels: [AIDiscoveredModel],
+        eligibleModelCount: Int? = nil,
         hiddenDecisionOnlyCount: Int = 0
     ) {
         self.directAddModelId = directAddModelId
         self.directAddAlreadyInQueue = directAddAlreadyInQueue
         self.filteredModels = filteredModels
+        self.eligibleModelCount = eligibleModelCount ?? filteredModels.count
         self.hiddenDecisionOnlyCount = hiddenDecisionOnlyCount
     }
 }
@@ -53,7 +56,9 @@ public enum AIProviderModelPickerHelper {
         targetQueue: AIModelQueueKind = .text
     ) -> AIProviderModelSearchResult {
         let queueEligible = discoveredModels.filter { $0.isEligible(for: targetQueue) }
-        let hiddenCount = discoveredModels.count - queueEligible.count
+        let hiddenDecisionCount = targetQueue == .text
+            ? discoveredModels.filter(\.isDecisionOnly).count
+            : 0
 
         let raw = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = raw.lowercased()
@@ -65,12 +70,12 @@ public enum AIProviderModelPickerHelper {
                 $0.id.lowercased().contains(lower) || $0.displayName.lowercased().contains(lower)
             }
         }
-        let exactInDiscovered = discoveredModels.contains { $0.id.lowercased() == lower }
+        let exactInEligible = queueEligible.contains { $0.id.lowercased() == lower }
         let blockedAsDecisionOnlyForText = targetQueue == .text && (
             discoveredModels.contains { $0.id.lowercased() == lower && $0.isDecisionOnly }
                 || (provider == .google && AIModelConfig.isGoogleDecisionModelId(raw))
         )
-        let directId = (!raw.isEmpty && !exactInDiscovered && !blockedAsDecisionOnlyForText) ? raw : nil
+        let directId = (!raw.isEmpty && !exactInEligible && !blockedAsDecisionOnlyForText) ? raw : nil
         let alreadyInQueue = directId != nil && existingModels.contains {
             $0.provider == provider && $0.modelId.lowercased() == lower
         }
@@ -78,7 +83,8 @@ public enum AIProviderModelPickerHelper {
             directAddModelId: directId,
             directAddAlreadyInQueue: alreadyInQueue,
             filteredModels: filtered,
-            hiddenDecisionOnlyCount: hiddenCount
+            eligibleModelCount: queueEligible.count,
+            hiddenDecisionOnlyCount: hiddenDecisionCount
         )
     }
 
@@ -198,7 +204,7 @@ public final class AIProviderConfigSheetModel {
             hasFetchedOnce = true
             fetchErrorMessage = nil
             if !isAuto {
-                appState.showToast("已連線並讀取 \(provider.displayName) 可用模型（\(models.count) 個）")
+                appState.showToast("已連線並讀取 \(provider.displayName) 可用模型（\(searchResult.eligibleModelCount) 個）")
             }
         } catch is CancellationError {
             return
@@ -216,12 +222,13 @@ public final class AIProviderConfigSheetModel {
         let cleaned = modelId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { return }
         let provider = selectedProvider
-        let resolvedCapability = capability
-            ?? discoveredModels.first(where: { $0.id.lowercased() == cleaned.lowercased() })?.capability
+        let matchedDiscovered = discoveredModels.first(where: { $0.id.lowercased() == cleaned.lowercased() })
+        let resolvedCapability = capability ?? matchedDiscovered?.capability
+        let resolvedInputTokenLimit = inputTokenLimit ?? matchedDiscovered?.inputTokenLimit
         let config = AIModelConfig(
             provider: provider,
             modelId: cleaned,
-            inputTokenLimit: inputTokenLimit,
+            inputTokenLimit: resolvedInputTokenLimit,
             capability: resolvedCapability
         )
         if targetQueue == .text && (config.isGoogleNativeDecisionModel || resolvedCapability == .decisionOnly) {

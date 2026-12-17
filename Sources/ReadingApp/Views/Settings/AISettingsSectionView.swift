@@ -760,7 +760,7 @@ struct AIProviderConfigSheet: View {
                                             Text("已連線")
                                                 .fontWeight(.semibold)
                                                 .foregroundStyle(palette.hlMasteredInk)
-                                            Text("· 已載入 \(model.discoveredModels.count) 個可用模型")
+                                            Text("· 已載入 \(searchResult.eligibleModelCount) 個可用模型")
                                                 .foregroundStyle(palette.inkMuted)
                                         }
 

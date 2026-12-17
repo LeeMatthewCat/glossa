@@ -128,10 +128,11 @@ final class Phase515SettingsAndSidebarFlowsTests: XCTestCase {
         appState.addModelToAIQueue(methodDetected, queue: .text)
         XCTAssertEqual(appState.aiSettings.textModels.map(\.modelId), ["gemini-2.5-flash"], "Method-detected decision-only model must not enter textModels")
 
-        // 3. Switching targetQueue to .decision exposes both decisionOnly and textGeneration models
+        // 3. Switching targetQueue to .decision exposes ONLY decisionOnly models (no text models mixed in)
         sheetModel.targetQueue = .decision
         let decisionSearch = sheetModel.searchResult
-        XCTAssertEqual(decisionSearch.filteredModels.map(\.id), ["gemini-2.5-flash", "gemini-decision-1", "gemini-decision-2"])
+        XCTAssertEqual(decisionSearch.filteredModels.map(\.id), ["gemini-decision-1", "gemini-decision-2"])
+        XCTAssertEqual(decisionSearch.eligibleModelCount, 2)
         XCTAssertEqual(decisionSearch.hiddenDecisionOnlyCount, 0)
 
         // Add a 2nd backup decision model (gemini-decision-2) even though 1 model is already in queue
@@ -167,6 +168,141 @@ final class Phase515SettingsAndSidebarFlowsTests: XCTestCase {
         XCTAssertNil(sheetModel.fetchErrorMessage)
         XCTAssertTrue(sheetModel.discoveredModels.isEmpty)
         XCTAssertEqual(fakeNet.requests.count, requestsBeforeUnconfigured, "Unconfigured provider must not trigger network fetch")
+    }
+
+    func testPhase516DecisionQueueStrictFilteringEligibleCountAndManualTextModelOverride() async throws {
+        let fakeNet = FakeNetwork { req in
+            let url = req.url?.absoluteString ?? ""
+            if url.contains("generativelanguage.googleapis.com") && url.contains("/models") {
+                let body = """
+                {
+                  "models": [
+                    {
+                      "name": "models/gemini-2.5-flash",
+                      "displayName": "Gemini 2.5 Flash",
+                      "inputTokenLimit": 1048576,
+                      "supportedGenerationMethods": ["generateContent"]
+                    },
+                    {
+                      "name": "models/gemma-4-26b-a4b-it",
+                      "displayName": "Gemma 4 26B IT",
+                      "inputTokenLimit": 131072,
+                      "supportedGenerationMethods": ["generateContent"]
+                    },
+                    {
+                      "name": "models/gemini-2.5-flash-preview-tts",
+                      "displayName": "Gemini 2.5 Flash TTS",
+                      "supportedGenerationMethods": ["generateContent"]
+                    },
+                    {
+                      "name": "models/gemini-2.5-flash-native-audio-preview-09-2025",
+                      "displayName": "Gemini 2.5 Flash Native Audio",
+                      "supportedGenerationMethods": ["generateContent", "bidiGenerateContent"]
+                    },
+                    {
+                      "name": "models/gemini-decision-1",
+                      "displayName": "Gemini Decision 1",
+                      "inputTokenLimit": 131072,
+                      "supportedGenerationMethods": ["createDecision"]
+                    },
+                    {
+                      "name": "models/gemini-decision-2",
+                      "displayName": "Gemini Decision 2",
+                      "inputTokenLimit": 262144,
+                      "supportedGenerationMethods": ["decisions"]
+                    }
+                  ]
+                }
+                """
+                return .http(status: 200, headers: ["Content-Type": "application/json"], body: Data(body.utf8))
+            }
+            if url.contains("api.openai.com/v1/models") {
+                let body = """
+                {
+                  "data": [
+                    { "id": "gpt-4.1-mini", "context_window": 1048576 },
+                    { "id": "gpt-4.1-nano", "context_window": 1048576 }
+                  ]
+                }
+                """
+                return .http(status: 200, headers: ["Content-Type": "application/json"], body: Data(body.utf8))
+            }
+            return .http(status: 404, headers: [:], body: Data())
+        }
+        defer { fakeNet.invalidate() }
+
+        let keyStore = InMemoryAPIKeyStore(initialKeys: [
+            .google: "AIza-google-valid",
+            .openai: "sk-openai-valid"
+        ])
+        let service = try Self.makeService(
+            aiTransport: URLSessionAITransport(session: fakeNet.session),
+            apiKeyStore: keyStore
+        )
+        let appState = AppState(service: service)
+
+        let sheetModel = AIProviderConfigSheetModel(
+            appState: appState,
+            initialProvider: .google,
+            initialTargetQueue: .text,
+            allowProviderSwitching: true
+        )
+        await sheetModel.loadInitialStateAndAutoFetchIfNeeded()
+
+        // 1. Text tab: only clean text models shown, eligible count = 2, hidden decision count = 2
+        XCTAssertEqual(sheetModel.searchResult.filteredModels.map(\.id), ["gemini-2.5-flash", "gemma-4-26b-a4b-it"])
+        XCTAssertEqual(sheetModel.searchResult.eligibleModelCount, 2)
+        XCTAssertEqual(sheetModel.searchResult.hiddenDecisionOnlyCount, 2)
+
+        // Filtering via search query must NOT alter eligibleModelCount (status bar total for active queue)
+        sheetModel.searchQuery = "flash"
+        XCTAssertEqual(sheetModel.searchResult.filteredModels.map(\.id), ["gemini-2.5-flash"])
+        XCTAssertEqual(sheetModel.searchResult.eligibleModelCount, 2)
+
+        // Text tab still blocks manually entering a Google decision model
+        sheetModel.searchQuery = "gemini-decision-1"
+        XCTAssertNil(sheetModel.searchResult.directAddModelId)
+        sheetModel.addModel(modelId: "gemini-decision-1", inputTokenLimit: nil, capability: nil)
+        XCTAssertTrue(appState.aiSettings.textModels.isEmpty)
+        sheetModel.searchQuery = ""
+
+        // 2. Decision tab on Google: strictly shows only dedicated decision models; hidden count = 0
+        sheetModel.targetQueue = .decision
+        XCTAssertEqual(sheetModel.searchResult.filteredModels.map(\.id), ["gemini-decision-1", "gemini-decision-2"])
+        XCTAssertEqual(sheetModel.searchResult.eligibleModelCount, 2)
+        XCTAssertEqual(sheetModel.searchResult.hiddenDecisionOnlyCount, 0)
+
+        // Manual fetch toast on decision tab reports queue-eligible count (2), not unfiltered discovered count (4)
+        await sheetModel.fetchModels(isAuto: false)
+        XCTAssertEqual(appState.toastMessage, "已連線並讀取 Google AI Studio 可用模型（2 個）")
+
+        // Advanced user manually enters a general text model ID on Decision tab -> direct-add allowed & keeps JSON mode + context limit
+        sheetModel.searchQuery = "gemini-2.5-flash"
+        XCTAssertTrue(sheetModel.searchResult.filteredModels.isEmpty)
+        XCTAssertEqual(sheetModel.searchResult.directAddModelId, "gemini-2.5-flash")
+        XCTAssertFalse(sheetModel.searchResult.directAddAlreadyInQueue)
+        sheetModel.addModel(modelId: "gemini-2.5-flash", inputTokenLimit: nil, capability: nil)
+
+        let addedGoogleTextAsDecision = try XCTUnwrap(appState.aiSettings.decisionModels.first { $0.modelId == "gemini-2.5-flash" })
+        XCTAssertEqual(addedGoogleTextAsDecision.decisionExecutionModeLabel, "JSON 分類")
+        XCTAssertEqual(addedGoogleTextAsDecision.inputTokenLimit, 1_048_576)
+
+        sheetModel.searchQuery = "gemini-2.5-flash"
+        XCTAssertTrue(sheetModel.searchResult.directAddAlreadyInQueue)
+        sheetModel.searchQuery = ""
+
+        // 3. Switching to OpenAI (no dedicated decision models) on Decision tab shows 0 eligible, allows manual direct-add as JSON classifier
+        await sheetModel.selectProvider(.openai)
+        XCTAssertTrue(sheetModel.searchResult.filteredModels.isEmpty)
+        XCTAssertEqual(sheetModel.searchResult.eligibleModelCount, 0)
+        XCTAssertEqual(sheetModel.searchResult.hiddenDecisionOnlyCount, 0)
+
+        sheetModel.searchQuery = "gpt-4.1-nano"
+        XCTAssertEqual(sheetModel.searchResult.directAddModelId, "gpt-4.1-nano")
+        sheetModel.addModel(modelId: "gpt-4.1-nano", inputTokenLimit: nil, capability: nil)
+        let addedOpenAIDecision = try XCTUnwrap(appState.aiSettings.decisionModels.first { $0.modelId == "gpt-4.1-nano" })
+        XCTAssertEqual(addedOpenAIDecision.decisionExecutionModeLabel, "JSON 分類")
+        XCTAssertEqual(addedOpenAIDecision.inputTokenLimit, 1_048_576)
     }
 
     func testAISettingsHeaderHasNoModelCountTextAndRendersPermanentAddButtonAndCustomProviderPopoverAcrossThemes() throws {

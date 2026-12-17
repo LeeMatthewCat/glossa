@@ -431,6 +431,19 @@ public struct AIProviderClient: Sendable {
         return nil
     }
 
+    private static let excludedGoogleNonTextTokens: Set<String> = [
+        "live", "tts", "audio", "image", "imagen", "veo", "embedding", "lyria", "chirp"
+    ]
+
+    /// Filters out Google Live/native-audio, TTS, image, video, and embedding models that are unsuitable for text generation.
+    private static func isExcludedGoogleNonTextModelId(_ id: String) -> Bool {
+        let tokens = id
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .components(separatedBy: CharacterSet(charactersIn: "-_."))
+        return tokens.contains { excludedGoogleNonTextTokens.contains($0) }
+    }
+
     private func decodeGoogleModelsPage(data: Data) throws -> (models: [AIDiscoveredModel], nextPageToken: String?) {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw AIError.decodingError("模型清單回應不是有效的 JSON。")
@@ -451,6 +464,8 @@ public struct AIProviderClient: Sendable {
             if isDecisionNamed || (supportsDecisionMethod && !supportsGenerateContent) {
                 capability = .decisionOnly
             } else if !lowerMethods.isEmpty && !supportsGenerateContent {
+                return nil
+            } else if Self.isExcludedGoogleNonTextModelId(id) {
                 return nil
             } else {
                 capability = .textGeneration

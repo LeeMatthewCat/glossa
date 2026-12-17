@@ -25,6 +25,30 @@ final class Phase515GoogleDecisionsTests: XCTestCase {
                       "displayName": "Text Embedding 004",
                       "inputTokenLimit": 2048,
                       "supportedGenerationMethods": ["embedContent"]
+                    },
+                    {
+                      "name": "models/gemini-2.5-flash-preview-tts",
+                      "displayName": "Gemini 2.5 Flash TTS",
+                      "inputTokenLimit": 8192,
+                      "supportedGenerationMethods": ["generateContent"]
+                    },
+                    {
+                      "name": "models/gemini-2.5-flash-native-audio-preview-09-2025",
+                      "displayName": "Gemini 2.5 Flash Native Audio",
+                      "inputTokenLimit": 131072,
+                      "supportedGenerationMethods": ["generateContent", "bidiGenerateContent"]
+                    },
+                    {
+                      "name": "models/gemini-2.0-flash-live-001",
+                      "displayName": "Gemini 2.0 Flash Live",
+                      "inputTokenLimit": 131072,
+                      "supportedGenerationMethods": ["bidiGenerateContent"]
+                    },
+                    {
+                      "name": "models/gemini-2.5-flash-image-preview",
+                      "displayName": "Gemini 2.5 Flash Image",
+                      "inputTokenLimit": 32768,
+                      "supportedGenerationMethods": ["generateContent"]
                     }
                   ],
                   "nextPageToken": "page-2-token"
@@ -79,7 +103,7 @@ final class Phase515GoogleDecisionsTests: XCTestCase {
         XCTAssertTrue(requestedURLs[1].contains("pageSize=1000"))
         XCTAssertTrue(requestedURLs[1].contains("pageToken=page-2-token"))
 
-        // Deduplicated & excludes embedding model, keeps text + both decision models
+        // Deduplicated & excludes embedding/TTS/Live/native-audio/image models, keeps text + both decision models
         XCTAssertEqual(models.map(\.id), ["gemini-2.5-flash", "gemini-decision-1", "gemini-decision-2"])
 
         let flash = try XCTUnwrap(models.first { $0.id == "gemini-2.5-flash" })
@@ -91,7 +115,7 @@ final class Phase515GoogleDecisionsTests: XCTestCase {
         XCTAssertEqual(dec2.capability, .decisionOnly)
 
         XCTAssertTrue(flash.isEligible(for: .text))
-        XCTAssertTrue(flash.isEligible(for: .decision))
+        XCTAssertFalse(flash.isEligible(for: .decision))
         XCTAssertFalse(dec1.isEligible(for: .text))
         XCTAssertTrue(dec1.isEligible(for: .decision))
         XCTAssertFalse(dec2.isEligible(for: .text))
@@ -155,6 +179,165 @@ final class Phase515GoogleDecisionsTests: XCTestCase {
 
         XCTAssertEqual(transport.requests.count, 2, "Should stop once a repeated nextPageToken is detected")
         XCTAssertEqual(models.map(\.id), ["gemini-2.5-flash"])
+    }
+
+    func testGoogleModelDiscoveryExcludesAllNonTextModalitiesWhilePreservingTextAndDecisionModels() async throws {
+        let transport = MockAIHTTPTransport { _, _ in
+            let payload = """
+            {
+              "models": [
+                {
+                  "name": "models/gemini-2.5-flash",
+                  "displayName": "Gemini 2.5 Flash",
+                  "inputTokenLimit": 1048576,
+                  "supportedGenerationMethods": ["generateContent", "countTokens"]
+                },
+                {
+                  "name": "models/gemma-4-26b-a4b-it",
+                  "displayName": "Gemma 4 26B IT",
+                  "inputTokenLimit": 131072,
+                  "supportedGenerationMethods": ["generateContent"]
+                },
+                {
+                  "name": "models/gemma-4-31b-it",
+                  "displayName": "Gemma 4 31B IT",
+                  "inputTokenLimit": 131072,
+                  "supportedGenerationMethods": ["generateContent"]
+                },
+                {
+                  "name": "models/gemini-flash-latest",
+                  "displayName": "Gemini Flash Latest",
+                  "inputTokenLimit": 1048576,
+                  "supportedGenerationMethods": ["generateContent"]
+                },
+                {
+                  "name": "models/gemini-olive-preview",
+                  "displayName": "Gemini Olive Segment Boundary Control",
+                  "inputTokenLimit": 65536,
+                  "supportedGenerationMethods": ["generateContent"]
+                },
+                {
+                  "name": "models/gemini-decision-1",
+                  "displayName": "Gemini Decision 1",
+                  "inputTokenLimit": 131072,
+                  "supportedGenerationMethods": ["createDecision"]
+                },
+                {
+                  "name": "models/gemini-decision-2",
+                  "displayName": "Gemini Decision 2",
+                  "inputTokenLimit": 262144,
+                  "supportedGenerationMethods": ["decisions"]
+                },
+                {
+                  "name": "models/gemini-classifier-preview",
+                  "displayName": "Method Detected Decision Model",
+                  "inputTokenLimit": 65536,
+                  "supportedGenerationMethods": ["createDecision"]
+                },
+                {
+                  "name": "models/gemini-2.5-flash-preview-tts",
+                  "displayName": "Gemini 2.5 Flash TTS",
+                  "supportedGenerationMethods": ["generateContent"]
+                },
+                {
+                  "name": "models/gemini-2.5-pro-preview-tts",
+                  "displayName": "Gemini 2.5 Pro TTS",
+                  "supportedGenerationMethods": ["generateContent"]
+                },
+                {
+                  "name": "models/gemini-2.5-flash-native-audio-preview-09-2025",
+                  "displayName": "Gemini 2.5 Flash Native Audio",
+                  "supportedGenerationMethods": ["generateContent", "bidiGenerateContent"]
+                },
+                {
+                  "name": "models/gemini-2.0-flash-live-001",
+                  "displayName": "Gemini 2.0 Flash Live",
+                  "supportedGenerationMethods": ["bidiGenerateContent"]
+                },
+                {
+                  "name": "models/gemini-2.0-flash-bidi-only",
+                  "displayName": "Gemini 2.0 Flash Bidi Only",
+                  "supportedGenerationMethods": ["bidiGenerateContent"]
+                },
+                {
+                  "name": "models/gemini-2.0-flash-live-preview",
+                  "displayName": "Gemini 2.0 Flash Live With GenerateContent",
+                  "supportedGenerationMethods": ["generateContent", "bidiGenerateContent"]
+                },
+                {
+                  "name": "models/gemini-2.5-flash-image-preview",
+                  "displayName": "Gemini 2.5 Flash Image",
+                  "supportedGenerationMethods": ["generateContent"]
+                },
+                {
+                  "name": "models/imagen-3.0-generate-002",
+                  "displayName": "Imagen 3",
+                  "supportedGenerationMethods": ["generateContent"]
+                },
+                {
+                  "name": "models/veo-2.0-generate-001",
+                  "displayName": "Veo 2",
+                  "supportedGenerationMethods": ["generateContent"]
+                },
+                {
+                  "name": "models/gemini-embedding-001",
+                  "displayName": "Gemini Embedding 001",
+                  "supportedGenerationMethods": ["generateContent"]
+                },
+                {
+                  "name": "models/text-embedding-004",
+                  "displayName": "Text Embedding 004",
+                  "supportedGenerationMethods": ["embedContent"]
+                },
+                {
+                  "name": "models/lyria-realtime-exp",
+                  "displayName": "Lyria Realtime",
+                  "supportedGenerationMethods": ["generateContent"]
+                },
+                {
+                  "name": "models/chirp-2.0",
+                  "displayName": "Chirp 2.0",
+                  "supportedGenerationMethods": ["generateContent"]
+                },
+                {
+                  "name": "models/gemini_2.5_tts",
+                  "displayName": "Underscore TTS Variant",
+                  "supportedGenerationMethods": ["generateContent"]
+                },
+                {
+                  "name": "models/gemini.audio.v1",
+                  "displayName": "Dot Audio Variant",
+                  "supportedGenerationMethods": ["generateContent"]
+                }
+              ]
+            }
+            """
+            return AIHTTPResponse(statusCode: 200, data: Data(payload.utf8))
+        }
+
+        let client = AIProviderClient()
+        let models = try await client.fetchModels(
+            provider: .google,
+            apiKey: "AIza-test",
+            customBaseURL: nil,
+            transport: transport
+        )
+
+        let textIds = models.filter { $0.isEligible(for: .text) }.map(\.id)
+        let decisionIds = models.filter { $0.isEligible(for: .decision) }.map(\.id)
+
+        XCTAssertEqual(textIds, [
+            "gemini-2.5-flash",
+            "gemma-4-26b-a4b-it",
+            "gemma-4-31b-it",
+            "gemini-flash-latest",
+            "gemini-olive-preview"
+        ])
+        XCTAssertEqual(decisionIds, [
+            "gemini-decision-1",
+            "gemini-decision-2",
+            "gemini-classifier-preview"
+        ])
     }
 
     // MARK: - Slice 2: Google Native Decisions API & Proper Noun Queue Routing (#115)
