@@ -16,6 +16,7 @@
   <a href="#核心特色">核心特色</a> ·
   <a href="#架構與設計細節">架構與設計細節</a> ·
   <a href="#開始使用">開始使用</a> ·
+  <a href="#開源鳴謝">開源鳴謝</a> ·
   <a href="#授權條款">授權條款</a>
 </p>
 
@@ -79,16 +80,17 @@
 - **考後平滑接軌長期記憶**：考前暫存的標籤在 7 天後自動接軌（亦可手動提前轉入）長期複習池，每日僅少量帶入（預設至多 2 題），考完試也能無痛把重點字轉成長期記憶。
 
 <p align="center">
-  <img src="assets/readme/feature-04-ai.svg" alt="04 AI 靈活賦能：多模型優先佇列、自動降級與離線運作" width="920" />
+  <img src="assets/readme/feature-04-ai.svg" alt="04 AI 與本機語音：文字與決策雙模型佇列、五大功能開關與 Apple Silicon 本機神經朗讀" width="920" />
 </p>
 
-- **多供應商優先佇列**：支援 Google Gemini、OpenAI、Anthropic、OpenRouter 以及任意 OpenAI-compatible 端點（含 Ollama、LM Studio 等本機模型），可在設定頁自訂優先順序與動態探索可用模型。
-- **遇限流自動接手**：當主力模型觸發 HTTP `429` 速率限制時，排程器自動將該模型放入冷卻並無縫切換至佇列中的下一個可用模型，不中斷閱讀流程。
-- **金鑰安全與零 AI 完整運作**：API 金鑰僅保存在 macOS Keychain，匯出 SQLite 資料庫備份時絕不包含金鑰；未設定任何 AI 金鑰時，離線詞典、系統離線翻譯、語音朗讀與 FSRS 測驗仍全部正常運作。
+- **文字與決策雙 AI 優先佇列**：支援 Google Gemini、OpenAI、Anthropic、OpenRouter 與 Ollama／LM Studio 等本機端點，並將模型拆分為兩條獨立佇列——**文字模型**專責整句翻譯、語境詞義補全與指代釐清，遇 HTTP `429` 限流自動冷卻並無縫切換下一順位；**決策模型**專責整篇批次分類掃描（自動偵測專有名詞與片語，支援 Google 原生 `Decisions API` 零輸出 Token 判定或 JSON 分類），且清單為空時**絕不跨列退回文字模型**，避免批次掃描意外消耗文字額度。
+- **五大 AI 閱讀輔助獨立開關**：AI 整句翻譯、AI 查詞與詞典補全、自動偵測專有名詞、自動偵測片語、指代釐清皆可各自獨立啟閉；關閉或未配置對應模型時自動平滑降級回離線能力（例如關閉 AI 翻譯即退回 macOS 系統離線翻譯）。
+- **本機神經語音朗讀（TTS）與雙引擎降級**：Apple Silicon（M1 以上）機型內建透過 `FluidAudio` 驅動的本機離線 **Kokoro-82M（ANE-v3）**，模型採按需下載不佔打包體積，提供 **28 組英美聲線**、5 段語速、即時試聽、3 分鐘閒置自動卸載與記憶體重播快取；未下載模型前或 Intel Mac 則自動降級為 **macOS 系統朗讀**（同樣支援完整英文聲線挑選）。
+- **金鑰安全與零 AI 完整運作**：API 金鑰僅保存在 macOS Keychain，匯出 SQLite 資料庫備份時絕不包含金鑰；未設定任何 AI 金鑰時，離線詞典、系統離線翻譯、本機／系統語音朗讀與 FSRS 測驗仍全部正常運作。
 
 ## 架構與設計細節
 
-Glossa 採用純 Swift 6 雙模組設計，將資料模型、排程演算法與系統介面清楚切分，無第三方套件依賴，直接連結系統內建 `sqlite3` 與 Apple 原生框架。
+Glossa 採用純 Swift 6 雙模組設計，將資料模型、排程演算法與系統介面清楚切分：`ReadingCore` 維持零外部套件依賴，直接連結系統內建 `sqlite3`；`ReadingApp` 透過 Apple 原生框架建構介面，並引入 `FluidAudio` 支援 Apple Silicon 本機神經語音朗讀，以及內嵌離線版 `KaTeX` 與 `Mermaid` 進行富文本渲染。
 
 ### 模組分層
 
@@ -163,6 +165,17 @@ bash scripts/run-dev-sandbox.sh
 # 預覽初次啟動導覽流程
 bash scripts/run-onboarding-preview.sh
 ```
+
+## 開源鳴謝
+
+Glossa 的離線詞典、本機語音朗讀與富文本閱讀體驗建立在以下開源專案與資料集之上：
+
+- **離線詞典語料與建置工具**：採用 [Kaikki.org（English / Chinese Wiktionary）](https://kaikki.org/dictionary/English/)（CC BY-SA 4.0）、[Open English Wordnet](https://en-word.net/)（CC BY 4.0）、[Chinese Open Wordnet](https://bond-lab.github.io/cow/)（Princeton WordNet License），並搭配 [lemminflect](https://github.com/bjascob/lemminflect)、[wordfreq](https://github.com/rspeer/wordfreq) 與 [OpenCC](https://github.com/BYVoid/OpenCC) 建置。
+- **本機神經語音（TTS）**：Apple Silicon 機型透過 [FluidAudio](https://github.com/FluidInference/FluidAudio)（Apache-2.0）於 CoreML / ANE 執行按需下載的 [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)（Apache-2.0，CoreML 圖結構改編自 [kokoro-coreml](https://github.com/mattmireles/kokoro-coreml)，文字正規化原始碼公開於 [text-processing-rs](https://github.com/FluidInference/text-processing-rs)）。
+- **離線公式與圖表渲染**：內嵌 [KaTeX](https://github.com/KaTeX/KaTeX)（MIT）與 [Mermaid](https://github.com/mermaid-js/mermaid)（MIT）。
+- **記憶排程與外部解析**：字卡排程採用 [FSRS（FSRS-6）](https://github.com/open-spaced-repetition/fsrs4anki) 演算法公式與預設權重；X（Twitter）貼文串與長文匯入使用公開的 [FxTwitter](https://github.com/FixTweet/FxTwitter) API。
+
+完整的第三方授權條款、原始碼連結與 `NOTICE` 聲明請見 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)（亦收錄於 App「設定 → 說明與教學」）。
 
 ## 授權條款
 

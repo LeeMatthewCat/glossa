@@ -11,7 +11,7 @@ final class ArchitectureGuardTests: XCTestCase {
             .filter { $0.pathExtension == "swift" }
         XCTAssertFalse(files.isEmpty, "Expected Swift source files in Sources/ReadingCore")
 
-        let forbiddenImports = ["import SwiftUI", "import AppKit", "import UIKit"]
+        let forbiddenImports = ["import SwiftUI", "import AppKit", "import UIKit", "import FluidAudio"]
         for file in files {
             let content = try String(contentsOf: file, encoding: .utf8)
             for line in content.components(separatedBy: .newlines) {
@@ -19,7 +19,7 @@ final class ArchitectureGuardTests: XCTestCase {
                 for forbidden in forbiddenImports {
                     XCTAssertFalse(
                         trimmed == forbidden || trimmed.hasPrefix(forbidden + " "),
-                        "\(file.lastPathComponent) must not contain '\(forbidden)' (ADR-0001: ReadingCore stays UI-independent)"
+                        "\(file.lastPathComponent) must not contain '\(forbidden)' (ADR-0001 / ADR-0009: ReadingCore stays UI- and external-package-independent)"
                     )
                 }
             }

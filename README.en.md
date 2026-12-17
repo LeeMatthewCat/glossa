@@ -16,6 +16,7 @@
   <a href="#core-features">Core Features</a> ·
   <a href="#architecture--design">Architecture &amp; Design</a> ·
   <a href="#getting-started">Getting Started</a> ·
+  <a href="#acknowledgments">Acknowledgments</a> ·
   <a href="#license">License</a>
 </p>
 
@@ -79,16 +80,17 @@ All screenshots below are rendered live from Glossa (shown in the Warm Paper the
 - **Smooth Post-Exam Handoff**: Staged cram tags automatically graduate into long-term FSRS review after 7 days (or earlier on demand), trickling in at a controlled daily cap (at most 2 cards per day) so exam prep turns into lasting retention effortlessly.
 
 <p align="center">
-  <img src="assets/readme/feature-04-ai.en.svg" alt="04 Flexible AI: Multi-provider priority queue, 429 failover, and offline readiness" width="920" />
+  <img src="assets/readme/feature-04-ai.en.svg" alt="04 AI &amp; Local Voice: Dual Text and Decision AI queues, five feature toggles, and Apple Silicon Kokoro-82M neural TTS" width="920" />
 </p>
 
-- **Multi-Provider Priority Queue**: Plug in Google Gemini, OpenAI, Anthropic, OpenRouter, or any OpenAI-compatible endpoint (including local Ollama and LM Studio), with custom priority ordering and dynamic model discovery.
-- **Automatic Rate-Limit Failover**: When your primary model hits an HTTP `429` rate limit, the orchestrator puts it on cooldown and seamlessly falls back to the next available model in the queue.
-- **Keychain Isolation & Zero-AI Mode**: API keys live exclusively in macOS Keychain and are never exported with SQLite database backups. With zero AI keys configured, the offline dictionary, Apple offline translation, speech synthesis, and FSRS quizzes still work in full.
+- **Dual Text & Decision AI Queues**: Connect Google Gemini, OpenAI, Anthropic, OpenRouter, or local Ollama / LM Studio endpoints across two isolated priority queues—**Text models** handle sentence translation, contextual definitions, and coreference resolution with automatic HTTP `429` cooldown failover, while **Decision models** handle batch article scanning (proper nouns and phrase detection, including native Google `Decisions API` zero-output-token classification) and **never fall back into the Text queue** so batch scans won't burn your text quota.
+- **Five Independent AI Toggles**: Toggle AI sentence translation, AI dictionary lookup enrichment, proper-noun detection, phrase scanning, and coreference resolution individually; turning off a feature (or leaving its queue empty) degrades smoothly to offline or manual workflows (e.g., Apple offline translation).
+- **On-Device Neural TTS & Dual-Engine Fallback**: On Apple Silicon Macs (M1+), Glossa runs offline **Kokoro-82M (ANE-v3)** locally via `FluidAudio` with on-demand model download, **28 US/UK voices**, 5 speech rates, instant voice preview, 3-minute idle memory unload, and an in-memory replay cache. Intel Macs—and Apple Silicon Macs before downloading the model—fall back cleanly to **macOS System Speech** with full installed English voice selection.
+- **Keychain Isolation & Zero-AI Mode**: API keys live exclusively in macOS Keychain and are never exported with SQLite database backups. With zero AI keys configured, the offline dictionary, Apple offline translation, local/system speech synthesis, and FSRS quizzes still work in full.
 
 ## Architecture & Design
 
-Glossa is built as a pure Swift 6 two-target package with zero third-party dependencies, linking directly against system `sqlite3` and native Apple frameworks.
+Glossa is built as a pure Swift 6 two-target package: `ReadingCore` stays completely dependency-free and links directly against system `sqlite3`, while `ReadingApp` uses native Apple frameworks alongside `FluidAudio` for Apple Silicon local neural TTS and bundled offline `KaTeX` / `Mermaid` assets for rich rendering.
 
 ### Module Structure
 
@@ -163,6 +165,17 @@ bash scripts/run-dev-sandbox.sh
 # Preview the first-launch onboarding flow
 bash scripts/run-onboarding-preview.sh
 ```
+
+## Acknowledgments
+
+Glossa's offline dictionary, local neural speech synthesis, and rich-article rendering are made possible by the following open-source projects and datasets:
+
+- **Offline Dictionary Data & Pipeline**: Built from [Kaikki.org (English / Chinese Wiktionary)](https://kaikki.org/dictionary/English/) (CC BY-SA 4.0), [Open English Wordnet](https://en-word.net/) (CC BY 4.0), and [Chinese Open Wordnet](https://bond-lab.github.io/cow/) (Princeton WordNet License), processed with [lemminflect](https://github.com/bjascob/lemminflect), [wordfreq](https://github.com/rspeer/wordfreq), and [OpenCC](https://github.com/BYVoid/OpenCC).
+- **Local Neural TTS**: On Apple Silicon Macs, powered by [FluidAudio](https://github.com/FluidInference/FluidAudio) (Apache-2.0) running on-demand [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) weights over CoreML / ANE (CoreML graph adapted from [kokoro-coreml](https://github.com/mattmireles/kokoro-coreml); text normalization source at [text-processing-rs](https://github.com/FluidInference/text-processing-rs)).
+- **Offline Math & Diagrams**: Bundled [KaTeX](https://github.com/KaTeX/KaTeX) (MIT) and [Mermaid](https://github.com/mermaid-js/mermaid) (MIT).
+- **Scheduling & Import**: Spaced repetition uses the [FSRS (FSRS-6)](https://github.com/open-spaced-repetition/fsrs4anki) algorithm and default weights; X (Twitter) thread and Article imports use the public [FxTwitter](https://github.com/FixTweet/FxTwitter) API.
+
+See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the full list of licenses, source links, and required `NOTICE` statements.
 
 ## License
 

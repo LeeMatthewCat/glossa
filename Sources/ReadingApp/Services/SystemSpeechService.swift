@@ -3,6 +3,86 @@ import Foundation
 import Observation
 import ReadingCore
 
+/// 平台語音能力接縫：Apple Silicon（arm64）支援本機離線 TTS 朗讀，Intel（x86_64）自動降級僅提供系統朗讀。
+public struct SpeechPlatformCapabilities: Equatable, Sendable {
+    public let supportsLocalNeuralTTS: Bool
+
+    public init(supportsLocalNeuralTTS: Bool) {
+        self.supportsLocalNeuralTTS = supportsLocalNeuralTTS
+    }
+
+    public static var current: SpeechPlatformCapabilities {
+        #if arch(arm64)
+        SpeechPlatformCapabilities(supportsLocalNeuralTTS: true)
+        #else
+        SpeechPlatformCapabilities(supportsLocalNeuralTTS: false)
+        #endif
+    }
+}
+
+/// 系統朗讀英文聲線口音群組（對應 ADR-0009）。
+public enum SystemVoiceAccentGroup: String, CaseIterable, Hashable, Sendable, Identifiable {
+    case american
+    case british
+    case otherEnglish
+
+    public var id: String { rawValue }
+
+    public var displayTitle: String {
+        switch self {
+        case .american: return "美式英文"
+        case .british: return "英式英文"
+        case .otherEnglish: return "其他英語"
+        }
+    }
+
+    public static func from(languageCode: String) -> SystemVoiceAccentGroup {
+        let normalized = languageCode.replacingOccurrences(of: "_", with: "-").lowercased()
+        if normalized == "en-us" || normalized.hasPrefix("en-us-") {
+            return .american
+        }
+        if normalized == "en-gb" || normalized.hasPrefix("en-gb-") {
+            return .british
+        }
+        return .otherEnglish
+    }
+}
+
+/// macOS 系統朗讀可用英文聲線描述。
+public struct SystemVoiceDescriptor: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+    public let language: String
+    public let qualityRank: Int
+
+    public init(id: String, name: String, language: String, qualityRank: Int = 1) {
+        self.id = id
+        self.name = name
+        self.language = language
+        self.qualityRank = qualityRank
+    }
+
+    public var accentGroup: SystemVoiceAccentGroup {
+        SystemVoiceAccentGroup.from(languageCode: language)
+    }
+
+    public var qualityLabel: String {
+        switch qualityRank {
+        case 3...: return "進階"
+        case 2: return "增強"
+        default: return "標準"
+        }
+    }
+
+    public var localeBadge: String {
+        let parts = language.replacingOccurrences(of: "_", with: "-").split(separator: "-")
+        if parts.count >= 2 {
+            return "\(parts[0].lowercased())-\(parts[1].uppercased())"
+        }
+        return language
+    }
+}
+
 @MainActor
 public protocol SpeechSynthesizing: AnyObject {
     var isSpeaking: Bool { get }
@@ -14,33 +94,65 @@ public protocol SpeechSynthesizing: AnyObject {
     func stop()
 }
 
-@MainActor @Observable
-public final class SystemSpeechService: SpeechSynthesizing {
-    public private(set) var isSpeaking: Bool = false
-    public private(set) var currentText: String? = nil
-    public var speechRate: SpeechRate = .standard
-    public var onSpeakingStateChanged: (@MainActor (Bool) -> Void)? = nil
+/// 系統朗讀底層後端接縫，方便單元測試完全隔離真實音訊輸出。
+@MainActor
+public protocol SystemSpeechBackend: AnyObject {
+    func availableEnglishVoices() -> [SystemVoiceDescriptor]
+    func speak(
+        text: String,
+        voiceIdentifier: String?,
+        rate: Float,
+        onFinish: @escaping @Sendable () -> Void
+    )
+    func stopImmediately()
+}
 
+/// 透過 `AVSpeechSynthesizer` 實作的真實系統朗讀後端。
+@MainActor
+public final class AVSpeechSystemBackend: SystemSpeechBackend {
     private var synthesizer: AVSpeechSynthesizer?
-    private let delegateProxy: SpeechDelegateProxy
+    private let delegateProxy = SpeechDelegateProxy()
     private var activeUtteranceID: ObjectIdentifier? = nil
-
-    public static func utteranceRate(for speed: SpeechRate) -> Float {
-        let raw = AVSpeechUtteranceDefaultSpeechRate * speed.rateMultiplier
-        return min(AVSpeechUtteranceMaximumSpeechRate, max(AVSpeechUtteranceMinimumSpeechRate, raw))
-    }
+    private var activeOnFinish: (@Sendable () -> Void)? = nil
 
     public init() {
-        let proxy = SpeechDelegateProxy()
-        self.delegateProxy = proxy
-        proxy.onFinished = { [weak self] utteranceID in
-            Task { @MainActor in
+        delegateProxy.onFinished = { [weak self] utteranceID in
+            Task { @MainActor [weak self] in
                 guard let self, self.activeUtteranceID == utteranceID else { return }
+                let callback = self.activeOnFinish
                 self.activeUtteranceID = nil
-                self.isSpeaking = false
-                self.currentText = nil
-                self.onSpeakingStateChanged?(false)
+                self.activeOnFinish = nil
+                callback?()
             }
+        }
+    }
+
+    public func availableEnglishVoices() -> [SystemVoiceDescriptor] {
+        let voices = AVSpeechSynthesisVoice.speechVoices().compactMap { voice -> SystemVoiceDescriptor? in
+            let lang = voice.language.replacingOccurrences(of: "_", with: "-")
+            let lowerLang = lang.lowercased()
+            guard lowerLang == "en" || lowerLang.hasPrefix("en-") else { return nil }
+            let trimmedName = voice.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedId = voice.identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedName.isEmpty, !trimmedId.isEmpty else { return nil }
+            let rank: Int
+            switch voice.quality {
+            case .premium: rank = 3
+            case .enhanced: rank = 2
+            default: rank = 1
+            }
+            return SystemVoiceDescriptor(
+                id: trimmedId,
+                name: trimmedName,
+                language: lang,
+                qualityRank: rank
+            )
+        }
+        return voices.sorted { lhs, rhs in
+            if lhs.qualityRank != rhs.qualityRank {
+                return lhs.qualityRank > rhs.qualityRank
+            }
+            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
         }
     }
 
@@ -52,22 +164,114 @@ public final class SystemSpeechService: SpeechSynthesizing {
         return created
     }
 
+    public func speak(
+        text: String,
+        voiceIdentifier: String?,
+        rate: Float,
+        onFinish: @escaping @Sendable () -> Void
+    ) {
+        let utterance = AVSpeechUtterance(string: text)
+        if let id = voiceIdentifier, let voice = AVSpeechSynthesisVoice(identifier: id) {
+            utterance.voice = voice
+        } else {
+            utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
+                ?? AVSpeechSynthesisVoice(language: "en-GB")
+                ?? AVSpeechSynthesisVoice.speechVoices().first(where: { $0.language.lowercased().hasPrefix("en") })
+        }
+        utterance.rate = rate
+
+        let synth = ensureSynthesizer()
+        if synth.isSpeaking {
+            synth.stopSpeaking(at: .immediate)
+        }
+        activeUtteranceID = ObjectIdentifier(utterance)
+        activeOnFinish = onFinish
+        synth.speak(utterance)
+    }
+
+    public func stopImmediately() {
+        activeUtteranceID = nil
+        activeOnFinish = nil
+        if let synth = synthesizer, synth.isSpeaking {
+            synth.stopSpeaking(at: .immediate)
+        }
+    }
+}
+
+@MainActor @Observable
+public final class SystemSpeechService: SpeechSynthesizing {
+    public private(set) var isSpeaking: Bool = false
+    public private(set) var currentText: String? = nil
+    public var speechRate: SpeechRate = .standard
+    public var selectedVoiceIdentifier: String? = nil
+    public var onSpeakingStateChanged: (@MainActor (Bool) -> Void)? = nil
+
+    private let backend: any SystemSpeechBackend
+    private var playbackSessionId: UInt64 = 0
+
+    public static func utteranceRate(for speed: SpeechRate) -> Float {
+        let raw = AVSpeechUtteranceDefaultSpeechRate * speed.rateMultiplier
+        return min(AVSpeechUtteranceMaximumSpeechRate, max(AVSpeechUtteranceMinimumSpeechRate, raw))
+    }
+
+    public init(backend: any SystemSpeechBackend = AVSpeechSystemBackend()) {
+        self.backend = backend
+    }
+
+    public func availableVoices() -> [SystemVoiceDescriptor] {
+        backend.availableEnglishVoices()
+    }
+
+    /// 依使用者偏好或試聽覆寫解析實際可用的系統聲線 ID；若聲線已於本機移除則安全退回預設美式／英文聲線。
+    public func resolvedVoiceIdentifier(preferred: String?) -> String? {
+        let installed = backend.availableEnglishVoices()
+        guard !installed.isEmpty else { return nil }
+        if let preferred, !preferred.isEmpty, installed.contains(where: { $0.id == preferred }) {
+            return preferred
+        }
+        if let bestAmerican = installed
+            .filter({ $0.accentGroup == .american })
+            .sorted(by: Self.preferredFallbackOrder)
+            .first
+        {
+            return bestAmerican.id
+        }
+        return installed.sorted(by: Self.preferredFallbackOrder).first?.id
+    }
+
+    private static func preferredFallbackOrder(_ lhs: SystemVoiceDescriptor, _ rhs: SystemVoiceDescriptor) -> Bool {
+        if lhs.qualityRank != rhs.qualityRank {
+            return lhs.qualityRank > rhs.qualityRank
+        }
+        return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+    }
+
     public func speak(_ text: String) {
+        speak(text, voiceOverride: nil)
+    }
+
+    public func speak(_ text: String, voiceOverride: String?) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
-        let utterance = AVSpeechUtterance(string: trimmed)
-        utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
-        utterance.rate = Self.utteranceRate(for: speechRate)
+        playbackSessionId &+= 1
+        let session = playbackSessionId
 
-        activeUtteranceID = ObjectIdentifier(utterance)
+        backend.stopImmediately()
         currentText = trimmed
         isSpeaking = true
         onSpeakingStateChanged?(true)
 
-        let synth = ensureSynthesizer()
-        if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
-        synth.speak(utterance)
+        let voiceId = resolvedVoiceIdentifier(preferred: voiceOverride ?? selectedVoiceIdentifier)
+        let rate = Self.utteranceRate(for: speechRate)
+        backend.speak(text: trimmed, voiceIdentifier: voiceId, rate: rate) { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.playbackSessionId == session else { return }
+                self.isSpeaking = false
+                self.currentText = nil
+                self.onSpeakingStateChanged?(false)
+            }
+        }
     }
 
     public func toggleSpeak(_ text: String) {
@@ -77,13 +281,9 @@ public final class SystemSpeechService: SpeechSynthesizing {
     }
 
     public func stop() {
-        guard isSpeaking || currentText != nil || activeUtteranceID != nil || (synthesizer?.isSpeaking == true) else {
-            return
-        }
-        activeUtteranceID = nil
-        if let synth = synthesizer, synth.isSpeaking {
-            synth.stopSpeaking(at: .immediate)
-        }
+        guard isSpeaking || currentText != nil else { return }
+        playbackSessionId &+= 1
+        backend.stopImmediately()
         isSpeaking = false
         currentText = nil
         onSpeakingStateChanged?(false)

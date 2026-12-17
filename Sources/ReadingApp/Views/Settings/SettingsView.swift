@@ -107,6 +107,45 @@ struct SettingsView: View {
         )
     ]
 
+    /// 本機離線 TTS 朗讀所引入之開源套件、模型與資源授權鳴謝（#125 / ADR-0009）。
+    static let localTTSSpeechLicenses: [LicenseAttribution] = [
+        LicenseAttribution(
+            name: "FluidAudio (v0.18.7+)",
+            license: "Apache-2.0",
+            url: "https://github.com/FluidInference/FluidAudio",
+            note: "Apple Silicon 本機離線 CoreML / ANE 神經語音推理框架（KokoroAneManager ANE-v3）。"
+        ),
+        LicenseAttribution(
+            name: "NemoTextProcessing (text-processing-rs v0.3.4)",
+            license: "Apache-2.0 / MIT",
+            url: "https://github.com/FluidInference/text-processing-rs/releases/tag/v0.3.4",
+            note: "對應原始碼公開於 FluidInference/text-processing-rs（含 NVIDIA NeMo Text Processing、rustfst、flate2 英文文字正規化引擎）。"
+        ),
+        LicenseAttribution(
+            name: "Kokoro-82M 模型、CoreML ANE-v3 與 Misaki / BART G2P",
+            license: "Apache-2.0",
+            url: "https://huggingface.co/FluidInference/kokoro-82m-coreml",
+            note: "底層模型權重源自 hexgrad/Kokoro-82M，CoreML 最佳化圖源自 mattmireles/kokoro-coreml（保留上游 NOTICE 與 mattmireles-LICENSE），搭配 Misaki 美式／英式詞庫與 BART G2P。"
+        ),
+        LicenseAttribution(
+            name: "FastClusterWrapper",
+            license: "BSD-2-Clause",
+            url: "https://danifold.net",
+            note: "FluidAudio 內附之階層分群函式庫（Copyright © 2011 Daniel Müllner / Google Inc.）。"
+        ),
+        LicenseAttribution(
+            name: "LuxTtsG2pResources",
+            license: "GPL-3.0-or-later / CC-BY-SA-4.0 / Unlicense",
+            url: "https://github.com/FluidInference/FluidAudio/blob/main/ThirdPartyLicenses/LuxTtsEnglishG2P-LICENSE.md",
+            note: "FluidAudio TTS 套件隨附詞庫資源：eSpeak NG（GPL-3.0-or-later）、FrequencyWords（CC-BY-SA-4.0）、dwyl/english-words（Unlicense），完整聲明詳見根目錄 THIRD-PARTY-NOTICES。"
+        )
+    ]
+
+    static func combinedLicenses(dictionaryLicenses: [LicenseAttribution]) -> [LicenseAttribution] {
+        let baseDict = dictionaryLicenses.isEmpty ? fallbackLicenses : dictionaryLicenses
+        return baseDict + localTTSSpeechLicenses
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
@@ -188,7 +227,7 @@ struct SettingsView: View {
             appearanceTabView
         case .speechAndQuiz:
             VStack(alignment: .leading, spacing: 22) {
-                speechSection
+                SpeechSettingsSectionView(appState: appState, palette: palette)
                 fsrsQuizSection
             }
         case .ai:
@@ -350,63 +389,7 @@ struct SettingsView: View {
         .themedSurface(fill: palette.bgSurfaceSoft, border: palette.borderHairline, cornerRadius: 8)
     }
 
-    // MARK: - Tab 2: 朗讀與測驗 (#111)
-
-    private var speechSection: some View {
-        settingsGroup(title: "朗讀設定") {
-            VStack(spacing: 0) {
-                settingsRow(
-                    title: "朗讀速度",
-                    subtitle: "套用於整句、查詞與例句朗讀（目前為「\(appState.preferences.speechRate.displayTitle)」）"
-                ) {
-                    HStack(spacing: 10) {
-                        speechRateSelector
-                        speechPreviewButton
-                    }
-                }
-
-                rowDivider
-
-                settingsRow(
-                    title: "查詞時自動發音",
-                    subtitle: "在閱讀區點擊單字展開句下查詞區時，自動朗讀該單字"
-                ) {
-                    Toggle(
-                        "查詞時自動發音",
-                        isOn: Binding(
-                            get: { appState.preferences.autoSpeakOnLookup },
-                            set: { newValue in
-                                appState.updatePreferences { $0.autoSpeakOnLookup = newValue }
-                            }
-                        )
-                    )
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .tint(palette.accent)
-                }
-
-                rowDivider
-
-                settingsRow(
-                    title: "測驗時自動朗讀單字",
-                    subtitle: "字卡測驗出題時自動朗讀英文詞條，強化聽讀連結"
-                ) {
-                    Toggle(
-                        "測驗時自動朗讀單字",
-                        isOn: Binding(
-                            get: { appState.preferences.autoSpeakOnQuiz },
-                            set: { newValue in
-                                appState.updatePreferences { $0.autoSpeakOnQuiz = newValue }
-                            }
-                        )
-                    )
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .tint(palette.accent)
-                }
-            }
-        }
-    }
+    // MARK: - Tab 2: 朗讀與測驗（FSRS 區段，朗讀引擎與聲線抽屜已獨立至 SpeechSettingsSectionView）
 
     private var fsrsQuizSection: some View {
         settingsGroup(title: "字卡測驗（FSRS 間隔重複）") {
@@ -524,48 +507,6 @@ struct SettingsView: View {
             isSelected: { appState.preferences.fontSize == $0 },
             onSelect: { size in appState.updatePreferences { $0.fontSize = size } }
         )
-    }
-
-    private var speechRateSelector: some View {
-        settingsSegmentedControl(
-            items: SpeechRate.allCases,
-            spacing: 2,
-            fontSize: 12.5,
-            horizontalPadding: 9,
-            label: \.displayTitle,
-            isSelected: { appState.preferences.speechRate == $0 },
-            onSelect: { rate in
-                appState.updatePreferences { $0.speechRate = rate }
-                appState.speak(Self.speechPreviewSentence)
-            }
-        )
-    }
-
-    private var speechPreviewButton: some View {
-        let isPreviewing = appState.isSpeaking && appState.speakingText == Self.speechPreviewSentence
-        return Button {
-            appState.toggleSpeak(Self.speechPreviewSentence)
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: isPreviewing ? "stop.fill" : "speaker.wave.2")
-                    .font(.system(size: 11.5, weight: .semibold))
-                Text(isPreviewing ? "停止" : "試聽")
-                    .font(.system(size: 12.5, weight: .medium))
-            }
-            .foregroundStyle(isPreviewing ? palette.accent : palette.inkPrimary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(
-                isPreviewing ? palette.accentSoft : palette.bgSurfaceSoft,
-                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .stroke(isPreviewing ? palette.accent : palette.borderStrong, lineWidth: 1)
-            )
-        }
-        .buttonStyle(.plain)
-        .help(isPreviewing ? "停止試聽" : "以目前語速試聽英文例句")
     }
 
     // MARK: - Tab 4: 資料與備份 (#108)
@@ -687,9 +628,11 @@ struct SettingsView: View {
     }
 
     private var licensesSection: some View {
-        let licenses = loadedLicenses.isEmpty ? Self.fallbackLicenses : loadedLicenses
+        let dictLicenses = loadedLicenses.isEmpty ? Self.fallbackLicenses : loadedLicenses
+        let ttsLicenses = Self.localTTSSpeechLicenses
+        let totalCount = dictLicenses.count + ttsLicenses.count
 
-        return settingsGroup(title: "開源詞典資料與授權鳴謝") {
+        return settingsGroup(title: "開源資料、語音引擎與授權鳴謝") {
             VStack(spacing: 0) {
                 Button {
                     withAnimation(.easeOut(duration: 0.16)) {
@@ -698,10 +641,10 @@ struct SettingsView: View {
                 } label: {
                     HStack(alignment: .center, spacing: 18) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("查看詞典資料來源與授權條款（\(licenses.count) 項）")
+                            Text("查看離線詞典與本機 TTS 朗讀授權條款（\(totalCount) 項）")
                                 .font(.system(size: 14.5, weight: .medium))
                                 .foregroundStyle(palette.inkPrimary)
-                            Text("Glossa 離線詞典完全採用開源語料與授權資料建置")
+                            Text("完整記載開源詞典語料、FluidAudio 語音引擎與 Kokoro-82M 模型授權及原始碼連結")
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(palette.inkMuted)
                         }
@@ -720,40 +663,9 @@ struct SettingsView: View {
                 .pointingHandHover()
 
                 if showLicenses {
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(licenses) { item in
-                            VStack(alignment: .leading, spacing: 3) {
-                                Rectangle()
-                                    .fill(palette.borderHairline)
-                                    .frame(height: 1)
-                                    .padding(.bottom, 8)
-
-                                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                    Text(item.name)
-                                        .font(.system(size: 13.5, weight: .semibold))
-                                        .foregroundStyle(palette.inkPrimary)
-
-                                    Spacer(minLength: 4)
-
-                                    Text(item.license)
-                                        .font(.system(size: 12, weight: .medium))
-                                        .foregroundStyle(palette.accent)
-
-                                    if let urlStr = item.url, let url = URL(string: urlStr) {
-                                        Link("來源", destination: url)
-                                            .font(.system(size: 12))
-                                            .foregroundStyle(palette.inkMuted)
-                                    }
-                                }
-
-                                if let note = item.note, !note.isEmpty {
-                                    Text(note)
-                                        .font(.system(size: 12.5))
-                                        .foregroundStyle(palette.inkMuted)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                        }
+                    VStack(alignment: .leading, spacing: 14) {
+                        licenseSubsection(title: "本機 TTS 朗讀引擎與語音模型（\(ttsLicenses.count) 項）", items: ttsLicenses)
+                        licenseSubsection(title: "離線開源詞典與語料資料（\(dictLicenses.count) 項）", items: dictLicenses)
                     }
                     .padding(.horizontal, 18)
                     .padding(.bottom, 16)
@@ -763,6 +675,49 @@ struct SettingsView: View {
                 if loadedLicenses.isEmpty {
                     loadedLicenses = appState.service.dictionaryLicenses()
                 }
+            }
+        }
+    }
+
+    private func licenseSubsection(title: String, items: [LicenseAttribution]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Rectangle()
+                .fill(palette.borderHairline)
+                .frame(height: 1)
+
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(palette.inkSecondary)
+                .padding(.top, 2)
+
+            ForEach(items) { item in
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(item.name)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(palette.inkPrimary)
+
+                        Spacer(minLength: 4)
+
+                        Text(item.license)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.accent)
+
+                        if let urlStr = item.url, let url = URL(string: urlStr) {
+                            Link("來源", destination: url)
+                                .font(.system(size: 12))
+                                .foregroundStyle(palette.inkMuted)
+                        }
+                    }
+
+                    if let note = item.note, !note.isEmpty {
+                        Text(note)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(palette.inkMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.vertical, 3)
             }
         }
     }

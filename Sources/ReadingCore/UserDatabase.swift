@@ -1446,11 +1446,18 @@ public final class UserDatabase: @unchecked Sendable {
         for row in rows { map[row.text(0)] = row.text(1) }
         let parsedRetention = map["desiredRetention"].flatMap(Double.init)
         let desiredRetention = parsedRetention.flatMap { ($0 >= 0.70 && $0 <= 0.97) ? $0 : nil } ?? FSRSEngine.defaultDesiredRetention
+        let rawSystemVoice = map["systemSpeechVoiceId"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let systemVoice = (rawSystemVoice?.isEmpty == false) ? rawSystemVoice : nil
+        let rawNeuralVoice = map["neuralSpeechVoiceId"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let neuralVoice = (rawNeuralVoice?.isEmpty == false) ? rawNeuralVoice! : AppPreferences.defaultNeuralSpeechVoiceId
         return AppPreferences(
             theme: map["theme"].flatMap(AppTheme.init(rawValue:)) ?? .paper,
             fontSize: map["readerFontSize"].flatMap(ReaderFontSize.init(rawValue:)) ?? .standard,
             showExtendedHighlights: map["showExtendedHighlights"].map { $0 != "false" } ?? true,
             speechRate: map["speechRate"].flatMap(SpeechRate.init(rawValue:)) ?? .standard,
+            speechEngine: map["speechEngine"].flatMap(SpeechEngineKind.init(rawValue:)) ?? .system,
+            systemSpeechVoiceId: systemVoice,
+            neuralSpeechVoiceId: neuralVoice,
             showEnglishDefinitions: map["showEnglishDefinitions"].map { $0 == "true" } ?? false,
             desiredRetention: desiredRetention,
             autoSpeakOnLookup: map["autoSpeakOnLookup"].map { $0 == "true" } ?? false,
@@ -1466,6 +1473,9 @@ public final class UserDatabase: @unchecked Sendable {
             ("readerFontSize", prefs.fontSize.rawValue),
             ("showExtendedHighlights", prefs.showExtendedHighlights ? "true" : "false"),
             ("speechRate", prefs.speechRate.rawValue),
+            ("speechEngine", prefs.speechEngine.rawValue),
+            ("systemSpeechVoiceId", prefs.systemSpeechVoiceId ?? ""),
+            ("neuralSpeechVoiceId", prefs.neuralSpeechVoiceId),
             ("showEnglishDefinitions", prefs.showEnglishDefinitions ? "true" : "false"),
             ("desiredRetention", String(format: "%.2f", clampedRetention)),
             ("autoSpeakOnLookup", prefs.autoSpeakOnLookup ? "true" : "false"),

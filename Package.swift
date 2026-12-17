@@ -17,6 +17,9 @@ let package = Package(
             targets: ["ReadingApp"]
         )
     ],
+    dependencies: [
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.18.7")
+    ],
     targets: [
         .target(
             name: "ReadingCore",
@@ -27,7 +30,10 @@ let package = Package(
         ),
         .executableTarget(
             name: "ReadingApp",
-            dependencies: ["ReadingCore"],
+            dependencies: [
+                "ReadingCore",
+                .product(name: "FluidAudio", package: "FluidAudio")
+            ],
             path: "Sources/ReadingApp",
             resources: [
                 .copy("Resources/WebRenderer")

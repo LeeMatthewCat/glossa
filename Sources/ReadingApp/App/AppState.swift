@@ -38,6 +38,9 @@ public final class AppState {
     public let systemDictionarySheetPresenter: (any SystemDictionarySheetPresenting)?
     public var destination: MainDestination = .articles {
         didSet {
+            if oldValue == .settings && destination != .settings {
+                cleanupTemporaryNeuralVoices(stopActivePreview: true)
+            }
             switch destination {
             case .reader(let articleId):
                 lastOpenedArticleId = articleId
@@ -51,7 +54,13 @@ public final class AppState {
             }
         }
     }
-    public var selectedSettingsTab: SettingsTab = .appearance
+    public var selectedSettingsTab: SettingsTab = .appearance {
+        didSet {
+            if oldValue == .speechAndQuiz && selectedSettingsTab != .speechAndQuiz {
+                cleanupTemporaryNeuralVoices(stopActivePreview: true)
+            }
+        }
+    }
     public var lastOpenedArticleId: String? = nil
     public var isInArticleFontSizeAdjusting: Bool = false
     public var sidebarCollapsed: Bool = false
@@ -124,6 +133,17 @@ public final class AppState {
 
     public var isSpeaking: Bool { speechService.isSpeaking }
     public var speakingText: String? { speechService.currentText }
+    public var compositeSpeechService: CompositeSpeechService? { speechService as? CompositeSpeechService }
+    public var supportsLocalNeuralTTS: Bool {
+        compositeSpeechService?.platformCapabilities.supportsLocalNeuralTTS
+            ?? SpeechPlatformCapabilities.current.supportsLocalNeuralTTS
+    }
+    public var neuralTTSModelState: NeuralTTSModelState {
+        compositeSpeechService?.modelState ?? .notDownloaded
+    }
+    public var effectiveSpeechEngine: SpeechEngineKind {
+        compositeSpeechService?.effectiveEngine ?? .system
+    }
 
     private var toastTask: Task<Void, Never>?
 
@@ -131,7 +151,7 @@ public final class AppState {
         let userDBPath = Self.resolveUserDatabasePath()
         let refDBPath = Self.resolveReferenceDatabasePath()
         self.didUserDatabaseExistBeforeLaunch = FileManager.default.fileExists(atPath: userDBPath)
-        self.speechService = SystemSpeechService()
+        self.speechService = CompositeSpeechService.makeDefault()
         self.systemDictionarySheetPresenter = systemDictionarySheetPresenter
 
         let sysDict = SystemDictionaryService()
@@ -161,13 +181,13 @@ public final class AppState {
 
         self.preferences = (try? service.getPreferences()) ?? AppPreferences()
         self.aiSettings = (try? service.getAISettingsConfig()) ?? AISettingsConfig()
-        self.speechService.speechRate = self.preferences.speechRate
+        self.syncSpeechPreferences()
         self.reloadAll()
     }
 
     public init(
         service: ReadingService,
-        speechService: any SpeechSynthesizing = SystemSpeechService(),
+        speechService: any SpeechSynthesizing = CompositeSpeechService.makeDefault(),
         systemDictionarySheetPresenter: (any SystemDictionarySheetPresenting)? = nil,
         didUserDatabaseExistBeforeLaunch: Bool = false
     ) {
@@ -177,7 +197,7 @@ public final class AppState {
         self.didUserDatabaseExistBeforeLaunch = didUserDatabaseExistBeforeLaunch
         self.preferences = (try? service.getPreferences()) ?? AppPreferences()
         self.aiSettings = (try? service.getAISettingsConfig()) ?? AISettingsConfig()
-        self.speechService.speechRate = self.preferences.speechRate
+        self.syncSpeechPreferences()
         self.reloadAll()
     }
 
@@ -186,7 +206,7 @@ public final class AppState {
             preferences = fetchedPrefs
         }
         aiSettings = (try? service.getAISettingsConfig()) ?? AISettingsConfig()
-        speechService.speechRate = preferences.speechRate
+        syncSpeechPreferences()
         articles = (try? service.listArticles()) ?? []
         reloadVocabState(includeTags: true, includeQuizSummary: true, now: now)
     }
@@ -348,9 +368,83 @@ public final class AppState {
         var updated = preferences
         mutate(&updated)
         preferences = updated
-        speechService.speechRate = updated.speechRate
+        syncSpeechPreferences()
         try? service.savePreferences(updated)
         dataRevision += 1
+    }
+
+    private func syncSpeechPreferences() {
+        speechService.speechRate = preferences.speechRate
+        if let composite = compositeSpeechService {
+            composite.applyPreferences(preferences)
+        } else if let system = speechService as? SystemSpeechService {
+            system.selectedVoiceIdentifier = preferences.systemSpeechVoiceId
+        }
+    }
+
+    // MARK: - Dual Speech Engine & Voice Controls (#121, #123, #124)
+
+    public func selectSpeechEngine(_ engine: SpeechEngineKind) {
+        if engine == .localNeural {
+            guard supportsLocalNeuralTTS, neuralTTSModelState.isReady else { return }
+        }
+        stopSpeaking()
+        updatePreferences { $0.speechEngine = engine }
+    }
+
+    public func startNeuralTTSModelDownload() {
+        guard let composite = compositeSpeechService else { return }
+        composite.startModelDownload { [weak self] in
+            guard let self else { return }
+            self.updatePreferences { $0.speechEngine = .localNeural }
+            self.showToast("TTS 朗讀模型已就緒，已自動切換為 TTS 朗讀")
+        }
+    }
+
+    public func cancelNeuralTTSModelDownload() {
+        compositeSpeechService?.cancelModelDownload()
+    }
+
+    public func deleteNeuralTTSModel() {
+        guard let composite = compositeSpeechService else { return }
+        composite.deleteDownloadedModel { [weak self] in
+            guard let self else { return }
+            self.updatePreferences { $0.speechEngine = .system }
+            self.showToast("已刪除本機 TTS 朗讀模型並切回系統朗讀")
+        }
+    }
+
+    public func selectSystemSpeechVoice(_ voiceId: String?, previewText: String? = nil) {
+        let normalized = voiceId?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolved = (normalized?.isEmpty == false) ? normalized : nil
+        updatePreferences { $0.systemSpeechVoiceId = resolved }
+        if let sample = previewText, !sample.isEmpty {
+            if let composite = compositeSpeechService {
+                composite.previewSystemVoice(resolved, sampleText: sample)
+            } else if let system = speechService as? SystemSpeechService {
+                system.speak(sample, voiceOverride: resolved)
+            } else {
+                speechService.speak(sample)
+            }
+        }
+    }
+
+    public func selectNeuralSpeechVoice(_ voiceId: String, previewText: String? = nil) {
+        guard let composite = compositeSpeechService else {
+            updatePreferences { $0.neuralSpeechVoiceId = voiceId }
+            return
+        }
+        if let sample = previewText, !sample.isEmpty {
+            composite.selectAndPreviewNeuralVoice(voiceId, sampleText: sample) { [weak self] selected in
+                self?.updatePreferences { $0.neuralSpeechVoiceId = selected }
+            }
+        } else {
+            updatePreferences { $0.neuralSpeechVoiceId = voiceId }
+        }
+    }
+
+    public func cleanupTemporaryNeuralVoices(stopActivePreview: Bool = true) {
+        compositeSpeechService?.cleanupTemporaryNeuralVoices(stopActivePreview: stopActivePreview)
     }
 
     public func showToast(_ message: String) {

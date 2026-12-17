@@ -71,7 +71,10 @@ enum DevSandbox {
                 imageCache: ArticleImageCache(rootDirectory: dir.appendingPathComponent("article-images", isDirectory: true))
             )
             let seeded = try seed(service: service, userDB: userDB)
-            let state = AppState(service: service)
+            let sandboxSpeech = CompositeSpeechService.makeDefault(
+                modelsDirectory: dir.appendingPathComponent("TTSModels", isDirectory: true)
+            )
+            let state = AppState(service: service, speechService: sandboxSpeech)
             state.openArticle(id: seeded.phase33Article.id, focusIndex: 0)
             return state
         } catch {

@@ -1329,11 +1329,28 @@ public enum SpeechRate: String, Codable, CaseIterable, Hashable, Sendable {
     }
 }
 
+public enum SpeechEngineKind: String, Codable, CaseIterable, Hashable, Sendable {
+    case system
+    case localNeural = "local_neural"
+
+    public var displayTitle: String {
+        switch self {
+        case .system: return "系統朗讀"
+        case .localNeural: return "TTS 朗讀"
+        }
+    }
+}
+
 public struct AppPreferences: Codable, Hashable, Sendable {
+    public static let defaultNeuralSpeechVoiceId = "af_heart"
+
     public var theme: AppTheme
     public var fontSize: ReaderFontSize
     public var showExtendedHighlights: Bool
     public var speechRate: SpeechRate
+    public var speechEngine: SpeechEngineKind
+    public var systemSpeechVoiceId: String?
+    public var neuralSpeechVoiceId: String
     public var showEnglishDefinitions: Bool
     public var desiredRetention: Double
     public var autoSpeakOnLookup: Bool
@@ -1344,6 +1361,9 @@ public struct AppPreferences: Codable, Hashable, Sendable {
         fontSize: ReaderFontSize = .standard,
         showExtendedHighlights: Bool = true,
         speechRate: SpeechRate = .standard,
+        speechEngine: SpeechEngineKind = .system,
+        systemSpeechVoiceId: String? = nil,
+        neuralSpeechVoiceId: String = AppPreferences.defaultNeuralSpeechVoiceId,
         showEnglishDefinitions: Bool = false,
         desiredRetention: Double = 0.85,
         autoSpeakOnLookup: Bool = false,
@@ -1353,6 +1373,11 @@ public struct AppPreferences: Codable, Hashable, Sendable {
         self.fontSize = fontSize
         self.showExtendedHighlights = showExtendedHighlights
         self.speechRate = speechRate
+        self.speechEngine = speechEngine
+        let trimmedSystemVoice = systemSpeechVoiceId?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.systemSpeechVoiceId = (trimmedSystemVoice?.isEmpty == false) ? trimmedSystemVoice : nil
+        let trimmedNeuralVoice = neuralSpeechVoiceId.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.neuralSpeechVoiceId = trimmedNeuralVoice.isEmpty ? Self.defaultNeuralSpeechVoiceId : trimmedNeuralVoice
         self.showEnglishDefinitions = showEnglishDefinitions
         self.desiredRetention = desiredRetention
         self.autoSpeakOnLookup = autoSpeakOnLookup
@@ -1364,6 +1389,9 @@ public struct AppPreferences: Codable, Hashable, Sendable {
         case fontSize
         case showExtendedHighlights
         case speechRate
+        case speechEngine
+        case systemSpeechVoiceId
+        case neuralSpeechVoiceId
         case showEnglishDefinitions
         case desiredRetention
         case autoSpeakOnLookup
@@ -1376,6 +1404,13 @@ public struct AppPreferences: Codable, Hashable, Sendable {
         self.fontSize = try container.decodeIfPresent(ReaderFontSize.self, forKey: .fontSize) ?? .standard
         self.showExtendedHighlights = try container.decodeIfPresent(Bool.self, forKey: .showExtendedHighlights) ?? true
         self.speechRate = try container.decodeIfPresent(SpeechRate.self, forKey: .speechRate) ?? .standard
+        self.speechEngine = try container.decodeIfPresent(SpeechEngineKind.self, forKey: .speechEngine) ?? .system
+        let decodedSystem = try container.decodeIfPresent(String.self, forKey: .systemSpeechVoiceId)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        self.systemSpeechVoiceId = (decodedSystem?.isEmpty == false) ? decodedSystem : nil
+        let decodedNeural = try container.decodeIfPresent(String.self, forKey: .neuralSpeechVoiceId)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        self.neuralSpeechVoiceId = (decodedNeural?.isEmpty == false) ? decodedNeural! : Self.defaultNeuralSpeechVoiceId
         self.showEnglishDefinitions = try container.decodeIfPresent(Bool.self, forKey: .showEnglishDefinitions) ?? false
         self.desiredRetention = try container.decodeIfPresent(Double.self, forKey: .desiredRetention) ?? 0.85
         self.autoSpeakOnLookup = try container.decodeIfPresent(Bool.self, forKey: .autoSpeakOnLookup) ?? false
