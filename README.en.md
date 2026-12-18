@@ -4,7 +4,7 @@
 
 <p align="center">
   <strong>Glossa</strong> is a native macOS English reading and vocabulary workbench built with Swift 6 and SwiftUI.<br/>
-  It brings focus-unit deep reading, zero-latency offline lookup, FSRS spaced repetition, and flexible multi-model AI together in one calm local window.
+  It brings focus-unit deep reading, zero-latency offline lookup, FSRS spaced repetition, on-device neural speech, and flexible multi-model AI together in one calm local window.
 </p>
 
 <p align="center">
@@ -58,7 +58,7 @@ All screenshots below are rendered live from Glossa (shown in the Warm Paper the
 </p>
 
 - **Focus-Unit Reading**: Move through articles one sentence at a time with full keyboard control (arrow keys to navigate, `Space` to toggle lookup, `T` for translation, `R` for speech, `1/2/3` to rate familiarity) without breaking reading flow.
-- **Rich Multi-Source Import**: Paste plain text or Markdown, extract clean articles and images directly from web URLs, or import **X (Twitter) threads and long-form Articles**—preserving headings, quotes, lists, and a local image cache.
+- **Rich Multi-Source Import**: Paste plain text or Markdown, extract clean articles and images directly from web URLs, or import **X (Twitter) threads and long-form Articles**—preserving headings, quotes, lists, a local image cache, and offline **KaTeX math** and **Mermaid diagram** rendering.
 - **Phrases & Coreference Resolution**: Handles both contiguous and discontinuous phrases (such as `take ... for granted`) using deterministic tap arbitration (`Proper Noun > Longest Phrase > Coreference > Word`). Clicking a pronoun draws a non-overlapping polyline to its in-sentence or cross-sentence antecedent, with edge jump buttons when the target is off-screen.
 - **Proper Noun Detection & Separation**: Automatically detects technical terms, acronyms, and versioned names (`SQLite`, `GPT-4o`, `Claude 3.5`), stored independently from identically spelled common words.
 
@@ -97,7 +97,7 @@ Glossa is built as a pure Swift 6 two-target package: `ReadingCore` stays comple
 | Target | Path | Responsibilities |
 | --- | --- | --- |
 | **`ReadingCore`** | `Sources/ReadingCore/` | Data & domain layer: SQLite persistence, sentence splitting and unified rich-block parsing, offline dictionary & lemmatization, FSRS engine, dual-track tag/cram scheduling, multi-provider AI queue orchestrator, and versioned caches. |
-| **`ReadingApp`** | `Sources/ReadingApp/` | Native macOS SwiftUI shell: focus-unit reader and connector overlay (`ReaderConnectorOverlayCanvas`), inline lookup tray, 4-dimensional vocabulary filtering, flashcard quiz UI, three themes (Light / Warm Paper / Dark), Keychain integration, and isolated dev sandbox. |
+| **`ReadingApp`** | `Sources/ReadingApp/` | Native macOS SwiftUI shell: focus-unit reader and connector overlay (`ReaderConnectorOverlayCanvas`), inline lookup tray, 4-dimensional vocabulary filtering, flashcard quiz UI, dual-engine local/system TTS (`CompositeSpeechService`), 5-tab settings UX, interactive onboarding tour, three themes (Light / Warm Paper / Dark), Keychain integration, and isolated dev sandbox. |
 
 ### Key Engineering Decisions
 
@@ -115,11 +115,16 @@ Glossa is built as a pure Swift 6 two-target package: `ReadingCore` stays comple
    - Each active word stores full FSRS state (`stability`, `difficulty`, `dueAt`, `reps`, `lapses`, `lastReviewAt`) plus `lastFsrsUpgradeAt` so tag-cram sessions and daily reviews never double-upgrade a word on the same day.
    - `cramStaged` entries stay isolated from daily FSRS until a tag crosses the 7-day inactivity threshold or is manually handed off, after which they merge gradually under a strict daily cap.
 
-4. **Bounded-Context AI & Independent Cache Versioning**
+4. **Dual-Queue AI, Bounded Context & Independent Cache Versioning**
+   - Text and Decision models run on separate priority queues: Decision models handle batch classification scans (including native Google `Decisions API` zero-output-token scoring) and never fall back into the Text queue when empty or cooling down, preventing unintended quota drain.
    - Sentence translations, contextual word senses, and coreference lookups send a bounded sliding context window (`AIContextWindow`: article title + focus sentence + up to ±2 neighboring sentences) that auto-shrinks for smaller model context limits, paired with lazy chunked phrase scanning.
    - Proper-noun detection, phrase scanning, and coreference resolution each carry an independent `cache_version`, so upgrading one prompt or algorithm never invalidates unrelated cached results.
 
-5. **Native Polish & Isolated Developer Sandboxes**
+5. **On-Device Neural TTS Resource Control & Architecture Routing**
+   - On Apple Silicon, Glossa prunes raw `.mlpackage` files after first-time CoreML / ANE compilation to cut disk footprint, unloads neural weights after 3 minutes of idle time, and maintains a 50-entry / 25 MB in-memory LRU replay cache for instant zero-wake replays.
+   - Compile-time architecture routing (`arm64` vs. `x86_64`) keeps Intel Macs on lightweight macOS System Speech without CPU-bound neural inference latency or thermal load.
+
+6. **Native Polish & Isolated Developer Sandboxes**
    - Packaging scripts ship dual-track app icons: the flat macOS 15 icon (`AppIcon.icns`) and the macOS 26+ Liquid Glass icon (`Assets.car`).
    - Built-in sandbox launchers (`scripts/run-dev-sandbox.sh` and `scripts/run-onboarding-preview.sh`) run under a separate Bundle ID, isolated cache directory, and scripted mock AI transport—safe for local testing without touching real user data or spending API quota.
 
@@ -132,6 +137,8 @@ Glossa is built as a pure Swift 6 two-target package: `ReadingCore` stays comple
 ### Option 1: Download Installer (End Users)
 
 - **Requirements**: **macOS 15.0 (Sequoia) or later** (no Xcode or developer tools required).
+  - **Apple Silicon (M1 or later)**: Full support for on-demand local offline `Kokoro-82M` neural TTS (~425 MB download in Settings).
+  - **Intel Macs**: Full support for reading, offline dictionary, AI features, and FSRS quizzes; speech automatically uses macOS System Speech to avoid CPU-only neural inference lag and heat.
 - **Download**: Prebuilt `.dmg` / `.app` packages are being finalized and will be published on this repository's **GitHub Releases** page.
 
 ### Option 2: Build & Package from Source (Developers)
