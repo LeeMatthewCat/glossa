@@ -26,6 +26,41 @@ final class ArchitectureGuardTests: XCTestCase {
         }
     }
 
+    /// `ReadingApp` 中任何 `import FluidAudio` 皆須包裹在 `#if arch(arm64)` 內，確保 Intel Mac 編譯與降級不受影響（ADR-0009）。
+    func testFluidAudioImportInReadingAppIsGuardedByArm64() throws {
+        let repoRoot = try resolveRepoRoot()
+        let appDir = repoRoot.appendingPathComponent("Sources/ReadingApp", isDirectory: true)
+        guard let enumerator = FileManager.default.enumerator(
+            at: appDir,
+            includingPropertiesForKeys: nil
+        ) else {
+            XCTFail("Expected Sources/ReadingApp directory")
+            return
+        }
+
+        for case let file as URL in enumerator where file.pathExtension == "swift" {
+            let content = try String(contentsOf: file, encoding: .utf8)
+            var arm64GuardStack: [Bool] = []
+            for line in content.components(separatedBy: .newlines) {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                if trimmed.hasPrefix("#if ") {
+                    arm64GuardStack.append(trimmed.contains("arch(arm64)"))
+                } else if trimmed.hasPrefix("#else") || trimmed.hasPrefix("#elseif ") {
+                    if !arm64GuardStack.isEmpty {
+                        arm64GuardStack[arm64GuardStack.count - 1] = trimmed.contains("arch(arm64)")
+                    }
+                } else if trimmed.hasPrefix("#endif") {
+                    _ = arm64GuardStack.popLast()
+                } else if trimmed == "import FluidAudio" || trimmed.hasPrefix("import FluidAudio ") {
+                    XCTAssertTrue(
+                        arm64GuardStack.contains(true),
+                        "\(file.lastPathComponent) must guard 'import FluidAudio' inside #if arch(arm64) (ADR-0009)"
+                    )
+                }
+            }
+        }
+    }
+
     func testUserDatabaseSyncReadyTablesPreserveRequiredColumns() throws {
         // Initialize schema via UserDatabase on a temporary file so we inspect the exact schema it creates.
         let tempURL = FileManager.default.temporaryDirectory
