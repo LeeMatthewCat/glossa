@@ -1,0 +1,39 @@
+import "./colors.elyx" as base
+
+@context(appearance="light")
+file {}
+
+export lightColors = tokens : base.colors {
+  bg-canvas: rgb(97.6471%, 98.0392%, 98.4314%),
+  bg-sidebar: rgb(94.5098%, 95.2941%, 96.0784%),
+  bg-surface: .white,
+  bg-surface-soft: rgb(95.6863%, 96.4706%, 97.2549%),
+  bg-hover: rgb(91.7647%, 93.3333%, 94.902%),
+  bg-active: rgb(89.4118%, 91.3726%, 93.7255%),
+  border-hairline: rgb(89.4118%, 90.5882%, 92.549%),
+  border-strong: rgb(79.6078%, 82.3529%, 85.8824%),
+  ink-primary: rgb(6.6667%, 9.4118%, 15.2941%),
+  ink-secondary: rgb(29.4118%, 33.3333%, 38.8235%),
+  ink-muted: rgb(41.9608%, 44.7059%, 50.1961%),
+  accent: rgb(11.7647%, 16.0784%, 23.1373%),
+  accent-hover: rgb(5.8824%, 9.0196%, 16.4706%),
+  accent-soft: rgb(90.9804%, 92.9412%, 95.2941%),
+  accent-ink: .white,
+  cram-dot: rgb(55.6863%, 58.4314%, 62.7451%),
+  cram-bg: rgb(92.1569%, 93.3333%, 94.902%),
+  cram-ink: rgb(27.8431%, 33.3333%, 41.1765%),
+  mastered-dot: rgb(18.4314%, 47.8431%, 35.2941%),
+  mastered-bg: rgb(90.5882%, 95.2941%, 93.3333%),
+  mastered-ink: rgb(12.1569%, 35.6863%, 25.4902%),
+  learning-dot: rgb(65.8824%, 47.451%, 9.4118%),
+  learning-bg: rgb(97.6471%, 94.5098%, 86.2745%),
+  learning-ink: rgb(47.8431%, 32.9412%, 3.5294%),
+  unknown-dot: rgb(72.1569%, 25.8824%, 25.8824%),
+  unknown-bg: rgb(97.2549%, 90.9804%, 90.9804%),
+  unknown-ink: rgb(55.6863%, 15.6863%, 15.6863%),
+  root-bg: rgb(93.3333%, 94.5098%, 96.0784%),
+  root-border: rgb(81.5686%, 84.3137%, 87.8431%),
+  root-ink: rgb(11.7647%, 16.0784%, 23.1373%),
+  root-active-bg: rgb(11.7647%, 16.0784%, 23.1373%),
+  root-active-ink: .white
+}

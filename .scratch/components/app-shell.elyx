@@ -1,0 +1,277 @@
+import ".scratch/assets/glossa-app-icon.png" as glossaIcon
+import ".scratch/tokens/colors.elyx" as c
+
+export windowChrome = frame {
+  doc: "macOS 視窗標題列（34px），對應 RootShellView windowTitlebarColor",
+  left: 40px,
+  top: 40px,
+  width: 1440px,
+  height: 34px,
+  layout: {stack: {align-items: .center, item-gap: 12px}},
+  fill: c.colors.bg-sidebar,
+  border: {color: c.colors.border-hairline, sides: .bottom},
+  padding: [0px, 14px],
+  children: [trafficLights, windowTitle],
+
+  trafficLights = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {align-items: .center, item-gap: 7px}},
+    children: [dotRed, dotYellow, dotGreen],
+
+    dotRed = shape {
+      width: 11px,
+      height: 11px,
+      fill: c.colors.traffic-red,
+      type: .ellipse
+    }
+
+    dotYellow = shape {
+      width: 11px,
+      height: 11px,
+      fill: c.colors.traffic-yellow,
+      type: .ellipse
+    }
+
+    dotGreen = shape {
+      width: 11px,
+      height: 11px,
+      fill: c.colors.traffic-green,
+      type: .ellipse
+    }
+  }
+
+  windowTitle = text {
+    fill: c.colors.ink-secondary,
+    contents: "Glossa",
+    font-size: 12,
+    font-style: "Bold"
+  }
+}
+
+export sidebar = frame {
+  doc: "固定寬度 216px 主側邊欄，完全對齊 RootShellView.swift（品牌列 + 導覽項目 + 底部設定）",
+  left: 40px,
+  top: 120px,
+  width: 216px,
+  height: 866px,
+  layout: {stack: {direction: .column, justify-content: .space-between}},
+  fill: c.colors.bg-sidebar,
+  border: {color: c.colors.border-hairline, sides: .right},
+  padding: [14px, 12px],
+  children: [sideTop, sideBottom],
+
+  sideTop = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 18px}},
+    children: [brandRow, navList],
+
+    brandRow = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      padding: [0px, 6px],
+      children: [brandLeft, collapseBtn],
+
+      brandLeft = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 9px}},
+        children: [brandMark, brandName],
+
+        brandMark = asset {
+          width: 28px,
+          height: 28px,
+          contents: glossaIcon
+        }
+
+        brandName = text {
+          fill: c.colors.ink-primary,
+          contents: "Glossa",
+          font-size: 15,
+          font-style: "Bold"
+        }
+      }
+
+      collapseBtn = frame {
+        width: 26px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 6px,
+        children: collapseIcon,
+
+        collapseIcon = frame {
+          width: 14px,
+          height: 11px,
+          layout: {stack: {}},
+          border: c.colors.ink-muted,
+          corner-radius: 2px,
+          children: [collapsePaneLeft, collapsePaneRight],
+
+          collapsePaneLeft = frame {
+            width: 5px,
+            height: 100%,
+            fill: c.colors.bg-hover,
+            border: {color: c.colors.ink-muted, sides: .right}
+          }
+
+          collapsePaneRight = frame {
+            width: 9px,
+            height: 100%
+          }
+        }
+      }
+    }
+
+    navList = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 3px}},
+      children: [navArticles, navVocab, navQuiz],
+
+      navArticles = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        fill: c.colors.bg-active,
+        corner-radius: 8px,
+        padding: [8px, 10px],
+        children: [navArticlesLabel, navArticlesCount],
+
+        navArticlesLabel = text {
+          fill: c.colors.accent,
+          contents: "文章庫",
+          font-size: 14,
+          font-style: "Bold"
+        }
+
+        navArticlesCount = text {
+          fill: c.colors.accent,
+          contents: "2",
+          font-size: 12.5
+        }
+      }
+
+      navVocab = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        corner-radius: 8px,
+        padding: [8px, 10px],
+        children: [navVocabLabel, navVocabCount],
+
+        navVocabLabel = text {
+          fill: c.colors.ink-secondary,
+          contents: "單字庫",
+          font-size: 14
+        }
+
+        navVocabCount = text {
+          fill: c.colors.ink-muted,
+          contents: "138",
+          font-size: 12.5
+        }
+      }
+
+      navQuiz = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        corner-radius: 8px,
+        padding: [8px, 10px],
+        children: [navQuizLabel, navQuizBadge],
+
+        navQuizLabel = text {
+          fill: c.colors.ink-secondary,
+          contents: "測驗",
+          font-size: 14
+        }
+
+        navQuizBadge = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.unknown-dot,
+          corner-radius: 99px,
+          padding: [2px, 7px],
+          children: navQuizBadgeText,
+
+          navQuizBadgeText = text {
+            fill: c.colors.bg-surface,
+            contents: "22",
+            font-size: 11.5,
+            font-style: "Bold"
+          }
+        }
+      }
+    }
+  }
+
+  sideBottom = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 10px}},
+    children: [sideDivider, navSettings],
+
+    sideDivider = frame {
+      width: 100%,
+      height: 1px,
+      fill: c.colors.border-hairline
+    }
+
+    navSettings = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {align-items: .center}},
+      corner-radius: 8px,
+      padding: [8px, 10px],
+      children: navSettingsLabel,
+
+      navSettingsLabel = text {
+        fill: c.colors.ink-secondary,
+        contents: "設定",
+        font-size: 14
+      }
+    }
+  }
+}
+
+export appShell = frame {
+  doc: "Glossa 標準 1440x900 主視窗外框：新功能原型直接實例化此元件，再把內容插進 body > workspace，避免重畫標題列與側邊欄。",
+  left: 560px,
+  top: 120px,
+  width: 1440px,
+  height: 900px,
+  layout: {stack: {direction: .column}},
+  fill: c.colors.bg-canvas,
+  border: c.colors.border-strong,
+  corner-radius: 12px,
+  children: [chrome, body],
+
+  chrome = frame : windowChrome {
+    left: 0px,
+    top: 0px,
+    width: 100%
+  }
+
+  body = frame {
+    width: 100%,
+    height: 866px,
+    layout: {stack: {}},
+    children: [shellSidebar, workspace],
+
+    shellSidebar = frame : sidebar {
+      left: 0px,
+      top: 0px,
+      height: 100%
+    }
+
+    workspace = frame {
+      width: 1224px,
+      height: 100%,
+      layout: {stack: {direction: .column}},
+      fill: c.colors.bg-canvas
+    }
+  }
+}

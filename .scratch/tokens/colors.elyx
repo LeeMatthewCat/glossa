@@ -1,58 +1,65 @@
-// Glossa Paper theme tokens synced from Sources/ReadingApp/Theme/ThemePalette.swift
+import "./colors-dark.elyx" as dark
+import "./colors-light.elyx" as light
 
+@variants(light.lightColors, dark.darkColors)
 export colors = tokens {
-  bg-canvas: #FAF7F0,
-  bg-sidebar: #F2ECE0,
-  bg-surface: #FFFFFF,
-  bg-surface-soft: #F5EFE4,
-  bg-hover: #EFE9DC,
-  bg-active: #EAE0D2,
-  border-hairline: #E5DED0,
-  border-strong: #D3C9B8,
-
+  bg-canvas: rgb(98.0392%, 96.8627%, 94.1176%),
+  bg-sidebar: rgb(94.902%, 92.549%, 87.8431%),
+  bg-surface: .white,
+  bg-surface-soft: rgb(96.0784%, 93.7255%, 89.4118%),
+  bg-hover: rgb(93.7255%, 91.3726%, 86.2745%),
+  bg-active: rgb(91.7647%, 87.8431%, 82.3529%),
+  border-hairline: rgb(89.8039%, 87.0588%, 81.5686%),
+  border-strong: rgb(82.7451%, 78.8235%, 72.1569%),
   // macOS window chrome dots
-  traffic-red: #FF5F57,
-  traffic-yellow: #FEBC2E,
-  traffic-green: #28C840,
-
-  ink-primary: #231E1A,
-  ink-secondary: #5B534B,
-  ink-muted: #766D64,
-
-  accent: #8C4A27,
-  accent-soft: #F3E8DF,
-  accent-ink: #FFFFFF,
-
-  // Familiarity status colors
-  mastered-dot: #2E8B57,
-  mastered-bg: #E6F2EB,
-  mastered-ink: #1F6B41,
-
-  learning-dot: #C98A0C,
-  learning-bg: #FBF1D9,
-  learning-ink: #8C5B00,
-
-  unknown-dot: #D64545,
-  unknown-bg: #FAE6E6,
-  unknown-ink: #A62828,
-
-  // Relation & morpheme pill accents
-  pos-family-dot: #7C3AED,
-  related-dot: #DB2777,
-  proper-dot: #2563EB,
-
-  prefix-bg: #EBF1FA,
-  prefix-border: #C9DAEE,
-  prefix-ink: #29528A,
-
-  root-bg: #F6E9DC,
-  root-border: #DFC2A7,
-  root-ink: #7A3E1D,
-
-  root-active-bg: #8C4A27,
-  root-active-ink: #FFFFFF,
-
-  variant-bg: #E9F3F4,
-  variant-border: #BED8DB,
-  variant-ink: #175C66
+  traffic-red: rgb(100%, 37.2549%, 34.1176%),
+  traffic-yellow: rgb(99.6078%, 73.7255%, 18.0392%),
+  traffic-green: rgb(15.6863%, 78.4314%, 25.098%),
+  ink-primary: rgb(13.7255%, 11.7647%, 10.1961%),
+  ink-secondary: rgb(35.6863%, 32.549%, 29.4118%),
+  ink-muted: rgb(46.2745%, 42.7451%, 39.2157%),
+  accent: rgb(54.902%, 29.0196%, 15.2941%),
+  accent-hover: rgb(45.098%, 23.1373%, 11.3725%),
+  accent-soft: rgb(95.2941%, 90.9804%, 87.451%),
+  accent-ink: .white,
+  // Familiarity & cram status colors
+  cram-dot: rgb(54.1176%, 50.5882%, 46.6667%),
+  cram-bg: rgb(92.1569%, 90.1961%, 87.451%),
+  cram-ink: rgb(34.1176%, 31.3726%, 28.6275%),
+  mastered-dot: .seagreen,
+  mastered-bg: rgb(90.1961%, 94.902%, 92.1569%),
+  mastered-ink: rgb(12.1569%, 41.9608%, 25.4902%),
+  learning-dot: rgb(78.8235%, 54.1176%, 4.7059%),
+  learning-bg: rgb(98.4314%, 94.5098%, 85.098%),
+  learning-ink: rgb(54.902%, 35.6863%, 0%),
+  unknown-dot: rgb(83.9216%, 27.0588%, 27.0588%),
+  unknown-bg: rgb(98.0392%, 90.1961%, 90.1961%),
+  unknown-ink: rgb(65.098%, 15.6863%, 15.6863%),
+  // Relation, phrase, coref & morpheme pill accents
+  pos-family-dot: rgb(48.6275%, 22.7451%, 92.9412%),
+  related-dot: rgb(85.8824%, 15.2941%, 46.6667%),
+  proper-dot: rgb(14.5098%, 38.8235%, 92.1569%),
+  phrase-bg: rgb(96.0784%, 90.1961%, 82.7451%),
+  phrase-border: rgb(85.098%, 66.2745%, 46.6667%),
+  phrase-ink: rgb(49.8039%, 25.8824%, 7.0588%),
+  coref-bg: rgb(88.2353%, 94.1176%, 94.902%),
+  coref-border: rgb(53.7255%, 74.5098%, 77.2549%),
+  coref-ink: rgb(9.0196%, 36.0784%, 40%),
+  // Legacy alias kept for existing phase6-2 prototypes; prefer affix-* in new files
+  prefix-bg: rgb(92.1569%, 94.5098%, 98.0392%),
+  prefix-border: rgb(78.8235%, 85.4902%, 93.3333%),
+  prefix-ink: rgb(16.0784%, 32.1569%, 54.1176%),
+  affix-bg: rgb(92.1569%, 94.5098%, 98.0392%),
+  affix-border: rgb(78.8235%, 85.4902%, 93.3333%),
+  affix-ink: rgb(16.0784%, 32.1569%, 54.1176%),
+  root-bg: rgb(96.4706%, 91.3726%, 86.2745%),
+  root-border: rgb(87.451%, 76.0784%, 65.4902%),
+  root-ink: rgb(47.8431%, 24.3137%, 11.3725%),
+  root-active-bg: rgb(54.902%, 29.0196%, 15.2941%),
+  root-active-ink: .white,
+  variant-bg: rgb(91.3726%, 95.2941%, 95.6863%),
+  variant-border: rgb(74.5098%, 84.7059%, 85.8824%),
+  variant-ink: rgb(9.0196%, 36.0784%, 40%),
+  variant-active-bg: rgb(9.0196%, 36.0784%, 40%),
+  variant-active-ink: .white
 }

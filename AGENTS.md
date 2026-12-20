@@ -6,3 +6,8 @@
 - **測試家規**：
   - 改任何功能皆須同步補上或更新測試；測試檔須放入 `ReadingCoreTests/` 或 `ReadingAppTests/` 的分類子資料夾（`ArchitectureGuardTests` 把關）。
   - 預設跑測試不可連真實網路、不可耗 API 額度、不可彈系統密碼視窗，網路一律走假攔截器。真實 AI／系統冒煙測試僅由手動開關（`READING_TEST_REAL_AI=1`、`READING_TEST_REAL_SYSTEM=1`）啟用，金鑰僅放 `.env.test.local`（`ArchitectureGuardTests` 驗證已排除於 Git）。
+- **UI 原型（Elyx）家規**：
+  - 畫新功能原型時，一律 `import` `.scratch/tokens/colors.elyx`、`.scratch/components/app-shell.elyx` 與 `.scratch/components/shared-controls.elyx`，禁止重畫視窗外框、216px 側邊欄與共用元件。
+  - 已上線舊畫面以 `Sources/ReadingApp/Views/` 程式碼為唯一真相；原型裡若舊畫面只是跳轉起點或配角，套用 `appShell` 並以簡化骨架帶過即可，不把整個 App 鏡像畫進 `.elyx`。
+  - 僅在主視窗外框、主題色或共用元件本身改版實作完成後，才順手同步更新 `.scratch/tokens/` 與 `.scratch/components/`。
+- **階段收尾編譯**：完成一批／一階段 Issue 實作並通過全套測試後，依序執行 `bash scripts/run-dev-sandbox.sh --no-open`（測試用開發沙盒 App）與 `bash scripts/package-mac-app.sh`（本機正式 App），確認兩者皆編譯打包成功。

@@ -1,0 +1,279 @@
+import ".scratch/tokens/colors.elyx" as c
+
+export primaryButton = frame {
+  doc: "主要行動按鈕（CTA），使用 accent 底色與 accent-ink 文字",
+  left: 40px,
+  top: 40px,
+  width: .auto,
+  height: .auto,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: c.colors.accent,
+  corner-radius: 8px,
+  padding: [8px, 16px],
+  children: label,
+
+  label = text {
+    fill: c.colors.accent-ink,
+    contents: "主要按鈕",
+    font-size: 13,
+    font-style: "Bold"
+  }
+}
+
+export secondaryButton = frame {
+  doc: "次要按鈕，bg-surface 底色搭配 border-strong 外框",
+  left: 40px,
+  top: 110px,
+  width: .auto,
+  height: .auto,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: c.colors.bg-surface,
+  border: c.colors.border-strong,
+  corner-radius: 8px,
+  padding: [8px, 14px],
+  children: label,
+
+  label = text {
+    fill: c.colors.ink-primary,
+    contents: "次要按鈕",
+    font-size: 13
+  }
+}
+
+export iconButton = frame {
+  doc: "28x28 圓角工具圖示按鈕，對應 CloseIconButton / SpeakerToggleButton",
+  left: 40px,
+  top: 180px,
+  width: 28px,
+  height: 28px,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: c.colors.bg-surface-soft,
+  corner-radius: 7px,
+  children: glyph,
+
+  glyph = text {
+    fill: c.colors.ink-muted,
+    contents: "×",
+    font-size: 15,
+    font-style: "Bold"
+  }
+}
+
+export searchInput = frame {
+  doc: "標準 32px 搜尋列，用於側欄清單與單字／字根篩選",
+  left: 40px,
+  top: 250px,
+  width: 280px,
+  height: 32px,
+  layout: {stack: {align-items: .center, item-gap: 8px}},
+  fill: c.colors.bg-surface,
+  border: c.colors.border-hairline,
+  corner-radius: 8px,
+  padding: [0px, 10px],
+  children: placeholder,
+
+  placeholder = text {
+    fill: c.colors.ink-muted,
+    contents: "搜尋關鍵字...",
+    font-size: 12.5
+  }
+}
+
+export fourWayStatusControl = frame {
+  doc: "四段單字狀態切換 [ 暫存 | 不會 | 不熟 | 已掌握 ]，對齊 FourWayVocabStatusControl.swift（284x36）",
+  left: 40px,
+  top: 325px,
+  width: 284px,
+  height: 36px,
+  layout: {stack: {align-items: .center, item-gap: 2px}},
+  fill: c.colors.bg-surface-soft,
+  border: c.colors.border-hairline,
+  corner-radius: 9px,
+  padding: 3px,
+  children: [segCram, segUnknown, segLearning, segMastered],
+
+  segCram = frame {
+    width: 68px,
+    height: 30px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    corner-radius: 7px,
+    children: segCramLabel,
+
+    segCramLabel = text {
+      fill: c.colors.ink-secondary,
+      contents: "暫存",
+      font-size: 12.5
+    }
+  }
+
+  segUnknown = frame {
+    width: 68px,
+    height: 30px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    corner-radius: 7px,
+    children: segUnknownLabel,
+
+    segUnknownLabel = text {
+      fill: c.colors.ink-secondary,
+      contents: "不會",
+      font-size: 12.5
+    }
+  }
+
+  segLearning = frame {
+    width: 68px,
+    height: 30px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: c.colors.learning-bg,
+    corner-radius: 7px,
+    children: segLearningLabel,
+
+    segLearningLabel = text {
+      fill: c.colors.learning-ink,
+      contents: "不熟",
+      font-size: 12.5,
+      font-style: "Bold"
+    }
+  }
+
+  segMastered = frame {
+    width: 68px,
+    height: 30px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    corner-radius: 7px,
+    children: segMasteredLabel,
+
+    segMasteredLabel = text {
+      fill: c.colors.ink-secondary,
+      contents: "已掌握",
+      font-size: 12.5
+    }
+  }
+}
+
+export familiarityControl = frame {
+  doc: "三段熟悉度切換 [ 不會 | 不熟 | 已掌握 ]，對應 FamiliaritySegmentedControl",
+  left: 40px,
+  top: 415px,
+  width: 214px,
+  height: 32px,
+  layout: {stack: {align-items: .center, item-gap: 2px}},
+  fill: c.colors.bg-surface-soft,
+  border: c.colors.border-hairline,
+  corner-radius: 8px,
+  padding: 3px,
+  children: [famUnknown, famLearning, famMastered],
+
+  famUnknown = frame {
+    width: 68px,
+    height: 26px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    corner-radius: 6px,
+    children: famUnknownLabel,
+
+    famUnknownLabel = text {
+      fill: c.colors.ink-secondary,
+      contents: "不會",
+      font-size: 12
+    }
+  }
+
+  famLearning = frame {
+    width: 68px,
+    height: 26px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: c.colors.learning-bg,
+    corner-radius: 6px,
+    children: famLearningLabel,
+
+    famLearningLabel = text {
+      fill: c.colors.learning-ink,
+      contents: "不熟",
+      font-size: 12,
+      font-style: "Bold"
+    }
+  }
+
+  famMastered = frame {
+    width: 68px,
+    height: 26px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    corner-radius: 6px,
+    children: famMasteredLabel,
+
+    famMasteredLabel = text {
+      fill: c.colors.ink-secondary,
+      contents: "已掌握",
+      font-size: 12
+    }
+  }
+}
+
+export statusPill = frame {
+  doc: "圓角標籤膠囊，可覆寫填色與字色作為詞素／狀態／來源標籤",
+  left: 40px,
+  top: 495px,
+  width: .auto,
+  height: .auto,
+  layout: {stack: {align-items: .center, item-gap: 6px}},
+  fill: c.colors.root-bg,
+  border: c.colors.root-border,
+  corner-radius: 99px,
+  padding: [3px, 10px],
+  children: label,
+
+  label = text {
+    fill: c.colors.root-ink,
+    contents: "標籤",
+    font-size: 11.5,
+    font-style: "Bold"
+  }
+}
+
+export surfaceCard = frame {
+  doc: "標準卡片容器，對應 ThemedChrome.themedSurface（10px 圓角、1px hairline 外框）",
+  left: 40px,
+  top: 565px,
+  width: 320px,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 6px}},
+  fill: c.colors.bg-surface,
+  border: c.colors.border-hairline,
+  corner-radius: 10px,
+  padding: [14px, 16px],
+  children: [cardTitle, cardBody],
+
+  cardTitle = text {
+    fill: c.colors.ink-primary,
+    contents: "卡片標題",
+    font-size: 14,
+    font-style: "Bold"
+  }
+
+  cardBody = text {
+    width: 100%,
+    fill: c.colors.ink-secondary,
+    contents: "卡片說明文字或統計摘要內容。",
+    font-size: 12.5
+  }
+}
+
+export toastBanner = frame {
+  doc: "底部浮動提示條，對應 RootShellView toastMessage",
+  left: 40px,
+  top: 685px,
+  width: .auto,
+  height: .auto,
+  layout: {stack: {align-items: .center}},
+  fill: c.colors.ink-primary,
+  corner-radius: 99px,
+  padding: [9px, 16px],
+  children: message,
+
+  message = text {
+    fill: c.colors.accent-ink,
+    contents: "已加入單字庫",
+    font-size: 13.5,
+    font-style: "Bold"
+  }
+}
