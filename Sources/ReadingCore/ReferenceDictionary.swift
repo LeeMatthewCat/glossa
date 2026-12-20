@@ -22,8 +22,11 @@ public final class ReferenceDictionary: @unchecked Sendable {
     private var knownEntryCache: [String: Bool] = [:]
     private var cachedPhraseSet: Set<String>? = nil
     var cachedHasWordRootTables: Bool? = nil
+    var cachedAffixesHasCategoriesColumn: Bool? = nil
     var wordRootBreakdownCache: [String: WordRootBreakdown?] = [:]
     var rootInfoCache: [String: WordRootInfo?] = [:]
+    var affixInfoCache: [String: WordAffixInfo?] = [:]
+    var affixExamplesCache: [String: [WordRootCognateRecord]] = [:]
     var allomorphCognatesCache: [String: [WordRootCognateRecord]] = [:]
     var familyAllomorphsCache: [String: [WordRootAllomorph]] = [:]
     var allomorphMetaCache: [String: WordRootAllomorph?] = [:]
@@ -666,6 +669,8 @@ public final class ReferenceDictionary: @unchecked Sendable {
             cachedPhraseSet = nil
             wordRootBreakdownCache.removeAll(keepingCapacity: false)
             rootInfoCache.removeAll(keepingCapacity: false)
+            affixInfoCache.removeAll(keepingCapacity: false)
+            affixExamplesCache.removeAll(keepingCapacity: false)
             allomorphCognatesCache.removeAll(keepingCapacity: false)
             familyAllomorphsCache.removeAll(keepingCapacity: false)
             allomorphMetaCache.removeAll(keepingCapacity: false)

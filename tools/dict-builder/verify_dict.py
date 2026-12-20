@@ -329,7 +329,8 @@ def verify_database(db_path: Path) -> tuple[bool, list[str], dict[str, Any]]:
         affix_rows = conn.execute(
             """
             SELECT affix_id, kind, canonical_form, surface_forms_json,
-                   core_meaning_zh, all_meanings_zh_json, explanation_zh
+                   core_meaning_zh, all_meanings_zh_json, explanation_zh,
+                   categories_zh_json
             FROM affixes
             """
         ).fetchall()
@@ -426,7 +427,7 @@ def verify_database(db_path: Path) -> tuple[bool, list[str], dict[str, Any]]:
 
         affix_kinds: dict[str, str] = {}
         bad_affixes: list[str] = []
-        for af_id, kind, canonical_form, sforms_json, core_zh, all_zh_json, expl_zh in affix_rows:
+        for af_id, kind, canonical_form, sforms_json, core_zh, all_zh_json, expl_zh, cats_zh_json in affix_rows:
             af_s = str(af_id or "").strip()
             kind_s = str(kind or "").strip()
             cform = str(canonical_form or "").strip()
@@ -464,6 +465,19 @@ def verify_database(db_path: Path) -> tuple[bool, list[str], dict[str, Any]]:
                         )
             except json.JSONDecodeError:
                 bad_affixes.append(f"affix[{af_s}].all_meanings_zh_json is invalid JSON")
+            try:
+                cats = json.loads(cats_zh_json)
+                if not isinstance(cats, list):
+                    bad_affixes.append(f"affix[{af_s}].categories_zh_json must be a JSON list")
+                else:
+                    for c_idx, c in enumerate(cats):
+                        bad_affixes.extend(
+                            validate_traditional_chinese(
+                                c, field_name=f"affix[{af_s}].categories_zh[{c_idx}]"
+                            )
+                        )
+            except json.JSONDecodeError:
+                bad_affixes.append(f"affix[{af_s}].categories_zh_json is invalid JSON")
 
         if bad_affixes:
             errors.append(f"Invalid affixes ({len(bad_affixes)}): {bad_affixes[:10]}")

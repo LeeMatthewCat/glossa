@@ -6,6 +6,11 @@ import ReadingCore
 // @elyx .scratch/phase6-1-word-root/word-root-lookup-tray.elyx#lookupFreeRoot
 // @elyx .scratch/phase6-1-word-root/word-root-lookup-tray.elyx#lookupExpandedNoSaved
 // @elyx .scratch/phase6-1-word-root/word-root-vocab-detail.elyx#vocabOptionA
+// @elyx .scratch/phase6-1.5-affix-detail/affix-detail-flow.elyx#lookupCollapsed
+// @elyx .scratch/phase6-1.5-affix-detail/affix-detail-flow.elyx#lookupRootExpanded
+// @elyx .scratch/phase6-1.5-affix-detail/affix-detail-flow.elyx#lookupSuffixExpanded
+// @elyx .scratch/phase6-1.5-affix-detail/affix-detail-flow.elyx#lookupPrefixExpanded
+// @elyx .scratch/phase6-1.5-affix-detail/affix-detail-flow.elyx#vocabSuffixExpanded
 
 enum WordRootDrawerHostStyle {
     case lookupTray
@@ -54,14 +59,15 @@ enum WordRootDrawerHostStyle {
     }
 }
 
-/// Shared full-width coaxial word-root breakdown & cognate drawer used by both
-/// Reader Lookup Tray (#129) and Vocab Detail Pane (#130).
+/// Shared full-width coaxial word-root & affix breakdown drawer used by both
+/// Reader Lookup Tray (#129 / #132) and Vocab Detail Pane (#130 / #133).
 struct WordRootDrawerView: View {
     let state: WordRootDrawerState
     let palette: ThemePalette
     let hostStyle: WordRootDrawerHostStyle
     let onToggleExpanded: () -> Void
     let onSelectRoot: (String, String) -> Void
+    let onSelectAffix: (String, String) -> Void
     let onSelectAllomorph: (String) -> Void
     let onExpandAllDictCognates: () -> Void
     let onSelectSavedCognate: (SavedRootCognateItem) -> Void
@@ -89,6 +95,11 @@ struct WordRootDrawerView: View {
                 appState.selectWordRoot(rootId: rootId, allomorphId: allomorphId, in: slot)
             }
         }
+        self.onSelectAffix = { affixId, surface in
+            withAnimation(.easeInOut(duration: 0.18)) {
+                appState.selectWordAffix(affixId: affixId, surface: surface, in: slot)
+            }
+        }
         self.onSelectAllomorph = { allomorphId in
             withAnimation(.easeInOut(duration: 0.18)) {
                 appState.selectWordRootAllomorph(allomorphId, in: slot)
@@ -108,8 +119,14 @@ struct WordRootDrawerView: View {
 
     var body: some View {
         if let breakdown = state.breakdown {
-            if state.isExpanded, let group = state.cognateGroup {
-                expandedView(breakdown: breakdown, group: group)
+            if state.isExpanded {
+                if state.isShowingAffixDetail, let detail = state.affixDetail {
+                    expandedAffixView(breakdown: breakdown, detail: detail)
+                } else if let group = state.cognateGroup {
+                    expandedView(breakdown: breakdown, group: group)
+                } else {
+                    collapsedView(breakdown: breakdown)
+                }
             } else {
                 collapsedView(breakdown: breakdown)
             }
@@ -152,7 +169,11 @@ struct WordRootDrawerView: View {
 
     // MARK: - Expanded Full-Width Coaxial Drawer
 
-    private func expandedView(breakdown: WordRootBreakdown, group: WordRootCognateGroup) -> some View {
+    private func expandedDrawerContainer<Content: View>(
+        breakdown: WordRootBreakdown,
+        isAffixMode: Bool,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             // 1. Top Row (same coaxial axis as collapsed bar)
             HStack(alignment: .center, spacing: 10) {
@@ -180,6 +201,23 @@ struct WordRootDrawerView: View {
                 .fill(palette.borderHairline)
                 .frame(height: 1)
 
+            content()
+        }
+        .padding(.vertical, hostStyle.expandedVerticalPadding)
+        .padding(.horizontal, hostStyle.expandedHorizontalPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            palette.bgSurface,
+            in: RoundedRectangle(cornerRadius: hostStyle.expandedCornerRadius, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: hostStyle.expandedCornerRadius, style: .continuous)
+                .stroke(isAffixMode ? palette.affixBorder : palette.rootBorder, lineWidth: 1)
+        )
+    }
+
+    private func expandedView(breakdown: WordRootBreakdown, group: WordRootCognateGroup) -> some View {
+        expandedDrawerContainer(breakdown: breakdown, isAffixMode: false) {
             // 3. Subheader + Cognate Rows (omit subheader when this spelling has 0 cognates and only sibling variants exist)
             let hasCognateRows = state.showsSavedSection || state.showsDictionarySection
             if hasCognateRows {
@@ -210,31 +248,85 @@ struct WordRootDrawerView: View {
                 )
             }
         }
-        .padding(.vertical, hostStyle.expandedVerticalPadding)
-        .padding(.horizontal, hostStyle.expandedHorizontalPadding)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            palette.bgSurface,
-            in: RoundedRectangle(cornerRadius: hostStyle.expandedCornerRadius, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: hostStyle.expandedCornerRadius, style: .continuous)
-                .stroke(palette.rootBorder, lineWidth: 1)
-        )
+    }
+
+    private func expandedAffixView(breakdown: WordRootBreakdown, detail: WordAffixDetailGroup) -> some View {
+        expandedDrawerContainer(breakdown: breakdown, isAffixMode: true) {
+            // 3. Affix Title + Structured Category Badges + Optional Origin
+            WrappingFlowLayout(horizontalSpacing: 7, verticalSpacing: 4) {
+                Text(detail.affix.headerTitle(forSurface: detail.displaySurface))
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(palette.affixInk)
+
+                ForEach(detail.affix.categoriesZh, id: \.self) { category in
+                    Text(category)
+                        .font(.system(size: 10.5, weight: .regular))
+                        .foregroundStyle(palette.affixInk)
+                        .padding(.vertical, 1)
+                        .padding(.horizontal, 6)
+                        .background(palette.affixBg, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .stroke(palette.affixBorder, lineWidth: 1)
+                        )
+                }
+
+                let originLabel = detail.affix.originDisplayZh
+                if !originLabel.isEmpty {
+                    Text("· \(originLabel)")
+                        .font(.system(size: 11.5, weight: .regular))
+                        .foregroundStyle(palette.inkMuted)
+                }
+            }
+
+            // 4. Plain Traditional Chinese Usage Explanation (never shows English meaning_en)
+            if !detail.affix.explanationZh.isEmpty {
+                Text(detail.affix.explanationZh)
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(palette.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            // 5. Saved Vocab Row (completely hidden when 0 matching saved words exist)
+            if detail.showsSavedSection {
+                savedVocabRow(items: detail.savedExamples)
+            }
+
+            // 6. High-Frequency Dictionary Words Row (max 6, no expand-all button)
+            if detail.showsDictionarySection {
+                dictionaryCognatesRow(
+                    visible: detail.dictionaryExamples,
+                    remainingCount: 0
+                )
+            }
+
+            // 7. Common Surface Forms Plain Text Row (only shown when > 1 spelling)
+            if detail.showsCommonSurfaceForms {
+                commonSurfaceFormsRow(
+                    text: detail.affix.surfaceFormsDisplayText,
+                    showTopDivider: true
+                )
+            }
+        }
     }
 
     // MARK: - Morpheme Breakdown Flow
 
     private func morphemeFlow(breakdown: WordRootBreakdown, isExpanded: Bool) -> some View {
-        WrappingFlowLayout(horizontalSpacing: 7, verticalSpacing: 5) {
+        let headerColor: Color = {
+            guard isExpanded else { return palette.inkSecondary }
+            return state.isShowingAffixDetail ? palette.affixInk : palette.rootInk
+        }()
+
+        return WrappingFlowLayout(horizontalSpacing: 7, verticalSpacing: 5) {
             Text("字根拆解")
                 .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(isExpanded ? palette.rootInk : palette.inkSecondary)
+                .foregroundStyle(headerColor)
 
             if breakdown.isFreeRoot {
                 rootChip(
                     text: "本身即字根 · \(breakdown.primaryAllomorphSurfaceForm) \(breakdown.primaryRoot.coreMeaningZh)",
-                    isActive: isExpanded,
+                    isActive: isExpanded && !state.isShowingAffixDetail,
                     isInteractive: state.canExpand
                 ) {
                     onToggleExpanded()
@@ -246,7 +338,7 @@ struct WordRootDrawerView: View {
                         .font(.system(size: 12, weight: .regular))
                         .foregroundStyle(palette.inkMuted)
 
-                    affixChip(text: originLabel)
+                    originChip(text: originLabel)
                 }
             } else {
                 ForEach(Array(breakdown.segments.enumerated()), id: \.offset) { idx, segment in
@@ -259,7 +351,7 @@ struct WordRootDrawerView: View {
                     if segment.kind == .root {
                         let rootId = segment.morphemeId
                         let allomorphId = segment.allomorphId ?? breakdown.primaryAllomorphId
-                        let isSelectedRoot = isExpanded && (state.selectedRootId == rootId)
+                        let isSelectedRoot = isExpanded && !state.isShowingAffixDetail && (state.selectedRootId == rootId)
                         let canSwitchThisRoot = breakdown.hasMultipleRoots
                             && breakdown.roots.contains(where: { $0.root.rootId == rootId && $0.allomorphId == allomorphId })
 
@@ -268,14 +360,20 @@ struct WordRootDrawerView: View {
                             isActive: isSelectedRoot,
                             isInteractive: canSwitchThisRoot || state.canExpand
                         ) {
-                            if canSwitchThisRoot {
+                            if state.isShowingAffixDetail || canSwitchThisRoot {
                                 onSelectRoot(rootId, allomorphId)
                             } else if state.canExpand {
                                 onToggleExpanded()
                             }
                         }
                     } else {
-                        affixChip(text: "\(segment.surface) \(segment.meaningZh)")
+                        affixChip(
+                            text: "\(segment.surface) \(segment.meaningZh)",
+                            isActive: state.isAffixSegmentSelected(segment),
+                            isInteractive: state.isAffixSegmentClickable(segment)
+                        ) {
+                            onSelectAffix(segment.morphemeId, segment.surface)
+                        }
                     }
                 }
             }
@@ -289,28 +387,82 @@ struct WordRootDrawerView: View {
         }
     }
 
-    @ViewBuilder
     private func rootChip(
         text: String,
         isActive: Bool,
         isInteractive: Bool,
         action: @escaping () -> Void
     ) -> some View {
+        morphemeChip(
+            text: text,
+            fontWeight: .bold,
+            horizontalPadding: 8,
+            foreground: isActive ? palette.rootActiveInk : palette.rootInk,
+            background: isActive ? palette.rootActiveBg : palette.rootBg,
+            border: isActive ? nil : palette.rootBorder,
+            isInteractive: isInteractive,
+            action: action
+        )
+    }
+
+    private func originChip(text: String) -> some View {
+        morphemeChip(
+            text: text,
+            fontWeight: .regular,
+            horizontalPadding: 7,
+            foreground: palette.affixInk,
+            background: palette.affixBg,
+            border: palette.affixBorder,
+            isInteractive: false,
+            action: {}
+        )
+    }
+
+    private func affixChip(
+        text: String,
+        isActive: Bool,
+        isInteractive: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        morphemeChip(
+            text: text,
+            fontWeight: isActive ? .bold : .regular,
+            horizontalPadding: 7,
+            foreground: isActive ? palette.affixActiveInk : palette.affixInk,
+            background: isActive ? palette.affixActiveBg : palette.affixBg,
+            border: isActive ? nil : palette.affixBorder,
+            isInteractive: isInteractive,
+            action: action
+        )
+    }
+
+    @ViewBuilder
+    private func morphemeChip(
+        text: String,
+        fontWeight: Font.Weight,
+        horizontalPadding: CGFloat,
+        foreground: Color,
+        background: Color,
+        border: Color?,
+        isInteractive: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
         let label = Text(text)
-            .font(.system(size: 12, weight: .bold))
-            .foregroundStyle(isActive ? palette.rootActiveInk : palette.rootInk)
+            .font(.system(size: 12, weight: fontWeight))
+            .foregroundStyle(foreground)
             .padding(.vertical, 2)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, horizontalPadding)
             .background(
-                isActive ? palette.rootActiveBg : palette.rootBg,
+                background,
                 in: RoundedRectangle(cornerRadius: 5, style: .continuous)
             )
             .overlay {
-                if !isActive {
+                if let border {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .stroke(palette.rootBorder, lineWidth: 1)
+                        .stroke(border, lineWidth: 1)
                 }
             }
+            .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
 
         if isInteractive {
             Button(action: action) {
@@ -322,17 +474,25 @@ struct WordRootDrawerView: View {
         }
     }
 
-    private func affixChip(text: String) -> some View {
-        Text(text)
-            .font(.system(size: 12, weight: .regular))
-            .foregroundStyle(palette.affixInk)
-            .padding(.vertical, 2)
-            .padding(.horizontal, 7)
-            .background(palette.affixBg, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .stroke(palette.affixBorder, lineWidth: 1)
-            )
+    private func commonSurfaceFormsRow(text: String, showTopDivider: Bool = true) -> some View {
+        WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 4) {
+            Text("常見拼法：")
+                .font(.system(size: 11.5, weight: .regular))
+                .foregroundStyle(palette.inkMuted)
+
+            Text(text)
+                .font(.system(size: 11.5, weight: .bold))
+                .foregroundStyle(palette.inkSecondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, showTopDivider ? 6 : 0)
+        .overlay(alignment: .top) {
+            if showTopDivider {
+                Rectangle()
+                    .fill(palette.borderHairline)
+                    .frame(height: 1)
+            }
+        }
     }
 
     // MARK: - Drawer Rows

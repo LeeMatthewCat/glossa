@@ -14,6 +14,42 @@ extension ReadingService {
         referenceDictionary?.freeRootLemmas(forLemmas: lemmas) ?? []
     }
 
+    /// Returns offline affix metadata by `affixId`, or `nil` when missing or on legacy databases.
+    public func affixInfo(forAffixId affixId: String) -> WordAffixInfo? {
+        referenceDictionary?.affixInfo(forAffixId: affixId)
+    }
+
+    /// Builds the offline affix detail & representative words group for `affixId`:
+    /// - Automatically merges all spelling variants sharing `affixId` (e.g. `-ic` / `-ical` / `-tic`).
+    /// - Excludes `excludingLemma` and `.ignored` words.
+    /// - Splits into `savedExamples` (familiarity sorted, max 6) and `dictionaryExamples` (wordFreq DESC, max 6).
+    public func wordAffixDetail(
+        forAffixId affixId: String,
+        surface: String? = nil,
+        excludingLemma: String? = nil
+    ) throws -> WordAffixDetailGroup? {
+        guard let refDict = referenceDictionary,
+              refDict.supportsWordRoots,
+              let affix = refDict.affixInfo(forAffixId: affixId) else {
+            return nil
+        }
+
+        let excludedKey = excludingLemma?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let rawExamples = refDict.affixExamples(forAffixId: affix.affixId)
+            .filter { $0.lemma != excludedKey }
+
+        let (saved, uncollected) = try partitionAndSortCognates(rawExamples)
+        let resolvedSurface = surface.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+            ?? affix.canonicalForm
+
+        return WordAffixDetailGroup(
+            affix: affix,
+            displaySurface: resolvedSurface,
+            savedExamples: Array(saved.prefix(WordAffixDetailGroup.maxSavedExamples)),
+            dictionaryExamples: Array(uncollected.prefix(WordAffixDetailGroup.maxDictionaryExamples))
+        )
+    }
+
     /// Builds the same-spelling cognate group for `allomorphId`, cross-referenced with the user's vocab library:
     /// - Excludes `excludingLemma` (the currently viewed word) and any lemma marked `.ignored`.
     /// - Splits remaining cognates into `savedCognates` (sorted Mastered -> Learning -> Unknown -> CramStaged -> Extended -> Proper,
@@ -34,7 +70,22 @@ extension ReadingService {
         let rawCognates = refDict.cognates(forAllomorphId: allomorph.allomorphId)
             .filter { $0.lemma != excludedKey }
 
-        let candidateLemmas = rawCognates.map(\.lemma)
+        let (saved, uncollected) = try partitionAndSortCognates(rawCognates)
+        let familyAllomorphs = refDict.activeFamilyAllomorphs(forFamilyId: allomorph.familyId)
+
+        return WordRootCognateGroup(
+            root: root,
+            allomorph: allomorph,
+            savedCognates: saved,
+            dictionaryCognates: uncollected,
+            familyAllomorphs: familyAllomorphs
+        )
+    }
+
+    private func partitionAndSortCognates(
+        _ rawRecords: [WordRootCognateRecord]
+    ) throws -> (saved: [SavedRootCognateItem], uncollected: [WordRootCognateRecord]) {
+        let candidateLemmas = rawRecords.map(\.lemma)
         let userEntries = try userDB.fetchVocabEntries(forLemmas: candidateLemmas)
 
         // Index user entries by lemma, preferring general entries over proper-noun entries.
@@ -52,7 +103,7 @@ extension ReadingService {
         var saved: [SavedRootCognateItem] = []
         var uncollected: [WordRootCognateRecord] = []
 
-        for record in rawCognates {
+        for record in rawRecords {
             let key = record.lemma
             if let general = generalByLemma[key] {
                 if general.entryKind == .ignored {
@@ -96,15 +147,7 @@ extension ReadingService {
             return lhs.lemma < rhs.lemma
         }
 
-        let familyAllomorphs = refDict.activeFamilyAllomorphs(forFamilyId: allomorph.familyId)
-
-        return WordRootCognateGroup(
-            root: root,
-            allomorph: allomorph,
-            savedCognates: saved,
-            dictionaryCognates: uncollected,
-            familyAllomorphs: familyAllomorphs
-        )
+        return (saved, uncollected)
     }
 
     private static func savedCognateSortRank(entryKind: VocabEntryKind, familiarity: Familiarity?) -> Int {

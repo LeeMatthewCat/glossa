@@ -50782,8 +50782,12 @@
         "無、缺乏、非",
         "處於……狀態、朝向"
       ],
-      "explanation_zh": "源自希臘文否定前綴 a-/an-（如 anonymous 匿名的、apathy 冷漠、asymmetry 不對稱），亦含古英語狀態前綴（如 asleep 睡著的、alive 活著的）。",
-      "meaning_en": "not, without; on, in a state of"
+      "explanation_zh": "有兩種常見用法：源自希臘語表「無、缺乏」（母音前寫作 an-），或源自古英語表「處於某種狀態」。",
+      "meaning_en": "not, without; on, in a state of",
+      "categories_zh": [
+        "否定／相反",
+        "方向／位置"
+      ]
     },
     {
       "affix_id": "pre_ab",
@@ -50799,8 +50803,11 @@
         "離開、遠離",
         "偏離、脫離"
       ],
-      "explanation_zh": "表「遠離、偏離常軌」，如 absent（缺席的）、abnormal（異常的）、abstract（抽離→抽象的）、absorb（吸收）。",
-      "meaning_en": "away, from, off"
+      "explanation_zh": "表示「離開、遠離、偏離常軌」，在部分字根前寫作 abs-。",
+      "meaning_en": "away, from, off",
+      "categories_zh": [
+        "方向／位置"
+      ]
     },
     {
       "affix_id": "pre_ad",
@@ -50825,8 +50832,12 @@
         "接近、附加",
         "加強語氣"
       ],
-      "explanation_zh": "表「朝向、靠近」，常依後方子音同化拼法（ac-/af-/ap-/at- 等），如 adapt（適應）、attract（吸引）、accept（接受）、apply（應用）。",
-      "meaning_en": "to, toward, near"
+      "explanation_zh": "表示「朝向、靠近或加強」，常隨後方子音同化為 ac-、af-、ap-、at- 等拼法。",
+      "meaning_en": "to, toward, near",
+      "categories_zh": [
+        "方向／位置",
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_after",
@@ -50842,8 +50853,12 @@
         "後續",
         "背後"
       ],
-      "explanation_zh": "置於詞首表示時間上的後續或空間上的後方，如 aftermath（餘波）、afternoon（下午）。",
-      "meaning_en": "following after, behind"
+      "explanation_zh": "加在詞首表示時間上的「後續、之後」，或空間上的「背後」。",
+      "meaning_en": "following after, behind",
+      "categories_zh": [
+        "時間／順序",
+        "方向／位置"
+      ]
     },
     {
       "affix_id": "pre_ambi",
@@ -50859,8 +50874,12 @@
         "兩者皆可",
         "雙面、兩棲"
       ],
-      "explanation_zh": "源自拉丁文 ambi- 與希臘文 amphi-（兩側、兩者），如 ambiguous（模稜兩可的）、ambition（四處奔走→野心）、amphibian（兩棲動物）。",
-      "meaning_en": "both, on both sides, around"
+      "explanation_zh": "表示「兩者兼具、雙面或周圍」，希臘語源拼作 amphi-。",
+      "meaning_en": "both, on both sides, around",
+      "categories_zh": [
+        "程度／數量",
+        "方向／位置"
+      ]
     },
     {
       "affix_id": "pre_ana",
@@ -50877,8 +50896,12 @@
         "拆開、徹底",
         "類比、再次"
       ],
-      "explanation_zh": "源自希臘文 ana（向上、回溯、徹底），如 analyze（徹底拆解→分析）、analogy（類比）、anatomy（解剖學）。",
-      "meaning_en": "up, back, again, thoroughly"
+      "explanation_zh": "源自希臘語，表示「向上、回溯、再次」或「徹底拆解」。",
+      "meaning_en": "up, back, again, thoroughly",
+      "categories_zh": [
+        "方向／位置",
+        "時間／順序"
+      ]
     },
     {
       "affix_id": "pre_ante",
@@ -50893,8 +50916,12 @@
         "在……之前",
         "前方"
       ],
-      "explanation_zh": "源自拉丁文 ante（在前面、在之前），如 antecedent（先行詞、前情）、anterior（前方的）、antebellum（戰前的）。",
-      "meaning_en": "before, in front of"
+      "explanation_zh": "表示時間上的「在……之前」或位置上的「在前方」。",
+      "meaning_en": "before, in front of",
+      "categories_zh": [
+        "時間／順序",
+        "方向／位置"
+      ]
     },
     {
       "affix_id": "pre_anti",
@@ -50910,8 +50937,11 @@
         "反對、對抗",
         "防止、相反"
       ],
-      "explanation_zh": "源自希臘文 anti（對抗、相反），如 antibiotic（抗生素）、antivirus（防毒）、antonym（反義詞）。",
-      "meaning_en": "against, opposed to"
+      "explanation_zh": "表示「反對、對抗或防止」，母音前常省去 i 寫作 ant-。",
+      "meaning_en": "against, opposed to",
+      "categories_zh": [
+        "否定／相反"
+      ]
     },
     {
       "affix_id": "pre_apo",
@@ -50927,8 +50957,11 @@
         "離開、遠離",
         "脫離、推導"
       ],
-      "explanation_zh": "源自希臘文 apo（遠離、出自），如 apology（辯解脫罪→道歉）、apostle（使徒）、apogee（遠地點、頂點）。",
-      "meaning_en": "away from, separate, off"
+      "explanation_zh": "源自希臘語，表示「離開、分離或遠離」。",
+      "meaning_en": "away from, separate, off",
+      "categories_zh": [
+        "方向／位置"
+      ]
     },
     {
       "affix_id": "pre_be",
@@ -50943,8 +50976,12 @@
         "使成為",
         "圍繞、施加於"
       ],
-      "explanation_zh": "古英語前綴，常構成動詞或介系詞，如 become（成為）、befriend（結交）、belittle（貶低）、beside（在旁）。",
-      "meaning_en": "make, around, thoroughly"
+      "explanation_zh": "常將名詞或形容詞轉成動詞，表示「使成為、遍及或圍繞」。",
+      "meaning_en": "make, around, thoroughly",
+      "categories_zh": [
+        "使動",
+        "方向／位置"
+      ]
     },
     {
       "affix_id": "pre_cata",
@@ -50961,8 +50998,12 @@
         "向下、傾覆",
         "完全、徹底"
       ],
-      "explanation_zh": "源自希臘文 kata（向下、完全），如 catastrophe（向下翻覆→災難）、catalog（逐條列出→目錄）、catalyst（催化劑）、category（類別）。",
-      "meaning_en": "down, completely, against"
+      "explanation_zh": "源自希臘語，表示「向下、徹底」或「對抗」。",
+      "meaning_en": "down, completely, against",
+      "categories_zh": [
+        "方向／位置",
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_circum",
@@ -50978,8 +51019,11 @@
         "環繞、周圍",
         "繞行"
       ],
-      "explanation_zh": "源自拉丁文 circum（周圍），如 circumstance（周遭狀況→環境）、circumference（圓周）、circulate（循環）。",
-      "meaning_en": "around, about"
+      "explanation_zh": "表示空間或範圍上的「環繞、在周圍」。",
+      "meaning_en": "around, about",
+      "categories_zh": [
+        "方向／位置"
+      ]
     },
     {
       "affix_id": "pre_cis",
@@ -50995,8 +51039,11 @@
         "近側",
         "順式"
       ],
-      "explanation_zh": "源自拉丁語，與 trans- 相對，表示位於同側或近側，如 cisgender（順性別）。",
-      "meaning_en": "on this side of"
+      "explanation_zh": "與 trans- 相對，表示「位於同一側、近側」。",
+      "meaning_en": "on this side of",
+      "categories_zh": [
+        "方向／位置"
+      ]
     },
     {
       "affix_id": "pre_co",
@@ -51011,8 +51058,11 @@
         "共同、一起",
         "合作、同等"
       ],
-      "explanation_zh": "為 con- 在母音與現代構詞中的獨立變體，表「共同、協同」，如 cooperate（合作）、coexist（共存）、coworker（同事）、coordinate（協調）。",
-      "meaning_en": "together, jointly, mutually"
+      "explanation_zh": "表示「共同、合作或同等」，常接在母音開頭或現代複合詞前。",
+      "meaning_en": "together, jointly, mutually",
+      "categories_zh": [
+        "共同／關係"
+      ]
     },
     {
       "affix_id": "pre_con",
@@ -51030,8 +51080,12 @@
         "共同、一起",
         "完全、徹底"
       ],
-      "explanation_zh": "源自拉丁文 cum（共同），隨後方子音變為 com-/col-/cor-，如 connect（連接）、compose（組成）、collect（收集）、confirm（確認）。",
-      "meaning_en": "with, together, completely"
+      "explanation_zh": "表示「共同、一起」或語氣「加強」，常隨後方子音同化為 com-、col-、cor-。",
+      "meaning_en": "with, together, completely",
+      "categories_zh": [
+        "共同／關係",
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_counter",
@@ -51048,8 +51102,11 @@
         "反對、對抗",
         "相對、回應"
       ],
-      "explanation_zh": "表「反向、對抗或相對應」，如 counteract（抵銷）、counterpart（對應的人或物）、contradict（反駁）、contrast（對比）、controversy（爭議）。",
-      "meaning_en": "against, opposite, in return"
+      "explanation_zh": "表示「反向、對抗或相對應」，拉丁語源常拼作 contra- 或 contro-。",
+      "meaning_en": "against, opposite, in return",
+      "categories_zh": [
+        "否定／相反"
+      ]
     },
     {
       "affix_id": "pre_de",
@@ -51065,8 +51122,12 @@
         "離開、去除",
         "相反、徹底"
       ],
-      "explanation_zh": "表「向下、脫離或去除」，如 decline（下降、婉拒）、depart（離開）、decode（解碼）、decrease（減少）。",
-      "meaning_en": "down, away, off, reversal"
+      "explanation_zh": "常用於兩個方向：一是「向下、離開」，二是「去除、反轉原本動作」。",
+      "meaning_en": "down, away, off, reversal",
+      "categories_zh": [
+        "方向／位置",
+        "否定／相反"
+      ]
     },
     {
       "affix_id": "pre_dia",
@@ -51081,8 +51142,11 @@
         "穿過、橫貫",
         "徹底、對談"
       ],
-      "explanation_zh": "源自希臘文 dia（穿過、之間），如 dialogue（對話）、diameter（直徑）、diagnose（看透→診斷）、diagram（圖解）。",
-      "meaning_en": "through, across, between"
+      "explanation_zh": "源自希臘語，表示「穿過、貫穿」或「在兩者之間」。",
+      "meaning_en": "through, across, between",
+      "categories_zh": [
+        "方向／位置"
+      ]
     },
     {
       "affix_id": "pre_dis",
@@ -51100,8 +51164,12 @@
         "否定、相反",
         "去除"
       ],
-      "explanation_zh": "表「分開、離散」（如 distract 分心、distribute 分配）或「否定、相反」（如 disagree 不同意、disappear 消失）。",
-      "meaning_en": "apart, away, not, opposite"
+      "explanation_zh": "有兩大常見語意：一是「否定、相反、解除」，二是「分開、散開」（部分字根前作 di- 或 dif-）。",
+      "meaning_en": "apart, away, not, opposite",
+      "categories_zh": [
+        "否定／相反",
+        "方向／位置"
+      ]
     },
     {
       "affix_id": "pre_down",
@@ -51116,8 +51184,12 @@
         "向下、下降",
         "降低、減弱"
       ],
-      "explanation_zh": "表「向下、衰退或減低」，如 download（下載）、downgrade（降級）、downfall（垮台）、downplay（淡化）。",
-      "meaning_en": "down, downward, lower"
+      "explanation_zh": "表示方向上的「向下」，或程度上的「降低、減弱」。",
+      "meaning_en": "down, downward, lower",
+      "categories_zh": [
+        "方向／位置",
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_en",
@@ -51134,8 +51206,12 @@
         "使成為",
         "使進入、置於其中"
       ],
-      "explanation_zh": "常將名詞或形容詞轉為動詞，在 b/p/m 前寫作 em-，如 enable（使能夠）、encourage（鼓勵）、embrace（擁抱）、empower（賦權）。",
-      "meaning_en": "in, into, cause to be"
+      "explanation_zh": "常把名詞或形容詞變成動詞，表「使成為、置於其中」，在 b、p、m 前改拼為 em-。",
+      "meaning_en": "in, into, cause to be",
+      "categories_zh": [
+        "使動",
+        "方向／位置"
+      ]
     },
     {
       "affix_id": "pre_epi",
@@ -51152,8 +51228,11 @@
         "附加、隨後",
         "在……之中"
       ],
-      "explanation_zh": "源自希臘文 epi（在上面、於），如 epidemic（在民眾間流行→流行病）、episode（插曲、集數）、epilogue（結語）、epicenter（震央）。",
-      "meaning_en": "upon, over, near, in addition"
+      "explanation_zh": "源自希臘語，表示「在……之上、表面、附加或接近」。",
+      "meaning_en": "upon, over, near, in addition",
+      "categories_zh": [
+        "方向／位置"
+      ]
     },
     {
       "affix_id": "pre_eu",
@@ -51168,8 +51247,11 @@
         "良好、優美",
         "順暢、悅耳"
       ],
-      "explanation_zh": "源自希臘文 eu（好、善），如 euphoria（極度愉悅）、euphemism（委婉說法）、eulogy（頌詞）。",
-      "meaning_en": "well, good, pleasant"
+      "explanation_zh": "源自希臘語，表示「良好、優美或正向」。",
+      "meaning_en": "well, good, pleasant",
+      "categories_zh": [
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_ex",
@@ -51188,8 +51270,12 @@
         "徹底、去除",
         "前任的"
       ],
-      "explanation_zh": "表「向外、出去」，如 export（出口）、exit（出口）、extract（萃取）、eject（彈出）；加連字號也表「前任」（如 ex-president）。",
-      "meaning_en": "out of, from, former"
+      "explanation_zh": "主要表示「向外、脫離」（常簡化為 e-、ef-），接身分名詞時也表示「前任」。",
+      "meaning_en": "out of, from, former",
+      "categories_zh": [
+        "方向／位置",
+        "時間／順序"
+      ]
     },
     {
       "affix_id": "pre_exo",
@@ -51205,8 +51291,11 @@
         "在外面",
         "外部的"
       ],
-      "explanation_zh": "源自希臘文 exo / ektos（外部），與 endo- 相對，如 exotic（外來的、異國風情的）、exoskeleton（外骨骼）、ecosystem（生態系）。",
-      "meaning_en": "outside, outer, external"
+      "explanation_zh": "與 endo- 相對，表示「在外部、來自外界」，科學詞彙也拼作 ecto-。",
+      "meaning_en": "outside, outer, external",
+      "categories_zh": [
+        "方向／位置"
+      ]
     },
     {
       "affix_id": "pre_extra",
@@ -51222,8 +51311,12 @@
         "在……之外",
         "額外、格外"
       ],
-      "explanation_zh": "表「超出界線或常規」，如 extraordinary（非凡的）、extracurricular（課外的）、extrovert（外向者）。",
-      "meaning_en": "outside, beyond"
+      "explanation_zh": "表示「在範圍之外」或「超出常規」，部分詞彙拼作 extro-。",
+      "meaning_en": "outside, beyond",
+      "categories_zh": [
+        "方向／位置",
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_fore",
@@ -51238,8 +51331,12 @@
         "在前面",
         "預先、事先"
       ],
-      "explanation_zh": "表空間「在前」或時間「預先」，如 forecast（預報）、foresee（預見）、forehead（前額）、foreground（前景）。",
-      "meaning_en": "before, in front of"
+      "explanation_zh": "表示時間上的「預先、事前」，或空間上的「在前面」。",
+      "meaning_en": "before, in front of",
+      "categories_zh": [
+        "時間／順序",
+        "方向／位置"
+      ]
     },
     {
       "affix_id": "pre_giga",
@@ -51255,8 +51352,11 @@
         "十億倍",
         "吉"
       ],
-      "explanation_zh": "源自希臘語「巨人」，在國際單位制中代表十億倍，常見於 gigabyte（吉位元組）。",
-      "meaning_en": "billion"
+      "explanation_zh": "國際單位制詞頭，表示「十億倍（10⁹）」。",
+      "meaning_en": "billion",
+      "categories_zh": [
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_homal",
@@ -51272,8 +51372,11 @@
         "均勻",
         "平直"
       ],
-      "explanation_zh": "源自希臘語 homalos，置於詞首表示平整、均等或無高低起伏，多見於科學詞彙。",
-      "meaning_en": "even, flat"
+      "explanation_zh": "源自希臘語，用於科學詞彙表示「平坦、均勻」。",
+      "meaning_en": "even, flat",
+      "categories_zh": [
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_hyper",
@@ -51288,8 +51391,11 @@
         "超過、上方",
         "過度、亢進"
       ],
-      "explanation_zh": "表「超出正常範圍、過度」，與 hypo- 相對，如 hyperactive（過動的）、hypertension（高血壓）、hyperlink（超連結）。",
-      "meaning_en": "over, above, excessive"
+      "explanation_zh": "與 hypo- 相對，表示「過度、超出正常範圍或極端」。",
+      "meaning_en": "over, above, excessive",
+      "categories_zh": [
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_hypo",
@@ -51305,8 +51411,12 @@
         "在……之下",
         "不足、偏低"
       ],
-      "explanation_zh": "表「在下方、低於標準」，與 hyper- 相對，如 hypothesis（置於下方的前提→假設）、hypothermia（失溫）、hypocrite（偽君子）。",
-      "meaning_en": "under, beneath, below normal"
+      "explanation_zh": "與 hyper- 相對，表示「在下方、低於標準或不足」。",
+      "meaning_en": "under, beneath, below normal",
+      "categories_zh": [
+        "方向／位置",
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_ill",
@@ -51322,8 +51432,11 @@
         "糟糕地",
         "不當地"
       ],
-      "explanation_zh": "加於形容詞或分詞前表示欠佳、不當或負面結果，如 ill-advised（不明智的）。",
-      "meaning_en": "badly"
+      "explanation_zh": "加在形容詞或分詞前，表示「不良地、不當地或糟糕地」。",
+      "meaning_en": "badly",
+      "categories_zh": [
+        "否定／相反"
+      ]
     },
     {
       "affix_id": "pre_in",
@@ -51342,8 +51455,12 @@
         "向內、進入、在上",
         "否定、不、無"
       ],
-      "explanation_zh": "高頻多義前綴，隨後方子音同化為 im- / il- / ir-：一表「向內、進入」（如 inject 注入、import 進口），二表「否定、不」（如 invisible 看不見的、impossible 不可能的）。",
-      "meaning_en": "in, into, on; not, non-"
+      "explanation_zh": "常隨後方子音同化為 im-、il-、ir-；一表「向內、進入」，二表「否定、不」。",
+      "meaning_en": "in, into, on; not, non-",
+      "categories_zh": [
+        "方向／位置",
+        "否定／相反"
+      ]
     },
     {
       "affix_id": "pre_infra",
@@ -51358,8 +51475,12 @@
         "在……之下",
         "低於、基礎"
       ],
-      "explanation_zh": "源自拉丁文 infra（在下面），如 infrastructure（基礎設施）、infrared（紅外線）。",
-      "meaning_en": "below, beneath"
+      "explanation_zh": "表示「在……之下、基礎層或低於某門檻」。",
+      "meaning_en": "below, beneath",
+      "categories_zh": [
+        "方向／位置",
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_inter",
@@ -51375,8 +51496,12 @@
         "在……之間",
         "相互、彼此"
       ],
-      "explanation_zh": "表「在兩者或多者之間、互動」，如 international（國際的）、interact（互動）、internet（網際網路）、interrupt（打斷）。",
-      "meaning_en": "between, among, mutually"
+      "explanation_zh": "表示「在兩者或多者之間」或「彼此互動」。",
+      "meaning_en": "between, among, mutually",
+      "categories_zh": [
+        "方向／位置",
+        "共同／關係"
+      ]
     },
     {
       "affix_id": "pre_intra",
@@ -51392,8 +51517,11 @@
         "在……之內",
         "向內、內部"
       ],
-      "explanation_zh": "表「內部、向內」，與 extra- 相對，如 intranet（內部網路）、introduce（引進→介紹）、introvert（內向者）、introspect（內省）。",
-      "meaning_en": "within, inside, inward"
+      "explanation_zh": "與 extra- 相對，表示「在內部、向內」，常拼作 intro-。",
+      "meaning_en": "within, inside, inward",
+      "categories_zh": [
+        "方向／位置"
+      ]
     },
     {
       "affix_id": "pre_mes",
@@ -51410,8 +51538,11 @@
         "中層",
         "中等"
       ],
-      "explanation_zh": "源自希臘語 mesos，表示處於中間位置或介於兩者之間，如 mesosphere（中氣層）。",
-      "meaning_en": "middle"
+      "explanation_zh": "源自希臘語，表示「中間、中層或介於兩者之間」，常作 meso-。",
+      "meaning_en": "middle",
+      "categories_zh": [
+        "方向／位置"
+      ]
     },
     {
       "affix_id": "pre_meta",
@@ -51428,8 +51559,12 @@
         "超越、高一層次",
         "後設"
       ],
-      "explanation_zh": "源自希臘文 meta（在後、轉變），如 metaphor（轉移意涵→隱喻）、metabolism（新陳代謝）、metadata（中繼資料）、metamorphosis（蛻變）。",
-      "meaning_en": "change, beyond, after, self-referential"
+      "explanation_zh": "源自希臘語，表示「轉變、超越原本層次」或「後設」。",
+      "meaning_en": "change, beyond, after, self-referential",
+      "categories_zh": [
+        "時間／順序",
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_mid",
@@ -51445,8 +51580,12 @@
         "當中",
         "中段"
       ],
-      "explanation_zh": "置於詞首表示時間、空間或歷程的中點，如 midnight（午夜）、midterm（期中）。",
-      "meaning_en": "middle"
+      "explanation_zh": "表示時間、空間或過程的「中點、當中」。",
+      "meaning_en": "middle",
+      "categories_zh": [
+        "方向／位置",
+        "時間／順序"
+      ]
     },
     {
       "affix_id": "pre_midi",
@@ -51462,8 +51601,11 @@
         "中長",
         "中等尺寸"
       ],
-      "explanation_zh": "表示介於迷你與大型之間的中等規模或長度，常見於服飾與生活詞彙如 midi-skirt（中長裙）。",
-      "meaning_en": "medium-sized"
+      "explanation_zh": "表示介於迷你與大型之間的「中型、中長」。",
+      "meaning_en": "medium-sized",
+      "categories_zh": [
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_mis",
@@ -51478,8 +51620,11 @@
         "錯誤地",
         "不當、失誤"
       ],
-      "explanation_zh": "表「做錯、誤解、不良」，如 misunderstand（誤解）、mistake（錯誤）、mislead（誤導）、misuse（誤用）。",
-      "meaning_en": "wrongly, badly, amiss"
+      "explanation_zh": "加在動詞或名詞前，表示「做錯、誤解或不當」。",
+      "meaning_en": "wrongly, badly, amiss",
+      "categories_zh": [
+        "否定／相反"
+      ]
     },
     {
       "affix_id": "pre_nano",
@@ -51495,8 +51640,11 @@
         "奈",
         "奈米級"
       ],
-      "explanation_zh": "源自希臘語「矮小」，在國際單位制中代表十億分之一，如 nanometer（奈米）。",
-      "meaning_en": "billionth"
+      "explanation_zh": "國際單位制詞頭，表示「十億分之一（10⁻⁹）」。",
+      "meaning_en": "billionth",
+      "categories_zh": [
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_non",
@@ -51511,8 +51659,11 @@
         "非、不是",
         "無、缺乏"
       ],
-      "explanation_zh": "中性客觀地否定後方概念，如 nonstop（直達的）、nonprofit（非營利的）、nonsense（胡說）。",
-      "meaning_en": "not, without"
+      "explanation_zh": "中性客觀地表示「非、無、不」，單純表達否定而不帶反面情緒。",
+      "meaning_en": "not, without",
+      "categories_zh": [
+        "否定／相反"
+      ]
     },
     {
       "affix_id": "pre_ob",
@@ -51531,8 +51682,12 @@
         "反對、阻擋",
         "覆蓋、完全"
       ],
-      "explanation_zh": "表「面對、對抗、阻礙」，常同化為 oc-/of-/op-，如 object（拋到面前→物體、反對）、oppose（反對）、obstacle（障礙）、occur（發生）。",
-      "meaning_en": "toward, against, in the way"
+      "explanation_zh": "表示「面對、朝向」或「反對、阻擋」，常隨後方子音同化為 oc-、of-、op-。",
+      "meaning_en": "toward, against, in the way",
+      "categories_zh": [
+        "方向／位置",
+        "否定／相反"
+      ]
     },
     {
       "affix_id": "pre_octogen",
@@ -51547,8 +51702,11 @@
         "每份八十",
         "八十多歲"
       ],
-      "explanation_zh": "源自拉丁語分配數詞，表示以八十為單位或年屆八旬，如 octogenarian（八旬老人）。",
-      "meaning_en": "eighty each"
+      "explanation_zh": "拉丁語數詞前綴，表示「以八十為單位」或「年過八旬」。",
+      "meaning_en": "eighty each",
+      "categories_zh": [
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_octogesim",
@@ -51563,8 +51721,11 @@
         "第八十",
         "八十分之一"
       ],
-      "explanation_zh": "源自拉丁語序數詞，置於詞首表示次序上的第八十或八十分之一。",
-      "meaning_en": "eightieth"
+      "explanation_zh": "拉丁語序數前綴，表示「第八十」或「八十分之一」。",
+      "meaning_en": "eightieth",
+      "categories_zh": [
+        "時間／順序"
+      ]
     },
     {
       "affix_id": "pre_octon",
@@ -51579,8 +51740,11 @@
         "每組八個",
         "八進位"
       ],
-      "explanation_zh": "源自拉丁語分配數詞，表示以八為一組或八進制結構，如 octonary（八進位的）。",
-      "meaning_en": "eight each"
+      "explanation_zh": "拉丁語數詞前綴，表示「每組八個」或「八進位」。",
+      "meaning_en": "eight each",
+      "categories_zh": [
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_on",
@@ -51597,8 +51761,12 @@
         "緊靠",
         "持續向前"
       ],
-      "explanation_zh": "置於詞首表示近在咫尺、接觸表面或持續進行，如 onlooker（旁觀者）、ongoing（進行中的）。",
-      "meaning_en": "immediate proximity"
+      "explanation_zh": "加在詞首表示「貼近、接觸表面」或「持續進行中」。",
+      "meaning_en": "immediate proximity",
+      "categories_zh": [
+        "方向／位置",
+        "時間／順序"
+      ]
     },
     {
       "affix_id": "pre_out",
@@ -51613,8 +51781,12 @@
         "向外、外部",
         "超出、勝過"
       ],
-      "explanation_zh": "表「向外、戶外」（如 outcome 結果、output 輸出）或「超越、勝過」（如 outperform 表現優於、outweigh 重於）。",
-      "meaning_en": "out, beyond, surpass"
+      "explanation_zh": "一表空間上的「向外、戶外」，二接動詞表程度上的「勝過、超出」。",
+      "meaning_en": "out, beyond, surpass",
+      "categories_zh": [
+        "方向／位置",
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_over",
@@ -51630,8 +51802,12 @@
         "在……之上、覆蓋",
         "翻轉、克服"
       ],
-      "explanation_zh": "表「過度」（如 overwork 過勞）、「在上方」（如 overlook 俯瞰、忽略）或「克服、翻轉」（如 overcome 克服、overturn 翻覆）。",
-      "meaning_en": "over, above, excessive"
+      "explanation_zh": "可表程度「過度」、位置「在上方」，或接動詞表「克服、翻轉」。",
+      "meaning_en": "over, above, excessive",
+      "categories_zh": [
+        "程度／數量",
+        "方向／位置"
+      ]
     },
     {
       "affix_id": "pre_para",
@@ -51647,8 +51823,12 @@
         "輔助、類似",
         "防護、超越"
       ],
-      "explanation_zh": "源自希臘文 para（在旁邊），如 parallel（平行的）、paragraph（旁註→段落）、paradox（似非而是→悖論）、paramedic（救護人員）。",
-      "meaning_en": "beside, alongside, beyond, quasi"
+      "explanation_zh": "源自希臘語，表示「在旁邊、平行、輔助」或「類似但偏離」。",
+      "meaning_en": "beside, alongside, beyond, quasi",
+      "categories_zh": [
+        "方向／位置",
+        "共同／關係"
+      ]
     },
     {
       "affix_id": "pre_per",
@@ -51664,8 +51844,12 @@
         "貫穿、穿過",
         "徹底、完全"
       ],
-      "explanation_zh": "表「穿過、從頭到尾、徹底」，如 perceive（徹底掌握→察覺）、perform（徹底完成→執行、表演）、persist（堅持）、permanent（永久的）。",
-      "meaning_en": "through, thoroughly, completely"
+      "explanation_zh": "表示「穿過、貫穿」，引申為「從頭到尾、徹底完成」。",
+      "meaning_en": "through, thoroughly, completely",
+      "categories_zh": [
+        "方向／位置",
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_peri",
@@ -51680,8 +51864,11 @@
         "周圍、外圍",
         "環繞、附近"
       ],
-      "explanation_zh": "源自希臘文 peri（周圍），如 perimeter（周長）、peripheral（周邊的）、period（週期）。",
-      "meaning_en": "around, about, near"
+      "explanation_zh": "源自希臘語，表示「周圍、環繞或外圍」。",
+      "meaning_en": "around, about, near",
+      "categories_zh": [
+        "方向／位置"
+      ]
     },
     {
       "affix_id": "pre_post",
@@ -51696,8 +51883,11 @@
         "在……之後",
         "後續、戰後"
       ],
-      "explanation_zh": "表時間或順序上的「在後」，與 pre- 相對，如 postpone（延期）、postgraduate（研究生）、postscript（附言）。",
-      "meaning_en": "after, behind"
+      "explanation_zh": "與 pre- 相對，表示時間或順序上的「在……之後」。",
+      "meaning_en": "after, behind",
+      "categories_zh": [
+        "時間／順序"
+      ]
     },
     {
       "affix_id": "pre_pre",
@@ -51712,8 +51902,12 @@
         "在……之前",
         "預先、事先"
       ],
-      "explanation_zh": "表時間或空間上的「在先、預先」，如 predict（預測）、prepare（準備）、preview（預覽）、previous（先前的）。",
-      "meaning_en": "before, prior to"
+      "explanation_zh": "與 post- 相對，表示時間上的「預先、事前」或空間上的「在前面」。",
+      "meaning_en": "before, prior to",
+      "categories_zh": [
+        "時間／順序",
+        "方向／位置"
+      ]
     },
     {
       "affix_id": "pre_preter",
@@ -51729,8 +51923,12 @@
         "超越",
         "超出常規"
       ],
-      "explanation_zh": "源自拉丁語 praeter，表示越過邊界或已逝時間，如 preternatural（超自然的）。",
-      "meaning_en": "past"
+      "explanation_zh": "源自拉丁語，表示「越過界線、超出常理」或「已逝去」。",
+      "meaning_en": "past",
+      "categories_zh": [
+        "時間／順序",
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_pro",
@@ -51747,8 +51945,12 @@
         "在前面、預先",
         "支持、代替"
       ],
-      "explanation_zh": "源自拉丁文與希臘文 pro-，常表「向前」（如 project 投射、progress 進步），也表「支持、代理」（如 pro-democracy 支持民主、pronoun 代名詞）。",
-      "meaning_en": "forward, forth, before, in favor of"
+      "explanation_zh": "最常表示「向前、在前方」，也可用來表示「支持、贊成或代理」。",
+      "meaning_en": "forward, forth, before, in favor of",
+      "categories_zh": [
+        "方向／位置",
+        "共同／關係"
+      ]
     },
     {
       "affix_id": "pre_quadragesim",
@@ -51762,8 +51964,11 @@
       "all_meanings_zh": [
         "第四十"
       ],
-      "explanation_zh": "源自拉丁語序數詞，表示順序第四十，見於宗教曆法詞彙如 Quadragesima（大齋期）。",
-      "meaning_en": "fortieth"
+      "explanation_zh": "拉丁語序數前綴，表示「第四十」，多見於曆法詞彙。",
+      "meaning_en": "fortieth",
+      "categories_zh": [
+        "時間／順序"
+      ]
     },
     {
       "affix_id": "pre_re",
@@ -51780,8 +51985,12 @@
         "再次、重複",
         "反對、回覆"
       ],
-      "explanation_zh": "高頻多義前綴，主要有兩大核心語意：一是「向後、退回」（如 reject 拒絕、return 返回），二是「再次、重複」（如 rewrite 重寫、rebuild 重建）。",
-      "meaning_en": "back, backward; again, anew"
+      "explanation_zh": "有兩大常見語意：一是「向後、退回、回覆」，二是「再次、重複」。",
+      "meaning_en": "back, backward; again, anew",
+      "categories_zh": [
+        "方向／位置",
+        "時間／順序"
+      ]
     },
     {
       "affix_id": "pre_retro",
@@ -51796,8 +52005,12 @@
         "向後、倒退",
         "追溯、回顧"
       ],
-      "explanation_zh": "表「向後、回溯過去」，如 retrospect（回顧）、retroactive（具追溯力的）、retrograde（倒退的）。",
-      "meaning_en": "backward, back"
+      "explanation_zh": "表示空間上的「向後」，或時間上的「回溯過去、復古」。",
+      "meaning_en": "backward, back",
+      "categories_zh": [
+        "方向／位置",
+        "時間／順序"
+      ]
     },
     {
       "affix_id": "pre_se",
@@ -51813,8 +52026,11 @@
         "分開、分離",
         "私下、脫離"
       ],
-      "explanation_zh": "表「分開、遠離群體」，如 separate（分開）、select（挑選出）、secret（分開藏起→秘密）、secure（免於憂慮→安全的）。",
-      "meaning_en": "apart, aside, without"
+      "explanation_zh": "表示「分開、隔離、脫離群體」。",
+      "meaning_en": "apart, aside, without",
+      "categories_zh": [
+        "方向／位置"
+      ]
     },
     {
       "affix_id": "pre_self",
@@ -51829,8 +52045,11 @@
         "自我、自己",
         "自動"
       ],
-      "explanation_zh": "與名詞或分詞結合表「針對自身或自動」，如 self-confident（自信的）、self-taught（自學的）、selfish（自私的）。",
-      "meaning_en": "self, of oneself"
+      "explanation_zh": "接名詞或分詞前，表示「針對自己、由自身產生或自動」。",
+      "meaning_en": "self, of oneself",
+      "categories_zh": [
+        "共同／關係"
+      ]
     },
     {
       "affix_id": "pre_semi",
@@ -51847,8 +52066,11 @@
         "一半",
         "部分、半程"
       ],
-      "explanation_zh": "表「一半、不完全」，希臘同義作 hemi-，如 semicircle（半圓）、semiconductor（半導體）、semifinal（準決賽）、hemisphere（半球）。",
-      "meaning_en": "half, partly"
+      "explanation_zh": "表示「一半、部分或不完全」，希臘語源對應為 hemi-。",
+      "meaning_en": "half, partly",
+      "categories_zh": [
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_septim",
@@ -51863,8 +52085,11 @@
         "第七",
         "七分之一"
       ],
-      "explanation_zh": "源自拉丁語序數詞 septimus，置於詞首表示第七順位或與七相關的區分。",
-      "meaning_en": "seventh"
+      "explanation_zh": "拉丁語序數前綴，表示「第七」。",
+      "meaning_en": "seventh",
+      "categories_zh": [
+        "時間／順序"
+      ]
     },
     {
       "affix_id": "pre_septuagen",
@@ -51879,8 +52104,11 @@
         "每份七十",
         "七十多歲"
       ],
-      "explanation_zh": "源自拉丁語分配數詞，表示七十為群或年過七旬，如 septuagenarian（七旬老人）。",
-      "meaning_en": "seventy each"
+      "explanation_zh": "拉丁語數詞前綴，表示「以七十為單位」或「年過七旬」。",
+      "meaning_en": "seventy each",
+      "categories_zh": [
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_septuagesim",
@@ -51894,8 +52122,11 @@
       "all_meanings_zh": [
         "第七十"
       ],
-      "explanation_zh": "源自拉丁語序數詞，表示第七十順位，亦用於傳統教會節期名稱。",
-      "meaning_en": "seventieth"
+      "explanation_zh": "拉丁語序數前綴，表示「第七十」。",
+      "meaning_en": "seventieth",
+      "categories_zh": [
+        "時間／順序"
+      ]
     },
     {
       "affix_id": "pre_septuagint",
@@ -51909,8 +52140,11 @@
       "all_meanings_zh": [
         "七十"
       ],
-      "explanation_zh": "源自拉丁語基數詞 septuaginta，表示數量七十，如 Septuagint（七十士譯本）。",
-      "meaning_en": "seventy"
+      "explanation_zh": "拉丁語基數前綴，表示數量「七十」。",
+      "meaning_en": "seventy",
+      "categories_zh": [
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_sub",
@@ -51931,8 +52165,12 @@
         "次級、輔助",
         "暗中、接近"
       ],
-      "explanation_zh": "表「在下方、次要」，常同化為 suc-/suf-/sup-/sus-，如 subway（地鐵）、submit（提交）、support（支撐）、suffer（承受）。",
-      "meaning_en": "under, below, secondary"
+      "explanation_zh": "表示「在下方、次級或接近」，常隨後方子音同化為 suc-、suf-、sup-、sus-。",
+      "meaning_en": "under, below, secondary",
+      "categories_zh": [
+        "方向／位置",
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_super",
@@ -51950,8 +52188,12 @@
         "超越、超級",
         "額外、過度"
       ],
-      "explanation_zh": "源自拉丁文 super（在上方），法語形式作 sur-，如 supervise（監督）、superior（較優越的）、surface（表面）、survive（存活）。",
-      "meaning_en": "above, over, beyond"
+      "explanation_zh": "表示「在上方、超越或極度」，經法語演變常拼作 sur-。",
+      "meaning_en": "above, over, beyond",
+      "categories_zh": [
+        "方向／位置",
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_sym",
@@ -51969,8 +52211,11 @@
         "共同、一起",
         "同時、綜合"
       ],
-      "explanation_zh": "源自希臘文 syn（一起），與拉丁文 con- 對應，如 sympathy（同情）、symphony（交響樂）、synchronize（同步）、synthesis（合成）、system（系統）。",
-      "meaning_en": "with, together, same"
+      "explanation_zh": "源自希臘語，表示「共同、一起或同時」，隨後方字母變為 syn-、syl-、sys-。",
+      "meaning_en": "with, together, same",
+      "categories_zh": [
+        "共同／關係"
+      ]
     },
     {
       "affix_id": "pre_tera",
@@ -51986,8 +52231,11 @@
         "一兆倍",
         "太"
       ],
-      "explanation_zh": "源自希臘語「巨獸」，在國際單位制中代表一兆倍，常見於 terabyte（太位元組）。",
-      "meaning_en": "trillion"
+      "explanation_zh": "國際單位制詞頭，表示「一兆倍（10¹²）」。",
+      "meaning_en": "trillion",
+      "categories_zh": [
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_trans",
@@ -52004,8 +52252,11 @@
         "跨越、橫越",
         "轉移、轉變"
       ],
-      "explanation_zh": "表「越過、穿過、轉化」，如 transport（運輸）、transform（徹底改變）、translate（翻譯）、transparent（透明的）。",
-      "meaning_en": "across, through, beyond, change"
+      "explanation_zh": "表示「跨越、穿過」，引申為從一種狀態「轉變」到另一種狀態。",
+      "meaning_en": "across, through, beyond, change",
+      "categories_zh": [
+        "方向／位置"
+      ]
     },
     {
       "affix_id": "pre_ultra",
@@ -52020,8 +52271,11 @@
         "極度、超級",
         "超越範圍"
       ],
-      "explanation_zh": "表「遠超過、極端」，如 ultraviolet（紫外線）、ultrasound（超音波）、ultramodern（超現代的）。",
-      "meaning_en": "beyond, extreme"
+      "explanation_zh": "表示「遠超過、極端或超出常規範圍」。",
+      "meaning_en": "beyond, extreme",
+      "categories_zh": [
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_un",
@@ -52036,8 +52290,11 @@
         "否定、不、非",
         "相反動作、解除"
       ],
-      "explanation_zh": "英語最常見的原生前綴，接形容詞表「不、非」（如 unhappy 不快樂），接動詞表「相反動作、解除」（如 undo 復原、unlock 解鎖）。",
-      "meaning_en": "not; reversal of action"
+      "explanation_zh": "接形容詞或副詞表「不、非」，接動詞則表「相反動作、解除」。",
+      "meaning_en": "not; reversal of action",
+      "categories_zh": [
+        "否定／相反"
+      ]
     },
     {
       "affix_id": "pre_under",
@@ -52053,8 +52310,12 @@
         "不足、低於",
         "次級"
       ],
-      "explanation_zh": "表「在下方」（如 underground 地下的）或「不足、低估」（如 underestimate 低估、underpaid 薪資過低的）。",
-      "meaning_en": "under, beneath, insufficient"
+      "explanation_zh": "一表空間上的「在下方」，二表程度上的「不足、低估」。",
+      "meaning_en": "under, beneath, insufficient",
+      "categories_zh": [
+        "方向／位置",
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "pre_up",
@@ -52069,8 +52330,12 @@
         "向上、升起",
         "提高、更新"
       ],
-      "explanation_zh": "表「向上、提升或翻轉」，如 upgrade（升級）、update（更新）、uphold（維護）、upset（打翻、心煩）。",
-      "meaning_en": "up, upward, higher"
+      "explanation_zh": "表示「向上、提高、加強」，有時也表「徹底翻轉」。",
+      "meaning_en": "up, upward, higher",
+      "categories_zh": [
+        "方向／位置",
+        "程度／數量"
+      ]
     },
     {
       "affix_id": "suf_a",
@@ -52085,8 +52350,11 @@
         "構成名詞",
         "古典借詞名詞尾"
       ],
-      "explanation_zh": "源自拉丁語與希臘語的名詞結尾，常見於外來語單數名詞或學術複數名詞，如 data。",
-      "meaning_en": "form noun"
+      "explanation_zh": "源自拉丁語與希臘語的名詞結尾，常見於外來語名詞或特定學術複數。",
+      "meaning_en": "form noun",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_able",
@@ -52104,8 +52372,11 @@
         "值得……的",
         "具有……特質的"
       ],
-      "explanation_zh": "極具生產力的形容詞後綴，表「可以被……的」或「具備能力」，如 portable（可攜帶的）、readable（易讀的）、visible（可見的）、adaptable（能適應的）。",
-      "meaning_en": "able to, capable of being, worthy of"
+      "explanation_zh": "接在動詞或名詞後構成形容詞，表示「可以被……的」、「能夠……的」或「值得……的」，常拼作 -ible。",
+      "meaning_en": "able to, capable of being, worthy of",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_ace",
@@ -52121,8 +52392,11 @@
         "動作結果",
         "狀態"
       ],
-      "explanation_zh": "源自拉丁語經法語演變的名詞字尾，表示施行的行為、狀態或事物，如 menace（威脅）。",
-      "meaning_en": "action performed"
+      "explanation_zh": "源自拉丁語經法語演變的名詞字尾，表示施行的行為、狀態或事物。",
+      "meaning_en": "action performed",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_aceae",
@@ -52137,8 +52411,11 @@
         "植物科名",
         "植物分類學之科"
       ],
-      "explanation_zh": "植物分類學專用的拉丁字尾，用來命名植物的「科」，如 Rosaceae（薔薇科）。",
-      "meaning_en": "families of plants"
+      "explanation_zh": "植物分類學專用的拉丁字尾，用來命名植物的「科」。",
+      "meaning_en": "families of plants",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_aceous",
@@ -52154,8 +52431,11 @@
         "富含……的",
         "具某質地的"
       ],
-      "explanation_zh": "形容詞字尾，表示外觀相似、屬於某類或富含某種物質，如 herbaceous（草本的）。",
-      "meaning_en": "resemblance, full of"
+      "explanation_zh": "形容詞字尾，表示外觀相似、屬於某類或富含某種物質。",
+      "meaning_en": "resemblance, full of",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_acious",
@@ -52171,8 +52451,11 @@
         "充滿……的",
         "富於……的"
       ],
-      "explanation_zh": "形容詞字尾，表示帶有強烈傾向或充滿某種特質，如 audacious（大膽的）、voracious（貪吃的）。",
-      "meaning_en": "inclined to, abounding in"
+      "explanation_zh": "用來構成形容詞，表示「帶有強烈傾向或充滿某種特質」。",
+      "meaning_en": "inclined to, abounding in",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_acity",
@@ -52188,8 +52471,11 @@
         "性質",
         "傾向"
       ],
-      "explanation_zh": "抽象名詞字尾，常與 -acious 對應，表示某種內在品格或特質，如 tenacity（堅韌）。",
-      "meaning_en": "characteristics of"
+      "explanation_zh": "常與 -acious 形容詞配對構成名詞，表示「某種強烈的性格或特質」。",
+      "meaning_en": "characteristics of",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ade",
@@ -52206,8 +52492,11 @@
         "產物",
         "飲品"
       ],
-      "explanation_zh": "名詞字尾，可表示行動過程、行動後的產物或果味飲品，如 blockade（封鎖）、lemonade（檸檬汁）。",
-      "meaning_en": "action, result of action"
+      "explanation_zh": "名詞字尾，可表示行動過程、行動後的產物或果味飲品。",
+      "meaning_en": "action, result of action",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ado",
@@ -52223,8 +52512,11 @@
         "行為表現",
         "狀態"
       ],
-      "explanation_zh": "源自西班牙語與葡萄牙語借詞字尾，常構成表狀態或張揚行為的名詞，如 bravado（虛張聲勢）。",
-      "meaning_en": "possessing a quality"
+      "explanation_zh": "源自西班牙語與葡萄牙語借詞字尾，常構成表狀態或張揚行為的名詞。",
+      "meaning_en": "possessing a quality",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ae",
@@ -52239,8 +52531,11 @@
         "構成複數",
         "拉丁語複數詞尾"
       ],
-      "explanation_zh": "源自拉丁語陰性名詞的複數結尾，多保留於生物與科學英語，如 larvae（幼蟲複數）。",
-      "meaning_en": "form plural"
+      "explanation_zh": "源自拉丁語的名詞複數結尾，多保留於生物與科學名詞。",
+      "meaning_en": "form plural",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_age",
@@ -52256,8 +52551,11 @@
         "集合、總量",
         "狀態、費用"
       ],
-      "explanation_zh": "經法語進入英語的名詞後綴，如 package（包裹）、storage（儲存）、language（語言）、percentage（百分比）、shortage（短缺）。",
-      "meaning_en": "action, collection, state, fee, or place"
+      "explanation_zh": "構成名詞，可表示「行為過程、同類集合、狀態、費用或場所」。",
+      "meaning_en": "action, collection, state, fee, or place",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_agra",
@@ -52272,8 +52570,11 @@
         "身體某部位劇痛",
         "局部痛症"
       ],
-      "explanation_zh": "源自希臘語 agra（侵襲），用於醫學名詞表示特定部位突發的劇烈疼痛，如 podagra（足痛風）。",
-      "meaning_en": "Pain in some part of the body"
+      "explanation_zh": "源自希臘語 agra（侵襲），用於醫學名詞表示特定部位突發的劇烈疼痛。",
+      "meaning_en": "Pain in some part of the body",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_aholic",
@@ -52290,8 +52591,11 @@
         "對……成癮的人",
         "狂熱愛好者"
       ],
-      "explanation_zh": "仿照 alcoholic 造出的字尾，形容對某事物過度熱愛或上癮的人，如 workaholic（工作狂）。",
-      "meaning_en": "person exceedingly fond of"
+      "explanation_zh": "仿照 alcoholic 造出的字尾，形容對某事物過度熱愛或上癮的人。",
+      "meaning_en": "person exceedingly fond of",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_aire",
@@ -52307,8 +52611,11 @@
         "從事……的人",
         "擁有某身分者"
       ],
-      "explanation_zh": "源自法語名詞字尾，表示擁有特定身分或專注於某事物的人，如 millionaire（百萬富翁）。",
-      "meaning_en": "characterized by, occupied with"
+      "explanation_zh": "源自法語名詞字尾，表示擁有特定身分或專注於某事物的人。",
+      "meaning_en": "characterized by, occupied with",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_al",
@@ -52326,8 +52633,12 @@
         "屬於……的、與……有關的",
         "動作、過程（名詞）"
       ],
-      "explanation_zh": "常接名詞構成形容詞（如 natural 自然的、personal 個人的），也接動詞構成動作名詞（如 arrival 到達、proposal 提案）。",
-      "meaning_en": "relating to, characterized by; act of"
+      "explanation_zh": "最常接在名詞後變成形容詞，表「屬於……的」；接在動詞後則構成表示動作或過程的名詞。",
+      "meaning_en": "relating to, characterized by; act of",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ana",
@@ -52344,8 +52655,11 @@
         "文獻合集",
         "軼事集"
       ],
-      "explanation_zh": "接於人名、地名或主題之後，指與之相關的文物、言論或收藏品，如 Americana（美國文物）。",
-      "meaning_en": "collection"
+      "explanation_zh": "接於人名、地名或主題之後，指與之相關的文物、言論或收藏品。",
+      "meaning_en": "collection",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ance",
@@ -52361,8 +52675,11 @@
         "狀態、性質",
         "行為、過程"
       ],
-      "explanation_zh": "常與 -ant 形容詞對應，構成抽象名詞，如 importance（重要性）、performance（表現）、resistance（抵抗）、tolerance（容忍）。",
-      "meaning_en": "state, quality, or action"
+      "explanation_zh": "常與 -ant 形容詞配對，把形容詞或動詞轉成名詞，表示「狀態、性質或行為」，另有拼法 -ancy。",
+      "meaning_en": "state, quality, or action",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ando",
@@ -52377,8 +52694,12 @@
         "構成規則 -ar 動詞的動名詞",
         "漸進狀態"
       ],
-      "explanation_zh": "源自羅曼語族動名詞字尾，在英語中常見於音樂術語表示漸進變化，如 glissando（滑音）。",
-      "meaning_en": "form gerund of regular -ar verbs"
+      "explanation_zh": "源自羅曼語族動名詞字尾，在英語中常見於音樂術語表示漸進變化。",
+      "meaning_en": "form gerund of regular -ar verbs",
+      "categories_zh": [
+        "名詞",
+        "副詞"
+      ]
     },
     {
       "affix_id": "suf_ane",
@@ -52394,8 +52715,11 @@
         "屬於……的",
         "與……相關的"
       ],
-      "explanation_zh": "源自拉丁語形容詞字尾，表示與某事物相關或具其特質，如 humane（人道的）、mundane（世俗的）。",
-      "meaning_en": "like, of, pertaining to"
+      "explanation_zh": "源自拉丁語形容詞字尾，表示與某事物相關或具其特質。",
+      "meaning_en": "like, of, pertaining to",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_ant",
@@ -52411,8 +52735,12 @@
         "具有……性質的（形容詞）",
         "做……的人或物（名詞）"
       ],
-      "explanation_zh": "與 -ent 同源的拉丁分詞後綴，如 important（重要的）、relevant（相關的）、assistant（助理）、participant（參與者）。",
-      "meaning_en": "inclined to, performing; person or thing that"
+      "explanation_zh": "作形容詞表「具有……性質的」，作名詞則指「做某事的人或物質」，與 -ent 同源。",
+      "meaning_en": "inclined to, performing; person or thing that",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ar",
@@ -52427,8 +52755,12 @@
         "與……有關的（形容詞）",
         "做……的人（名詞）"
       ],
-      "explanation_zh": "常接含 l 的拉丁詞幹作 -al 的異化變體（如 similar 相似的、regular 規律的、familiar 熟悉的），也表人（如 scholar 學者）。",
-      "meaning_en": "pertaining to, of; one who"
+      "explanation_zh": "常作為 -al 在含 l 字根後的替換拼法構成形容詞，表「與……有關的」；少數情況作名詞指人。",
+      "meaning_en": "pertaining to, of; one who",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ard",
@@ -52444,8 +52776,11 @@
         "具某特質者",
         "構成名詞"
       ],
-      "explanation_zh": "名詞字尾，常帶貶義，指習慣展現某種行為或性格的人，如 coward（懦夫）、drunkard（酒鬼）。",
-      "meaning_en": "one who acts, one who is, form noun"
+      "explanation_zh": "名詞字尾，常帶貶義，指習慣展現某種行為或性格的人。",
+      "meaning_en": "one who acts, one who is, form noun",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_arian",
@@ -52461,8 +52796,12 @@
         "屬於……的",
         "某族群或主張者"
       ],
-      "explanation_zh": "可構成名詞或形容詞，表示年齡階段、理念信仰或歸屬，如 vegetarian（素食者）。",
-      "meaning_en": "pertaining to"
+      "explanation_zh": "可構成名詞或形容詞，表示年齡階段、理念信仰或歸屬。",
+      "meaning_en": "pertaining to",
+      "categories_zh": [
+        "名詞",
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_arm",
@@ -52478,8 +52817,11 @@
         "臂狀結構",
         "武器"
       ],
-      "explanation_zh": "置於詞尾構成與肢體手臂、器物臂部或軍械相關的詞彙，如 forearm（前臂）、firearm（槍械）。",
-      "meaning_en": "arm"
+      "explanation_zh": "置於詞尾構成與肢體手臂、器物臂部或軍械相關的詞彙。",
+      "meaning_en": "arm",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_art",
@@ -52495,8 +52837,11 @@
         "具某特質者",
         "構成名詞"
       ],
-      "explanation_zh": "與 -ard 同源的名詞字尾，用來指稱具某種習性或行為的人，如 braggart（愛吹牛的人）。",
-      "meaning_en": "one who acts, one who is, form noun"
+      "explanation_zh": "與 -ard 同源的名詞字尾，用來指稱具某種習性或行為的人。",
+      "meaning_en": "one who acts, one who is, form noun",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ary",
@@ -52511,8 +52856,12 @@
         "與……有關的（形容詞）",
         "場所、集合或人（名詞）"
       ],
-      "explanation_zh": "作形容詞表「屬於……的」（如 necessary 必要的、primary 主要的、temporary 暫時的），作名詞表場所或集合（如 library 圖書館、dictionary 詞典）。",
-      "meaning_en": "connected with, pertaining to; place or person"
+      "explanation_zh": "作形容詞表「與……有關的」，作名詞常指「特定場所、集合或人員」。",
+      "meaning_en": "connected with, pertaining to; place or person",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_asia",
@@ -52528,8 +52877,11 @@
         "機能異常",
         "病症"
       ],
-      "explanation_zh": "源自希臘語，常用於醫學與生理學名詞，表示特定的身體狀態或病症，如 aphasia（失語症）。",
-      "meaning_en": "condition of"
+      "explanation_zh": "源自希臘語，常用於醫學與生理學名詞，表示特定的身體狀態或病症。",
+      "meaning_en": "condition of",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_asis",
@@ -52545,8 +52897,11 @@
         "病症",
         "作用過程"
       ],
-      "explanation_zh": "源自希臘語名詞字尾，廣泛見於醫學與科學術語，表示病變或歷程，如 psoriasis（乾癬）。",
-      "meaning_en": "suffix occurring in scientific, especially medical, words"
+      "explanation_zh": "源自希臘語名詞字尾，廣泛見於醫學與科學術語，表示病變或歷程。",
+      "meaning_en": "suffix occurring in scientific, especially medical, words",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_asm",
@@ -52562,8 +52917,11 @@
         "狀態",
         "症狀"
       ],
-      "explanation_zh": "源自希臘語名詞字尾，常見於醫學與學術名詞，表示生理反應或抽象狀態，如 spasm（痙攣）。",
-      "meaning_en": "suffix occurring in scientific, especially medical, words"
+      "explanation_zh": "源自希臘語名詞字尾，常見於醫學與學術名詞，表示生理反應或抽象狀態。",
+      "meaning_en": "suffix occurring in scientific, especially medical, words",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ast",
@@ -52579,8 +52937,11 @@
         "熱衷者",
         "投入某志業者"
       ],
-      "explanation_zh": "源自希臘語名詞字尾，指投入特定運動、領域或活動的人，如 enthusiast（熱衷者）、gymnast（體操選手）。",
-      "meaning_en": "person connected to pursuit or activity"
+      "explanation_zh": "源自希臘語名詞字尾，指投入特定運動、領域或活動的人。",
+      "meaning_en": "person connected to pursuit or activity",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ata",
@@ -52595,8 +52956,11 @@
         "構成名詞",
         "古典外來名詞尾"
       ],
-      "explanation_zh": "源自拉丁語與希臘語的名詞字尾，常見於音樂術語與生物分類群，如 sonata（奏鳴曲）。",
-      "meaning_en": "form noun"
+      "explanation_zh": "源自拉丁語與希臘語的名詞字尾，常見於音樂術語與生物分類群。",
+      "meaning_en": "form noun",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ate",
@@ -52613,8 +52977,13 @@
         "具有……特徵的（形容詞）",
         "職位或鹽類（名詞）"
       ],
-      "explanation_zh": "拉丁語源多詞性後綴，常作動詞（如 create 創造、activate 啟動、educate 教育），也可作形容詞（accurate 準確的）或名詞（candidate 候選人）。",
-      "meaning_en": "cause to be, act upon; having the quality of"
+      "explanation_zh": "多詞性字尾：最常作動詞表「使成為、執行」，也可作形容詞表「具有……特徵」，或作名詞指特定身分。",
+      "meaning_en": "cause to be, act upon; having the quality of",
+      "categories_zh": [
+        "動詞",
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_athon",
@@ -52630,8 +52999,11 @@
         "馬拉松式活動",
         "長時間活動"
       ],
-      "explanation_zh": "取自 marathon 後半段，用來命名耗時極長的比賽或募款活動，如 telethon（電視馬拉松募款）。",
-      "meaning_en": "contest, event"
+      "explanation_zh": "取自 marathon 後半段，用來命名耗時極長的比賽或募款活動。",
+      "meaning_en": "contest, event",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ati",
@@ -52647,8 +53019,11 @@
         "群體",
         "圈內人士"
       ],
-      "explanation_zh": "源自義大利語複數名詞字尾，泛指某領域的菁英、行家或愛好群體，如 literati（文人雅士）。",
-      "meaning_en": "people, group"
+      "explanation_zh": "源自義大利語複數名詞字尾，泛指某領域的菁英、行家或愛好群體。",
+      "meaning_en": "people, group",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_atic",
@@ -52664,8 +53039,12 @@
         "構成名詞",
         "具有……性質"
       ],
-      "explanation_zh": "源自希臘語與拉丁語，常構成表屬性的形容詞，有時亦作名詞，如 dramatic（戲劇性的）。",
-      "meaning_en": "form adjective, form noun"
+      "explanation_zh": "常構成表示屬性的形容詞，少數情況也可作名詞使用。",
+      "meaning_en": "form adjective, form noun",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ating",
@@ -52683,8 +53062,12 @@
         "進行式",
         "現在分詞"
       ],
-      "explanation_zh": "由 -ate 動詞演變的字尾，表示持續進行的動作、狀態或相關材料，如 fascinating（迷人的）。",
-      "meaning_en": "denoting an action, a material, or a gerund, progressive, continuous, present participle"
+      "explanation_zh": "由 -ate 動詞演變的字尾，表示持續進行的動作、狀態或相關材料。",
+      "meaning_en": "denoting an action, a material, or a gerund, progressive, continuous, present participle",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_aught",
@@ -52700,7 +53083,10 @@
         "某物"
       ],
       "explanation_zh": "古英語構詞成分，原意指任何東西，保存於 naught（無、零）等傳統英語詞彙中。",
-      "meaning_en": "anything"
+      "meaning_en": "anything",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_biosis",
@@ -52717,8 +53103,12 @@
         "生存狀態",
         "生命活動"
       ],
-      "explanation_zh": "源自希臘語 bios（生命），表示生物的生存方式與互動關係，如 symbiosis（共生）。",
-      "meaning_en": "mode of living, way of life"
+      "explanation_zh": "源自希臘語 bios（生命），表示生物的生存方式與互動關係。",
+      "meaning_en": "mode of living, way of life",
+      "categories_zh": [
+        "名詞",
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_black",
@@ -52733,8 +53123,12 @@
         "黑色",
         "顏色"
       ],
-      "explanation_zh": "置於詞尾構成描繪黑色色調或漆黑程度的複合詞，如 pitch-black（漆黑的）。",
-      "meaning_en": "black, color"
+      "explanation_zh": "置於詞尾構成描繪黑色色調或漆黑程度的複合詞。",
+      "meaning_en": "black, color",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_blind",
@@ -52750,8 +53144,11 @@
         "看不見的",
         "缺乏辨識力的"
       ],
-      "explanation_zh": "置於詞尾表示視覺障礙，或對某種事物視而不見，如 color-blind（色盲的）。",
-      "meaning_en": "blind"
+      "explanation_zh": "置於詞尾表示視覺障礙，或對某種事物視而不見。",
+      "meaning_en": "blind",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_blown",
@@ -52767,8 +53164,11 @@
         "吹拂的",
         "全面展開的"
       ],
-      "explanation_zh": "置於詞尾表示受風吹拂，或引申為發展至完全成形的狀態，如 full-blown（全面爆發的）。",
-      "meaning_en": "blown"
+      "explanation_zh": "置於詞尾表示受風吹拂，或引申為發展至完全成形的狀態。",
+      "meaning_en": "blown",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_blue",
@@ -52783,8 +53183,12 @@
         "藍色",
         "顏色"
       ],
-      "explanation_zh": "置於詞尾構成描述藍色色階或帶藍特徵的複合詞，如 sky-blue（天藍色的）。",
-      "meaning_en": "blue, color"
+      "explanation_zh": "置於詞尾構成描述藍色色階或帶藍特徵的複合詞。",
+      "meaning_en": "blue, color",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_board",
@@ -52800,8 +53204,11 @@
         "板面",
         "平面"
       ],
-      "explanation_zh": "置於詞尾表示平板器具、操作面板或滑行載具，如 keyboard（鍵盤）、skateboard（滑板）。",
-      "meaning_en": "board, plane"
+      "explanation_zh": "置於詞尾表示平板器具、操作面板或滑行載具。",
+      "meaning_en": "board, plane",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_born",
@@ -52817,8 +53224,11 @@
         "天生的",
         "生來的"
       ],
-      "explanation_zh": "置於詞尾表示出生背景、長幼順序或與生俱來的特質，如 newborn（新生的）、firstborn（長子）。",
-      "meaning_en": "born"
+      "explanation_zh": "置於詞尾表示出生背景、長幼順序或與生俱來的特質。",
+      "meaning_en": "born",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_borne",
@@ -52834,8 +53244,11 @@
         "經由……傳播的",
         "承載的"
       ],
-      "explanation_zh": "為 bear 的過去分詞形式，置於詞尾表示透過某媒介輸送或傳播，如 airborne（空氣傳播的）。",
-      "meaning_en": "carried"
+      "explanation_zh": "為 bear 的過去分詞形式，置於詞尾表示透過某媒介輸送或傳播。",
+      "meaning_en": "carried",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_bound",
@@ -52852,8 +53265,11 @@
         "受困於……的",
         "受限的"
       ],
-      "explanation_zh": "置於詞尾可表示前往特定方向，或表示受縛於某處，如 homebound（返家的）、snowbound（受雪困住的）。",
-      "meaning_en": "bound, headed"
+      "explanation_zh": "置於詞尾可表示前往特定方向，或表示受縛於某處。",
+      "meaning_en": "bound, headed",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_bryo",
@@ -52869,8 +53285,11 @@
         "萌發",
         "增生"
       ],
-      "explanation_zh": "源自希臘語 bryein，原指膨脹與萌生，常用於生物學名詞如 embryo（胚胎）。",
-      "meaning_en": "swollen"
+      "explanation_zh": "源自希臘語 bryein，原指膨脹與萌生，常用於生物學名詞。",
+      "meaning_en": "swollen",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_built",
@@ -52886,8 +53305,11 @@
         "建造的",
         "具某體格的"
       ],
-      "explanation_zh": "置於詞尾表示以特定方式打造或擁有某種身形，如 purpose-built（專門建造的）、well-built（體格健壯的）。",
-      "meaning_en": "build, built"
+      "explanation_zh": "置於詞尾表示以特定方式打造或擁有某種身形。",
+      "meaning_en": "build, built",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_cade",
@@ -52903,8 +53325,11 @@
         "盛大行列",
         "展演"
       ],
-      "explanation_zh": "擷取自 cavalcade，置於詞尾表示成群列隊行進或壯觀展示，如 motorcade（車隊）。",
-      "meaning_en": "procession, show"
+      "explanation_zh": "擷取自 cavalcade，置於詞尾表示成群列隊行進或壯觀展示。",
+      "meaning_en": "procession, show",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_cast",
@@ -52921,8 +53346,12 @@
         "散播",
         "預測"
       ],
-      "explanation_zh": "置於詞尾表示向外傳播、廣播或預先推估，如 broadcast（廣播）、forecast（預測）。",
-      "meaning_en": "cast, spread, throw"
+      "explanation_zh": "置於詞尾表示向外傳播、廣播或預先推估。",
+      "meaning_en": "cast, spread, throw",
+      "categories_zh": [
+        "動詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_cele",
@@ -52940,7 +53369,10 @@
         "疝氣"
       ],
       "explanation_zh": "源自希臘語表膨出腫塊或空腔之意，常見於醫學術語表示體內囊腫或疝氣。",
-      "meaning_en": "hollow, tumor"
+      "meaning_en": "hollow, tumor",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_celli",
@@ -52957,8 +53389,11 @@
         "小型的",
         "指小詞尾"
       ],
-      "explanation_zh": "源自義大利語指小詞尾，用來表示體積較小的器物或樂器，如 violoncello（大提琴）。",
-      "meaning_en": "little"
+      "explanation_zh": "源自義大利語指小詞尾，用來表示體積較小的器物或樂器。",
+      "meaning_en": "little",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_centesis",
@@ -52973,8 +53408,11 @@
         "穿刺",
         "穿刺術"
       ],
-      "explanation_zh": "源自希臘語 kentesis，用於醫學術語表示以針穿刺體腔抽液，如 amniocentesis（羊膜穿刺術）。",
-      "meaning_en": "puncture"
+      "explanation_zh": "源自希臘語 kentesis，用於醫學術語表示以針穿刺體腔抽液。",
+      "meaning_en": "puncture",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ch",
@@ -52990,8 +53428,11 @@
         "屬於……的",
         "與……相關的"
       ],
-      "explanation_zh": "由古英語形容詞字尾演變而來，表示具有某類特性或歸屬，如 such（如此的）、which（哪一個）。",
-      "meaning_en": "like, of, pertaining to"
+      "explanation_zh": "由古英語形容詞字尾演變而來，表示具有某類特性或歸屬。",
+      "meaning_en": "like, of, pertaining to",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_clad",
@@ -53007,8 +53448,11 @@
         "包覆的",
         "穿著……的"
       ],
-      "explanation_zh": "置於詞尾表示表面覆蓋或身著某物，如 ironclad（覆鐵的、無懈可擊的）、snow-clad（白雪覆蓋的）。",
-      "meaning_en": "covered"
+      "explanation_zh": "置於詞尾表示表面覆蓋或身著某物。",
+      "meaning_en": "covered",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_clase",
@@ -53024,8 +53468,11 @@
         "斷裂",
         "解理"
       ],
-      "explanation_zh": "源自希臘語 klasis（斷裂），礦物學中用來命名沿特定平面裂開的礦物，如 orthoclase（正長石）。",
-      "meaning_en": "mineral showing characteristic cleavage, breaking"
+      "explanation_zh": "源自希臘語 klasis（斷裂），礦物學中用來命名沿特定平面裂開的礦物。",
+      "meaning_en": "mineral showing characteristic cleavage, breaking",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_cle",
@@ -53042,8 +53489,11 @@
         "微小的",
         "指小詞尾"
       ],
-      "explanation_zh": "源自拉丁語指小詞尾，用來構成表示微小或細碎事物的名詞，如 particle（微粒）、icicle（冰柱）。",
-      "meaning_en": "little"
+      "explanation_zh": "源自拉丁語的指小字尾，用來構成表示「微小、細碎事物」的名詞，常拼作 -icle。",
+      "meaning_en": "little",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_cold",
@@ -53059,8 +53509,11 @@
         "冰冷的",
         "冷酷的"
       ],
-      "explanation_zh": "置於詞尾表示極度低溫或冷冰冰的觸感，如 ice-cold（冰冷的）、stone-cold（冰涼的）。",
-      "meaning_en": "cold, icy"
+      "explanation_zh": "置於詞尾表示極度低溫或冷冰冰的觸感。",
+      "meaning_en": "cold, icy",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_colous",
@@ -53076,7 +53529,10 @@
         "喜居於……的"
       ],
       "explanation_zh": "源自拉丁語 colere（居住），生物學中用來形容動植物慣常棲息的生長環境。",
-      "meaning_en": "Living in or preferring a given environment"
+      "meaning_en": "Living in or preferring a given environment",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_convex",
@@ -53091,8 +53547,11 @@
         "凸面的",
         "向外彎曲的"
       ],
-      "explanation_zh": "置於詞尾表示透鏡或物體表面向外拱起，常見於光學與幾何名詞，如 biconvex（雙凸的）。",
-      "meaning_en": "convex, curved outwards"
+      "explanation_zh": "置於詞尾表示透鏡或物體表面向外拱起，常見於光學與幾何名詞。",
+      "meaning_en": "convex, curved outwards",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_core",
@@ -53108,8 +53567,11 @@
         "曲風",
         "次文化風格"
       ],
-      "explanation_zh": "源自 hardcore，常用來命名音樂類型，現也延伸指稱美學或生活風格，如 metalcore（金屬核）。",
-      "meaning_en": "musical genre"
+      "explanation_zh": "源自 hardcore，常用來命名音樂類型，現也延伸指稱美學或生活風格。",
+      "meaning_en": "musical genre",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_crine",
@@ -53126,8 +53588,12 @@
         "區分",
         "辨別"
       ],
-      "explanation_zh": "源自希臘語 krinein（分離），在醫學與生理學中多指腺體分泌作用，如 endocrine（內分泌的）。",
-      "meaning_en": "separate, divide, discern, secrete"
+      "explanation_zh": "源自希臘語 krinein（分離），在醫學與生理學中多指腺體分泌作用。",
+      "meaning_en": "separate, divide, discern, secrete",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_cry",
@@ -53143,8 +53609,11 @@
         "呼號",
         "尖叫"
       ],
-      "explanation_zh": "源自拉丁語表高聲呼喊之意，置於詞尾構成表呼聲或抗議的詞彙，如 outcry（強烈抗議）。",
-      "meaning_en": "wail, shriek"
+      "explanation_zh": "源自拉丁語表高聲呼喊之意，置於詞尾構成表呼聲或抗議的詞彙。",
+      "meaning_en": "wail, shriek",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_cule",
@@ -53161,8 +53630,11 @@
         "微小的",
         "指小詞尾"
       ],
-      "explanation_zh": "源自拉丁語指小詞尾，常用於構成科學與日常名詞表細微個體，如 molecule（分子）、capsule（膠囊）。",
-      "meaning_en": "very small, diminutive ending"
+      "explanation_zh": "源自拉丁語的指小字尾，用來構成表示「極小個體或細微結構」的名詞，常拼作 -ule。",
+      "meaning_en": "very small, diminutive ending",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_culus",
@@ -53177,8 +53649,11 @@
         "小的",
         "指小詞尾"
       ],
-      "explanation_zh": "拉丁語陽性指小詞尾，常見於解剖學與學術借詞表微小形體，如 homunculus（小人）。",
-      "meaning_en": "small, diminutive"
+      "explanation_zh": "拉丁語陽性指小詞尾，常見於解剖學與學術借詞表微小形體。",
+      "meaning_en": "small, diminutive",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_cut",
@@ -53195,8 +53670,11 @@
         "外型",
         "切口"
       ],
-      "explanation_zh": "置於詞尾表示修剪造型、外型輪廓或簡化途徑，如 haircut（髮型）、shortcut（捷徑）。",
-      "meaning_en": "cut, outline, shape"
+      "explanation_zh": "置於詞尾表示修剪造型、外型輪廓或簡化途徑。",
+      "meaning_en": "cut, outline, shape",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_cy",
@@ -53212,8 +53690,11 @@
         "狀態、性質",
         "職位、制度"
       ],
-      "explanation_zh": "常將 -t / -te 結尾形容詞轉為抽象名詞，如 accuracy（準確性）、privacy（隱私）、efficiency（效率）、democracy（民主）。",
-      "meaning_en": "state, quality, office, or rank"
+      "explanation_zh": "常把 -t 或 -te 結尾的形容詞轉成名詞，表示「狀態、性質或職位」，有時拼作 -acy。",
+      "meaning_en": "state, quality, office, or rank",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_d",
@@ -53228,8 +53709,12 @@
         "過去式",
         "過去分詞"
       ],
-      "explanation_zh": "接於以 e 結尾的規則動詞後，用來標示過去時態、完成或被動狀態，如 loved（愛過）。",
-      "meaning_en": "past participle, past tense"
+      "explanation_zh": "接在以 e 結尾的規則動詞後，構成過去式或過去分詞（有時轉作形容詞）。",
+      "meaning_en": "past participle, past tense",
+      "categories_zh": [
+        "動詞",
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_deaf",
@@ -53245,8 +53730,11 @@
         "耳聾的",
         "缺乏聽覺辨識力的"
       ],
-      "explanation_zh": "置於詞尾表示聽覺受損或對特定聲音與情境無感，如 tone-deaf（音盲的）。",
-      "meaning_en": "deaf"
+      "explanation_zh": "置於詞尾表示聽覺受損或對特定聲音與情境無感。",
+      "meaning_en": "deaf",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_deep",
@@ -53262,8 +53750,11 @@
         "深達……的",
         "深陷其中的"
       ],
-      "explanation_zh": "置於詞尾表示深度到達某部位或投入程度極深，如 knee-deep（及膝深的）。",
-      "meaning_en": "deep"
+      "explanation_zh": "置於詞尾表示深度到達某部位或投入程度極深。",
+      "meaning_en": "deep",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_delic",
@@ -53279,7 +53770,10 @@
         "呈現迷幻感官體驗的"
       ],
       "explanation_zh": "擷取自 psychedelic，用來構成描述特定感官、心理體驗或其相關風潮的詞彙。",
-      "meaning_en": "attitudes or activities relating to a given type of experience"
+      "meaning_en": "attitudes or activities relating to a given type of experience",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_dom",
@@ -53294,8 +53788,11 @@
         "狀態、性質",
         "領域、管轄範圍"
       ],
-      "explanation_zh": "表抽象狀態或統轄領域，如 freedom（自由）、wisdom（智慧）、kingdom（王國）、boredom（無聊）。",
-      "meaning_en": "realm, rank, state, or collective"
+      "explanation_zh": "接在名詞或形容詞後構成名詞，表示「狀態、地位、管轄領域或群體」。",
+      "meaning_en": "realm, rank, state, or collective",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_done",
@@ -53311,8 +53808,11 @@
         "做好的",
         "烹調熟度"
       ],
-      "explanation_zh": "置於詞尾表示事情完成程度或食物熟度，如 well-done（做得好的、全熟的）、overdone（過頭的）。",
-      "meaning_en": "done"
+      "explanation_zh": "置於詞尾表示事情完成程度或食物熟度。",
+      "meaning_en": "done",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_e",
@@ -53327,8 +53827,11 @@
         "構成名詞",
         "名詞結尾"
       ],
-      "explanation_zh": "常見於英語歷史拼寫或外來借詞的字尾，用以構成名詞並協助區分詞性與讀音。",
-      "meaning_en": "form noun"
+      "explanation_zh": "見於歷史拼寫或外來借詞的名詞字尾，用來構成名詞並區分詞性與讀音。",
+      "meaning_en": "form noun",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_eae",
@@ -53344,7 +53847,10 @@
         "植物分類字尾"
       ],
       "explanation_zh": "植物分類學專用的拉丁字尾，用來命名植物分類系統中的次級階層名稱。",
-      "meaning_en": "names of sub-orders in botany"
+      "meaning_en": "names of sub-orders in botany",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ectasia",
@@ -53361,8 +53867,11 @@
         "膨脹",
         "異常擴大"
       ],
-      "explanation_zh": "源自希臘語 ektasis，醫學上用來表示管腔或組織異常擴張，如 bronchiectasis（支氣管擴張症）。",
-      "meaning_en": "dilation, expansion, distension"
+      "explanation_zh": "源自希臘語 ektasis，醫學上用來表示管腔或組織異常擴張。",
+      "meaning_en": "dilation, expansion, distension",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ectomy",
@@ -53377,8 +53886,11 @@
         "切除",
         "外科切除術"
       ],
-      "explanation_zh": "源自希臘語 ektome（切出），外科醫學常見字尾，表示手術切除器官，如 appendectomy（闌尾切除術）。",
-      "meaning_en": "cutting out"
+      "explanation_zh": "源自希臘語 ektome（切出），外科醫學常見字尾，表示手術切除器官。",
+      "meaning_en": "cutting out",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ee",
@@ -53393,8 +53905,11 @@
         "承受動作的人",
         "特定身分者"
       ],
-      "explanation_zh": "常與 -er 主動者對照表受動者，如 employee（受僱者、員工）、trainee（受訓者）、refugee（難民）、interviewee（受訪者）。",
-      "meaning_en": "recipient of an action, person in a state"
+      "explanation_zh": "常與主動者 -er 相對，構成名詞指「接受動作的人」或「處於特定狀態的人」。",
+      "meaning_en": "recipient of an action, person in a state",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_een",
@@ -53410,8 +53925,11 @@
         "小巧的",
         "親切愛稱"
       ],
-      "explanation_zh": "源自愛爾蘭語的指小字尾，帶有小巧或親切語氣，如 colleen（少女）、velveteen（棉絨）。",
-      "meaning_en": "diminutive"
+      "explanation_zh": "源自愛爾蘭語的指小字尾，帶有小巧或親切語氣。",
+      "meaning_en": "diminutive",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_eer",
@@ -53426,8 +53944,11 @@
         "從事……的人",
         "專家、操作者"
       ],
-      "explanation_zh": "表專職從事某領域或操作某工具者，如 engineer（工程師）、volunteer（志工）、pioneer（先驅）、career（職涯）。",
-      "meaning_en": "person concerned with or working in"
+      "explanation_zh": "構成人物名詞，指「專職從事某領域或操作某事物的人」。",
+      "meaning_en": "person concerned with or working in",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_eic",
@@ -53442,8 +53963,11 @@
         "屬於……的",
         "與……相關的"
       ],
-      "explanation_zh": "形容詞字尾，多見於化學與醫學詞彙，表示與某種成分或結構有關，如 nucleic（核酸的）。",
-      "meaning_en": "pertaining to"
+      "explanation_zh": "形容詞字尾，多見於化學與醫學詞彙，表示與某種成分或結構有關。",
+      "meaning_en": "pertaining to",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_elle",
@@ -53459,8 +53983,11 @@
         "指小詞尾",
         "女性"
       ],
-      "explanation_zh": "源自拉丁語經法語傳入的字尾，表示微小構造或女性稱謂，如 organelle（胞器）。",
-      "meaning_en": "small, diminutive ending, female"
+      "explanation_zh": "源自拉丁語經法語傳入的字尾，表示微小構造或女性稱謂。",
+      "meaning_en": "small, diminutive ending, female",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ellum",
@@ -53475,8 +54002,11 @@
         "構成名詞",
         "拉丁語中性指小名詞尾"
       ],
-      "explanation_zh": "源自拉丁語中性指小名詞結尾，常見於生物與解剖學專有名詞，如 cerebellum（小腦）。",
-      "meaning_en": "form noun"
+      "explanation_zh": "源自拉丁語中性指小名詞結尾，常見於生物與解剖學專有名詞。",
+      "meaning_en": "form noun",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_eme",
@@ -53491,8 +54021,11 @@
         "語言學最小對立單位",
         "系統辨義單位"
       ],
-      "explanation_zh": "源自希臘語，語言學中用來命名系統內具區辨功能的最小單位，如 phoneme（音位）、morpheme（詞素）。",
-      "meaning_en": "linguistic units that are in systemic contrast with one other"
+      "explanation_zh": "源自希臘語，語言學中用來命名系統內具區辨功能的最小單位。",
+      "meaning_en": "linguistic units that are in systemic contrast with one other",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_en",
@@ -53507,8 +54040,12 @@
         "使成為、變得（動詞）",
         "由……製成的（形容詞）"
       ],
-      "explanation_zh": "接形容詞或名詞成動詞表「使變得」（如 strengthen 加強、broaden 拓寬、shorten 縮短），接材質成形容詞（如 wooden 木頭的、golden 金色的）。",
-      "meaning_en": "make or become; made of"
+      "explanation_zh": "接形容詞或名詞常變成動詞，表「使變得……」；接材質名詞則成形容詞，表「由……製成的」。",
+      "meaning_en": "make or become; made of",
+      "categories_zh": [
+        "動詞",
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_ence",
@@ -53524,8 +54061,11 @@
         "狀態、性質",
         "行為、現象"
       ],
-      "explanation_zh": "常與 -ent 形容詞對應，構成抽象名詞，如 difference（差異）、confidence（信心）、experience（經驗）、efficiency（效率）。",
-      "meaning_en": "state, quality, or condition"
+      "explanation_zh": "常與 -ent 形容詞配對，把形容詞或動詞轉成名詞，表示「狀態、性質或行為」，另有拼法 -ency。",
+      "meaning_en": "state, quality, or condition",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_end",
@@ -53540,8 +54080,11 @@
         "構成名詞",
         "承受動作的對象"
       ],
-      "explanation_zh": "源自拉丁語動名詞結尾，常見於數學與書面名詞表受處理的對象，如 dividend（被除數）。",
-      "meaning_en": "form noun"
+      "explanation_zh": "源自拉丁語動名詞結尾，常見於數學與書面名詞表受處理的對象。",
+      "meaning_en": "form noun",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ene",
@@ -53557,8 +54100,11 @@
         "烯類",
         "芳香烴"
       ],
-      "explanation_zh": "有機化學命名常用字尾，多表示含雙鍵的烯烴或芳香族化合物，如 ethylene（乙烯）、benzene（苯）。",
-      "meaning_en": "chemical compound"
+      "explanation_zh": "有機化學命名常用字尾，多表示含雙鍵的烯烴或芳香族化合物。",
+      "meaning_en": "chemical compound",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_enne",
@@ -53573,8 +54119,11 @@
         "女性",
         "女性從業者"
       ],
-      "explanation_zh": "源自法語陰性名詞字尾，加於職業或身分詞後專指女性，如 comedienne（女喜劇演員）。",
-      "meaning_en": "female"
+      "explanation_zh": "源自法語陰性名詞字尾，加於職業或身分詞後專指女性。",
+      "meaning_en": "female",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ennium",
@@ -53589,8 +54138,11 @@
         "……年期間",
         "若干年時期"
       ],
-      "explanation_zh": "源自拉丁語 annus（年），搭配數詞構成表特定年數跨度的名詞，如 millennium（千年）。",
-      "meaning_en": "period of years"
+      "explanation_zh": "源自拉丁語 annus（年），搭配數詞構成表特定年數跨度的名詞。",
+      "meaning_en": "period of years",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ense",
@@ -53607,7 +54159,10 @@
         "與……有關的"
       ],
       "explanation_zh": "源自拉丁語形容詞字尾，常用於地名衍生稱謂或生物學名，表示出處或歸屬。",
-      "meaning_en": "of, from, relating to"
+      "meaning_en": "of, from, relating to",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_ent",
@@ -53623,8 +54178,12 @@
         "具有……性質的（形容詞）",
         "執行者、媒介（名詞）"
       ],
-      "explanation_zh": "源自拉丁文現在分詞字尾，如 different（不同的）、confident（有信心的）、student（學生）、agent（代理人）。",
-      "meaning_en": "performing, being; one who performs"
+      "explanation_zh": "作形容詞表「具有……性質的」，作名詞則指「執行動作的人或媒介」，與 -ant 同源。",
+      "meaning_en": "performing, being; one who performs",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_er",
@@ -53641,8 +54200,11 @@
         "執行……的器具",
         "某地居民"
       ],
-      "explanation_zh": "接動詞表執行動作的人或工具（如 teacher 教師、writer 作家、transformer 變壓器），接名詞也表出身或職業者。",
-      "meaning_en": "one who does, device that performs"
+      "explanation_zh": "接在動詞後指「做這件事的人或工具」，接在名詞或地名後也可指「從事相關職業者或當地人」。",
+      "meaning_en": "one who does, device that performs",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_erel",
@@ -53658,8 +54220,11 @@
         "指小詞尾",
         "帶貶義的名詞尾"
       ],
-      "explanation_zh": "源自古法語的指小字尾，常構成稱呼幼小動物或帶輕蔑語氣的名詞，如 cockerel（小公雞）。",
-      "meaning_en": "little"
+      "explanation_zh": "源自古法語的指小字尾，常構成稱呼幼小動物或帶輕蔑語氣的名詞。",
+      "meaning_en": "little",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_erly",
@@ -53675,8 +54240,12 @@
         "構成副詞",
         "朝向或來自某方位"
       ],
-      "explanation_zh": "接於方位詞後表示朝某方向移動或風來自某方位，如 easterly（向東的、東風的）。",
-      "meaning_en": "direction, form adverb"
+      "explanation_zh": "接於方位詞後表示朝某方向移動或風來自某方位。",
+      "meaning_en": "direction, form adverb",
+      "categories_zh": [
+        "形容詞",
+        "副詞"
+      ]
     },
     {
       "affix_id": "suf_ern",
@@ -53692,8 +54261,11 @@
         "構成形容詞",
         "某方位的"
       ],
-      "explanation_zh": "加於四方方位詞後構成形容詞，表示地理所屬方向，如 northern（北方的）、western（西方的）。",
-      "meaning_en": "direction, form adjective"
+      "explanation_zh": "加於四方方位詞後構成形容詞，表示地理所屬方向。",
+      "meaning_en": "direction, form adjective",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_esce",
@@ -53709,8 +54281,11 @@
         "開始變化",
         "逐漸呈現"
       ],
-      "explanation_zh": "源自拉丁語起始動詞字尾，構成動詞表示開始進入或顯現某種狀態，如 fluoresce（發出螢光）。",
-      "meaning_en": "do"
+      "explanation_zh": "源自拉丁語的動詞字尾，表示「開始變化、逐漸進入某種狀態」。",
+      "meaning_en": "do",
+      "categories_zh": [
+        "動詞"
+      ]
     },
     {
       "affix_id": "suf_escent",
@@ -53729,8 +54304,12 @@
         "起始狀態",
         "開始"
       ],
-      "explanation_zh": "源自拉丁語，構成形容詞與名詞表示逐步轉變或初現階段，如 adolescent（青春期的）。",
-      "meaning_en": "in the process of, growing, becoming, incipient state, beginning"
+      "explanation_zh": "表示「正在變成、逐漸顯現某種狀態」，-escent 作形容詞、-escence 作名詞。",
+      "meaning_en": "in the process of, growing, becoming, incipient state, beginning",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_escent_reflecting",
@@ -53746,8 +54325,11 @@
         "折射光澤的",
         "閃耀的"
       ],
-      "explanation_zh": "構成形容詞表示物體表面會反射光線或呈現光彩，如 fluorescent（螢光的）、iridescent（彩虹光澤的）。",
-      "meaning_en": "reflecting light"
+      "explanation_zh": "構成形容詞，專門描述物體表面「會反光或發出特定光澤」。",
+      "meaning_en": "reflecting light",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_ese",
@@ -53762,8 +54344,12 @@
         "某地居民與語言",
         "特定風格或用語"
       ],
-      "explanation_zh": "表國籍、語言或特定行話風格，如 Taiwanese（台灣的）、Japanese（日語、日本的）、Chinese（中文的）、journalese（新聞體）。",
-      "meaning_en": "native or language of, style of"
+      "explanation_zh": "接在地名或領域詞後，表示「該地居民、語言、所屬風格」或「特定行話」。",
+      "meaning_en": "native or language of, style of",
+      "categories_zh": [
+        "名詞",
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_esiac",
@@ -53779,7 +54365,11 @@
         "與……相關的"
       ],
       "explanation_zh": "形容詞與名詞字尾，用於表示與某種狀態、特質或領域有所關聯。",
-      "meaning_en": "of, connected with"
+      "meaning_en": "of, connected with",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_esic",
@@ -53794,8 +54384,11 @@
         "類似的",
         "與……相關的"
       ],
-      "explanation_zh": "多見於醫學與科學詞彙的形容詞字尾，表示具有或關聯某種作用，如 analgesic（止痛的）。",
-      "meaning_en": "like, pertaining to"
+      "explanation_zh": "多見於醫學與科學詞彙的形容詞字尾，表示具有或關聯某種作用。",
+      "meaning_en": "like, pertaining to",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_esis",
@@ -53811,8 +54404,11 @@
         "過程",
         "狀態"
       ],
-      "explanation_zh": "源自希臘語名詞字尾，常見於學術與醫學詞彙表歷程或現象，如 synthesis（合成）、genesis（起源）。",
-      "meaning_en": "action, process, condition"
+      "explanation_zh": "源自希臘語的名詞字尾，常見於學術與醫學詞彙，表示「作用過程或狀態」。",
+      "meaning_en": "action, process, condition",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_esque",
@@ -53828,8 +54424,11 @@
         "仿照……方式的",
         "宛如……的"
       ],
-      "explanation_zh": "源自法語與義大利語形容詞字尾，表示風格神似某人或某類景緻，如 picturesque（如畫的）。",
-      "meaning_en": "in the manner of, resembling"
+      "explanation_zh": "接在人名或名詞後構成形容詞，表示「具有某種風格的、宛如……般的」。",
+      "meaning_en": "in the manner of, resembling",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_ess",
@@ -53844,8 +54443,11 @@
         "女性",
         "雌性"
       ],
-      "explanation_zh": "源自法語陰性名詞字尾，加於名詞後表示女性身分或雌性動物，如 actress（女演員）、lioness（母獅）。",
-      "meaning_en": "female"
+      "explanation_zh": "接在身分或動物名詞後，表示「女性」或「雌性」。",
+      "meaning_en": "female",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ete",
@@ -53862,8 +54464,11 @@
         "成員",
         "從事者"
       ],
-      "explanation_zh": "源自希臘語與拉丁語名詞字尾，指稱特定群體的成員或實例，如 athlete（運動員）、gamete（配子）。",
-      "meaning_en": "example, instance, member"
+      "explanation_zh": "源自希臘語與拉丁語名詞字尾，指稱特定群體的成員或實例。",
+      "meaning_en": "example, instance, member",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_eth",
@@ -53878,8 +54483,11 @@
         "部分不規則動詞的第三人稱單數",
         "古英語動詞第三人稱單數尾"
       ],
-      "explanation_zh": "見於早期現代英語與典籍文體的動詞現在式第三人稱單數字尾，如 doth（做）、hath（有）。",
-      "meaning_en": "third person singular of some irregular verbs"
+      "explanation_zh": "見於早期現代英語與典籍文體的動詞現在式第三人稱單數字尾。",
+      "meaning_en": "third person singular of some irregular verbs",
+      "categories_zh": [
+        "動詞"
+      ]
     },
     {
       "affix_id": "suf_etic",
@@ -53894,8 +54502,11 @@
         "與……相關的",
         "構成形容詞"
       ],
-      "explanation_zh": "源自希臘語形容詞字尾，表示與某事物相關或具其性質，如 energetic（精力充沛的）、poetic（詩意的）。",
-      "meaning_en": "pertaining to, form adjective"
+      "explanation_zh": "源自希臘語的形容詞字尾，表示「與……有關的」或「具有某種特質」。",
+      "meaning_en": "pertaining to, form adjective",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_ette",
@@ -53912,8 +54523,11 @@
         "仿製物",
         "女性"
       ],
-      "explanation_zh": "源自法語指小詞尾，如 cassette（卡帶）、cigarette（香菸）、kitchenette（小廚房）、etiquette（禮儀）。",
-      "meaning_en": "small, diminutive, imitation, female"
+      "explanation_zh": "源自法語的指小字尾，構成名詞表示「小型物件、仿製品」或女性稱謂，另有拼法 -et。",
+      "meaning_en": "small, diminutive, imitation, female",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_eur",
@@ -53928,8 +54542,11 @@
         "狀態",
         "性質"
       ],
-      "explanation_zh": "源自法語的名詞字尾，常用來表示抽象的狀態或特質，如 grandeur。",
-      "meaning_en": "state, quality"
+      "explanation_zh": "源自法語的名詞字尾，常用來表示抽象的狀態或特質。",
+      "meaning_en": "state, quality",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_fed",
@@ -53945,8 +54562,11 @@
         "以…為食的",
         "餐食"
       ],
-      "explanation_zh": "由 feed 過去分詞構成的字尾，表示餵養方式或食物來源，如 grass-fed。",
-      "meaning_en": "fed, meal"
+      "explanation_zh": "由 feed 過去分詞構成的字尾，表示餵養方式或食物來源。",
+      "meaning_en": "fed, meal",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_fid",
@@ -53961,8 +54581,11 @@
         "分裂的",
         "裂開的"
       ],
-      "explanation_zh": "源自拉丁語「裂開」，多用於生物學描述分成若干裂片的形狀，如 bifid。",
-      "meaning_en": "split"
+      "explanation_zh": "源自拉丁語「裂開」，多用於生物學描述分成若干裂片的形狀。",
+      "meaning_en": "split",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_field",
@@ -53978,8 +54601,12 @@
         "場域",
         "原野"
       ],
-      "explanation_zh": "構成複合詞表方位動向或特定活動場地，如 afield、outfield。",
-      "meaning_en": "direction"
+      "explanation_zh": "構成複合詞表方位動向或特定活動場地。",
+      "meaning_en": "direction",
+      "categories_zh": [
+        "名詞",
+        "副詞"
+      ]
     },
     {
       "affix_id": "suf_fier",
@@ -53996,8 +54623,11 @@
         "從事某動作者",
         "執行某功能的器具"
       ],
-      "explanation_zh": "對應動詞字尾 -fy，表示使某事發生的人或裝置，如 amplifier、purifier。",
-      "meaning_en": "agent, one who, that which"
+      "explanation_zh": "對應動詞字尾 -fy，表示使某事發生的人或裝置。",
+      "meaning_en": "agent, one who, that which",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_flation",
@@ -54013,8 +54643,12 @@
         "經濟狀態",
         "特定通膨狀態"
       ],
-      "explanation_zh": "源自 inflation，用於構成各種通貨膨脹或經濟現象的專詞，如 stagflation。",
-      "meaning_en": "economic state, specified state"
+      "explanation_zh": "源自 inflation，用於構成各種通貨膨脹或經濟現象的專詞。",
+      "meaning_en": "economic state, specified state",
+      "categories_zh": [
+        "名詞",
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_flop",
@@ -54029,8 +54663,11 @@
         "浮點運算速度單位",
         "電腦運算效能單位"
       ],
-      "explanation_zh": "為每秒浮點運算次數的縮寫字尾，搭配詞頭衡量電腦算力，如 teraflop。",
-      "meaning_en": "measure of computing speed"
+      "explanation_zh": "為每秒浮點運算次數的縮寫字尾，搭配詞頭衡量電腦算力。",
+      "meaning_en": "measure of computing speed",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_fold",
@@ -54045,8 +54682,12 @@
         "……倍的",
         "重疊、由……部分組成"
       ],
-      "explanation_zh": "接數詞後表倍數或多重層面，如 twofold（雙倍的、雙重的）、tenfold（十倍的）、manifold（多種多樣的）。",
-      "meaning_en": "multiplied by, having parts"
+      "explanation_zh": "接在數詞後，表示「……倍的」或「由……部分組成的」。",
+      "meaning_en": "multiplied by, having parts",
+      "categories_zh": [
+        "形容詞",
+        "副詞"
+      ]
     },
     {
       "affix_id": "suf_forma",
@@ -54062,7 +54703,10 @@
         "形態"
       ],
       "explanation_zh": "源自拉丁語「形狀」，常用於學術術語或生物分類中表示外形樣式。",
-      "meaning_en": "shape"
+      "meaning_en": "shape",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ful",
@@ -54078,8 +54722,12 @@
         "富有……特質的",
         "滿……的量"
       ],
-      "explanation_zh": "由 full 演變而來，表「充滿、具備」（如 helpful 有幫助的、careful 小心的），接容器名詞表容量（如 handful 一把）。",
-      "meaning_en": "full of, characterized by; amount filling"
+      "explanation_zh": "最常接名詞構成形容詞，表「充滿……的、具備某特質」；接容器名詞時作名詞，表「滿滿一……的量」。",
+      "meaning_en": "full of, characterized by; amount filling",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_gate",
@@ -54095,7 +54743,10 @@
         "重大爭議事件"
       ],
       "explanation_zh": "源自美國水門事件（Watergate），常用來為重大政治或社會醜聞命名。",
-      "meaning_en": "scandal"
+      "meaning_en": "scandal",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_gony",
@@ -54111,8 +54762,11 @@
         "生殖",
         "起源"
       ],
-      "explanation_zh": "源自古典語「誕生、生成」，常用於表示宇宙起源或生物繁殖，如 cosmogony。",
-      "meaning_en": "produced, reproduction"
+      "explanation_zh": "源自古典語「誕生、生成」，常用於表示宇宙起源或生物繁殖。",
+      "meaning_en": "produced, reproduction",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ground",
@@ -54128,8 +54782,11 @@
         "場地",
         "背景"
       ],
-      "explanation_zh": "構成複合名詞表示特定地點、區域或畫面層次，如 playground、background。",
-      "meaning_en": "ground"
+      "explanation_zh": "構成複合名詞表示特定地點、區域或畫面層次。",
+      "meaning_en": "ground",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_grown",
@@ -54145,8 +54802,11 @@
         "蔓延的",
         "於某處培育的"
       ],
-      "explanation_zh": "由 grow 過去分詞構成，描述生長程度、蔓延狀態或產地來源，如 homegrown。",
-      "meaning_en": "grown, spread"
+      "explanation_zh": "由 grow 過去分詞構成，描述生長程度、蔓延狀態或產地來源。",
+      "meaning_en": "grown, spread",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_held",
@@ -54162,8 +54822,11 @@
         "握持的",
         "保持的"
       ],
-      "explanation_zh": "由 hold 過去分詞構成，表示持握方式或所有權歸屬，如 handheld。",
-      "meaning_en": "held, hold"
+      "explanation_zh": "由 hold 過去分詞構成，表示持握方式或所有權歸屬。",
+      "meaning_en": "held, hold",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_hewn",
@@ -54179,8 +54842,11 @@
         "雕鑿的",
         "播種的"
       ],
-      "explanation_zh": "源自古英語「劈砍」，常用於描述以工具粗加工或手工鑿刻的狀態，如 rough-hewn。",
-      "meaning_en": "hewn, sown"
+      "explanation_zh": "源自古英語「劈砍」，常用於描述以工具粗加工或手工鑿刻的狀態。",
+      "meaning_en": "hewn, sown",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_hood",
@@ -54196,8 +54862,11 @@
         "身分、狀態",
         "群體"
       ],
-      "explanation_zh": "表人生階段、狀態或共同體，如 childhood（童年）、adulthood（成年）、neighborhood（鄰里社區）、likelihood（可能性）。",
-      "meaning_en": "state, condition, period, or group"
+      "explanation_zh": "接在名詞後構成名詞，表示「人生階段、狀態、身分或同類群體」。",
+      "meaning_en": "state, condition, period, or group",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_hot",
@@ -54213,8 +54882,11 @@
         "滾燙的",
         "極為熱門的"
       ],
-      "explanation_zh": "構成複合形容詞強調高溫狀態或熱烈程度，如 red-hot、white-hot。",
-      "meaning_en": "hot"
+      "explanation_zh": "構成複合形容詞強調高溫狀態或熱烈程度。",
+      "meaning_en": "hot",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_i",
@@ -54230,8 +54902,12 @@
         "某國人",
         "與特定國家或地區相關的"
       ],
-      "explanation_zh": "源自閃米特語及波斯語借入的字尾，多用於中東與南亞國籍稱呼，如 Israeli、Pakistani。",
-      "meaning_en": "adjectives and nouns relating to countries"
+      "explanation_zh": "源自閃米特語及波斯語借入的字尾，多用於中東與南亞國籍稱呼。",
+      "meaning_en": "adjectives and nouns relating to countries",
+      "categories_zh": [
+        "名詞",
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_ia",
@@ -54247,8 +54923,11 @@
         "抽象狀態",
         "醫學病症"
       ],
-      "explanation_zh": "源自希臘與拉丁語的名詞字尾，廣泛用於地名、植物名與醫學病名，如 insomnia。",
-      "meaning_en": "land, state, medical condition"
+      "explanation_zh": "源自希臘與拉丁語的名詞字尾，廣泛用於地名、植物名與醫學病名。",
+      "meaning_en": "land, state, medical condition",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_iac",
@@ -54264,8 +54943,12 @@
         "屬於…的",
         "患特定病症或沉迷者"
       ],
-      "explanation_zh": "源自希臘與拉丁語，可作形容詞表關聯，或作名詞指受某病症影響者，如 cardiac、insomniac。",
-      "meaning_en": "of, connected with"
+      "explanation_zh": "源自希臘與拉丁語，可作形容詞表關聯，或作名詞指受某病症影響者。",
+      "meaning_en": "of, connected with",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ian",
@@ -54283,8 +54966,12 @@
         "某地居民",
         "屬於……的"
       ],
-      "explanation_zh": "表專業者、派別或地區來源，如 musician（音樂家）、historian（歷史學家）、librarian（圖書館員）、urban（都市的）、European（歐洲的）。",
-      "meaning_en": "specialist in, native of, relating to"
+      "explanation_zh": "作名詞指「某地居民或專精某領域的人」，作形容詞表「屬於某地區、時期或流派」，常作 -an、-ean。",
+      "meaning_en": "specialist in, native of, relating to",
+      "categories_zh": [
+        "名詞",
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_iasis",
@@ -54300,8 +54987,11 @@
         "病理狀態",
         "寄生蟲感染"
       ],
-      "explanation_zh": "醫學名詞字尾，源自希臘語，常用來命名慢性病症或寄生蟲感染，如 psoriasis。",
-      "meaning_en": "disease"
+      "explanation_zh": "醫學名詞字尾，源自希臘語，常用來命名慢性病症或寄生蟲感染。",
+      "meaning_en": "disease",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_iast",
@@ -54316,8 +55006,11 @@
         "熱衷者",
         "從事某活動的人"
       ],
-      "explanation_zh": "源自希臘語施事者字尾，指對特定志業或活動懷抱熱情的人，如 enthusiast。",
-      "meaning_en": "person connected to pursuit or activity"
+      "explanation_zh": "源自希臘語施事者字尾，指對特定志業或活動懷抱熱情的人。",
+      "meaning_en": "person connected to pursuit or activity",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_iation",
@@ -54334,8 +55027,11 @@
         "狀態",
         "過程"
       ],
-      "explanation_zh": "對應 -iate 動詞構成抽象名詞，表示該動作的進行過程或結果，如 radiation、mediation。",
-      "meaning_en": "act, result, state, process"
+      "explanation_zh": "對應 -iate 結尾的動詞，構成表示「動作過程或結果」的名詞。",
+      "meaning_en": "act, result, state, process",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_iative",
@@ -54351,8 +55047,11 @@
         "使…的",
         "構成形容詞"
       ],
-      "explanation_zh": "對應 -iate 動詞構成形容詞，表示具有引發或促成某作用的特性，如 palliative。",
-      "meaning_en": "causing, making, form adjective"
+      "explanation_zh": "對應 -iate 結尾的動詞，構成表示「具引發或促成作用」的形容詞。",
+      "meaning_en": "causing, making, form adjective",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_ic",
@@ -54369,8 +55068,11 @@
         "與……有關的",
         "具有……性質的"
       ],
-      "explanation_zh": "高頻學術與日常形容詞後綴，如 academic（學術的）、basic（基本的）、historic（歷史性的）、logical（合邏輯的）。",
-      "meaning_en": "of, relating to, characterized by"
+      "explanation_zh": "接在名詞或字根後構成形容詞，表示「與……有關的」或「具有……性質的」，常帶變體 -ical、-tic。",
+      "meaning_en": "of, relating to, characterized by",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_ice",
@@ -54386,8 +55088,11 @@
         "性質",
         "情況"
       ],
-      "explanation_zh": "源自拉丁語與古法語的抽象名詞字尾，表示特質或行為狀態，如 justice、service。",
-      "meaning_en": "condition, state, quality"
+      "explanation_zh": "構成名詞，用來表示某種「性質、狀態或行為」。",
+      "meaning_en": "condition, state, quality",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ician",
@@ -54403,8 +55108,11 @@
         "專家",
         "與某領域相關的人"
       ],
-      "explanation_zh": "源自法語與拉丁語，接於學科或技藝詞後表示專業人士，如 musician、technician。",
-      "meaning_en": "occupation, person associated with"
+      "explanation_zh": "接在學科或技藝詞後構成人物名詞，指「該領域的專家、師傅或從業者」。",
+      "meaning_en": "occupation, person associated with",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ics",
@@ -54421,8 +55129,11 @@
         "制度與實務",
         "特徵"
       ],
-      "explanation_zh": "源自希臘語中性複數名詞字尾，廣泛用來命名學科、理論體系或活動，如 physics、ethics。",
-      "meaning_en": "relating to a system, practice, art, science, pecularity, characteristic"
+      "explanation_zh": "源自希臘語，用來命名「學科、理論體系、技藝或活動」。",
+      "meaning_en": "relating to a system, practice, art, science, pecularity, characteristic",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_id",
@@ -54437,8 +55148,11 @@
         "具有……狀態的",
         "呈現……特質的"
       ],
-      "explanation_zh": "源自拉丁文形容詞字尾 -idus，如 vivid（生動的）、valid（有效的）、solid（固體的）、rapid（快速的）、fluid（流動的）。",
-      "meaning_en": "having the state or quality of"
+      "explanation_zh": "源自拉丁語的形容詞字尾，用來描述某種鮮明的狀態、外觀或特質。",
+      "meaning_en": "having the state or quality of",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_idean",
@@ -54453,8 +55167,11 @@
         "類似的",
         "相似的"
       ],
-      "explanation_zh": "常用於學術與生物分類詞彙，表示外形或性質與某事物相近，如 Euclidean。",
-      "meaning_en": "resemblance, likeness"
+      "explanation_zh": "常用於學術與生物分類詞彙，表示外形或性質與某事物相近。",
+      "meaning_en": "resemblance, likeness",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_idium",
@@ -54469,8 +55186,11 @@
         "動植物構造",
         "微小器官"
       ],
-      "explanation_zh": "源自希臘語指小名詞字尾，用於生物學命名動植物或真菌的微小構造，如 conidium。",
-      "meaning_en": "structure in a plant or animal"
+      "explanation_zh": "源自希臘語指小名詞字尾，用於生物學命名動植物或真菌的微小構造。",
+      "meaning_en": "structure in a plant or animal",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ie",
@@ -54486,8 +55206,11 @@
         "指小親暱稱呼",
         "構成名詞"
       ],
-      "explanation_zh": "源自蘇格蘭與英語口語的指小字尾，帶有可愛或親切感，如 birdie、selfie、foodie。",
-      "meaning_en": "little, diminutive, form noun"
+      "explanation_zh": "源自蘇格蘭與英語口語的指小字尾，帶有可愛或親切感。",
+      "meaning_en": "little, diminutive, form noun",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_iff",
@@ -54503,8 +55226,11 @@
         "處於某狀態者",
         "構成名詞"
       ],
-      "explanation_zh": "源自古法語的名詞字尾，多見於傳統法律或職務稱呼，如 plaintiff、bailiff。",
-      "meaning_en": "one who acts, one who is, form noun"
+      "explanation_zh": "源自古法語的名詞字尾，多見於傳統法律或職務稱呼。",
+      "meaning_en": "one who acts, one who is, form noun",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ify",
@@ -54520,8 +55246,11 @@
         "使成為",
         "使……化、賦予"
       ],
-      "explanation_zh": "源自拉丁文 facere（做），表「使變成某狀態」，如 simplify（簡化）、clarify（釐清）、modify（修改）、identify（辨識）。",
-      "meaning_en": "make, cause to become"
+      "explanation_zh": "把名詞或形容詞轉成動詞，表示「使成為某種狀態」或「使……化」，有時簡寫為 -fy。",
+      "meaning_en": "make, cause to become",
+      "categories_zh": [
+        "動詞"
+      ]
     },
     {
       "affix_id": "suf_ile",
@@ -54539,8 +55268,11 @@
         "易於…的",
         "值得…的"
       ],
-      "explanation_zh": "源自拉丁語形容詞字尾，表示具備某種能力、傾向或屬性，如 fragile、agile、mobile。",
-      "meaning_en": "able to, fit to, relating to, suited for, capable of, worthy"
+      "explanation_zh": "源自拉丁語的形容詞字尾，表示「能夠……的、容易……的」或「與……有關的」。",
+      "meaning_en": "able to, fit to, relating to, suited for, capable of, worthy",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_illus",
@@ -54555,8 +55287,11 @@
         "微小的",
         "細小的"
       ],
-      "explanation_zh": "源自拉丁語陽性指小字尾，多用於科學與微生物命名，如 bacillus（桿菌）。",
-      "meaning_en": "little"
+      "explanation_zh": "源自拉丁語陽性指小字尾，多用於科學與微生物命名。",
+      "meaning_en": "little",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_in",
@@ -54571,8 +55306,11 @@
         "群眾集會",
         "抗議活動"
       ],
-      "explanation_zh": "現代英語構詞字尾，用來命名集體參與的社會運動或公共活動，如 sit-in、teach-in。",
-      "meaning_en": "gathering of people, protest"
+      "explanation_zh": "現代英語構詞字尾，用來命名集體參與的社會運動或公共活動。",
+      "meaning_en": "gathering of people, protest",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ine",
@@ -54587,8 +55325,12 @@
         "具有…性質的",
         "屬於…的"
       ],
-      "explanation_zh": "源自拉丁語 -inus，常用於形容詞表屬性，或用於化學與動物詞彙，如 marine、canine。",
-      "meaning_en": "nature of, pertaining to"
+      "explanation_zh": "最常作形容詞表「具有……性質的、屬於……的」，在化學與生物領域也構成名詞。",
+      "meaning_en": "nature of, pertaining to",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ino",
@@ -54603,8 +55345,11 @@
         "微小的",
         "指小字尾"
       ],
-      "explanation_zh": "源自義大利語的指小字尾，常用於物理粒子、飲食或日常借詞，如 neutrino、bambino。",
-      "meaning_en": "diminutive"
+      "explanation_zh": "源自義大利語的指小字尾，常用於物理粒子、飲食或日常借詞。",
+      "meaning_en": "diminutive",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ionary",
@@ -54620,8 +55365,12 @@
         "具有某特質的",
         "場所"
       ],
-      "explanation_zh": "結合 -ion 與 -ary 構成形容詞或名詞，表示關聯、性質或處所，如 revolutionary、dictionary。",
-      "meaning_en": "relating to, quality, place where"
+      "explanation_zh": "結合 -ion 與 -ary，作形容詞表「與……有關」，作名詞可指「場所或相關事物」。",
+      "meaning_en": "relating to, quality, place where",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_iotic",
@@ -54636,8 +55385,11 @@
         "與…有關的",
         "構成形容詞"
       ],
-      "explanation_zh": "源自希臘語的形容詞字尾，表示歸屬或具備某種特徵，如 patriotic、symbiotic。",
-      "meaning_en": "pertaining to, form adjective"
+      "explanation_zh": "源自希臘語的形容詞字尾，表示歸屬或具備某種特徵。",
+      "meaning_en": "pertaining to, form adjective",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_iple",
@@ -54653,8 +55405,12 @@
         "微小",
         "多重"
       ],
-      "explanation_zh": "源自拉丁語的構詞字尾，見於表示倍數或派生名詞的詞彙，如 multiple、disciple。",
-      "meaning_en": "often, little"
+      "explanation_zh": "源自拉丁語的構詞字尾，見於表示倍數或派生名詞的詞彙。",
+      "meaning_en": "often, little",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ique",
@@ -54669,8 +55425,12 @@
         "構成形容詞",
         "具有特定風格或性質的"
       ],
-      "explanation_zh": "源自法語拼寫的形容詞與名詞字尾，對應 -ic，常見於 unique、antique、oblique。",
-      "meaning_en": "form adjective"
+      "explanation_zh": "源自法語拼寫的形容詞與名詞字尾，對應 -ic。",
+      "meaning_en": "form adjective",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_is",
@@ -54684,8 +55444,11 @@
       "all_meanings_zh": [
         "構成名詞"
       ],
-      "explanation_zh": "源自希臘語與拉丁語的名詞結尾，保留古典詞形，如 crisis、basis、axis。",
-      "meaning_en": "forms a noun"
+      "explanation_zh": "保留自希臘語與拉丁語的古典名詞結尾，常見於學術與外來名詞。",
+      "meaning_en": "forms a noun",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ish",
@@ -54701,8 +55464,11 @@
         "像……的",
         "國籍、語言"
       ],
-      "explanation_zh": "表「帶有某種色彩或特徵」（如 childish 幼稚的、greenish 帶綠的、stylish 時髦的），亦表國籍與語言（如 English、British）。",
-      "meaning_en": "somewhat, like, belonging to"
+      "explanation_zh": "接在名詞或形容詞後，表示「帶點……的、像……一樣的」，也可用來表示國籍或語言。",
+      "meaning_en": "somewhat, like, belonging to",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_ism",
@@ -54718,8 +55484,11 @@
         "制度、風格",
         "現象、狀態"
       ],
-      "explanation_zh": "表思想體系、社會制度或特定現象，如 realism（寫實主義）、capitalism（資本主義）、criticism（批評）、mechanism（機制）。",
-      "meaning_en": "doctrine, system, practice, or condition"
+      "explanation_zh": "用來構成名詞，表示「主義、學說、制度、行為習慣或特定現象」。",
+      "meaning_en": "doctrine, system, practice, or condition",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ison",
@@ -54734,8 +55503,11 @@
         "構成名詞",
         "行為或結果"
       ],
-      "explanation_zh": "源自古法語的名詞字尾，對應拉丁語 -ation，如 comparison、garrison、unison。",
-      "meaning_en": "form noun"
+      "explanation_zh": "源自古法語的名詞字尾，對應拉丁語 -ation。",
+      "meaning_en": "form noun",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_issimo",
@@ -54751,8 +55523,12 @@
         "非常地",
         "顯著地"
       ],
-      "explanation_zh": "源自義大利語最高級字尾，常見於音樂術語強調音量或速度之極致，如 fortissimo。",
-      "meaning_en": "exteremely, remarkably"
+      "explanation_zh": "源自義大利語最高級字尾，常見於音樂術語強調音量或速度之極致。",
+      "meaning_en": "exteremely, remarkably",
+      "categories_zh": [
+        "副詞",
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_ist",
@@ -54767,8 +55543,11 @@
         "從事某專業的人",
         "信奉……主義者"
       ],
-      "explanation_zh": "常與 -ism 成對出現，表專業者或立場支持者，如 scientist（科學家）、artist（藝術家）、optimist（樂觀主義者）。",
-      "meaning_en": "one who practices or adheres to"
+      "explanation_zh": "常與 -ism 配對構成人物名詞，指「從事某專業的人」或「信奉某主張的支持者」。",
+      "meaning_en": "one who practices or adheres to",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_istic",
@@ -54783,8 +55562,11 @@
         "具有…特徵的",
         "構成形容詞"
       ],
-      "explanation_zh": "結合 -ist 與 -ic，表示具備某種風格、主義或鮮明特性，如 artistic、realistic。",
-      "meaning_en": "characterized by, form adjective"
+      "explanation_zh": "結合 -ist 與 -ic 構成形容詞，表示「具有某種風格、主義或鮮明特徵」。",
+      "meaning_en": "characterized by, form adjective",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_ite",
@@ -54800,8 +55582,12 @@
         "礦物與製品",
         "特質"
       ],
-      "explanation_zh": "源自希臘與拉丁語，可用於命名礦石、化學物、族群或具備某特質的事物，如 granite、favorite。",
-      "meaning_en": "nature of, quality of, mineral product"
+      "explanation_zh": "可作名詞命名礦物、化學物或某派追隨者，也可作形容詞表「具某特質」。",
+      "meaning_en": "nature of, quality of, mineral product",
+      "categories_zh": [
+        "名詞",
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_itic",
@@ -54816,8 +55602,12 @@
         "構成形容詞",
         "構成名詞"
       ],
-      "explanation_zh": "對應 -ite 或 -itis 的衍生字尾，常見於醫學、地質與語言分類，如 parasitic、arthritic。",
-      "meaning_en": "form adjective, form noun"
+      "explanation_zh": "對應 -ite 或 -itis 的衍生字尾，常見於醫學、地質與語言分類。",
+      "meaning_en": "form adjective, form noun",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_itis",
@@ -54832,8 +55622,11 @@
         "發炎",
         "炎症"
       ],
-      "explanation_zh": "醫學常用字尾，源自希臘語，接在器官名稱後表示該部位發炎，如 arthritis、bronchitis。",
-      "meaning_en": "inflammation"
+      "explanation_zh": "常見醫學名詞字尾，接在身體部位或器官名稱後，表示「該處發炎」。",
+      "meaning_en": "inflammation",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_itude",
@@ -54848,8 +55641,11 @@
         "狀態",
         "性質"
       ],
-      "explanation_zh": "源自拉丁語的抽象名詞字尾，用來表示程度、心境或狀態，如 gratitude、altitude。",
-      "meaning_en": "state, quality"
+      "explanation_zh": "源自拉丁語，常把形容詞轉成名詞，表示「某種內在狀態或特質」。",
+      "meaning_en": "state, quality",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ity",
@@ -54866,8 +55662,11 @@
         "性質、特質",
         "狀態、能力"
       ],
-      "explanation_zh": "源自拉丁文 -itas，常接拉丁語源形容詞後構成抽象名詞，如 ability（能力）、reality（現實）、creativity（創造力）、variety（多樣性）。",
-      "meaning_en": "quality, state, or degree"
+      "explanation_zh": "常接在形容詞後構成名詞，把某種特質轉成「性質、狀態或能力」，常拼作 -ty 或 -ety。",
+      "meaning_en": "quality, state, or degree",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ive",
@@ -54884,8 +55683,11 @@
         "具有……性質的",
         "傾向於……的"
       ],
-      "explanation_zh": "常接動詞詞幹構成形容詞，表主動傾向或特徵，如 active（活躍的）、creative（具創造力的）、adaptive（具適應力的）、effective（有效的）。",
-      "meaning_en": "having the nature or tendency of"
+      "explanation_zh": "常接在動詞詞幹後構成形容詞，表示「具有某種傾向、能力或作用」，常拼作 -ative、-itive。",
+      "meaning_en": "having the nature or tendency of",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_ize",
@@ -54901,8 +55703,11 @@
         "使成為、使……化",
         "進行、實行"
       ],
-      "explanation_zh": "美式多拼 -ize、英式常見 -ise，將名詞或形容詞轉為動詞，如 realize（領悟、實現）、organize（組織）、modernize（現代化）。",
-      "meaning_en": "make, become, cause to be"
+      "explanation_zh": "把名詞或形容詞轉成動詞，表示「使成為……、使……化或實行」，英式常拼作 -ise。",
+      "meaning_en": "make, become, cause to be",
+      "categories_zh": [
+        "動詞"
+      ]
     },
     {
       "affix_id": "suf_kin",
@@ -54917,8 +55722,11 @@
         "微小的",
         "…之子"
       ],
-      "explanation_zh": "源自日耳曼語族的指小字尾，用於表示體積小巧或幼小之物，如 napkin、lambkin。",
-      "meaning_en": "little, son of"
+      "explanation_zh": "源自日耳曼語族的指小字尾，用於表示體積小巧或幼小之物。",
+      "meaning_en": "little, son of",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_kind",
@@ -54934,8 +55742,11 @@
         "族群",
         "全體"
       ],
-      "explanation_zh": "源自古英語「族群、類別」，用於指稱某一群體的總稱，如 mankind、humankind。",
-      "meaning_en": "kind, race"
+      "explanation_zh": "源自古英語「族群、類別」，用於指稱某一群體的總稱。",
+      "meaning_en": "kind, race",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_knit",
@@ -54950,8 +55761,11 @@
         "編織的",
         "緊密結合的"
       ],
-      "explanation_zh": "由 knit 構成的複合字尾，可指針織工法，也常比喻關係緊密，如 close-knit。",
-      "meaning_en": "knit"
+      "explanation_zh": "由 knit 構成的複合字尾，可指針織工法，也常比喻關係緊密。",
+      "meaning_en": "knit",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_la",
@@ -54967,8 +55781,11 @@
         "微小的",
         "指小字尾"
       ],
-      "explanation_zh": "源自拉丁語與羅曼語族的陰性指小字尾，如 formula、nebula、vanilla。",
-      "meaning_en": "small, diminutive ending"
+      "explanation_zh": "源自拉丁語與羅曼語族的陰性指小字尾。",
+      "meaning_en": "small, diminutive ending",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_land",
@@ -54984,8 +55801,11 @@
         "國度",
         "特定地貌區"
       ],
-      "explanation_zh": "構成複合名詞表示地理區域、國家或想像中的境域，如 homeland、wetland、wonderland。",
-      "meaning_en": "land"
+      "explanation_zh": "構成複合名詞表示地理區域、國家或想像中的境域。",
+      "meaning_en": "land",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_lane",
@@ -55001,8 +55821,11 @@
         "小巷",
         "通道"
       ],
-      "explanation_zh": "構成複合詞指稱狹長道路、交通專用道或生活節奏，如 fast-lane、bike-lane。",
-      "meaning_en": "lane"
+      "explanation_zh": "構成複合詞指稱狹長道路、交通專用道或生活節奏。",
+      "meaning_en": "lane",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_latry",
@@ -55017,8 +55840,11 @@
         "崇拜",
         "過度推崇"
       ],
-      "explanation_zh": "源自希臘語「事奉、崇拜」，常帶有盲目或過度崇拜的含義，如 idolatry（偶像崇拜）。",
-      "meaning_en": "worship of"
+      "explanation_zh": "源自希臘語「事奉、崇拜」，常帶有盲目或過度崇拜的含義。",
+      "meaning_en": "worship of",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_le",
@@ -55033,8 +55859,12 @@
         "構成名詞",
         "構成動詞"
       ],
-      "explanation_zh": "英語常見字尾，可構成工具名詞，或表示細微且反覆的動作，如 handle、sparkle。",
-      "meaning_en": "form noun, form verb"
+      "explanation_zh": "作名詞常指小型工具或物品，作動詞則常表示「細微且反覆的動作」。",
+      "meaning_en": "form noun, form verb",
+      "categories_zh": [
+        "名詞",
+        "動詞"
+      ]
     },
     {
       "affix_id": "suf_lepsis",
@@ -55050,8 +55880,12 @@
         "修辭格",
         "取用或承接"
       ],
-      "explanation_zh": "源自希臘語「抓取」，修辭學中用來命名預敘或語意承接等手法，如 prolepsis。",
-      "meaning_en": "figure of speech"
+      "explanation_zh": "源自希臘語「抓取」，修辭學中用來命名預敘或語意承接等手法。",
+      "meaning_en": "figure of speech",
+      "categories_zh": [
+        "名詞",
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_lepsy",
@@ -55066,8 +55900,11 @@
         "發作",
         "痙攣或猝發"
       ],
-      "explanation_zh": "醫學字尾，源自希臘語「抓住」，指神經系統突發性的失控症狀，如 epilepsy、narcolepsy。",
-      "meaning_en": "seizure, fit"
+      "explanation_zh": "醫學字尾，源自希臘語「抓住」，指神經系統突發性的失控症狀。",
+      "meaning_en": "seizure, fit",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_less",
@@ -55083,8 +55920,11 @@
         "缺乏……的",
         "無法……的"
       ],
-      "explanation_zh": "與 -ful 相對，表「缺乏、沒有」，如 endless（無盡的）、careless（粗心的）、wireless（無線的）、effortless（毫不費力的）。",
-      "meaning_en": "without, lacking"
+      "explanation_zh": "與 -ful 相對，接在名詞後構成形容詞，表示「沒有……的、缺乏……的」。",
+      "meaning_en": "without, lacking",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_let",
@@ -55099,8 +55939,11 @@
         "微小的",
         "指小字尾"
       ],
-      "explanation_zh": "源自法語與拉丁語指小字尾，表示小型物件、幼獸或裝飾物，如 booklet、droplet、piglet。",
-      "meaning_en": "small, diminutive ending"
+      "explanation_zh": "源自法語與拉丁語的指小字尾，構成名詞表示「小型物件、幼獸或裝飾物」。",
+      "meaning_en": "small, diminutive ending",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_level",
@@ -55116,8 +55959,12 @@
         "水準",
         "高度平面"
       ],
-      "explanation_zh": "構成複合詞表示高度基準、職位階級或能力程度，如 sea-level、entry-level。",
-      "meaning_en": "level"
+      "explanation_zh": "構成複合詞表示高度基準、職位階級或能力程度。",
+      "meaning_en": "level",
+      "categories_zh": [
+        "名詞",
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_like",
@@ -55132,8 +55979,11 @@
         "像……的",
         "類似……的"
       ],
-      "explanation_zh": "直接加在名詞後表相似特質，如 lifelike（栩栩如生的）、childlike（天真般的）、businesslike（公事公辦的）。",
-      "meaning_en": "resembling, characteristic of"
+      "explanation_zh": "直接接在名詞後構成形容詞，表示「像……一樣的、具備相似特質」。",
+      "meaning_en": "resembling, characteristic of",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_ling",
@@ -55148,8 +55998,11 @@
         "小型的、幼小的",
         "屬於……的人"
       ],
-      "explanation_zh": "表幼小或帶有輕微情感色彩的人／物，如 sibling（兄弟姊妹）、duckling（小鴨）、seedling（幼苗）、darling（親愛的）。",
-      "meaning_en": "small, young, or associated person/thing"
+      "explanation_zh": "接在名詞或形容詞後構成名詞，多指「幼小的、體型較小的」或帶有情感色彩的人與物。",
+      "meaning_en": "small, young, or associated person/thing",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_lit",
@@ -55165,8 +56018,11 @@
         "點亮的",
         "光線映照的"
       ],
-      "explanation_zh": "由 light 過去分詞構成，表示受某種光源照耀的狀態，如 moonlit、candlelit。",
-      "meaning_en": "lit, light, lit up"
+      "explanation_zh": "由 light 過去分詞構成，表示受某種光源照耀的狀態。",
+      "meaning_en": "lit, light, lit up",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_lite",
@@ -55181,8 +56037,11 @@
         "石頭",
         "礦物"
       ],
-      "explanation_zh": "源自希臘語 lithos（石頭），地質與礦物學中用來命名岩石與礦物，如 zeolite、aerolite。",
-      "meaning_en": "stone, mineral"
+      "explanation_zh": "源自希臘語 lithos（石頭），地質與礦物學中用來命名岩石與礦物。",
+      "meaning_en": "stone, mineral",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ly",
@@ -55199,8 +56058,12 @@
         "以……方式（副詞）",
         "具有……特質的、每……（形容詞）"
       ],
-      "explanation_zh": "最常見的副詞後綴（如 quickly 快速地、gradually 漸進地）；接名詞後則成形容詞（如 friendly 友善的、daily 每日的）。",
-      "meaning_en": "in a specified manner; like, recurring"
+      "explanation_zh": "接在形容詞後變成副詞，表「以……方式」；接在名詞後反而構成形容詞，表「具有……特質」或「每……」。",
+      "meaning_en": "in a specified manner; like, recurring",
+      "categories_zh": [
+        "副詞",
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_machy",
@@ -55215,8 +56078,11 @@
         "戰鬥",
         "爭鬥"
       ],
-      "explanation_zh": "源自希臘語「戰爭、搏鬥」，常用於學術或文學詞彙表對抗，如 logomachy（詞語之爭）。",
-      "meaning_en": "battle, fight"
+      "explanation_zh": "源自希臘語「戰爭、搏鬥」，常用於學術或文學詞彙表對抗。",
+      "meaning_en": "battle, fight",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_man",
@@ -55231,8 +56097,11 @@
         "男子",
         "特定職業或類型的人"
       ],
-      "explanation_zh": "構成人物名詞，表示從事特定工作、出身某地或具某特質的人，如 fisherman、craftsman。",
-      "meaning_en": "man, specified type"
+      "explanation_zh": "構成人物名詞，表示從事特定工作、出身某地或具某特質的人。",
+      "meaning_en": "man, specified type",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_mancy",
@@ -55247,8 +56116,11 @@
         "占卜",
         "預言"
       ],
-      "explanation_zh": "源自希臘語 manteia（占卜），接於媒介詞後表各類占卜術，如 necromancy、geomancy。",
-      "meaning_en": "foretelling"
+      "explanation_zh": "源自希臘語 manteia（占卜），接於媒介詞後表各類占卜術。",
+      "meaning_en": "foretelling",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_manship",
@@ -55263,8 +56135,11 @@
         "技藝",
         "某領域的專業本領"
       ],
-      "explanation_zh": "結合 -man 與 -ship，表示在某項工藝、運動或活動中的熟練技巧，如 craftsmanship。",
-      "meaning_en": "skill in a subject or activity"
+      "explanation_zh": "結合 -man 與 -ship，表示在某項工藝、運動或活動中的熟練技巧。",
+      "meaning_en": "skill in a subject or activity",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_mantic",
@@ -55279,8 +56154,11 @@
         "占卜的",
         "預言的"
       ],
-      "explanation_zh": "對應 -mancy 的形容詞字尾，描述與占卜或預兆相關的事物，如 geomantic。",
-      "meaning_en": "foretelling"
+      "explanation_zh": "對應 -mancy 的形容詞字尾，描述與占卜或預兆相關的事物。",
+      "meaning_en": "foretelling",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_meister",
@@ -55296,8 +56174,11 @@
         "某領域的高手",
         "行家"
       ],
-      "explanation_zh": "源自德語「師父、大師」，英語口語中用來稱呼在特定活動極為擅長或出名的人，如 spinmeister。",
-      "meaning_en": "person regarded as skilled or prominent in a specified activity"
+      "explanation_zh": "源自德語「師父、大師」，英語口語中用來稱呼在特定活動極為擅長或出名的人。",
+      "meaning_en": "person regarded as skilled or prominent in a specified activity",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ment",
@@ -55313,8 +56194,11 @@
         "結果、狀態",
         "工具、組織"
       ],
-      "explanation_zh": "常接在動詞後構成名詞，表動作的結果、手段或狀態，如 development（發展）、agreement（協議）、equipment（設備）、government（政府）。",
-      "meaning_en": "action, result, means, or state"
+      "explanation_zh": "常接在動詞後構成名詞，表示動作的進行過程、產生的結果，或相關工具與組織。",
+      "meaning_en": "action, result, means, or state",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_monger",
@@ -55330,8 +56214,11 @@
         "交易者",
         "刻意散播者"
       ],
-      "explanation_zh": "原指特定商品的商販如 fishmonger，現代多帶貶義指煽動或散播者，如 warmonger。",
-      "meaning_en": "dealer, trader"
+      "explanation_zh": "原指特定商品的商販，現代多帶貶義指煽動或散播者。",
+      "meaning_en": "dealer, trader",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_monious",
@@ -55346,8 +56233,11 @@
         "具有…性質的",
         "類似…的"
       ],
-      "explanation_zh": "對應 -mony 構成形容詞，表示帶有某種情緒、狀態或特徵，如 harmonious、acrimonious。",
-      "meaning_en": "of, resembling"
+      "explanation_zh": "與 -mony 對應的形容詞字尾，表示「帶有某種情緒、狀態或特徵」。",
+      "meaning_en": "of, resembling",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_mony",
@@ -55363,8 +56253,11 @@
         "特徵",
         "抽象狀態"
       ],
-      "explanation_zh": "源自拉丁語的抽象名詞字尾，表示某種處境、制度或特質，如 ceremony、testimony、harmony。",
-      "meaning_en": "resemblance, characteristic"
+      "explanation_zh": "源自拉丁語的名詞字尾，表示「某種狀態、制度或特質」。",
+      "meaning_en": "resemblance, characteristic",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_nap",
@@ -55380,8 +56273,12 @@
         "強行奪取",
         "竊取"
       ],
-      "explanation_zh": "源自 kidnap 類推構詞，用來表示綁架或偷走特定對象，如 dognap、carnap。",
-      "meaning_en": "abduct in order to extract a ransom, seize, steal"
+      "explanation_zh": "源自 kidnap 類推構詞，用來表示綁架或偷走特定對象。",
+      "meaning_en": "abduct in order to extract a ransom, seize, steal",
+      "categories_zh": [
+        "動詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_nasty",
@@ -55395,8 +56292,11 @@
       "all_meanings_zh": [
         "植物的感性運動"
       ],
-      "explanation_zh": "植物學字尾，源自希臘語「擠壓」，指植物受光、溫或觸碰刺激引發的非定向運動，如 photonasty。",
-      "meaning_en": "Nastic movement"
+      "explanation_zh": "植物學字尾，源自希臘語「擠壓」，指植物受光、溫或觸碰刺激引發的非定向運動。",
+      "meaning_en": "Nastic movement",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_nata",
@@ -55412,7 +56312,10 @@
         "誕生"
       ],
       "explanation_zh": "源自拉丁語 natus（出生），用於與誕生、血緣或生命起源相關的衍生詞形。",
-      "meaning_en": "birth"
+      "meaning_en": "birth",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ness",
@@ -55427,8 +56330,11 @@
         "性質、特質",
         "狀態、程度"
       ],
-      "explanation_zh": "原生英語名詞後綴，直接加在形容詞後表示抽象性質或狀態，如 happiness（快樂）、awareness（意識）、darkness（黑暗）。",
-      "meaning_en": "state, quality, or condition of being"
+      "explanation_zh": "直接接在形容詞後構成名詞，把描述轉成「性質、狀態或程度」。",
+      "meaning_en": "state, quality, or condition of being",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ode",
@@ -55443,8 +56349,11 @@
         "路徑",
         "通道"
       ],
-      "explanation_zh": "源自希臘語 hodos（道路），常見於電學名詞表電流進出的通道，如 anode、cathode。",
-      "meaning_en": "path, way"
+      "explanation_zh": "源自希臘語 hodos（道路），常見於電學名詞表電流進出的通道。",
+      "meaning_en": "path, way",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_oecium",
@@ -55460,8 +56369,12 @@
         "花蕊構造",
         "植物雌雄蕊群"
       ],
-      "explanation_zh": "植物學字尾，源自希臘語 oikos（房屋），用以描述花朵中雄蕊或雌蕊的群組與分布，如 androecium。",
-      "meaning_en": "flowers’ stamens and pistils in botany"
+      "explanation_zh": "植物學字尾，源自希臘語 oikos（房屋），用以描述花朵中雄蕊或雌蕊的群組與分布。",
+      "meaning_en": "flowers’ stamens and pistils in botany",
+      "categories_zh": [
+        "名詞",
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_oid",
@@ -55476,8 +56389,12 @@
         "類似…的",
         "形似…的"
       ],
-      "explanation_zh": "源自希臘語 eidos（形狀），表示外形或性質與某事物相似，如 humanoid、asteroid、android。",
-      "meaning_en": "like, resembling"
+      "explanation_zh": "源自希臘語，表示「外形或性質類似……的」，也可作名詞指稱具該特徵的事物。",
+      "meaning_en": "like, resembling",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ole",
@@ -55492,8 +56409,11 @@
         "微小的",
         "指小字尾"
       ],
-      "explanation_zh": "源自拉丁語指小字尾，常用於生物與醫學命名細小管腔或構造，如 vacuole、bronchiole。",
-      "meaning_en": "small, diminutive ending"
+      "explanation_zh": "源自拉丁語指小字尾，常用於生物與醫學命名細小管腔或構造。",
+      "meaning_en": "small, diminutive ending",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ology",
@@ -55509,8 +56429,11 @@
         "科學研究",
         "理論學說"
       ],
-      "explanation_zh": "源自希臘語 -logia，最常見的學科命名字尾，表示系統性的知識與研究，如 biology、psychology。",
-      "meaning_en": "study of, science of, theory of"
+      "explanation_zh": "源自希臘語，用來命名「某領域的學科、系統研究或學說」。",
+      "meaning_en": "study of, science of, theory of",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_oma",
@@ -55525,8 +56448,11 @@
         "病態增生",
         "腫瘤"
       ],
-      "explanation_zh": "醫學字尾，源自希臘語，接於組織名稱後表示腫瘤或異常腫塊，如 carcinoma、melanoma。",
-      "meaning_en": "morbid growth, tumor"
+      "explanation_zh": "醫學字尾，源自希臘語，接於組織名稱後表示腫瘤或異常腫塊。",
+      "meaning_en": "morbid growth, tumor",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ome",
@@ -55541,8 +56467,11 @@
         "具有特定性質的",
         "整體集合"
       ],
-      "explanation_zh": "源自希臘語名詞字尾，現代生物學廣泛用來表示某類分子或生態的完整集合，如 genome、biome。",
-      "meaning_en": "Having a specified nature"
+      "explanation_zh": "源自希臘語名詞字尾，現代生物學廣泛用來表示某類分子或生態的完整集合。",
+      "meaning_en": "Having a specified nature",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_on",
@@ -55556,8 +56485,11 @@
       "all_meanings_zh": [
         "構成名詞"
       ],
-      "explanation_zh": "源自希臘語中性名詞字尾，常見於學術詞彙以及物理基本粒子名稱，如 electron、phenomenon。",
-      "meaning_en": "form noun"
+      "explanation_zh": "源自希臘語的名詞結尾，常見於學術概念與物理基本粒子名稱。",
+      "meaning_en": "form noun",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_oon",
@@ -55572,8 +56504,11 @@
         "大的",
         "構成名詞"
       ],
-      "explanation_zh": "源自法語與義大利語的擴大名詞字尾，原表較大尺寸，如 balloon、saloon、cartoon。",
-      "meaning_en": "large, form noun"
+      "explanation_zh": "源自法語與義大利語的擴大名詞字尾，原表較大尺寸。",
+      "meaning_en": "large, form noun",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_opathy",
@@ -55588,8 +56523,11 @@
         "…的疾病",
         "病變"
       ],
-      "explanation_zh": "源自希臘語 pathos（痛苦、病變），用於醫學表示特定部位的疾病或療法，如 neuropathy。",
-      "meaning_en": "disease of"
+      "explanation_zh": "源自希臘語 pathos（痛苦、病變），用於醫學表示特定部位的疾病或療法。",
+      "meaning_en": "disease of",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_opia",
@@ -55605,8 +56543,11 @@
         "眼睛",
         "視力狀態"
       ],
-      "explanation_zh": "源自希臘語 ops（眼睛），用於醫學描述各種視覺缺陷或屈光狀態，如 myopia（近視）。",
-      "meaning_en": "eye, sight condition"
+      "explanation_zh": "源自希臘語 ops（眼睛），用於醫學描述各種視覺缺陷或屈光狀態。",
+      "meaning_en": "eye, sight condition",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_opsy",
@@ -55621,8 +56562,11 @@
         "觀看",
         "醫學檢驗"
       ],
-      "explanation_zh": "源自希臘語 opsis（觀看），常用於醫學名詞表檢查或檢驗，如 biopsy（切片檢查）、autopsy。",
-      "meaning_en": "viewing, see"
+      "explanation_zh": "源自希臘語 opsis（觀看），常用於醫學名詞表檢查或檢驗。",
+      "meaning_en": "viewing, see",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_or",
@@ -55639,8 +56583,11 @@
         "做……的人或物",
         "性質、狀態"
       ],
-      "explanation_zh": "拉丁語源人／物後綴，與 -er 功能相近，如 actor（演員）、editor（編輯）、projector（投影機）、monitor（監視器）。",
-      "meaning_en": "person or thing that performs an action"
+      "explanation_zh": "常接在拉丁語源動詞後構成名詞，指「做這件事的人」或「執行此功能的器具」，與 -er 功能相近。",
+      "meaning_en": "person or thing that performs an action",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_orama",
@@ -55656,8 +56603,11 @@
         "壯觀場面",
         "全景"
       ],
-      "explanation_zh": "源自 panorama，現代英語用來構成表示盛大展覽或大規模活動的詞，如 diorama。",
-      "meaning_en": "display, spectacle"
+      "explanation_zh": "源自 panorama，現代英語用來構成表示盛大展覽或大規模活動的詞。",
+      "meaning_en": "display, spectacle",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_orange",
@@ -55672,8 +56622,12 @@
         "橘色",
         "橙色調"
       ],
-      "explanation_zh": "用於構成色彩複合詞，描述帶有橘橙色調的顏色，如 red-orange、burnt-orange。",
-      "meaning_en": "orange, color"
+      "explanation_zh": "用於構成色彩複合詞，描述帶有橘橙色調的顏色。",
+      "meaning_en": "orange, color",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ory",
@@ -55690,8 +56644,12 @@
         "具有……功能的（形容詞）",
         "場所、設施（名詞）"
       ],
-      "explanation_zh": "作形容詞表功能特質（如 advisory 諮詢的、sensory 感官的），作名詞表場所（如 laboratory 實驗室、factory 工廠、territory 領土）。",
-      "meaning_en": "characterized by, serving for; place of"
+      "explanation_zh": "作形容詞表「具有某種功能或傾向」，作名詞常指「進行某活動的場所」。",
+      "meaning_en": "characterized by, serving for; place of",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_os",
@@ -55705,8 +56663,11 @@
       "all_meanings_zh": [
         "構成名詞"
       ],
-      "explanation_zh": "源自希臘語名詞字尾，多保留於抽象概念或學術借詞中，如 chaos、cosmos、ethos。",
-      "meaning_en": "nounify"
+      "explanation_zh": "源自希臘語名詞字尾，多保留於抽象概念或學術借詞中。",
+      "meaning_en": "nounify",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ose",
@@ -55722,8 +56683,12 @@
         "具有…的",
         "醣類字尾"
       ],
-      "explanation_zh": "源自拉丁語形容詞字尾表「多…的」如 verbose，於化學中也常作醣類名詞字尾如 glucose。",
-      "meaning_en": "full of, having"
+      "explanation_zh": "作形容詞表「充滿……的、富含……的」，在化學中也作醣類名詞字尾。",
+      "meaning_en": "full of, having",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_osis",
@@ -55739,8 +56704,11 @@
         "過程",
         "病態狀況"
       ],
-      "explanation_zh": "源自希臘語名詞字尾，廣泛用於表示生理作用或慢性病症，如 osmosis、hypnosis、neurosis。",
-      "meaning_en": "action, process, condition"
+      "explanation_zh": "源自希臘語的名詞字尾，多用於醫學與科學詞彙，表示「生理過程或病態狀況」。",
+      "meaning_en": "action, process, condition",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_osity",
@@ -55755,8 +56723,11 @@
         "構成名詞",
         "表示狀態或性質"
       ],
-      "explanation_zh": "對應 -ose 或 -ous 形容詞構成抽象名詞，表示某種特質或程度，如 curiosity、verbosity。",
-      "meaning_en": "form noun"
+      "explanation_zh": "對應 -ose 或 -ous 形容詞，把特質轉成名詞表示「某種程度或性質」。",
+      "meaning_en": "form noun",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ostomy",
@@ -55771,8 +56742,11 @@
         "造口術",
         "建立人工開口"
       ],
-      "explanation_zh": "醫學字尾，源自希臘語 stoma（口），指在器官或體表建立人工通道的手術，如 colostomy。",
-      "meaning_en": "create opening"
+      "explanation_zh": "醫學字尾，源自希臘語 stoma（口），指在器官或體表建立人工通道的手術。",
+      "meaning_en": "create opening",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_otic",
@@ -55787,8 +56761,11 @@
         "異常狀態的",
         "患某種疾病的"
       ],
-      "explanation_zh": "源自希臘語，常對應 -osis 名詞構成形容詞，表示病態或受其影響，如 neurotic、psychotic。",
-      "meaning_en": "abnormal condition, disease"
+      "explanation_zh": "常對應 -osis 名詞構成形容詞，表示「患某病的」或「呈現病態的」。",
+      "meaning_en": "abnormal condition, disease",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_otomy",
@@ -55803,8 +56780,11 @@
         "外科切開術",
         "切割"
       ],
-      "explanation_zh": "醫學字尾，源自希臘語 tome（切割），表示對特定器官進行外科切開的手術，如 tracheotomy。",
-      "meaning_en": "surgical incision"
+      "explanation_zh": "醫學字尾，源自希臘語 tome（切割），表示對特定器官進行外科切開的手術。",
+      "meaning_en": "surgical incision",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ous",
@@ -55822,8 +56802,11 @@
         "充滿……的",
         "具有……特質的"
       ],
-      "explanation_zh": "形容詞後綴，表「富含某種特質」，如 famous（著名的）、curious（好奇的）、dangerous（危險的）、continuous（連續的）。",
-      "meaning_en": "full of, having the quality of"
+      "explanation_zh": "接在名詞或字根後構成形容詞，表示「充滿……的、具有某種特質的」，常拼作 -ious、-eous、-uous。",
+      "meaning_en": "full of, having the quality of",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_out",
@@ -55839,8 +56822,11 @@
         "出來",
         "結束或徹底"
       ],
-      "explanation_zh": "用於構成名詞或複合詞，表示向外延伸、退出或徹底執行，如 dropout、workout、layout。",
-      "meaning_en": "direction, out"
+      "explanation_zh": "用於構成名詞或複合詞，表示向外延伸、退出或徹底執行。",
+      "meaning_en": "direction, out",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_pedia",
@@ -55855,8 +56841,11 @@
         "知識彙編",
         "百科全書"
       ],
-      "explanation_zh": "源自 encyclopedia，用來命名系統整理特定領域資料的百科網站或工具書，如 Wikipedia。",
-      "meaning_en": "compendium of information"
+      "explanation_zh": "源自 encyclopedia，用來命名系統整理特定領域資料的百科網站或工具書。",
+      "meaning_en": "compendium of information",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_phase",
@@ -55872,8 +56861,11 @@
         "狀態",
         "相態"
       ],
-      "explanation_zh": "源自希臘語 phasis（顯現），常用於生物細胞分裂或物理變化階段，如 interphase、metaphase。",
-      "meaning_en": "a stage or condition"
+      "explanation_zh": "源自希臘語 phasis（顯現），常用於生物細胞分裂或物理變化階段。",
+      "meaning_en": "a stage or condition",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_phasia",
@@ -55888,8 +56880,11 @@
         "言語",
         "說話能力與障礙"
       ],
-      "explanation_zh": "醫學字尾，源自希臘語「說話」，用於命名與語言表達或理解相關的病症，如 aphasia（失語症）。",
-      "meaning_en": "speech"
+      "explanation_zh": "醫學字尾，源自希臘語「說話」，用於命名與語言表達或理解相關的病症。",
+      "meaning_en": "speech",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_phyte",
@@ -55907,7 +56902,10 @@
         "植物"
       ],
       "explanation_zh": "源自希臘語「生長物、植物」，多用於植物學名詞，也見於 neophyte（新手）等人物稱呼。",
-      "meaning_en": "one who acts, one who is, form noun"
+      "meaning_en": "one who acts, one who is, form noun",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_pink",
@@ -55922,8 +56920,12 @@
         "粉紅色",
         "粉紅色調"
       ],
-      "explanation_zh": "用於構成色彩複合詞，修飾不同深淺或風格的粉紅色，如 hot-pink、pale-pink。",
-      "meaning_en": "pink, color"
+      "explanation_zh": "用於構成色彩複合詞，修飾不同深淺或風格的粉紅色。",
+      "meaning_en": "pink, color",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_plasia",
@@ -55941,8 +56943,11 @@
         "形成",
         "組織發育"
       ],
-      "explanation_zh": "源自希臘語「塑造」，醫學上用來描述細胞或組織的增生與發育狀況，如 hyperplasia。",
-      "meaning_en": "growth, formation"
+      "explanation_zh": "源自希臘語「塑造」，醫學上用來描述細胞或組織的增生與發育狀況。",
+      "meaning_en": "growth, formation",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_plasty",
@@ -55957,8 +56962,11 @@
         "重建",
         "外科成形手術"
       ],
-      "explanation_zh": "醫學字尾，源自希臘語「塑造」，指針對器官或外觀進行修復與整形的手術，如 rhinoplasty。",
-      "meaning_en": "reconstruction"
+      "explanation_zh": "醫學字尾，源自希臘語「塑造」，指針對器官或外觀進行修復與整形的手術。",
+      "meaning_en": "reconstruction",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_plegia",
@@ -55973,8 +56981,11 @@
         "癱瘓",
         "麻痺"
       ],
-      "explanation_zh": "醫學字尾，源自希臘語「打擊」，接於部位詞根後表示該處神經麻痺，如 paraplegia。",
-      "meaning_en": "paralysis"
+      "explanation_zh": "醫學字尾，源自希臘語「打擊」，接於部位詞根後表示該處神經麻痺。",
+      "meaning_en": "paralysis",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ploitation",
@@ -55988,8 +56999,11 @@
       "all_meanings_zh": [
         "影視媒體的商業剝削題材"
       ],
-      "explanation_zh": "源自 exploitation，用於命名刻意消費特定族群、暴力或情色元素的低成本影視類型，如 blaxploitation。",
-      "meaning_en": "commercial exploitation in film and other media"
+      "explanation_zh": "源自 exploitation，用於命名刻意消費特定族群、暴力或情色元素的低成本影視類型。",
+      "meaning_en": "commercial exploitation in film and other media",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_polar",
@@ -56005,8 +57019,11 @@
         "極地的",
         "具極性的"
       ],
-      "explanation_zh": "源自拉丁語「極點」，用於表示地理極區、物理電極或情緒兩極化，如 bipolar、nonpolar。",
-      "meaning_en": "extreme, pole"
+      "explanation_zh": "源自拉丁語「極點」，用於表示地理極區、物理電極或情緒兩極化。",
+      "meaning_en": "extreme, pole",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_prone",
@@ -56021,8 +57038,11 @@
         "容易遭受的",
         "傾向發生的"
       ],
-      "explanation_zh": "構成複合形容詞，描述某人或某地特別容易發生不良狀況，如 accident-prone、error-prone。",
-      "meaning_en": "liable to suffer, disposed to suffer"
+      "explanation_zh": "接在名詞後構成複合形容詞，表示「特別容易發生某種不良狀況」。",
+      "meaning_en": "liable to suffer, disposed to suffer",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_proof",
@@ -56037,8 +57057,11 @@
         "防護的",
         "可抵禦…的"
       ],
-      "explanation_zh": "構成複合形容詞表示能有效阻擋或抵抗某種外力與損害，如 waterproof、bulletproof、foolproof。",
-      "meaning_en": "proof"
+      "explanation_zh": "接在名詞後構成複合形容詞，表示「能防禦、抵抗某種外力或損害」。",
+      "meaning_en": "proof",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_proud",
@@ -56053,8 +57076,11 @@
         "驕傲的",
         "以某事為傲的"
       ],
-      "explanation_zh": "構成複合形容詞，表示對特定事物極為自豪或格外講究，如 house-proud、purse-proud。",
-      "meaning_en": "proud"
+      "explanation_zh": "構成複合形容詞，表示對特定事物極為自豪或格外講究。",
+      "meaning_en": "proud",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_ptosis",
@@ -56070,8 +57096,11 @@
         "器官下垂",
         "脫垂"
       ],
-      "explanation_zh": "醫學與生物字尾，源自希臘語「落下」，指器官下垂或細胞凋亡，如 apoptosis。",
-      "meaning_en": "falling, sagging"
+      "explanation_zh": "醫學與生物字尾，源自希臘語「落下」，指器官下垂或細胞凋亡。",
+      "meaning_en": "falling, sagging",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_purpose",
@@ -56087,8 +57116,11 @@
         "目標",
         "用途"
       ],
-      "explanation_zh": "構成複合形容詞說明物品的適用範圍或設計目標，如 all-purpose、multipurpose。",
-      "meaning_en": "purpose, objective"
+      "explanation_zh": "構成複合形容詞說明物品的適用範圍或設計目標。",
+      "meaning_en": "purpose, objective",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_range",
@@ -56103,8 +57135,12 @@
         "範圍",
         "距離或射程"
       ],
-      "explanation_zh": "構成複合形容詞表示距離遠近、涵蓋幅度或飼養空間，如 long-range、free-range。",
-      "meaning_en": "range"
+      "explanation_zh": "構成複合形容詞表示距離遠近、涵蓋幅度或飼養空間。",
+      "meaning_en": "range",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ric",
@@ -56122,8 +57158,11 @@
         "統治領域",
         "構成名詞"
       ],
-      "explanation_zh": "源自古英語「王國、管轄」，現多保留於教會或歷史職權名詞中，如 bishopric（主教管區）。",
-      "meaning_en": "rank, office, jurisdiction, dominion, form noun"
+      "explanation_zh": "源自古英語「王國、管轄」，現多保留於教會或歷史職權名詞中。",
+      "meaning_en": "rank, office, jurisdiction, dominion, form noun",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_right",
@@ -56139,8 +57178,13 @@
         "完全或徹底的",
         "法定權利"
       ],
-      "explanation_zh": "用於構成方向、程度副詞或權利名詞，如 upright（直立）、outright（徹底）、copyright。",
-      "meaning_en": "?"
+      "explanation_zh": "用於構成方向、程度副詞或權利名詞。",
+      "meaning_en": "?",
+      "categories_zh": [
+        "副詞",
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ry",
@@ -56157,8 +57201,11 @@
         "技藝、行業",
         "集合、狀態"
       ],
-      "explanation_zh": "表場所、技能或同類集合，如 bakery（麵包店）、gallery（畫廊）、poetry（詩歌）、bravery（勇氣）、chemistry（化學）。",
-      "meaning_en": "place, craft, collective, or state"
+      "explanation_zh": "構成名詞，常表示「場所、技藝、同類集合或某種狀態」，常拼作 -ery。",
+      "meaning_en": "place, craft, collective, or state",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_san",
@@ -56175,8 +57222,11 @@
         "成員",
         "日語敬稱"
       ],
-      "explanation_zh": "源自法語表示黨派成員如 partisan，現代英語中也借用日語敬稱附於人名之後。",
-      "meaning_en": "supporter, proponent, advocate, member, Japanese honorific"
+      "explanation_zh": "源自法語表示黨派成員，現代英語中也借用日語敬稱附於人名之後。",
+      "meaning_en": "supporter, proponent, advocate, member, Japanese honorific",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_score",
@@ -56190,8 +57240,12 @@
       "all_meanings_zh": [
         "二十（計數單位）"
       ],
-      "explanation_zh": "源自古英語以二十為一組的傳統計數法，見於古典或文學數字表達，如 fourscore（八十）。",
-      "meaning_en": "twenty"
+      "explanation_zh": "古英語傳統計數單位，表示「二十為一組」，偶見於文學表達。",
+      "meaning_en": "twenty",
+      "categories_zh": [
+        "數詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_sea",
@@ -56206,8 +57260,12 @@
         "海洋",
         "海域"
       ],
-      "explanation_zh": "用於構成與海洋方位或環境相關的複合詞，如 undersea、overseas、deep-sea。",
-      "meaning_en": "sea"
+      "explanation_zh": "用於構成與海洋方位或環境相關的複合詞。",
+      "meaning_en": "sea",
+      "categories_zh": [
+        "名詞",
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_ship",
@@ -56223,8 +57281,11 @@
         "關係",
         "技藝、能力"
       ],
-      "explanation_zh": "表人際關係、職位狀態或專精技能，如 friendship（友誼）、leadership（領導力）、relationship（關係）、scholarship（獎學金、學術）。",
-      "meaning_en": "condition, status, relationship, skill"
+      "explanation_zh": "接在名詞後構成名詞，表示「身分、地位、人際關係或專業技藝」。",
+      "meaning_en": "condition, status, relationship, skill",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_shod",
@@ -56239,8 +57300,11 @@
         "穿鞋的",
         "套上鞋或馬蹄鐵的"
       ],
-      "explanation_zh": "源自 shoe 的過去分詞，用於形容穿戴鞋履或引申為行事草率粗暴，如 slipshod、roughshod。",
-      "meaning_en": "shoe"
+      "explanation_zh": "源自 shoe 的過去分詞，用於形容穿戴鞋履或引申為行事草率粗暴。",
+      "meaning_en": "shoe",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_sick",
@@ -56256,8 +57320,11 @@
         "難過失落的",
         "生病不適的"
       ],
-      "explanation_zh": "接於名詞後表示因渴望某物而憂鬱，或因交通工具引起的生理不適，如 homesick、seasick。",
-      "meaning_en": "disheartened, downcast, sad, unhappy, ill"
+      "explanation_zh": "接於名詞後表示因渴望某物而憂鬱，或因交通工具引起的生理不適。",
+      "meaning_en": "disheartened, downcast, sad, unhappy, ill",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_sis",
@@ -56273,8 +57340,11 @@
         "過程",
         "結果"
       ],
-      "explanation_zh": "源自希臘語的抽象名詞字尾，廣泛見於科學與學術分析詞彙，如 analysis、synthesis、crisis。",
-      "meaning_en": "action, result"
+      "explanation_zh": "源自希臘語的名詞字尾，表示「動作、分析過程或狀態結果」。",
+      "meaning_en": "action, result",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_sive",
@@ -56292,8 +57362,11 @@
         "傾向於…的",
         "具某功能的"
       ],
-      "explanation_zh": "源自拉丁語的形容詞字尾，表示具有特定傾向、作用或特質，如 decisive、expressive、passive。",
-      "meaning_en": "causing, making, having the nature of, tendency, disposition, function"
+      "explanation_zh": "構成形容詞，表示「具有某種作用、傾向或性質」。",
+      "meaning_en": "causing, making, having the nature of, tendency, disposition, function",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_smith",
@@ -56308,8 +57381,11 @@
         "精於特定材質的工匠",
         "創作者"
       ],
-      "explanation_zh": "源自古英語「鍛造金屬者」，現泛指精於某類工藝或創作的職人，如 blacksmith、wordsmith。",
-      "meaning_en": "skilled worker with a specified material"
+      "explanation_zh": "源自古英語「鍛造金屬者」，現泛指精於某類工藝或創作的職人。",
+      "meaning_en": "skilled worker with a specified material",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_some",
@@ -56324,8 +57400,11 @@
         "引起……的",
         "具有……傾向的"
       ],
-      "explanation_zh": "表「容易引發某種感受或傾向」，如 awesome（令人驚嘆的）、troublesome（麻煩的）、wholesome（有益健康的）、handsome（英俊的）。",
-      "meaning_en": "characterized by, tending to cause"
+      "explanation_zh": "接在名詞或動詞後構成形容詞，表示「容易引起某種感受的」或「傾向於……的」。",
+      "meaning_en": "characterized by, tending to cause",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_speak",
@@ -56340,8 +57419,11 @@
         "特定說話方式",
         "行話或術語"
       ],
-      "explanation_zh": "源自小說《一九八四》的 Newspeak，常帶諷刺意味指特定圈子的術語或官腔，如 doublespeak。",
-      "meaning_en": "manner of speaking"
+      "explanation_zh": "源自小說《一九八四》的 Newspeak，常帶諷刺意味指特定圈子的術語或官腔。",
+      "meaning_en": "manner of speaking",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_stair",
@@ -56356,8 +57438,12 @@
         "樓梯",
         "階梯"
       ],
-      "explanation_zh": "用於構成表示樓層上下方位或樓梯間的複合詞，如 upstairs、downstairs、backstair。",
-      "meaning_en": "stair, stairs"
+      "explanation_zh": "用於構成表示樓層上下方位或樓梯間的複合詞。",
+      "meaning_en": "stair, stairs",
+      "categories_zh": [
+        "名詞",
+        "副詞"
+      ]
     },
     {
       "affix_id": "suf_stalsis",
@@ -56373,7 +57459,10 @@
         "收縮蠕動"
       ],
       "explanation_zh": "生理與醫學字尾，源自希臘語「擠壓、束緊」，最常見於 peristalsis（腸胃蠕動）。",
-      "meaning_en": "compression"
+      "meaning_en": "compression",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ster",
@@ -56388,8 +57477,11 @@
         "從事某活動的人",
         "具備某特質的人或物"
       ],
-      "explanation_zh": "源自古英語的從業者字尾，現代常帶口語或略微貶義色彩指稱特定族群，如 youngster、gangster。",
-      "meaning_en": "one who is involved in, one that is"
+      "explanation_zh": "源自古英語的從業者字尾，現代常帶口語或略微貶義色彩指稱特定族群。",
+      "meaning_en": "one who is involved in, one that is",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_stichous",
@@ -56404,8 +57496,11 @@
         "成排的",
         "排列成行的"
       ],
-      "explanation_zh": "生物與植物學字尾，源自希臘語 stichos（行列），描述葉片或器官排列的列數，如 distichous。",
-      "meaning_en": "row"
+      "explanation_zh": "生物與植物學字尾，源自希臘語 stichos（行列），描述葉片或器官排列的列數。",
+      "meaning_en": "row",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_stood",
@@ -56419,8 +57514,11 @@
       "all_meanings_zh": [
         "站立（過去式）"
       ],
-      "explanation_zh": "由 stand 的過去式與過去分詞構成，用於衍生動詞的過去時態，如 understood、withstood。",
-      "meaning_en": "stand (past tense)"
+      "explanation_zh": "由 stand 的過去式與過去分詞構成，用於衍生動詞的過去時態。",
+      "meaning_en": "stand (past tense)",
+      "categories_zh": [
+        "動詞"
+      ]
     },
     {
       "affix_id": "suf_stress",
@@ -56435,8 +57533,11 @@
         "女性",
         "陰性人物字尾"
       ],
-      "explanation_zh": "由古英語字尾與法語陰性字尾疊加而成，用以指稱特定職業的女性，如 seamstress（女裁縫師）。",
-      "meaning_en": "female"
+      "explanation_zh": "由古英語字尾與法語陰性字尾疊加而成，用以指稱特定職業的女性。",
+      "meaning_en": "female",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_struck",
@@ -56452,8 +57553,11 @@
         "充滿某情緒的",
         "震懾或著迷的"
       ],
-      "explanation_zh": "源自 strike 的過去分詞，形容內心瞬間被強烈情感或事物震撼與佔據，如 awestruck、starstruck。",
-      "meaning_en": "affected, filled with"
+      "explanation_zh": "源自 strike 的過去分詞，形容內心瞬間被強烈情感或事物震撼與佔據。",
+      "meaning_en": "affected, filled with",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_strung",
@@ -56468,8 +57572,11 @@
         "緊繃的",
         "高度緊張的"
       ],
-      "explanation_zh": "源自 string（上緊琴絃）的過去分詞，比喻情緒或神經高度緊繃，如 high-strung。",
-      "meaning_en": "tense"
+      "explanation_zh": "源自 string（上緊琴絃）的過去分詞，比喻情緒或神經高度緊繃。",
+      "meaning_en": "tense",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_swept",
@@ -56484,8 +57591,11 @@
         "覆蓋的",
         "受風浪橫掃的"
       ],
-      "explanation_zh": "源自 sweep 的過去分詞，形容地形或物體長期受風、水或陽光拂過，如 windswept。",
-      "meaning_en": "covered, swept"
+      "explanation_zh": "源自 sweep 的過去分詞，形容地形或物體長期受風、水或陽光拂過。",
+      "meaning_en": "covered, swept",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_sy",
@@ -56500,8 +57610,12 @@
         "構成名詞",
         "構成形容詞"
       ],
-      "explanation_zh": "英語口語字尾，常帶有俏皮、裝模作樣或親暱語氣，如 artsy、cutesy、folksy、tipsy。",
-      "meaning_en": "form noun, form adjective"
+      "explanation_zh": "英語口語字尾，常帶有俏皮、裝模作樣或親暱語氣。",
+      "meaning_en": "form noun, form adjective",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_tal",
@@ -56516,8 +57630,12 @@
       "all_meanings_zh": [
         "構成名詞"
       ],
-      "explanation_zh": "源自拉丁語的衍生字尾，常見於表示處所、事件或抽象概念的名詞，如 hospital、recital。",
-      "meaning_en": "form noun"
+      "explanation_zh": "源自拉丁語的衍生字尾，常見於表示處所、事件或抽象概念的名詞。",
+      "meaning_en": "form noun",
+      "categories_zh": [
+        "名詞",
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_taph",
@@ -56532,8 +57650,11 @@
         "墳墓",
         "墓葬"
       ],
-      "explanation_zh": "源自希臘語 taphos（墳墓），用於構成與墓碑或紀念碑相關的詞彙，如 epitaph（墓誌銘）。",
-      "meaning_en": "tomb"
+      "explanation_zh": "源自希臘語 taphos（墳墓），用於構成與墓碑或紀念碑相關的詞彙。",
+      "meaning_en": "tomb",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_tastic",
@@ -56549,8 +57670,11 @@
         "極佳的",
         "超棒的"
       ],
-      "explanation_zh": "截自 fantastic 的現代口語字尾，用來誇張形容某事物非常精彩或具極致特色，如 funtastic。",
-      "meaning_en": "outstanding, superb, excellent"
+      "explanation_zh": "截自 fantastic 的現代口語字尾，用來誇張形容某事物非常精彩或具極致特色。",
+      "meaning_en": "outstanding, superb, excellent",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_teen",
@@ -56565,8 +57689,11 @@
         "十",
         "加十構成十三至十九"
       ],
-      "explanation_zh": "源自古英語「加十」，附於基數後構成十三到十九的數字，如 thirteen、fifteen、nineteen。",
-      "meaning_en": "ten, to be added to"
+      "explanation_zh": "接在個位數詞後，表示「加十」，用來構成十三到十九的數字。",
+      "meaning_en": "ten, to be added to",
+      "categories_zh": [
+        "數詞"
+      ]
     },
     {
       "affix_id": "suf_teria",
@@ -56580,8 +57707,11 @@
       "all_meanings_zh": [
         "自助服務場所"
       ],
-      "explanation_zh": "源自 cafeteria，英語中用來構成標榜顧客自助取用的商店或服務場所名稱，如 washateria。",
-      "meaning_en": "A self-service establishment"
+      "explanation_zh": "源自 cafeteria，英語中用來構成標榜顧客自助取用的商店或服務場所名稱。",
+      "meaning_en": "A self-service establishment",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_th",
@@ -56596,8 +57726,12 @@
         "狀態",
         "性質"
       ],
-      "explanation_zh": "源自古英語的抽象名詞字尾，將形容詞或動詞轉為狀態名詞，如 warmth、growth、truth、depth。",
-      "meaning_en": "state, quality"
+      "explanation_zh": "接形容詞或動詞可構成表示「狀態、性質」的名詞；接在數字後則構成序數（第……）。",
+      "meaning_en": "state, quality",
+      "categories_zh": [
+        "名詞",
+        "數詞"
+      ]
     },
     {
       "affix_id": "suf_tion",
@@ -56617,8 +57751,11 @@
         "過程、狀態",
         "結果"
       ],
-      "explanation_zh": "英語最高頻的抽象名詞後綴，常將動詞轉為名詞，如 action（行動）、education（教育）、decision（決定）、information（資訊）。",
-      "meaning_en": "act, process, state, or result of"
+      "explanation_zh": "常把動詞轉成名詞，表示動作本身、進行過程或產生的結果，常依詞幹拼作 -sion、-ation、-ition。",
+      "meaning_en": "act, process, state, or result of",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_tive",
@@ -56636,8 +57773,11 @@
         "傾向於…的",
         "具某功能的"
       ],
-      "explanation_zh": "源自拉丁語的常用形容詞字尾，表示具備某種作用、傾向或特質，如 active、creative、sensitive。",
-      "meaning_en": "causing, making, having the nature of, tendency, disposition, function"
+      "explanation_zh": "構成形容詞，表示「具有某種作用、傾向或特質」。",
+      "meaning_en": "causing, making, having the nature of, tendency, disposition, function",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_trix",
@@ -56652,8 +57792,11 @@
         "女性",
         "陰性施事者"
       ],
-      "explanation_zh": "源自拉丁語的陰性名詞字尾，對應陽性字尾 -tor，表示執行某職責的女性，如 aviatrix、executrix。",
-      "meaning_en": "female"
+      "explanation_zh": "源自拉丁語的陰性名詞字尾，對應陽性字尾 -tor，表示執行某職責的女性。",
+      "meaning_en": "female",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_tron",
@@ -56669,8 +57812,11 @@
         "儀器",
         "裝置"
       ],
-      "explanation_zh": "源自希臘語工具字尾與 electron，現代廣泛用於物理基本粒子與科學設備命名，如 neutron、cyclotron。",
-      "meaning_en": "subatomic particle, instrument, device"
+      "explanation_zh": "源自希臘語工具字尾與 electron，現代廣泛用於物理基本粒子與科學設備命名。",
+      "meaning_en": "subatomic particle, instrument, device",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_tude",
@@ -56685,8 +57831,11 @@
         "…的狀態",
         "…的情況"
       ],
-      "explanation_zh": "源自拉丁語 -tudo，構成表示抽象程度、心境或條件的名詞，如 attitude、solitude、latitude。",
-      "meaning_en": "state of, condition of"
+      "explanation_zh": "源自拉丁語，把形容詞轉成名詞，表示「程度、心境或狀態」。",
+      "meaning_en": "state of, condition of",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_tuple",
@@ -56701,8 +57850,11 @@
         "有序項目序列",
         "元組"
       ],
-      "explanation_zh": "截自倍數詞如 quintuple，在數學與資訊科學中表示由有限個元素組成的有序序列，如 n-tuple。",
-      "meaning_en": "sequence of terms"
+      "explanation_zh": "截自倍數詞，在數學與資訊科學中表示由有限個元素組成的有序序列。",
+      "meaning_en": "sequence of terms",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_uate",
@@ -56718,8 +57870,11 @@
         "使發生",
         "構成動詞"
       ],
-      "explanation_zh": "源自拉丁語動詞分詞字尾，常見於表示促成變化或執行動作的動詞，如 evaluate、graduate、fluctuate。",
-      "meaning_en": "cause to happen, form verb"
+      "explanation_zh": "常見於拉丁語源動詞，表示「促成變化或執行某個動作」。",
+      "meaning_en": "cause to happen, form verb",
+      "categories_zh": [
+        "動詞"
+      ]
     },
     {
       "affix_id": "suf_uble",
@@ -56735,8 +57890,11 @@
         "能夠…的",
         "易於…的"
       ],
-      "explanation_zh": "源自拉丁語 -ibilis 的拼寫變體，表示具備某種能力或容易產生某現象，如 soluble、voluble。",
-      "meaning_en": "handy, capable"
+      "explanation_zh": "為 -ible 的拼寫變體，構成形容詞表示「能夠……的」或「易於……的」。",
+      "meaning_en": "handy, capable",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_ula",
@@ -56751,8 +57909,11 @@
         "構成名詞",
         "微小的指小字尾"
       ],
-      "explanation_zh": "源自拉丁語陰性指小字尾，常見於解剖學、生物與天文名詞，如 spatula、fibula、nebula。",
-      "meaning_en": "form noun, diminutive"
+      "explanation_zh": "源自拉丁語陰性指小字尾，常見於解剖學、生物與天文名詞。",
+      "meaning_en": "form noun, diminutive",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ulent",
@@ -56767,8 +57928,11 @@
         "富含…的",
         "充滿…的"
       ],
-      "explanation_zh": "源自拉丁語 -ulentus，表示豐沛、濃烈或充斥某種特質，如 succulent、opulent、turbulent。",
-      "meaning_en": "rich in, full of"
+      "explanation_zh": "源自拉丁語 -ulentus，表示豐沛、濃烈或充斥某種特質。",
+      "meaning_en": "rich in, full of",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_ulus",
@@ -56782,8 +57946,11 @@
       "all_meanings_zh": [
         "微小的"
       ],
-      "explanation_zh": "源自拉丁語陽性指小字尾，原指細小之物，如 calculus（原意小石子）、stimulus、cumulus。",
-      "meaning_en": "small"
+      "explanation_zh": "源自拉丁語陽性指小字尾，原指細小之物。",
+      "meaning_en": "small",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_um",
@@ -56797,8 +57964,11 @@
       "all_meanings_zh": [
         "構成名詞"
       ],
-      "explanation_zh": "源自拉丁語中性名詞字尾，廣泛用於公共場所、學術名詞及金屬元素名稱，如 museum、sodium。",
-      "meaning_en": "nounify"
+      "explanation_zh": "源自拉丁語的中性名詞結尾，常見於場所、學術名詞與化學元素名稱。",
+      "meaning_en": "nounify",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_uncle",
@@ -56813,8 +57983,11 @@
         "構成名詞",
         "微小的指小字尾"
       ],
-      "explanation_zh": "源自拉丁語指小字尾 -unculus，常見於生物與醫學名詞表微小構造，如 homunculus、peduncle。",
-      "meaning_en": "form noun, diminutive"
+      "explanation_zh": "源自拉丁語指小字尾 -unculus，常見於生物與醫學名詞表微小構造。",
+      "meaning_en": "form noun, diminutive",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ure",
@@ -56832,8 +58005,11 @@
         "結果、狀態",
         "產物、機構"
       ],
-      "explanation_zh": "接拉丁動詞詞幹構成名詞，如 structure（結構）、culture（文化）、pressure（壓力）、failure（失敗）、measure（措施）。",
-      "meaning_en": "act, process, result, or state"
+      "explanation_zh": "常接在動詞詞幹後構成名詞，表示「動作、結果、狀態或機構」，常拼作 -ature、-iture。",
+      "meaning_en": "act, process, result, or state",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_uric",
@@ -56847,8 +58023,11 @@
       "all_meanings_zh": [
         "與尿液相關的"
       ],
-      "explanation_zh": "醫學與化學字尾，源自希臘語 ouron（尿液），表示與尿液成分或代謝相關，如 uric、glycosuric。",
-      "meaning_en": "related to urine"
+      "explanation_zh": "醫學與化學字尾，源自希臘語 ouron（尿液），表示與尿液成分或代謝相關。",
+      "meaning_en": "related to urine",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_urnal",
@@ -56862,8 +58041,11 @@
       "all_meanings_zh": [
         "在特定時期活動的"
       ],
-      "explanation_zh": "源自拉丁語時間形容詞字尾，常描述動植物於晝夜或特定時段的作息特性，如 nocturnal、diurnal。",
-      "meaning_en": "active during a given period"
+      "explanation_zh": "源自拉丁語時間形容詞字尾，常描述動植物於晝夜或特定時段的作息特性。",
+      "meaning_en": "active during a given period",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_us",
@@ -56877,8 +58059,11 @@
       "all_meanings_zh": [
         "構成名詞"
       ],
-      "explanation_zh": "源自拉丁語陽性名詞字尾，大量保留於科學、法律與日常借詞中，如 focus、campus、virus。",
-      "meaning_en": "form noun"
+      "explanation_zh": "源自拉丁語的名詞結尾，常見於科學、法律與日常拉丁借詞。",
+      "meaning_en": "form noun",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ute",
@@ -56893,8 +58078,12 @@
         "親暱情感",
         "口語簡稱字尾"
       ],
-      "explanation_zh": "可見於拉丁語借詞字尾如 acute、salute，在口語中也偶用於表示親暱或簡稱。",
-      "meaning_en": "affection, ute"
+      "explanation_zh": "可見於拉丁語借詞字尾，在口語中也偶用於表示親暱或簡稱。",
+      "meaning_en": "affection, ute",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ution",
@@ -56908,8 +58097,11 @@
       "all_meanings_zh": [
         "構成名詞"
       ],
-      "explanation_zh": "源自拉丁語抽象名詞字尾，常對應以 -ute 或 -olve 結尾的動詞，如 solution、evolution、contribution。",
-      "meaning_en": "form noun"
+      "explanation_zh": "常對應 -ute 或 -olve 結尾的動詞，構成表示「行為過程或結果」的名詞。",
+      "meaning_en": "form noun",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_vate",
@@ -56927,7 +58119,11 @@
         "占卜預言者"
       ],
       "explanation_zh": "源自拉丁語 vates（先知、詩人），與神諭預言意象相關，亦見於部分動詞字尾形變。",
-      "meaning_en": "prophet, poet, fortune-teller"
+      "meaning_en": "prophet, poet, fortune-teller",
+      "categories_zh": [
+        "名詞",
+        "動詞"
+      ]
     },
     {
       "affix_id": "suf_ventricular",
@@ -56941,8 +58137,11 @@
       "all_meanings_zh": [
         "心臟與心室的"
       ],
-      "explanation_zh": "源自拉丁語「小腔室」，醫學上專指與心室或腦室構造相關的狀態，如 intraventricular。",
-      "meaning_en": "heart"
+      "explanation_zh": "源自拉丁語「小腔室」，醫學上專指與心室或腦室構造相關的狀態。",
+      "meaning_en": "heart",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_ville",
@@ -56956,8 +58155,11 @@
       "all_meanings_zh": [
         "象徵某種特質的虛構地點"
       ],
-      "explanation_zh": "源自法語「城市」，除了用於地名，口語常戲稱某種氛圍或狀態為一座城，如 Dullsville。",
-      "meaning_en": "fictitious place indicating some quality"
+      "explanation_zh": "源自法語「城市」，除了用於地名，口語常戲稱某種氛圍或狀態為一座城。",
+      "meaning_en": "fictitious place indicating some quality",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ward",
@@ -56972,8 +58174,12 @@
       "all_meanings_zh": [
         "朝向……方向"
       ],
-      "explanation_zh": "表移動或面向的方向，如 forward（向前）、backward（向後）、upward（向上）、toward（朝向）。",
-      "meaning_en": "in the direction of"
+      "explanation_zh": "接在方位或名詞後，表示「朝向某個方向」，作副詞時美式常用 -ward、英式常見 -wards。",
+      "meaning_en": "in the direction of",
+      "categories_zh": [
+        "副詞",
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_ware",
@@ -56988,8 +58194,11 @@
         "特定用途或材質的物品",
         "電腦軟體類別"
       ],
-      "explanation_zh": "原指商品與器皿如 silverware、hardware，現代廣泛用來為各類電腦程式命名，如 software、malware。",
-      "meaning_en": "item of a specified type or for a given purpose, classes of computer applications"
+      "explanation_zh": "原指商品與器皿，現代廣泛用來為各類電腦程式命名。",
+      "meaning_en": "item of a specified type or for a given purpose, classes of computer applications",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_ways",
@@ -57005,8 +58214,11 @@
         "朝…方向",
         "呈現某種狀態或行為方式"
       ],
-      "explanation_zh": "副詞字尾，功能與 -wise 相近，表示移動方向或行事姿態，如 sideways、lengthways、always。",
-      "meaning_en": "in the manner of, in the direction of, way of being, way of acting"
+      "explanation_zh": "副詞字尾，與 -wise 相近，表示「朝某方向」或「以某方式」。",
+      "meaning_en": "in the manner of, in the direction of, way of being, way of acting",
+      "categories_zh": [
+        "副詞"
+      ]
     },
     {
       "affix_id": "suf_wise",
@@ -57021,8 +58233,11 @@
         "在……方面",
         "以……方式或方向"
       ],
-      "explanation_zh": "表方式、方向或面向，如 clockwise（順時針方向）、otherwise（否則）、likewise（同樣地）、stepwise（逐步地）。",
-      "meaning_en": "in the manner, direction, or respect of"
+      "explanation_zh": "接在名詞後構成副詞，表示「在……方面」、「以……方式」或「朝……方向」。",
+      "meaning_en": "in the manner, direction, or respect of",
+      "categories_zh": [
+        "副詞"
+      ]
     },
     {
       "affix_id": "suf_woman",
@@ -57036,8 +58251,11 @@
       "all_meanings_zh": [
         "女性"
       ],
-      "explanation_zh": "用於構成指稱特定職業、角色或出身的女性名詞，如 businesswoman、spokeswoman。",
-      "meaning_en": "female"
+      "explanation_zh": "用於構成指稱特定職業、角色或出身的女性名詞。",
+      "meaning_en": "female",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_work",
@@ -57052,8 +58270,11 @@
         "以特定材料製成之物",
         "以特定方式完成的作品"
       ],
-      "explanation_zh": "構成複合名詞表示某種材質的手工藝、創作成果或分工項目，如 woodwork、artwork、teamwork。",
-      "meaning_en": "made of a specified material, made in a particular way"
+      "explanation_zh": "構成複合名詞表示某種材質的手工藝、創作成果或分工項目。",
+      "meaning_en": "made of a specified material, made in a particular way",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_worn",
@@ -57068,8 +58289,11 @@
         "磨損的",
         "耗損疲憊的"
       ],
-      "explanation_zh": "源自 wear 的過去分詞，形容物品因歲月風霜耗損或人身心俱疲，如 timeworn、careworn。",
-      "meaning_en": "worn"
+      "explanation_zh": "源自 wear 的過去分詞，形容物品因歲月風霜耗損或人身心俱疲。",
+      "meaning_en": "worn",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_worthy",
@@ -57085,8 +58309,11 @@
         "合適的",
         "配得上的"
       ],
-      "explanation_zh": "接於名詞後構成形容詞，表示具備足夠價值、資格或條件，如 trustworthy、noteworthy、seaworthy。",
-      "meaning_en": "deserving, suitable, fit for"
+      "explanation_zh": "接在名詞後構成形容詞，表示「值得……的、配得上……的」。",
+      "meaning_en": "deserving, suitable, fit for",
+      "categories_zh": [
+        "形容詞"
+      ]
     },
     {
       "affix_id": "suf_y",
@@ -57102,8 +58329,12 @@
         "充滿……的、像……的（形容詞）",
         "狀態、性質、領域（名詞）"
       ],
-      "explanation_zh": "接名詞構成形容詞（如 rainy 多雨的、healthy 健康的），也構成抽象名詞（如 discovery 發現、honesty 誠實、energy 能量）。",
-      "meaning_en": "characterized by, inclined to; state or quality"
+      "explanation_zh": "接名詞常構成形容詞，表「充滿……的、像……的」；也可構成名詞，表示狀態、行為或領域。",
+      "meaning_en": "characterized by, inclined to; state or quality",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_year",
@@ -57118,8 +58349,11 @@
         "年",
         "年度週期"
       ],
-      "explanation_zh": "用於構成與時間週期、天文距離或年度節點相關的複合詞，如 leap-year、light-year、midyear。",
-      "meaning_en": "year"
+      "explanation_zh": "用於構成與時間週期、天文距離或年度節點相關的複合詞。",
+      "meaning_en": "year",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_yte",
@@ -57135,8 +58369,11 @@
         "處於某狀態者",
         "構成名詞"
       ],
-      "explanation_zh": "源自希臘語名詞字尾，見於特定身分稱呼及化學、生物專詞，如 proselyte、electrolyte。",
-      "meaning_en": "one who acts, one who is, form noun"
+      "explanation_zh": "源自希臘語名詞字尾，見於特定身分稱呼及化學、生物專詞。",
+      "meaning_en": "one who acts, one who is, form noun",
+      "categories_zh": [
+        "名詞"
+      ]
     },
     {
       "affix_id": "suf_zoic",
@@ -57150,8 +58387,12 @@
       "all_meanings_zh": [
         "與特定地質年代相關的"
       ],
-      "explanation_zh": "源自希臘語 zoe（生命），地質學用來命名各個生物演化時期，如 Mesozoic（中生代）、Paleozoic。",
-      "meaning_en": "relating to a given geological aeon or era"
+      "explanation_zh": "源自希臘語 zoe（生命），地質學用來命名各個生物演化時期。",
+      "meaning_en": "relating to a given geological aeon or era",
+      "categories_zh": [
+        "形容詞",
+        "名詞"
+      ]
     }
   ]
 }

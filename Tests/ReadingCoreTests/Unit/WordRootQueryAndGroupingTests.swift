@@ -222,4 +222,176 @@ final class WordRootQueryAndGroupingTests: XCTestCase {
         XCTAssertFalse(rejectItem.isFreeRoot)
         XCTAssertFalse(understandItem.isFreeRoot)
     }
+
+    // MARK: - 7. Phase 6-1.5.1 (#132): Offline Affix Detail, Merged Spelling Variants & Single/Multi Surface Forms
+
+    func testAffixDetailMergesSpellingVariantsSortsAndExcludesSelfAndIgnored() throws {
+        let service = try makeSampleV2Service()
+
+        // `pre_in` has `import` (im-), `incomplete` (in-), `inject` (in-), `invisible` (in-)
+        // Seed mastery states + ignored + self exclusion (`incomplete`)
+        _ = try service.setFamiliarity(lemma: "invisible", familiarity: .mastered)
+        _ = try service.setFamiliarity(lemma: "import", familiarity: .learning)
+        _ = try service.markAsIgnored(lemma: "inject")
+        _ = try service.setFamiliarity(lemma: "incomplete", familiarity: .unknown)
+
+        let preInDetail = try XCTUnwrap(
+            try service.wordAffixDetail(forAffixId: "pre_in", surface: "il-", excludingLemma: "incomplete")
+        )
+        XCTAssertEqual(preInDetail.affix.affixId, "pre_in")
+        XCTAssertEqual(preInDetail.affix.kind, .prefix)
+        XCTAssertEqual(preInDetail.affix.kind.labelZh, "前綴")
+        XCTAssertEqual(preInDetail.displaySurface, "il-")
+        XCTAssertEqual(preInDetail.affix.headerTitle(forSurface: preInDetail.displaySurface), "前綴 · il-")
+        XCTAssertEqual(preInDetail.affix.categoriesZh, ["方向／位置", "否定／相反"])
+        XCTAssertEqual(preInDetail.affix.originDisplayZh, "拉丁語")
+        XCTAssertFalse(preInDetail.affix.explanationZh.isEmpty)
+        XCTAssertTrue(preInDetail.showsCommonSurfaceForms)
+        XCTAssertEqual(preInDetail.affix.surfaceForms, ["in-", "im-", "il-", "ir-"])
+        XCTAssertEqual(preInDetail.affix.surfaceFormsDisplayText, "in- · im- · il- · ir-")
+
+        // Merged across `in-` (invisible) and `im-` (import), excluding `incomplete` (self) & `inject` (ignored)
+        XCTAssertTrue(preInDetail.showsSavedSection)
+        XCTAssertEqual(preInDetail.savedExamples.map(\.lemma), ["invisible", "import"])
+        XCTAssertEqual(preInDetail.savedExamples.map(\.familiarity), [.mastered, .learning])
+        XCTAssertFalse(preInDetail.showsDictionarySection, "All other pre_in words are saved, self, or ignored")
+
+        // `suf_tion` merges `-ion` (action) and `-ation` (transformation) with 0 saved words -> saved hidden
+        let sufTionDetail = try XCTUnwrap(
+            try service.wordAffixDetail(forAffixId: "suf_tion", surface: "-ation", excludingLemma: "transformation")
+        )
+        XCTAssertEqual(sufTionDetail.affix.kind, .suffix)
+        XCTAssertEqual(sufTionDetail.affix.headerTitle(forSurface: sufTionDetail.displaySurface), "後綴 · -ation")
+        XCTAssertEqual(sufTionDetail.affix.categoriesZh, ["名詞"])
+        XCTAssertFalse(sufTionDetail.showsSavedSection)
+        XCTAssertEqual(sufTionDetail.dictionaryExamples.map(\.lemma), ["action"])
+        XCTAssertTrue(sufTionDetail.showsCommonSurfaceForms)
+
+        // Single-surface affix (`pre_re`: ["re-"]) hides common surface forms row
+        let preReDetail = try XCTUnwrap(
+            try service.wordAffixDetail(forAffixId: "pre_re", surface: "re-", excludingLemma: "reject")
+        )
+        XCTAssertFalse(preReDetail.showsCommonSurfaceForms)
+        XCTAssertEqual(preReDetail.affix.surfaceForms, ["re-"])
+        XCTAssertEqual(Set(preReDetail.dictionaryExamples.map(\.lemma)), Set(["return", "rewrite"]))
+    }
+
+    // MARK: - 8. Phase 6-1.5.1 (#132): Cap at 6 Saved & 6 Dict, Raw Surface Normalization & Legacy Schema Degradation
+
+    private func makeAffixTestDB(includeCategoriesColumn: Bool) throws -> SQLiteDatabase {
+        let db = try SQLiteDatabase(path: ":memory:", readOnly: false)
+        let categoriesCol = includeCategoriesColumn ? ", categories_zh_json TEXT NOT NULL DEFAULT '[]'" : ""
+        try db.execute(
+            """
+            CREATE TABLE entries (
+                lemma TEXT PRIMARY KEY, ipa TEXT NOT NULL DEFAULT '', primary_pos TEXT NOT NULL,
+                zh_brief TEXT NOT NULL, definitions_json TEXT NOT NULL DEFAULT '[]',
+                examples_json TEXT NOT NULL DEFAULT '[]', inflections_json TEXT NOT NULL DEFAULT '[]',
+                word_freq REAL NOT NULL DEFAULT 0.0
+            );
+            CREATE TABLE inflections (form TEXT NOT NULL, lemma TEXT NOT NULL, form_label TEXT NOT NULL, PRIMARY KEY (form, lemma));
+            CREATE TABLE relations (source_lemma TEXT NOT NULL, target_lemma TEXT NOT NULL, relation_type TEXT NOT NULL, rank INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (source_lemma, target_lemma, relation_type));
+            CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE roots (root_id TEXT PRIMARY KEY, family_id TEXT NOT NULL, canonical_form TEXT NOT NULL, origin TEXT NOT NULL DEFAULT '', core_meaning_zh TEXT NOT NULL, all_meanings_zh_json TEXT NOT NULL DEFAULT '[]', explanation_zh TEXT NOT NULL DEFAULT '', meaning_en TEXT NOT NULL DEFAULT '', etymology_note TEXT NOT NULL DEFAULT '');
+            CREATE TABLE root_allomorphs (allomorph_id TEXT PRIMARY KEY, root_id TEXT NOT NULL, family_id TEXT NOT NULL, surface_form TEXT NOT NULL, is_canonical INTEGER NOT NULL DEFAULT 0, note_zh TEXT NOT NULL DEFAULT '');
+            CREATE TABLE affixes (
+                affix_id TEXT PRIMARY KEY, kind TEXT NOT NULL, canonical_form TEXT NOT NULL,
+                surface_forms_json TEXT NOT NULL, origin TEXT NOT NULL DEFAULT '',
+                core_meaning_zh TEXT NOT NULL, all_meanings_zh_json TEXT NOT NULL DEFAULT '[]',
+                explanation_zh TEXT NOT NULL DEFAULT '', meaning_en TEXT NOT NULL DEFAULT ''\(categoriesCol)
+            );
+            CREATE TABLE word_morphemes (
+                lemma TEXT PRIMARY KEY, classification TEXT NOT NULL, segments_json TEXT NOT NULL,
+                primary_root_id TEXT, primary_allomorph_id TEXT,
+                root_ids_json TEXT NOT NULL DEFAULT '[]', allomorph_ids_json TEXT NOT NULL DEFAULT '[]',
+                bridge_zh TEXT NOT NULL DEFAULT ''
+            );
+            """
+        )
+        return db
+    }
+
+    func testAffixDetailCapsAtSixNormalizesRawSurfacesAndDegradesOnLegacySchemas() throws {
+        // 1. Legacy schema v1 safely returns nil
+        let legacyV1Service = try TestFixtureBuilder.makeInMemoryService()
+        XCTAssertNil(try legacyV1Service.wordAffixDetail(forAffixId: "suf_ic", surface: "-ical", excludingLemma: "critical"))
+
+        // 2. Older schema v2 (affixes table exists WITHOUT `categories_zh_json` column) degrades categoriesZh to []
+        let legacyV2DB = try makeAffixTestDB(includeCategoriesColumn: false)
+        try legacyV2DB.execute(
+            """
+            INSERT INTO affixes (affix_id, kind, canonical_form, surface_forms_json, origin, core_meaning_zh, explanation_zh)
+            VALUES ('suf_th', 'suffix', 'th', '["th"]', '', '狀態、序數', '構成名詞或序數。');
+            INSERT INTO entries (lemma, primary_pos, zh_brief, word_freq) VALUES ('warmth', '名', '溫暖', 5.0);
+            INSERT INTO entries (lemma, primary_pos, zh_brief, word_freq) VALUES ('length', '名', '長度', 6.0);
+            INSERT INTO word_morphemes (lemma, classification, segments_json)
+            VALUES
+              ('warmth', 'decomposable', '[{"kind":"suffix","morpheme_id":"suf_th","allomorph_id":null,"surface":"-th","meaning_zh":"狀態"}]'),
+              ('length', 'decomposable', '[{"kind":"suffix","morpheme_id":"suf_th","allomorph_id":null,"surface":"-th","meaning_zh":"狀態"}]');
+            """
+        )
+        let legacyV2Service = ReadingService(
+            userDB: try UserDatabase(path: ":memory:"),
+            referenceDictionary: ReferenceDictionary(database: legacyV2DB)
+        )
+        let degraded = try XCTUnwrap(try legacyV2Service.wordAffixDetail(forAffixId: "suf_th", surface: "th", excludingLemma: "warmth"))
+        XCTAssertTrue(degraded.affix.categoriesZh.isEmpty, "Missing categories_zh_json column must safely degrade to []")
+        XCTAssertTrue(degraded.affix.originDisplayZh.isEmpty, "Empty origin must stay empty")
+        XCTAssertFalse(degraded.showsCommonSurfaceForms)
+        XCTAssertEqual(degraded.displaySurface, "-th")
+        XCTAssertEqual(degraded.dictionaryExamples.map(\.lemma), ["length"])
+
+        // 3. Cap at 6 saved + 6 dictionary examples & raw unhyphenated surface normalization (`["ic", "ical", "tic"]`)
+        let capDB = try makeAffixTestDB(includeCategoriesColumn: true)
+        try capDB.execute(
+            """
+            INSERT INTO affixes (affix_id, kind, canonical_form, surface_forms_json, origin, core_meaning_zh, explanation_zh, categories_zh_json)
+            VALUES ('suf_ic', 'suffix', 'ic', '["ic", "ical", "tic"]', 'Greek / Latin', '……的', '接在名詞或字根後構成形容詞。', '["形容詞"]');
+            """
+        )
+        let capUserDB = try UserDatabase(path: ":memory:")
+        let capService = ReadingService(userDB: capUserDB, referenceDictionary: ReferenceDictionary(database: capDB))
+        // Seed 8 saved words and 8 uncollected words across -ic / -ical / -tic
+        for i in 1...8 {
+            let savedWord = "saved\(i)ic"
+            let dictWord = "dict\(i)ic"
+            let surf = (i % 3 == 0) ? "-tic" : ((i % 2 == 0) ? "-ical" : "-ic")
+            try capDB.execute(
+                "INSERT INTO entries (lemma, primary_pos, zh_brief, word_freq) VALUES (?, '形', ?, ?);",
+                bindings: [.text(savedWord), .text("已收\(i)"), .real(Double(i))]
+            )
+            try capDB.execute(
+                "INSERT INTO entries (lemma, primary_pos, zh_brief, word_freq) VALUES (?, '形', ?, ?);",
+                bindings: [.text(dictWord), .text("詞典\(i)"), .real(Double(i) + 10.0)]
+            )
+            let seg = "[{\"kind\":\"suffix\",\"morpheme_id\":\"suf_ic\",\"allomorph_id\":null,\"surface\":\"\(surf)\",\"meaning_zh\":\"……的\"}]"
+            try capDB.execute(
+                "INSERT INTO word_morphemes (lemma, classification, segments_json) VALUES (?, 'decomposable', ?);",
+                bindings: [.text(savedWord), .text(seg)]
+            )
+            try capDB.execute(
+                "INSERT INTO word_morphemes (lemma, classification, segments_json) VALUES (?, 'decomposable', ?);",
+                bindings: [.text(dictWord), .text(seg)]
+            )
+            let fam: Familiarity = (i <= 2) ? .mastered : ((i <= 5) ? .learning : .unknown)
+            _ = try capService.setFamiliarity(lemma: savedWord, familiarity: fam)
+        }
+
+        let capped = try XCTUnwrap(try capService.wordAffixDetail(forAffixId: "suf_ic", surface: "-ical", excludingLemma: "critical"))
+        XCTAssertEqual(capped.affix.originDisplayZh, "希臘／拉丁語")
+        XCTAssertEqual(capped.affix.surfaceForms, ["-ic", "-ical", "-tic"])
+        XCTAssertEqual(capped.affix.surfaceFormsDisplayText, "-ic · -ical · -tic")
+        XCTAssertEqual(capped.savedExamples.count, 6, "Saved examples must cap at 6")
+        XCTAssertEqual(
+            capped.savedExamples.map(\.lemma),
+            ["saved2ic", "saved1ic", "saved5ic", "saved4ic", "saved3ic", "saved8ic"],
+            "Saved examples must sort Mastered -> Learning -> Unknown, then wordFreq DESC"
+        )
+        XCTAssertEqual(capped.dictionaryExamples.count, 6, "Dictionary examples must cap at 6")
+        XCTAssertEqual(
+            capped.dictionaryExamples.map(\.lemma),
+            ["dict8ic", "dict7ic", "dict6ic", "dict5ic", "dict4ic", "dict3ic"],
+            "Dictionary examples must sort wordFreq DESC and cap at 6"
+        )
+    }
 }

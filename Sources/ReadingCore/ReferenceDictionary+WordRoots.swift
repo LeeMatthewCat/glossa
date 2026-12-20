@@ -20,6 +20,21 @@ extension ReferenceDictionary {
         return supported
     }
 
+    /// Returns true if the `affixes` table includes the Phase 6-1.5 `categories_zh_json` column.
+    var affixesHasCategoriesColumn: Bool {
+        if let cached = cacheLock.withLock({ cachedAffixesHasCategoriesColumn }) {
+            return cached
+        }
+        guard supportsWordRoots else {
+            cacheLock.withLock { cachedAffixesHasCategoriesColumn = false }
+            return false
+        }
+        let rows = (try? db.query("PRAGMA table_info(affixes);")) ?? []
+        let hasColumn = rows.contains { $0.text(1) == "categories_zh_json" }
+        cacheLock.withLock { cachedAffixesHasCategoriesColumn = hasColumn }
+        return hasColumn
+    }
+
     /// Returns the offline word-root breakdown for `lemma`, or `nil` for `opaque_or_atomic`, missing words,
     /// or legacy databases without Schema v2 word-root tables.
     public func wordRootBreakdown(forLemma lemma: String) -> WordRootBreakdown? {
@@ -78,6 +93,96 @@ extension ReferenceDictionary {
             rootInfoCache[key] = info
         }
         return info
+    }
+
+    /// Fetches affix metadata by `affix_id` (cached).
+    /// Safely degrades `categoriesZh` to `[]` when reading older Schema v2 databases without `categories_zh_json`.
+    public func affixInfo(forAffixId affixId: String) -> WordAffixInfo? {
+        let key = affixId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, supportsWordRoots else { return nil }
+
+        if let cached = cacheLock.withLock({ affixInfoCache[key] }) {
+            return cached
+        }
+
+        let hasCategories = affixesHasCategoriesColumn
+        let sql = hasCategories
+            ? """
+              SELECT affix_id, kind, canonical_form, surface_forms_json, origin,
+                     core_meaning_zh, all_meanings_zh_json, explanation_zh, meaning_en, categories_zh_json
+              FROM affixes WHERE affix_id = ? LIMIT 1;
+              """
+            : """
+              SELECT affix_id, kind, canonical_form, surface_forms_json, origin,
+                     core_meaning_zh, all_meanings_zh_json, explanation_zh, meaning_en
+              FROM affixes WHERE affix_id = ? LIMIT 1;
+              """
+
+        guard let row = try? db.query(sql, bindings: [.text(key)]).first,
+              let kind = WordAffixKind(rawValue: row.text(1)) else {
+            cacheLock.withLock {
+                evictIfNeeded(&affixInfoCache)
+                affixInfoCache[key] = nil
+            }
+            return nil
+        }
+
+        let surfaceForms = decodeJSON([String].self, from: row.text(3)) ?? []
+        let allMeanings = decodeJSON([String].self, from: row.text(6)) ?? []
+        let categories = hasCategories ? (decodeJSON([String].self, from: row.text(9)) ?? []) : []
+
+        let info = WordAffixInfo(
+            affixId: row.text(0),
+            kind: kind,
+            canonicalForm: row.text(2),
+            surfaceForms: surfaceForms,
+            origin: row.text(4),
+            categoriesZh: categories,
+            coreMeaningZh: row.text(5),
+            allMeaningsZh: allMeanings,
+            explanationZh: row.text(7),
+            meaningEn: row.text(8)
+        )
+        cacheLock.withLock {
+            evictIfNeeded(&affixInfoCache)
+            affixInfoCache[key] = info
+        }
+        return info
+    }
+
+    /// Returns all non-opaque dictionary words using `affixId` across all of its spelling variants,
+    /// sorted by frequency descending then lemma ascending (cached).
+    public func affixExamples(forAffixId affixId: String) -> [WordRootCognateRecord] {
+        let key = affixId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, supportsWordRoots else { return [] }
+
+        if let cached = cacheLock.withLock({ affixExamplesCache[key] }) {
+            return cached
+        }
+
+        let rows = (try? db.query(
+            """
+            SELECT wm.lemma, e.primary_pos, e.zh_brief, e.word_freq, wm.classification
+            FROM word_morphemes wm
+            JOIN entries e ON e.lemma = wm.lemma
+            WHERE wm.classification != 'opaque_or_atomic'
+              AND EXISTS (
+                  SELECT 1 FROM json_each(wm.segments_json)
+                  WHERE json_extract(value, '$.morpheme_id') = ?
+                    AND json_extract(value, '$.kind') IN ('prefix', 'suffix')
+              )
+            ORDER BY e.word_freq DESC, wm.lemma ASC;
+            """,
+            bindings: [.text(key)]
+        )) ?? []
+
+        let records = parseWordMorphemeRecords(from: rows)
+
+        cacheLock.withLock {
+            evictIfNeeded(&affixExamplesCache)
+            affixExamplesCache[key] = records
+        }
+        return records
     }
 
     /// Fetches metadata (including active cognate count and representative sample lemmas) for a specific `allomorph_id`.
@@ -146,6 +251,16 @@ extension ReferenceDictionary {
             bindings: [.text(key), .text(key)]
         )) ?? []
 
+        let records = parseWordMorphemeRecords(from: rows)
+
+        cacheLock.withLock {
+            evictIfNeeded(&allomorphCognatesCache)
+            allomorphCognatesCache[key] = records
+        }
+        return records
+    }
+
+    private func parseWordMorphemeRecords(from rows: [SQLiteRow]) -> [WordRootCognateRecord] {
         var seen: Set<String> = []
         var records: [WordRootCognateRecord] = []
         records.reserveCapacity(rows.count)
@@ -163,11 +278,6 @@ extension ReferenceDictionary {
                     classification: classification
                 )
             )
-        }
-
-        cacheLock.withLock {
-            evictIfNeeded(&allomorphCognatesCache)
-            allomorphCognatesCache[key] = records
         }
         return records
     }

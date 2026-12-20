@@ -217,4 +217,105 @@ final class WordRootReaderLookupFlowTests: XCTestCase {
             XCTAssertGreaterThan(host.fittingSize.height, 100, "LookupTrayView with expanded root drawer must lay out in \(theme)")
         }
     }
+
+    // MARK: - 5. Phase 6-1.5.1 (#132): One-Step Affix Expand, In-Place Root/Affix Switching, Collapse & Word Switch Reset
+
+    func testReaderLookupAffixOneStepExpandInPlaceSwitchAndReset() throws {
+        let appState = try makeAppState()
+
+        // `transformation` = `trans-` (pre_trans) + `form` (root) + `-ation` (suf_tion)
+        appState.loadWordRootDrawer(forLemma: "transformation", in: .readerLookup)
+        XCTAssertTrue(appState.readerWordRootDrawer.isVisible)
+        XCTAssertFalse(appState.readerWordRootDrawer.isExpanded)
+        XCTAssertFalse(appState.readerWordRootDrawer.isShowingAffixDetail)
+        XCTAssertTrue(appState.readerWordRootDrawer.clickableAffixIds.contains("pre_trans"))
+        XCTAssertTrue(appState.readerWordRootDrawer.clickableAffixIds.contains("suf_tion"))
+
+        // 1. From collapsed, clicking `-ation` directly expands into suffix detail in one step
+        appState.selectWordAffix(affixId: "suf_tion", surface: "-ation", in: .readerLookup)
+        XCTAssertTrue(appState.readerWordRootDrawer.isExpanded)
+        XCTAssertTrue(appState.readerWordRootDrawer.isShowingAffixDetail)
+        XCTAssertEqual(appState.readerWordRootDrawer.selectedAffixId, "suf_tion")
+        XCTAssertEqual(appState.readerWordRootDrawer.selectedAffixSurface, "-ation")
+        let suffixDetail = try XCTUnwrap(appState.readerWordRootDrawer.affixDetail)
+        XCTAssertEqual(suffixDetail.affix.headerTitle(forSurface: suffixDetail.displaySurface), "後綴 · -ation")
+        XCTAssertEqual(suffixDetail.affix.categoriesZh, ["名詞"])
+        XCTAssertFalse(suffixDetail.showsSavedSection, "0 saved words using suf_tion must hide saved row")
+        XCTAssertEqual(suffixDetail.dictionaryExamples.map(\.lemma), ["action"])
+        XCTAssertTrue(suffixDetail.showsCommonSurfaceForms)
+
+        // 2. While expanded, clicking `trans-` switches in place to prefix detail
+        appState.selectWordAffix(affixId: "pre_trans", surface: "trans-", in: .readerLookup)
+        XCTAssertTrue(appState.readerWordRootDrawer.isExpanded)
+        XCTAssertTrue(appState.readerWordRootDrawer.isShowingAffixDetail)
+        XCTAssertEqual(appState.readerWordRootDrawer.selectedAffixId, "pre_trans")
+        let prefixDetail = try XCTUnwrap(appState.readerWordRootDrawer.affixDetail)
+        XCTAssertEqual(prefixDetail.affix.headerTitle(forSurface: prefixDetail.displaySurface), "前綴 · trans-")
+        XCTAssertEqual(prefixDetail.affix.categoriesZh, ["方向／位置"])
+        XCTAssertEqual(Set(prefixDetail.dictionaryExamples.map(\.lemma)), Set(["transform", "transformer", "transport"]))
+
+        // 3. Clicking `+` on `transport` keeps affix drawer expanded and moves `transport` into savedExamples
+        let added = appState.collectWordRootCognate(lemma: "transport", in: .readerLookup)
+        XCTAssertNotNil(added)
+        XCTAssertTrue(appState.readerWordRootDrawer.isExpanded)
+        XCTAssertTrue(appState.readerWordRootDrawer.isShowingAffixDetail)
+        XCTAssertEqual(appState.readerWordRootDrawer.affixDetail?.savedExamples.first?.lemma, "transport")
+        XCTAssertEqual(appState.readerWordRootDrawer.affixDetail?.savedExamples.first?.entryKind, .active)
+        XCTAssertFalse(
+            appState.readerWordRootDrawer.affixDetail?.dictionaryExamples.map(\.lemma).contains("transport") ?? true
+        )
+
+        // 4. While in affix mode, clicking root `form` switches in place back to root cognates
+        appState.selectWordRoot(rootId: "form", allomorphId: "form", in: .readerLookup)
+        XCTAssertTrue(appState.readerWordRootDrawer.isExpanded)
+        XCTAssertFalse(appState.readerWordRootDrawer.isShowingAffixDetail)
+        XCTAssertNil(appState.readerWordRootDrawer.affixDetail)
+        XCTAssertEqual(appState.readerWordRootDrawer.selectedRootId, "form")
+
+        // 5. Switch back to affix, then collapse (`收合`) -> resets affix selection state cleanly
+        appState.selectWordAffix(affixId: "suf_tion", surface: "-ation", in: .readerLookup)
+        XCTAssertTrue(appState.readerWordRootDrawer.isShowingAffixDetail)
+        appState.toggleWordRootDrawerExpanded(in: .readerLookup)
+        XCTAssertFalse(appState.readerWordRootDrawer.isExpanded)
+        XCTAssertFalse(appState.readerWordRootDrawer.isShowingAffixDetail)
+        XCTAssertNil(appState.readerWordRootDrawer.affixDetail)
+
+        // 6. Expand affix on `invisible` (`pre_in` multi-category prefix), then switch word -> resets to collapsed
+        appState.loadWordRootDrawer(forLemma: "invisible", in: .readerLookup)
+        appState.selectWordAffix(affixId: "pre_in", surface: "in-", in: .readerLookup)
+        XCTAssertEqual(appState.readerWordRootDrawer.affixDetail?.affix.categoriesZh, ["方向／位置", "否定／相反"])
+        appState.loadWordRootDrawer(forLemma: "reject", in: .readerLookup)
+        XCTAssertFalse(appState.readerWordRootDrawer.isExpanded)
+        XCTAssertFalse(appState.readerWordRootDrawer.isShowingAffixDetail)
+        XCTAssertNil(appState.readerWordRootDrawer.affixDetail)
+    }
+
+    // MARK: - 6. Phase 6-1.5.1 (#132): Affix Drawer Three-Theme Render Smoke Check (Paper / Light / Dark)
+
+    func testAffixDetailDrawerRendersCleanlyAcrossAllThreeThemesInLookupTray() throws {
+        let appState = try makeAppState()
+        let lookup = try appState.service.lookupWord(surfaceForm: "invisible")
+        let history = LookupHistory(entries: [LookupItem(surfaceForm: "invisible", lemma: "invisible")])
+
+        for theme in AppTheme.allCases {
+            appState.updatePreferences { $0.theme = theme }
+            appState.loadWordRootDrawer(forLemma: "invisible", in: .readerLookup)
+            appState.selectWordAffix(affixId: "pre_in", surface: "in-", in: .readerLookup)
+
+            let tray = LookupTrayView(
+                appState: appState,
+                result: lookup,
+                history: history,
+                availableWidth: 820,
+                onSelectHistoryIndex: { _ in },
+                onGoBack: {},
+                onLookupChained: { _ in },
+                onRefreshLookup: { _ in },
+                onClose: {}
+            )
+            let host = NSHostingView(rootView: tray.frame(width: 820))
+            host.layoutSubtreeIfNeeded()
+            XCTAssertGreaterThan(host.fittingSize.height, 140, "LookupTrayView with expanded affix drawer must lay out in \(theme)")
+        }
+    }
 }

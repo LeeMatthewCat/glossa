@@ -623,6 +623,7 @@ def _prepare_morpheme_rows(
             json.dumps(af["all_meanings_zh"], ensure_ascii=False),
             str(af["explanation_zh"]),
             str(af.get("meaning_en", "")),
+            json.dumps(af.get("categories_zh", []), ensure_ascii=False),
         )
         for af in sorted(root_master["affixes"], key=lambda x: str(x["affix_id"]))
     ]
@@ -754,8 +755,9 @@ def write_sqlite_db(
                 """
                 INSERT INTO affixes (
                     affix_id, kind, canonical_form, surface_forms_json, origin,
-                    core_meaning_zh, all_meanings_zh_json, explanation_zh, meaning_en
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    core_meaning_zh, all_meanings_zh_json, explanation_zh, meaning_en,
+                    categories_zh_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 affix_tuples,
             )

@@ -81,22 +81,7 @@ public struct WordRootInfo: Identifiable, Hashable, Sendable {
 
     /// Traditional Chinese display label for the root's etymological origin (e.g. "Latin" -> "拉丁語").
     public var originDisplayZh: String {
-        let trimmed = origin.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "" }
-        switch trimmed.lowercased() {
-        case "latin": return "拉丁語"
-        case "greek": return "希臘語"
-        case "old english": return "古英語"
-        case "middle english": return "中古英語"
-        case "english": return "英語"
-        case "french": return "法語"
-        case "old french": return "古法語"
-        case "german": return "德語"
-        case "latin / greek": return "拉丁／希臘語"
-        case "greek / latin": return "希臘／拉丁語"
-        case "latin (from greek)": return "拉丁語（源自希臘語）"
-        default: return trimmed
-        }
+        WordMorphemeOriginFormatter.displayZh(for: origin)
     }
 
     /// Concise origin + first etymon display for `free_root` origin chip (e.g. "拉丁語 portare").
@@ -285,5 +270,158 @@ public struct WordRootCognateGroup: Hashable, Sendable {
         self.savedCognates = savedCognates
         self.dictionaryCognates = dictionaryCognates
         self.familyAllomorphs = familyAllomorphs
+    }
+}
+
+// MARK: - Offline Affix Detail Models (Phase 6-1.5, #131 / #132)
+
+public enum WordMorphemeOriginFormatter {
+    public static func displayZh(for rawOrigin: String) -> String {
+        let trimmed = rawOrigin.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        switch trimmed.lowercased() {
+        case "latin": return "拉丁語"
+        case "greek": return "希臘語"
+        case "old english": return "古英語"
+        case "middle english": return "中古英語"
+        case "english": return "英語"
+        case "french": return "法語"
+        case "old french": return "古法語"
+        case "german": return "德語"
+        case "irish": return "愛爾蘭語"
+        case "italian": return "義大利語"
+        case "latin / greek": return "拉丁／希臘語"
+        case "greek / latin": return "希臘／拉丁語"
+        case "english / latin": return "英語／拉丁語"
+        case "french / latin": return "法語／拉丁語"
+        case "greek / english": return "希臘／英語"
+        case "latin / italian": return "拉丁／義大利語"
+        case "latin (from greek)": return "拉丁語（源自希臘語）"
+        default: return trimmed
+        }
+    }
+}
+
+public enum WordAffixKind: String, Codable, Hashable, Sendable {
+    case prefix
+    case suffix
+
+    public var labelZh: String {
+        switch self {
+        case .prefix: return "前綴"
+        case .suffix: return "後綴"
+        }
+    }
+
+    /// Normalizes a raw affix spelling so prefixes end with `-` (`in-`) and suffixes start with `-` (`-ic`).
+    public func formattedSurface(_ raw: String) -> String {
+        let core = raw
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        guard !core.isEmpty else { return "" }
+        switch self {
+        case .prefix: return "\(core)-"
+        case .suffix: return "-\(core)"
+        }
+    }
+}
+
+public struct WordAffixInfo: Identifiable, Hashable, Sendable {
+    public var id: String { affixId }
+    public let affixId: String
+    public let kind: WordAffixKind
+    public let canonicalForm: String
+    public let surfaceForms: [String]
+    public let origin: String
+    public let categoriesZh: [String]
+    public let coreMeaningZh: String
+    public let allMeaningsZh: [String]
+    public let explanationZh: String
+    public let meaningEn: String
+
+    public init(
+        affixId: String,
+        kind: WordAffixKind,
+        canonicalForm: String,
+        surfaceForms: [String],
+        origin: String = "",
+        categoriesZh: [String] = [],
+        coreMeaningZh: String = "",
+        allMeaningsZh: [String] = [],
+        explanationZh: String = "",
+        meaningEn: String = ""
+    ) {
+        self.affixId = affixId
+        self.kind = kind
+        self.canonicalForm = canonicalForm
+
+        var normalizedForms: [String] = []
+        var seen: Set<String> = []
+        for raw in surfaceForms {
+            let formatted = kind.formattedSurface(raw)
+            if !formatted.isEmpty, seen.insert(formatted).inserted {
+                normalizedForms.append(formatted)
+            }
+        }
+        if normalizedForms.isEmpty {
+            let fallback = kind.formattedSurface(canonicalForm)
+            if !fallback.isEmpty {
+                normalizedForms.append(fallback)
+            }
+        }
+        self.surfaceForms = normalizedForms
+        self.origin = origin
+        self.categoriesZh = categoriesZh.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        self.coreMeaningZh = coreMeaningZh
+        self.allMeaningsZh = allMeaningsZh
+        self.explanationZh = explanationZh
+        self.meaningEn = meaningEn
+    }
+
+    public var originDisplayZh: String {
+        WordMorphemeOriginFormatter.displayZh(for: origin)
+    }
+
+    public var hasMultipleSurfaceForms: Bool {
+        surfaceForms.count > 1
+    }
+
+    public var surfaceFormsDisplayText: String {
+        surfaceForms.joined(separator: " · ")
+    }
+
+    public func headerTitle(forSurface surface: String? = nil) -> String {
+        let formattedSelected = surface.map { kind.formattedSurface($0) } ?? ""
+        let chosen = !formattedSelected.isEmpty
+            ? formattedSelected
+            : (kind.formattedSurface(canonicalForm).isEmpty ? surfaceForms.first ?? "" : kind.formattedSurface(canonicalForm))
+        return chosen.isEmpty ? kind.labelZh : "\(kind.labelZh) · \(chosen)"
+    }
+}
+
+public struct WordAffixDetailGroup: Hashable, Sendable {
+    public static let maxSavedExamples = 6
+    public static let maxDictionaryExamples = 6
+
+    public let affix: WordAffixInfo
+    public let displaySurface: String
+    public let savedExamples: [SavedRootCognateItem]
+    public let dictionaryExamples: [WordRootCognateRecord]
+
+    public var showsSavedSection: Bool { !savedExamples.isEmpty }
+    public var showsDictionarySection: Bool { !dictionaryExamples.isEmpty }
+    public var showsCommonSurfaceForms: Bool { affix.hasMultipleSurfaceForms }
+
+    public init(
+        affix: WordAffixInfo,
+        displaySurface: String,
+        savedExamples: [SavedRootCognateItem],
+        dictionaryExamples: [WordRootCognateRecord]
+    ) {
+        self.affix = affix
+        let normalized = affix.kind.formattedSurface(displaySurface)
+        self.displaySurface = normalized.isEmpty ? affix.kind.formattedSurface(affix.canonicalForm) : normalized
+        self.savedExamples = savedExamples
+        self.dictionaryExamples = dictionaryExamples
     }
 }

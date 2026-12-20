@@ -76,7 +76,8 @@ CREATE TABLE affixes (
     core_meaning_zh TEXT NOT NULL,
     all_meanings_zh_json TEXT NOT NULL,
     explanation_zh TEXT NOT NULL,
-    meaning_en TEXT NOT NULL DEFAULT ''
+    meaning_en TEXT NOT NULL DEFAULT '',
+    categories_zh_json TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX idx_affixes_kind ON affixes(kind);
 
@@ -128,6 +129,7 @@ MORPHEME_EXPECTED_TABLES: dict[str, set[str]] = {
         "all_meanings_zh_json",
         "explanation_zh",
         "meaning_en",
+        "categories_zh_json",
     },
     "word_morphemes": {
         "lemma",
@@ -631,6 +633,17 @@ def validate_master_data(
                     af.get("explanation_zh", ""), field_name=f"affix[{af_id}].explanation_zh", use_opencc=use_opencc
                 )
             )
+        categories = af.get("categories_zh")
+        if categories is not None:
+            if not isinstance(categories, list) or not categories:
+                errors.append(f"affix {af_id!r} categories_zh must be a non-empty list when present")
+            elif check_zh:
+                for c_idx, c in enumerate(categories):
+                    errors.extend(
+                        validate_traditional_chinese(
+                            c, field_name=f"affix[{af_id}].categories_zh[{c_idx}]", use_opencc=use_opencc
+                        )
+                    )
 
     return errors
 

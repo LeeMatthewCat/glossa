@@ -58,6 +58,8 @@ public struct ThemePalette: Sendable {
     public let affixBg: Color
     public let affixBorder: Color
     public let affixInk: Color
+    public let affixActiveBg: Color
+    public let affixActiveInk: Color
     public let variantBg: Color
     public let variantBorder: Color
     public let variantInk: Color
@@ -123,6 +125,8 @@ public struct ThemePalette: Sendable {
         affixBg: Color(hex: 0xEBF1FA),
         affixBorder: Color(hex: 0xC9DAEE),
         affixInk: Color(hex: 0x29528A),
+        affixActiveBg: Color(hex: 0x29528A),
+        affixActiveInk: Color(hex: 0xFFFFFF),
         variantBg: Color(hex: 0xE9F3F4),
         variantBorder: Color(hex: 0xBED8DB),
         variantInk: Color(hex: 0x175C66),
@@ -189,6 +193,8 @@ public struct ThemePalette: Sendable {
         affixBg: Color(hex: 0xEFF6FF),
         affixBorder: Color(hex: 0xBFDBFE),
         affixInk: Color(hex: 0x1D4ED8),
+        affixActiveBg: Color(hex: 0x1D4ED8),
+        affixActiveInk: Color(hex: 0xFFFFFF),
         variantBg: Color(hex: 0xF0FDFA),
         variantBorder: Color(hex: 0x99F6E4),
         variantInk: Color(hex: 0x0F766E),
@@ -255,6 +261,8 @@ public struct ThemePalette: Sendable {
         affixBg: Color(r: 96, g: 165, b: 250, a: 0.16),
         affixBorder: Color(r: 96, g: 165, b: 250, a: 0.36),
         affixInk: Color(hex: 0x93C5FD),
+        affixActiveBg: Color(hex: 0x93C5FD),
+        affixActiveInk: Color(hex: 0x1F2229),
         variantBg: Color(r: 45, g: 212, b: 191, a: 0.16),
         variantBorder: Color(r: 45, g: 212, b: 191, a: 0.38),
         variantInk: Color(hex: 0x5EEAD4),

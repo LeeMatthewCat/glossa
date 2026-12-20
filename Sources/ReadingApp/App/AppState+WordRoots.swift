@@ -1,11 +1,16 @@
 import Foundation
 import ReadingCore
 
-// MARK: - Word-Root Coaxial Drawer State (Phase 6-1, #127 / #129 / #130)
+// MARK: - Word-Root & Affix Coaxial Drawer State (Phase 6-1 & 6-1.5, #127–#133)
 
 public enum WordRootDrawerSlot: Hashable, Sendable {
     case readerLookup
     case vocabDetail
+}
+
+public enum WordRootDrawerSelectionMode: Equatable, Sendable {
+    case root
+    case affix(affixId: String, surface: String)
 }
 
 public struct WordRootDrawerState: Equatable, Sendable {
@@ -18,6 +23,9 @@ public struct WordRootDrawerState: Equatable, Sendable {
     public var selectedRootId: String?
     public var selectedAllomorphId: String?
     public var showAllDictCognates: Bool
+    public var selectionMode: WordRootDrawerSelectionMode
+    public var affixDetail: WordAffixDetailGroup?
+    public var clickableAffixIds: Set<String>
 
     public init(
         lemma: String = "",
@@ -26,7 +34,10 @@ public struct WordRootDrawerState: Equatable, Sendable {
         isExpanded: Bool = false,
         selectedRootId: String? = nil,
         selectedAllomorphId: String? = nil,
-        showAllDictCognates: Bool = false
+        showAllDictCognates: Bool = false,
+        selectionMode: WordRootDrawerSelectionMode = .root,
+        affixDetail: WordAffixDetailGroup? = nil,
+        clickableAffixIds: Set<String> = []
     ) {
         self.lemma = lemma
         self.breakdown = breakdown
@@ -35,15 +46,60 @@ public struct WordRootDrawerState: Equatable, Sendable {
         self.selectedRootId = selectedRootId
         self.selectedAllomorphId = selectedAllomorphId
         self.showAllDictCognates = showAllDictCognates
+        self.selectionMode = selectionMode
+        self.affixDetail = affixDetail
+        self.clickableAffixIds = clickableAffixIds
     }
 
     public var isVisible: Bool {
         breakdown != nil
     }
 
+    public var isShowingAffixDetail: Bool {
+        if case .affix = selectionMode, affixDetail != nil {
+            return true
+        }
+        return false
+    }
+
+    public var selectedAffixId: String? {
+        if case .affix(let affixId, _) = selectionMode {
+            return affixId
+        }
+        return nil
+    }
+
+    public var selectedAffixSurface: String? {
+        if case .affix(_, let surface) = selectionMode {
+            return surface
+        }
+        return nil
+    }
+
     public var canExpand: Bool {
         guard let group = cognateGroup else { return false }
         return group.hasAnyCognates || group.hasOtherActiveAllomorphs
+    }
+
+    public var isExpandedContentAvailable: Bool {
+        switch selectionMode {
+        case .root:
+            return canExpand
+        case .affix:
+            return affixDetail != nil
+        }
+    }
+
+    public func isAffixSegmentClickable(_ segment: WordMorphemeSegment) -> Bool {
+        segment.kind != .root && clickableAffixIds.contains(segment.morphemeId)
+    }
+
+    public func isAffixSegmentSelected(_ segment: WordMorphemeSegment) -> Bool {
+        guard isExpanded, segment.kind != .root else { return false }
+        if case .affix(let affixId, let surface) = selectionMode, affixDetail != nil {
+            return affixId == segment.morphemeId && surface == segment.surface
+        }
+        return false
     }
 
     public var showsSavedSection: Bool {
@@ -120,6 +176,12 @@ extension AppState {
             forAllomorphId: breakdown.primaryAllomorphId,
             excludingLemma: breakdown.lemma
         )
+        var clickableAffixes: Set<String> = []
+        for segment in breakdown.segments where segment.kind != .root {
+            if !segment.morphemeId.isEmpty, service.affixInfo(forAffixId: segment.morphemeId) != nil {
+                clickableAffixes.insert(segment.morphemeId)
+            }
+        }
         setWordRootDrawer(
             WordRootDrawerState(
                 lemma: breakdown.lemma,
@@ -128,7 +190,10 @@ extension AppState {
                 isExpanded: false,
                 selectedRootId: breakdown.primaryRoot.rootId,
                 selectedAllomorphId: breakdown.primaryAllomorphId,
-                showAllDictCognates: false
+                showAllDictCognates: false,
+                selectionMode: .root,
+                affixDetail: nil,
+                clickableAffixIds: clickableAffixes
             ),
             for: slot
         )
@@ -139,19 +204,29 @@ extension AppState {
         setWordRootDrawer(WordRootDrawerState(), for: slot)
     }
 
-    /// Refreshes the cognate grouping for the currently loaded lemma & selected allomorph
+    /// Refreshes the cognate grouping (and active affix detail when in affix mode) for the currently loaded lemma
     /// without disturbing expansion state.
     public func refreshWordRootDrawer(in slot: WordRootDrawerSlot) {
         var state = wordRootDrawer(for: slot)
-        guard let breakdown = state.breakdown,
-              let allomorphId = state.selectedAllomorphId ?? breakdown.primaryAllomorphId as String? else {
+        guard let breakdown = state.breakdown else {
             return
         }
+        let allomorphId = state.selectedAllomorphId ?? breakdown.primaryAllomorphId
         state.cognateGroup = try? service.wordRootCognateGroup(
             forAllomorphId: allomorphId,
             excludingLemma: breakdown.lemma
         )
-        if state.isExpanded && !state.canExpand {
+        if case .affix(let affixId, let surface) = state.selectionMode {
+            state.affixDetail = try? service.wordAffixDetail(
+                forAffixId: affixId,
+                surface: surface,
+                excludingLemma: breakdown.lemma
+            )
+            if state.affixDetail == nil {
+                state.selectionMode = .root
+            }
+        }
+        if state.isExpanded && !state.isExpandedContentAvailable {
             state.isExpanded = false
         }
         setWordRootDrawer(state, for: slot)
@@ -172,13 +247,36 @@ extension AppState {
         guard state.isVisible else { return }
         if state.isExpanded {
             state.isExpanded = false
-        } else if state.canExpand {
-            state.isExpanded = true
+            state.selectionMode = .root
+            state.affixDetail = nil
+        } else {
+            state.selectionMode = .root
+            state.affixDetail = nil
+            if state.canExpand {
+                state.isExpanded = true
+            }
         }
         setWordRootDrawer(state, for: slot)
     }
 
-    /// Switches to another root within a multi-root compound word (e.g. `autobiography`: `auto` / `bio` / `graph`).
+    /// Expands the drawer directly into an affix detail view (from collapsed) or switches in place (when already expanded).
+    public func selectWordAffix(affixId: String, surface: String, in slot: WordRootDrawerSlot) {
+        var state = wordRootDrawer(for: slot)
+        guard let breakdown = state.breakdown else { return }
+        guard let detail = try? service.wordAffixDetail(
+            forAffixId: affixId,
+            surface: surface,
+            excludingLemma: breakdown.lemma
+        ) else {
+            return
+        }
+        state.selectionMode = .affix(affixId: affixId, surface: surface)
+        state.affixDetail = detail
+        state.isExpanded = true
+        setWordRootDrawer(state, for: slot)
+    }
+
+    /// Switches to a root in the breakdown (works both for multi-root compounds and switching back from affix mode).
     public func selectWordRoot(rootId: String, allomorphId: String, in slot: WordRootDrawerSlot) {
         var state = wordRootDrawer(for: slot)
         guard let breakdown = state.breakdown else { return }
@@ -189,6 +287,8 @@ extension AppState {
             forAllomorphId: allomorphId,
             excludingLemma: breakdown.lemma
         )
+        state.selectionMode = .root
+        state.affixDetail = nil
         state.selectedRootId = rootId
         state.selectedAllomorphId = allomorphId
         state.cognateGroup = group
@@ -207,6 +307,8 @@ extension AppState {
         ) else {
             return
         }
+        state.selectionMode = .root
+        state.affixDetail = nil
         state.selectedRootId = group.root.rootId
         state.selectedAllomorphId = group.allomorph.allomorphId
         state.cognateGroup = group
