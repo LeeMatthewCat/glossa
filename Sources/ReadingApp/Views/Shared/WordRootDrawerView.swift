@@ -1,0 +1,536 @@
+import SwiftUI
+import ReadingCore
+
+// @elyx .scratch/phase6-1-word-root/word-root-lookup-tray.elyx#lookupCollapsed
+// @elyx .scratch/phase6-1-word-root/word-root-lookup-tray.elyx#lookupExpanded
+// @elyx .scratch/phase6-1-word-root/word-root-lookup-tray.elyx#lookupFreeRoot
+// @elyx .scratch/phase6-1-word-root/word-root-lookup-tray.elyx#lookupExpandedNoSaved
+// @elyx .scratch/phase6-1-word-root/word-root-vocab-detail.elyx#vocabOptionA
+
+enum WordRootDrawerHostStyle {
+    case lookupTray
+    case vocabDetail
+
+    var expandedCornerRadius: CGFloat {
+        switch self {
+        case .lookupTray: return 9
+        case .vocabDetail: return 10
+        }
+    }
+
+    var expandedVerticalPadding: CGFloat {
+        switch self {
+        case .lookupTray: return 10
+        case .vocabDetail: return 11
+        }
+    }
+
+    var expandedHorizontalPadding: CGFloat {
+        switch self {
+        case .lookupTray: return 13
+        case .vocabDetail: return 14
+        }
+    }
+
+    var chipVerticalPadding: CGFloat {
+        switch self {
+        case .lookupTray: return 3
+        case .vocabDetail: return 4
+        }
+    }
+
+    func savedChipBackground(palette: ThemePalette) -> Color {
+        switch self {
+        case .lookupTray: return palette.bgSurface
+        case .vocabDetail: return palette.bgSurfaceSoft
+        }
+    }
+
+    var variantRowLabel: String {
+        switch self {
+        case .lookupTray: return "同源變體（點此切換拼法清單）："
+        case .vocabDetail: return "同源變體："
+        }
+    }
+}
+
+/// Shared full-width coaxial word-root breakdown & cognate drawer used by both
+/// Reader Lookup Tray (#129) and Vocab Detail Pane (#130).
+struct WordRootDrawerView: View {
+    let state: WordRootDrawerState
+    let palette: ThemePalette
+    let hostStyle: WordRootDrawerHostStyle
+    let onToggleExpanded: () -> Void
+    let onSelectRoot: (String, String) -> Void
+    let onSelectAllomorph: (String) -> Void
+    let onExpandAllDictCognates: () -> Void
+    let onSelectSavedCognate: (SavedRootCognateItem) -> Void
+    let onSelectDictCognate: (WordRootCognateRecord) -> Void
+    let onCollectDictCognate: (WordRootCognateRecord) -> Void
+
+    @MainActor
+    init(
+        appState: AppState,
+        slot: WordRootDrawerSlot,
+        hostStyle: WordRootDrawerHostStyle,
+        onSelectSavedCognate: @escaping (SavedRootCognateItem) -> Void,
+        onSelectDictCognate: @escaping (WordRootCognateRecord) -> Void
+    ) {
+        self.state = appState.wordRootDrawer(for: slot)
+        self.palette = appState.palette
+        self.hostStyle = hostStyle
+        self.onToggleExpanded = {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                appState.toggleWordRootDrawerExpanded(in: slot)
+            }
+        }
+        self.onSelectRoot = { rootId, allomorphId in
+            withAnimation(.easeInOut(duration: 0.18)) {
+                appState.selectWordRoot(rootId: rootId, allomorphId: allomorphId, in: slot)
+            }
+        }
+        self.onSelectAllomorph = { allomorphId in
+            withAnimation(.easeInOut(duration: 0.18)) {
+                appState.selectWordRootAllomorph(allomorphId, in: slot)
+            }
+        }
+        self.onExpandAllDictCognates = {
+            withAnimation(.easeInOut(duration: 0.18)) {
+                appState.expandAllDictionaryCognates(in: slot)
+            }
+        }
+        self.onSelectSavedCognate = onSelectSavedCognate
+        self.onSelectDictCognate = onSelectDictCognate
+        self.onCollectDictCognate = { record in
+            _ = appState.collectWordRootCognate(lemma: record.lemma, in: slot)
+        }
+    }
+
+    var body: some View {
+        if let breakdown = state.breakdown {
+            if state.isExpanded, let group = state.cognateGroup {
+                expandedView(breakdown: breakdown, group: group)
+            } else {
+                collapsedView(breakdown: breakdown)
+            }
+        }
+    }
+
+    // MARK: - Collapsed Single-Line Bar
+
+    private func collapsedView(breakdown: WordRootBreakdown) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            morphemeFlow(breakdown: breakdown, isExpanded: false)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let actionLabel = state.collapsedActionLabel {
+                Button(action: onToggleExpanded) {
+                    Text(actionLabel)
+                        .font(.system(size: 11.5, weight: .regular))
+                        .foregroundStyle(palette.accent)
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+            }
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .onTapGesture {
+            if state.canExpand {
+                onToggleExpanded()
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    // MARK: - Expanded Full-Width Coaxial Drawer
+
+    private func expandedView(breakdown: WordRootBreakdown, group: WordRootCognateGroup) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // 1. Top Row (same coaxial axis as collapsed bar)
+            HStack(alignment: .center, spacing: 10) {
+                morphemeFlow(breakdown: breakdown, isExpanded: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button(action: onToggleExpanded) {
+                    Text("收合")
+                        .font(.system(size: 11, weight: .regular))
+                        .foregroundStyle(palette.inkSecondary)
+                        .padding(.vertical, 2)
+                        .padding(.horizontal, 9)
+                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .stroke(palette.borderHairline, lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+            }
+
+            // 2. Hairline Divider
+            Rectangle()
+                .fill(palette.borderHairline)
+                .frame(height: 1)
+
+            // 3. Subheader + Cognate Rows (omit subheader when this spelling has 0 cognates and only sibling variants exist)
+            let hasCognateRows = state.showsSavedSection || state.showsDictionarySection
+            if hasCognateRows {
+                Text(subheaderTitle(for: group))
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(palette.rootInk)
+            }
+
+            // 4. Saved Vocab Row (completely hidden when 0 other saved cognates exist)
+            if state.showsSavedSection {
+                savedVocabRow(items: group.savedCognates)
+            }
+
+            // 5. High-Frequency Dictionary Cognates Row
+            if state.showsDictionarySection {
+                dictionaryCognatesRow(
+                    visible: state.visibleDictionaryCognates,
+                    remainingCount: state.remainingDictionaryCognateCount
+                )
+            }
+
+            // 6. Cognate Variants Row (hidden when <= 1 active allomorph in family)
+            if state.showsVariantsRow {
+                cognateVariantsRow(
+                    allomorphs: group.familyAllomorphs,
+                    activeAllomorphId: group.allomorph.allomorphId,
+                    showTopDivider: hasCognateRows
+                )
+            }
+        }
+        .padding(.vertical, hostStyle.expandedVerticalPadding)
+        .padding(.horizontal, hostStyle.expandedHorizontalPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            palette.bgSurface,
+            in: RoundedRectangle(cornerRadius: hostStyle.expandedCornerRadius, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: hostStyle.expandedCornerRadius, style: .continuous)
+                .stroke(palette.rootBorder, lineWidth: 1)
+        )
+    }
+
+    // MARK: - Morpheme Breakdown Flow
+
+    private func morphemeFlow(breakdown: WordRootBreakdown, isExpanded: Bool) -> some View {
+        WrappingFlowLayout(horizontalSpacing: 7, verticalSpacing: 5) {
+            Text("字根拆解")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(isExpanded ? palette.rootInk : palette.inkSecondary)
+
+            if breakdown.isFreeRoot {
+                rootChip(
+                    text: "本身即字根 · \(breakdown.primaryAllomorphSurfaceForm) \(breakdown.primaryRoot.coreMeaningZh)",
+                    isActive: isExpanded,
+                    isInteractive: state.canExpand
+                ) {
+                    onToggleExpanded()
+                }
+
+                let originLabel = breakdown.primaryRoot.originChipDisplayZh
+                if !originLabel.isEmpty {
+                    Text("·")
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundStyle(palette.inkMuted)
+
+                    affixChip(text: originLabel)
+                }
+            } else {
+                ForEach(Array(breakdown.segments.enumerated()), id: \.offset) { idx, segment in
+                    if idx > 0 {
+                        Text("+")
+                            .font(.system(size: 12, weight: .regular))
+                            .foregroundStyle(palette.inkMuted)
+                    }
+
+                    if segment.kind == .root {
+                        let rootId = segment.morphemeId
+                        let allomorphId = segment.allomorphId ?? breakdown.primaryAllomorphId
+                        let isSelectedRoot = isExpanded && (state.selectedRootId == rootId)
+                        let canSwitchThisRoot = breakdown.hasMultipleRoots
+                            && breakdown.roots.contains(where: { $0.root.rootId == rootId && $0.allomorphId == allomorphId })
+
+                        rootChip(
+                            text: "\(segment.surface) \(segment.meaningZh)",
+                            isActive: isSelectedRoot,
+                            isInteractive: canSwitchThisRoot || state.canExpand
+                        ) {
+                            if canSwitchThisRoot {
+                                onSelectRoot(rootId, allomorphId)
+                            } else if state.canExpand {
+                                onToggleExpanded()
+                            }
+                        }
+                    } else {
+                        affixChip(text: "\(segment.surface) \(segment.meaningZh)")
+                    }
+                }
+            }
+
+            if !breakdown.bridgeZh.isEmpty {
+                Text(breakdown.bridgeZh)
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(palette.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func rootChip(
+        text: String,
+        isActive: Bool,
+        isInteractive: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        let label = Text(text)
+            .font(.system(size: 12, weight: .bold))
+            .foregroundStyle(isActive ? palette.rootActiveInk : palette.rootInk)
+            .padding(.vertical, 2)
+            .padding(.horizontal, 8)
+            .background(
+                isActive ? palette.rootActiveBg : palette.rootBg,
+                in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+            )
+            .overlay {
+                if !isActive {
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .stroke(palette.rootBorder, lineWidth: 1)
+                }
+            }
+
+        if isInteractive {
+            Button(action: action) {
+                label
+            }
+            .buttonStyle(.plain)
+        } else {
+            label
+        }
+    }
+
+    private func affixChip(text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12, weight: .regular))
+            .foregroundStyle(palette.affixInk)
+            .padding(.vertical, 2)
+            .padding(.horizontal, 7)
+            .background(palette.affixBg, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .stroke(palette.affixBorder, lineWidth: 1)
+            )
+    }
+
+    // MARK: - Drawer Rows
+
+    private func savedVocabRow(items: [SavedRootCognateItem]) -> some View {
+        WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 5) {
+            Text("你的單字庫：")
+                .font(.system(size: 11.5, weight: .regular))
+                .foregroundStyle(palette.inkMuted)
+                .padding(.vertical, hostStyle.chipVerticalPadding)
+
+            ForEach(items) { item in
+                Button {
+                    onSelectSavedCognate(item)
+                } label: {
+                    HStack(spacing: 5) {
+                        savedStatusDot(entryKind: item.entryKind, familiarity: item.familiarity)
+
+                        Text(item.displayForm)
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(palette.inkPrimary)
+
+                        if !item.zhBrief.isEmpty {
+                            Text(item.zhBrief)
+                                .font(.system(size: 12, weight: .regular))
+                                .foregroundStyle(palette.inkSecondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .padding(.vertical, hostStyle.chipVerticalPadding)
+                    .padding(.horizontal, 9)
+                    .background(
+                        hostStyle.savedChipBackground(palette: palette),
+                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .stroke(palette.borderHairline, lineWidth: 1)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func dictionaryCognatesRow(visible: [WordRootCognateRecord], remainingCount: Int) -> some View {
+        WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 5) {
+            Text("高頻詞典詞：")
+                .font(.system(size: 11.5, weight: .regular))
+                .foregroundStyle(palette.inkMuted)
+                .padding(.vertical, hostStyle.chipVerticalPadding)
+
+            ForEach(visible) { record in
+                HStack(spacing: 0) {
+                    Button {
+                        onSelectDictCognate(record)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(record.lemma)
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(palette.inkPrimary)
+
+                            if !record.zhBrief.isEmpty {
+                                Text(record.zhBrief)
+                                    .font(.system(size: 12, weight: .regular))
+                                    .foregroundStyle(palette.inkSecondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .padding(.vertical, hostStyle.chipVerticalPadding)
+                        .padding(.leading, 9)
+                        .padding(.trailing, 4)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        onCollectDictCognate(record)
+                    } label: {
+                        Text("+")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(palette.inkSecondary)
+                            .padding(.vertical, hostStyle.chipVerticalPadding)
+                            .padding(.leading, 3)
+                            .padding(.trailing, 9)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("加入「\(record.lemma)」至單字庫")
+                }
+                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .stroke(palette.borderHairline, lineWidth: 1)
+                )
+            }
+
+            if remainingCount > 0 {
+                Button(action: onExpandAllDictCognates) {
+                    Text("展開其餘 \(remainingCount) 個字")
+                        .font(.system(size: 11.5, weight: .regular))
+                        .foregroundStyle(palette.accent)
+                        .padding(.vertical, hostStyle.chipVerticalPadding)
+                        .padding(.horizontal, 2)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func cognateVariantsRow(
+        allomorphs: [WordRootAllomorph],
+        activeAllomorphId: String,
+        showTopDivider: Bool = true
+    ) -> some View {
+        WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 5) {
+            Text(hostStyle.variantRowLabel)
+                .font(.system(size: 11.5, weight: .regular))
+                .foregroundStyle(palette.inkMuted)
+                .padding(.vertical, 2)
+
+            ForEach(allomorphs) { variant in
+                let isActive = variant.allomorphId == activeAllomorphId
+                Button {
+                    if !isActive {
+                        onSelectAllomorph(variant.allomorphId)
+                    }
+                } label: {
+                    Text(variantPillTitle(variant, isActive: isActive))
+                        .font(.system(size: 11.5, weight: .regular))
+                        .foregroundStyle(isActive ? palette.variantActiveInk : palette.variantInk)
+                        .padding(.vertical, 2)
+                        .padding(.horizontal, 8)
+                        .background(
+                            isActive ? palette.variantActiveBg : palette.variantBg,
+                            in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        )
+                        .overlay {
+                            if !isActive {
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .stroke(palette.variantBorder, lineWidth: 1)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, showTopDivider ? 6 : 0)
+        .overlay(alignment: .top) {
+            if showTopDivider {
+                Rectangle()
+                    .fill(palette.borderHairline)
+                    .frame(height: 1)
+            }
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func subheaderTitle(for group: WordRootCognateGroup) -> String {
+        let origin = group.root.originDisplayZh
+        let detail = origin.isEmpty ? group.root.coreMeaningZh : "\(group.root.coreMeaningZh) · \(origin)"
+        return "同字根詞 · \(group.allomorph.surfaceForm)（\(detail)）"
+    }
+
+    private func variantPillTitle(_ variant: WordRootAllomorph, isActive: Bool) -> String {
+        let samples: String
+        if isActive {
+            samples = variant.sampleLemmas.prefix(1).joined()
+        } else {
+            samples = variant.sampleLemmas.prefix(2).joined(separator: " / ")
+        }
+        let base = samples.isEmpty ? variant.surfaceForm : "\(variant.surfaceForm) (\(samples))"
+        return isActive ? base : "\(base) →"
+    }
+
+    private func savedStatusDot(entryKind: VocabEntryKind, familiarity: Familiarity?) -> some View {
+        let color: Color = {
+            switch entryKind {
+            case .active:
+                switch familiarity ?? .unknown {
+                case .mastered: return palette.hlMasteredDot
+                case .learning: return palette.hlLearningDot
+                case .unknown: return palette.hlUnknownDot
+                }
+            case .cramStaged: return palette.hlCramDot
+            case .posFamily: return palette.hlPosFamilyDot
+            case .related: return palette.hlRelatedDot
+            case .properNoun: return palette.hlProperDot
+            case .ignored: return palette.inkMuted
+            }
+        }()
+        return Circle()
+            .fill(color)
+            .frame(width: 6, height: 6)
+    }
+}

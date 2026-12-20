@@ -23,5 +23,3 @@ tools/dict-builder/.cache/
 *.sqlite-shm
 data/reference.sqlite
 
-# Local scratch & prototypes
-.scratch/

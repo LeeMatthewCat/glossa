@@ -1,0 +1,4215 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="paper">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>英文閱讀 · 第一階段 UI 定案原型（溫潤書房・句下展開）</title>
+  <!--
+    PROTOTYPE (Finalized Design Reference — Warm Study + Below-Sentence Inline Lookup)
+    All settled decisions encoded:
+      - Warm Study visual direction (Warm Paper default; Light / Warm Paper / Dark in Settings)
+      - Wide balanced reading canvas + interactive article title (focus, translate T, speak R, word lookup)
+      - Smooth below-sentence inline 2-column lookup tray (auto-collapses on sentence switch; translations stay softly faded)
+      - Sliding 5-step breadcrumb history for unlimited nested example lookups (6th pushes out 1st -> 2 > 3 > 4 > 5 > 6)
+      - Settings pinned at bottom-left of sidebar
+      - Vocab 2-column detail: Left (釋義與詞形 -> 例句 -> 出處文章句子), Right (關聯字: 英文 中文 詞性)
+  -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Noto Sans TC", sans-serif;
+      --font-serif: "Newsreader", "New York", Georgia, "Songti TC", "Noto Serif TC", serif;
+
+      --fs-sm: 13px;
+      --fs-base: 15px;
+      --fs-lg: 20px;
+      --reader-scale: 1;
+
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+      --dur-fast: 160ms;
+      --dur-med: 220ms;
+
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+    }
+
+    /* ===== Theme: Warm Paper (Default) ===== */
+    [data-theme="paper"] {
+      color-scheme: light;
+      --bg-canvas: #FAF7F0;
+      --bg-sidebar: #F2ECE0;
+      --bg-surface: #FFFFFF;
+      --bg-surface-soft: #F5EFE4;
+      --bg-hover: rgba(36, 31, 27, 0.055);
+      --bg-active: rgba(140, 74, 39, 0.10);
+      --border-hairline: rgba(36, 31, 27, 0.10);
+      --border-strong: rgba(36, 31, 27, 0.18);
+
+      --ink-primary: #231E1A;
+      --ink-secondary: #5B534B;
+      --ink-muted: #766D64;
+
+      --accent: #8C4A27;
+      --accent-hover: #733B1D;
+      --accent-soft: rgba(140, 74, 39, 0.11);
+      --accent-ink: #FFFFFF;
+
+      --hl-unknown-bg: rgba(220, 68, 68, 0.15);
+      --hl-unknown-dot: #D64545;
+      --hl-learning-bg: rgba(217, 155, 16, 0.21);
+      --hl-learning-dot: #C98A0C;
+      --hl-mastered-dot: #2E8B57;
+      --hl-extended-line: rgba(124, 58, 237, 0.56);
+      --hl-extended-dot: #7C3AED;
+      --hl-proper-bg: rgba(37, 99, 235, 0.13);
+      --hl-proper-dot: #2563EB;
+      --hl-proper-surface: rgba(37, 99, 235, 0.065);
+      --hl-proper-border: rgba(37, 99, 235, 0.22);
+
+      --shadow-popover: 0 18px 44px rgba(35, 30, 26, 0.16), 0 2px 8px rgba(35, 30, 26, 0.08);
+      --shadow-card: 0 6px 24px rgba(35, 30, 26, 0.06);
+      --word-hover-bg: rgba(36, 31, 27, 0.08);
+      --word-selected-ring: rgba(140, 74, 39, 0.45);
+    }
+
+    /* ===== Theme: Light (macOS Gallery) ===== */
+    [data-theme="light"] {
+      color-scheme: light;
+      --bg-canvas: #FFFFFF;
+      --bg-sidebar: #F5F5F7;
+      --bg-surface: #FFFFFF;
+      --bg-surface-soft: #F7F7F9;
+      --bg-hover: rgba(29, 29, 31, 0.05);
+      --bg-active: rgba(37, 99, 235, 0.09);
+      --border-hairline: rgba(29, 29, 31, 0.09);
+      --border-strong: rgba(29, 29, 31, 0.17);
+
+      --ink-primary: #1D1D1F;
+      --ink-secondary: #515156;
+      --ink-muted: #6E6E73;
+
+      --accent: #2563EB;
+      --accent-hover: #1D4ED8;
+      --accent-soft: rgba(37, 99, 235, 0.10);
+      --accent-ink: #FFFFFF;
+
+      --hl-unknown-bg: rgba(239, 68, 68, 0.14);
+      --hl-unknown-dot: #DC2626;
+      --hl-learning-bg: rgba(234, 179, 8, 0.22);
+      --hl-learning-dot: #CA8A04;
+      --hl-mastered-dot: #16A34A;
+      --hl-extended-line: rgba(139, 92, 246, 0.58);
+      --hl-extended-dot: #7C3AED;
+      --hl-proper-bg: rgba(59, 130, 246, 0.13);
+      --hl-proper-dot: #2563EB;
+      --hl-proper-surface: rgba(59, 130, 246, 0.06);
+      --hl-proper-border: rgba(59, 130, 246, 0.22);
+
+      --shadow-popover: 0 18px 46px rgba(15, 23, 42, 0.15), 0 2px 8px rgba(15, 23, 42, 0.07);
+      --shadow-card: 0 6px 24px rgba(15, 23, 42, 0.05);
+      --word-hover-bg: rgba(29, 29, 31, 0.07);
+      --word-selected-ring: rgba(37, 99, 235, 0.45);
+    }
+
+    /* ===== Theme: Dark (Obsidian Ink) ===== */
+    [data-theme="dark"] {
+      color-scheme: dark;
+      --bg-canvas: #15171B;
+      --bg-sidebar: #1C1F25;
+      --bg-surface: #1F2229;
+      --bg-surface-soft: #252932;
+      --bg-hover: rgba(255, 255, 255, 0.06);
+      --bg-active: rgba(96, 165, 250, 0.14);
+      --border-hairline: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.18);
+
+      --ink-primary: #ECEEF2;
+      --ink-secondary: #B7BDC9;
+      --ink-muted: #8E95A4;
+
+      --accent: #60A5FA;
+      --accent-hover: #93C5FD;
+      --accent-soft: rgba(96, 165, 250, 0.15);
+      --accent-ink: #0F172A;
+
+      --hl-unknown-bg: rgba(248, 113, 113, 0.22);
+      --hl-unknown-dot: #F87171;
+      --hl-learning-bg: rgba(250, 204, 21, 0.20);
+      --hl-learning-dot: #FACC15;
+      --hl-mastered-dot: #4ADE80;
+      --hl-extended-line: rgba(167, 139, 250, 0.65);
+      --hl-extended-dot: #A78BFA;
+      --hl-proper-bg: rgba(96, 165, 250, 0.21);
+      --hl-proper-dot: #60A5FA;
+      --hl-proper-surface: rgba(96, 165, 250, 0.09);
+      --hl-proper-border: rgba(96, 165, 250, 0.28);
+
+      --shadow-popover: 0 20px 52px rgba(0, 0, 0, 0.56), 0 0 0 1px rgba(255, 255, 255, 0.09);
+      --shadow-card: 0 8px 28px rgba(0, 0, 0, 0.28);
+      --word-hover-bg: rgba(255, 255, 255, 0.10);
+      --word-selected-ring: rgba(96, 165, 250, 0.65);
+    }
+
+    .topbar-nav-capsule {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .vocab-search-wrap {
+      position: relative;
+    }
+
+    .vocab-search-icon {
+      display: none;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: var(--font-sans);
+      font-size: var(--fs-base);
+      line-height: 1.5;
+      color: var(--ink-primary);
+      background: var(--bg-canvas);
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+
+    button, input, textarea, select {
+      font-family: inherit;
+      font-size: inherit;
+      color: inherit;
+    }
+
+    button {
+      background: none;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+    }
+
+    .tabular {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ===== App Shell ===== */
+    #app {
+      display: flex;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: var(--bg-canvas);
+      color: var(--ink-primary);
+      transition: background-color var(--dur-med) var(--ease-out), color var(--dur-med) var(--ease-out);
+    }
+
+    /* ===== Left Sidebar ===== */
+    .sidebar {
+      width: 204px;
+      flex-shrink: 0;
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      padding: 16px 12px 16px;
+      overflow: hidden;
+      transition: width var(--dur-med) var(--ease-out), padding var(--dur-med) var(--ease-out), opacity var(--dur-fast) var(--ease-out), background-color var(--dur-med) var(--ease-out);
+    }
+
+    .sidebar.is-collapsed {
+      width: 0 !important;
+      padding-left: 0;
+      padding-right: 0;
+      border-right-color: transparent;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .sidebar-brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 6px 10px 18px;
+      user-select: none;
+    }
+
+    .brand-mark {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-serif);
+      font-weight: 600;
+      font-size: 15px;
+      flex-shrink: 0;
+    }
+
+    .brand-name {
+      font-weight: 650;
+      font-size: 15px;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+    }
+
+    .sidebar-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 17, 21, 0.36);
+      z-index: 48;
+    }
+
+    .sidebar-nav {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .sidebar-bottom {
+      margin-top: auto;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      text-align: left;
+      white-space: nowrap;
+      transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+    }
+
+    .nav-item:hover {
+      background: var(--bg-hover);
+      color: var(--ink-primary);
+    }
+
+    .nav-item.is-active {
+      background: var(--bg-active);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .nav-item svg {
+      width: 17px;
+      height: 17px;
+      flex-shrink: 0;
+      opacity: 0.85;
+    }
+
+    .nav-count {
+      margin-left: auto;
+      font-size: var(--fs-sm);
+      color: var(--ink-muted);
+      font-weight: 500;
+    }
+
+    .nav-item.is-active .nav-count {
+      color: var(--accent);
+    }
+
+    /* ===== Main Workspace ===== */
+    .main-area {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* ===== Common Buttons ===== */
+    .icon-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius-sm);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--ink-secondary);
+      flex-shrink: 0;
+      transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+    }
+
+    .icon-btn:hover {
+      background: var(--bg-hover);
+      color: var(--ink-primary);
+    }
+
+    .icon-btn.is-active {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .icon-btn svg {
+      width: 17px;
+      height: 17px;
+    }
+
+    /* Strictly hidden on desktop; only visible at <= 640px */
+    .icon-btn.sidebar-mobile-close {
+      display: none;
+      margin-left: auto;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 7px 14px;
+      border-radius: var(--radius-sm);
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-size: 14px;
+      font-weight: 500;
+      transition: background-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-hover);
+    }
+
+    .btn-primary:active {
+      transform: scale(0.985);
+    }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      color: var(--ink-primary);
+      font-size: 14px;
+      font-weight: 500;
+      transition: background-color var(--dur-fast) var(--ease-out);
+    }
+
+    .btn-secondary:hover {
+      background: var(--bg-hover);
+    }
+
+    /* ===== Reader View (Variant B Finalized) ===== */
+    .reader-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-height: 0;
+    }
+
+    .reader-topbar {
+      height: 52px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 0 28px;
+      background: var(--bg-canvas);
+      border-bottom: 1px solid var(--border-hairline);
+      z-index: 10;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .topbar-title {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-left: 4px;
+    }
+
+    .topbar-progress {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .progress-pct {
+      font-size: var(--fs-sm);
+      font-weight: 500;
+      color: var(--ink-muted);
+      min-width: 34px;
+      text-align: right;
+    }
+
+    .progress-track {
+      width: 76px;
+      height: 4px;
+      border-radius: 99px;
+      background: var(--border-hairline);
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      border-radius: 99px;
+      background: var(--accent);
+      transition: width var(--dur-med) var(--ease-out);
+    }
+
+    .reader-scroll {
+      flex: 1;
+      min-width: 0;
+      overflow-y: auto;
+      padding: 36px clamp(28px, 4.5vw, 68px) 120px;
+      scroll-behavior: smooth;
+    }
+
+    /* Filled-out wide reading column (Point 1 fix) */
+    .reader-column {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+    }
+
+    .paragraph-group {
+      margin-bottom: 30px;
+    }
+
+    /* ===== Sentence Block & Interactive Title Block ===== */
+    .sentence-block {
+      position: relative;
+      padding: 9px 22px;
+      margin: 0 -22px 4px;
+      border-radius: var(--radius-md);
+      cursor: pointer;
+      transition: background-color var(--dur-med) var(--ease-out), padding var(--dur-med) var(--ease-out), margin var(--dur-med) var(--ease-out), border-color var(--dur-med) var(--ease-out), box-shadow var(--dur-med) var(--ease-out);
+    }
+
+    .sentence-block.is-title-block {
+      margin-bottom: 24px;
+      padding: 12px 22px;
+    }
+
+    .sentence-block:not(.is-focused):hover {
+      background: var(--bg-hover);
+    }
+
+    .sentence-block.is-focused {
+      background: var(--bg-surface);
+      box-shadow: var(--shadow-card);
+      border: 1px solid var(--border-hairline);
+      padding: 22px 26px;
+      margin: 12px -26px 18px;
+      border-radius: var(--radius-lg);
+      cursor: default;
+    }
+
+    .sentence-block.is-title-block.is-focused {
+      margin-top: 0;
+      margin-bottom: 28px;
+    }
+
+    .sentence-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 16px;
+    }
+
+    .sentence-text {
+      flex: 1;
+      min-width: 0;
+      font-family: var(--font-serif);
+      font-size: calc(17px * var(--reader-scale));
+      line-height: 1.62;
+      color: var(--ink-primary);
+      opacity: 0.36;
+      transition: font-size var(--dur-med) var(--ease-out), opacity var(--dur-med) var(--ease-out), line-height var(--dur-med) var(--ease-out);
+    }
+
+    .sentence-block:not(.is-focused):hover .sentence-text {
+      opacity: 0.58;
+    }
+
+    .sentence-block.is-focused .sentence-text {
+      font-size: calc(25px * var(--reader-scale));
+      line-height: 1.54;
+      opacity: 1;
+      letter-spacing: -0.008em;
+    }
+
+    /* Interactive Title typography (Point 3) */
+    .sentence-block.is-title-block .sentence-text {
+      font-size: calc(25px * var(--reader-scale));
+      font-weight: 600;
+      line-height: 1.28;
+      letter-spacing: -0.02em;
+      opacity: 0.54;
+    }
+
+    .sentence-block.is-title-block:not(.is-focused):hover .sentence-text {
+      opacity: 0.78;
+    }
+
+    .sentence-block.is-title-block.is-focused .sentence-text {
+      font-size: calc(32px * var(--reader-scale));
+      font-weight: 600;
+      line-height: 1.25;
+      letter-spacing: -0.025em;
+      opacity: 1;
+    }
+
+    /* Inline sentence action buttons (Translation + Speech) */
+    .sentence-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+      padding-top: 5px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity var(--dur-fast) var(--ease-out);
+    }
+
+    .sentence-block.is-focused .sentence-actions {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .sent-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius-sm);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--ink-muted);
+      transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+    }
+
+    .sent-btn:hover {
+      background: var(--bg-hover);
+      color: var(--ink-primary);
+    }
+
+    .sent-btn.is-active {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .sent-btn svg {
+      width: 17px;
+      height: 17px;
+    }
+
+    /* ===== Word Tokens & 5 Highlighter States ===== */
+    .word-token {
+      display: inline;
+      padding: 1px 2px;
+      margin: 0 -1px;
+      border-radius: 5px;
+      cursor: pointer;
+      transition: background-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+    }
+
+    .sentence-block.is-focused .word-token:hover {
+      background-color: var(--word-hover-bg);
+    }
+
+    .word-token.hl-unknown {
+      background-color: var(--hl-unknown-bg);
+    }
+
+    .word-token.hl-learning {
+      background-color: var(--hl-learning-bg);
+    }
+
+    .word-token.hl-proper {
+      background-color: var(--hl-proper-bg);
+    }
+
+    .word-token.hl-extended {
+      border-bottom: 1.5px dashed var(--hl-extended-line);
+      border-radius: 3px 3px 0 0;
+      padding-bottom: 0;
+    }
+
+    #app[data-extended-hl="false"] .word-token.hl-extended {
+      border-bottom-color: transparent;
+    }
+
+    .sentence-block:not(.is-focused) .word-token.hl-unknown,
+    .sentence-block:not(.is-focused) .word-token.hl-learning,
+    .sentence-block:not(.is-focused) .word-token.hl-proper {
+      filter: saturate(0.55);
+    }
+
+    .word-token.is-selected {
+      box-shadow: 0 0 0 2px var(--word-selected-ring);
+    }
+
+    /* ===== Smooth Inline Translation ===== */
+    .translation-wrap {
+      display: grid;
+      grid-template-rows: 0fr;
+      opacity: 0;
+      transition: grid-template-rows var(--dur-med) var(--ease-out), opacity var(--dur-med) var(--ease-out), margin-top var(--dur-med) var(--ease-out);
+    }
+
+    .translation-wrap.is-open {
+      grid-template-rows: 1fr;
+      opacity: 1;
+      margin-top: 12px;
+    }
+
+    .translation-inner {
+      overflow: hidden;
+    }
+
+    .translation-text {
+      font-family: var(--font-sans);
+      font-size: calc(16px * var(--reader-scale));
+      line-height: 1.65;
+      color: var(--ink-secondary);
+      padding-top: 10px;
+      border-top: 1px solid var(--border-hairline);
+    }
+
+    .sentence-block:not(.is-focused) .translation-wrap.is-open {
+      margin-top: 6px;
+    }
+
+    .sentence-block:not(.is-focused) .translation-text {
+      font-size: calc(13.5px * var(--reader-scale));
+      opacity: 0.44;
+      border-top-color: transparent;
+      padding-top: 2px;
+    }
+
+    /* ===== Inline Below-Sentence Lookup Tray (Variant B) ===== */
+    .inline-lookup-wrap {
+      display: grid;
+      grid-template-rows: 0fr;
+      opacity: 0;
+      transition: grid-template-rows var(--dur-med) var(--ease-out), opacity var(--dur-med) var(--ease-out), margin-top var(--dur-med) var(--ease-out);
+    }
+
+    .inline-lookup-wrap.is-open {
+      grid-template-rows: 1fr;
+      opacity: 1;
+      margin-top: 18px;
+    }
+
+    .inline-lookup-inner {
+      overflow: hidden;
+    }
+
+    .inline-lookup-surface {
+      background: var(--bg-surface-soft);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 18px 22px;
+    }
+
+    /* Wide 2-column grid inside the inline lookup tray so wide viewports look balanced */
+    .lookup-body-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.95fr);
+      gap: 24px;
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border-hairline);
+    }
+
+    .lookup-body-grid.is-single {
+      grid-template-columns: 1fr;
+    }
+
+    .lookup-side-col {
+      border-left: 1px solid var(--border-hairline);
+      padding-left: 22px;
+    }
+
+    .lookup-breadcrumb {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid var(--border-hairline);
+      font-size: var(--fs-sm);
+      color: var(--ink-muted);
+      flex-wrap: wrap;
+    }
+
+    .crumb-back {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      color: var(--accent);
+      font-weight: 500;
+      padding: 2px 6px 2px 2px;
+      border-radius: 5px;
+    }
+
+    .crumb-back:hover {
+      background: var(--accent-soft);
+    }
+
+    .crumb-trail {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    .crumb-link {
+      color: var(--ink-muted);
+      font-size: var(--fs-sm);
+      padding: 1px 4px;
+      border-radius: 4px;
+    }
+
+    .crumb-link:hover {
+      background: var(--bg-hover);
+      color: var(--ink-primary);
+    }
+
+    .crumb-current {
+      color: var(--ink-primary);
+      font-weight: 600;
+    }
+
+    .crumb-depth {
+      margin-left: auto;
+      font-size: var(--fs-sm);
+      color: var(--ink-muted);
+    }
+
+    .lookup-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .lookup-head-left {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .lookup-word-group {
+      min-width: 0;
+    }
+
+    .lookup-word-line {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: nowrap;
+    }
+
+    .lookup-word {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+      color: var(--ink-primary);
+    }
+
+    .lookup-ipa {
+      margin-top: 2px;
+      font-size: var(--fs-sm);
+      color: var(--ink-muted);
+    }
+
+    .lookup-subnote {
+      margin-top: 3px;
+      font-size: var(--fs-sm);
+      color: var(--ink-muted);
+    }
+
+    .lookup-head-tools {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+      position: relative;
+    }
+
+    /* Segmented familiarity toggle */
+    .seg-control {
+      display: inline-flex;
+      align-items: center;
+      background: var(--bg-sidebar);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .seg-opt {
+      padding: 5px 11px;
+      border-radius: 5px;
+      font-size: var(--fs-sm);
+      font-weight: 500;
+      color: var(--ink-secondary);
+      transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+    }
+
+    .seg-opt:hover {
+      color: var(--ink-primary);
+    }
+
+    .seg-opt.is-selected {
+      background: var(--bg-surface);
+      color: var(--ink-primary);
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    }
+
+    .seg-opt.is-selected[data-fam="unknown"],
+    .seg-opt.is-selected[data-vocab-fam="unknown"] {
+      color: var(--hl-unknown-dot);
+    }
+
+    .seg-opt.is-selected[data-fam="learning"],
+    .seg-opt.is-selected[data-vocab-fam="learning"] {
+      color: var(--hl-learning-dot);
+    }
+
+    .seg-opt.is-selected[data-fam="mastered"],
+    .seg-opt.is-selected[data-vocab-fam="mastered"] {
+      color: var(--hl-mastered-dot);
+    }
+
+    /* More (...) Dropdown Menu */
+    .more-menu {
+      position: absolute;
+      top: 34px;
+      right: 0;
+      min-width: 172px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-popover);
+      padding: 5px;
+      z-index: 60;
+      display: none;
+    }
+
+    .more-menu.is-open {
+      display: block;
+    }
+
+    .menu-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: 6px;
+      font-size: 14px;
+      color: var(--ink-primary);
+      text-align: left;
+      transition: background-color var(--dur-fast) var(--ease-out);
+    }
+
+    .menu-item:hover {
+      background: var(--bg-hover);
+    }
+
+    .menu-item.is-danger {
+      color: var(--hl-unknown-dot);
+    }
+
+    /* Proper Noun Block */
+    .proper-box {
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: var(--hl-proper-surface);
+      border: 1px solid var(--hl-proper-border);
+      margin-bottom: 12px;
+    }
+
+    .proper-label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: var(--fs-sm);
+      font-weight: 600;
+      color: var(--hl-proper-dot);
+      margin-bottom: 8px;
+    }
+
+    .proper-input-row {
+      display: flex;
+      gap: 6px;
+    }
+
+    .text-input {
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      color: var(--ink-primary);
+      font-size: 14px;
+      outline: none;
+      transition: border-color var(--dur-fast) var(--ease-out);
+    }
+
+    .text-input:focus {
+      border-color: var(--accent);
+    }
+
+    .bi-link-btn {
+      margin-top: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+      padding: 8px 11px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      font-size: var(--fs-sm);
+      color: var(--ink-primary);
+      text-align: left;
+      transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+    }
+
+    .bi-link-btn:hover {
+      border-color: var(--accent);
+      background: var(--bg-hover);
+    }
+
+    .bi-link-muted {
+      color: var(--ink-muted);
+      margin-left: 4px;
+    }
+
+    .bi-link-cta {
+      color: var(--accent);
+      font-weight: 500;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* Definitions & Examples */
+    .def-item {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      margin-bottom: 6px;
+      font-size: 14.5px;
+      line-height: 1.55;
+    }
+
+    .def-pos {
+      font-size: var(--fs-sm);
+      font-weight: 600;
+      color: var(--accent);
+      min-width: 24px;
+      flex-shrink: 0;
+    }
+
+    .example-list {
+      margin-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .example-item {
+      padding-left: 11px;
+      border-left: 2px solid var(--border-strong);
+    }
+
+    .example-en {
+      font-size: 14.5px;
+      line-height: 1.55;
+      color: var(--ink-primary);
+    }
+
+    .example-zh {
+      font-size: var(--fs-sm);
+      color: var(--ink-muted);
+      margin-top: 2px;
+    }
+
+    .ex-word {
+      cursor: pointer;
+      border-radius: 3px;
+      padding: 0 1px;
+      transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+    }
+
+    .ex-word:hover {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    /* Collapsible details inside lookup (anti-interference default collapsed) */
+    .lookup-details {
+      padding: 6px 0;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .lookup-details:last-child {
+      border-bottom: none;
+    }
+
+    .lookup-details summary {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 0;
+      font-size: var(--fs-sm);
+      font-weight: 600;
+      color: var(--ink-secondary);
+      user-select: none;
+    }
+
+    .lookup-details summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .lookup-details summary::after {
+      content: "展開";
+      font-weight: 500;
+      color: var(--ink-muted);
+    }
+
+    .lookup-details[open] summary::after {
+      content: "收合";
+    }
+
+    .inflection-line {
+      margin-top: 6px;
+      font-size: var(--fs-sm);
+      color: var(--ink-secondary);
+      line-height: 1.7;
+    }
+
+    /* ===== Related Words (關聯字: 英文 中文 詞性 — Point 4) ===== */
+    .rel-group {
+      margin-top: 10px;
+    }
+
+    .rel-group:first-child {
+      margin-top: 6px;
+    }
+
+    .rel-group-label {
+      font-size: var(--fs-sm);
+      color: var(--ink-muted);
+      margin-bottom: 6px;
+    }
+
+    .rel-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+
+    .rel-link-btn {
+      padding: 5px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-surface);
+      font-size: var(--fs-sm);
+      color: var(--ink-primary);
+      display: inline-flex;
+      align-items: baseline;
+      gap: 7px;
+      transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+    }
+
+    .rel-link-btn:hover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .rel-en {
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .rel-zh {
+      color: var(--ink-secondary);
+    }
+
+    .rel-pos {
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    /* ===== Article Library View ===== */
+    .page-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 36px clamp(28px, 4vw, 56px) 110px;
+    }
+
+    .page-inner {
+      width: 100%;
+      max-width: 1040px;
+      margin: 0 auto;
+    }
+
+    .page-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .page-title {
+      margin: 0;
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+    }
+
+    .article-list {
+      display: flex;
+      flex-direction: column;
+      border-top: 1px solid var(--border-hairline);
+    }
+
+    .article-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 20px;
+      padding: 20px 14px;
+      margin: 0 -14px;
+      border-bottom: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      cursor: pointer;
+      transition: background-color var(--dur-fast) var(--ease-out);
+    }
+
+    .article-row:hover {
+      background: var(--bg-hover);
+    }
+
+    .article-row-main {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .article-row-title {
+      font-family: var(--font-serif);
+      font-size: 20px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      line-height: 1.35;
+      margin: 0 0 6px;
+    }
+
+    .article-row-preview {
+      font-size: 14.5px;
+      color: var(--ink-secondary);
+      line-height: 1.55;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      margin: 0 0 12px;
+    }
+
+    .article-row-meta {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: var(--fs-sm);
+      color: var(--ink-muted);
+    }
+
+    .article-row-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      opacity: 0;
+      transition: opacity var(--dur-fast) var(--ease-out);
+    }
+
+    .article-row:hover .article-row-actions {
+      opacity: 1;
+    }
+
+    .delete-btn:hover {
+      color: var(--hl-unknown-dot);
+      background: var(--hl-unknown-bg);
+    }
+
+    /* ===== Vocabulary 2-Column View (Point 5 balanced wide layout) ===== */
+    .vocab-split {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      overflow: hidden;
+    }
+
+    .vocab-left {
+      width: clamp(330px, 26vw, 420px);
+      flex-shrink: 0;
+      border-right: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      background: var(--bg-canvas);
+    }
+
+    .vocab-left-head {
+      padding: 20px 18px 14px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .vocab-left-head h1 {
+      margin: 0 0 12px;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .vocab-filters {
+      margin-top: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .filter-tab {
+      padding: 4px 9px;
+      border-radius: var(--radius-sm);
+      font-size: var(--fs-sm);
+      font-weight: 500;
+      color: var(--ink-secondary);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+    }
+
+    .filter-tab:hover {
+      background: var(--bg-hover);
+      color: var(--ink-primary);
+    }
+
+    .filter-tab.is-active {
+      background: var(--bg-active);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .vocab-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 10px 40px;
+    }
+
+    .vocab-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      text-align: left;
+      transition: background-color var(--dur-fast) var(--ease-out);
+    }
+
+    .vocab-row:hover {
+      background: var(--bg-hover);
+    }
+
+    .vocab-row.is-selected {
+      background: var(--bg-active);
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .dot-unknown { background: var(--hl-unknown-dot); }
+    .dot-learning { background: var(--hl-learning-dot); }
+    .dot-mastered { background: var(--hl-mastered-dot); }
+    .dot-extended { background: transparent; border: 1.5px dashed var(--hl-extended-dot); }
+    .dot-proper { background: var(--hl-proper-dot); }
+
+    .vocab-row-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .vocab-row-word {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .vocab-row-meaning {
+      font-size: var(--fs-sm);
+      color: var(--ink-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .vocab-right {
+      flex: 1;
+      min-width: 0;
+      overflow-y: auto;
+      padding: 32px clamp(28px, 3.6vw, 52px) 110px;
+    }
+
+    .vocab-detail-inner {
+      width: 100%;
+      max-width: 1160px;
+    }
+
+    .vocab-detail-header {
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .vocab-detail-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.95fr);
+      gap: 36px;
+      margin-top: 22px;
+      align-items: start;
+    }
+
+    .vocab-col-section {
+      padding-bottom: 22px;
+      margin-bottom: 22px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .vocab-col-section:last-child {
+      border-bottom: none;
+      margin-bottom: 0;
+      padding-bottom: 0;
+    }
+
+    .vocab-section-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      margin: 0 0 10px;
+    }
+
+    .source-card {
+      display: block;
+      width: 100%;
+      text-align: left;
+      padding: 12px 14px;
+      margin-top: 8px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-surface-soft);
+      transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+    }
+
+    .source-card:hover {
+      border-color: var(--accent);
+      background: var(--bg-hover);
+    }
+
+    .source-article-title {
+      font-size: var(--fs-sm);
+      color: var(--ink-muted);
+      margin-bottom: 4px;
+    }
+
+    .source-sentence {
+      font-family: var(--font-serif);
+      font-size: 15.5px;
+      line-height: 1.55;
+      color: var(--ink-primary);
+    }
+
+    .source-sentence mark {
+      background: var(--accent-soft);
+      color: var(--ink-primary);
+      padding: 0 3px;
+      border-radius: 4px;
+    }
+
+    /* ===== Settings View ===== */
+    .settings-inner {
+      width: 100%;
+      max-width: 740px;
+      margin: 0 auto;
+    }
+
+    .settings-group {
+      margin-top: 26px;
+    }
+
+    .settings-group-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      margin: 0 0 10px;
+    }
+
+    .settings-surface {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+    }
+
+    .settings-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .settings-row:last-child {
+      border-bottom: none;
+    }
+
+    .settings-row-text {
+      min-width: 0;
+    }
+
+    .settings-row-label {
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--ink-primary);
+    }
+
+    .settings-row-desc {
+      font-size: var(--fs-sm);
+      color: var(--ink-muted);
+      margin-top: 2px;
+    }
+
+    /* Native macOS Toggle Switch */
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 42px;
+      height: 24px;
+      flex-shrink: 0;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .switch-track {
+      position: absolute;
+      inset: 0;
+      border-radius: 99px;
+      background: var(--border-strong);
+      cursor: pointer;
+      transition: background-color var(--dur-fast) var(--ease-out);
+    }
+
+    .switch-track::after {
+      content: "";
+      position: absolute;
+      width: 20px;
+      height: 20px;
+      left: 2px;
+      top: 2px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+      transition: transform var(--dur-fast) var(--ease-out);
+    }
+
+    .switch input:checked + .switch-track {
+      background: var(--accent);
+    }
+
+    .switch input:checked + .switch-track::after {
+      transform: translateX(18px);
+    }
+
+    .shortcut-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 24px;
+      padding: 14px 18px;
+      font-size: var(--fs-sm);
+    }
+
+    .shortcut-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      color: var(--ink-secondary);
+    }
+
+    .kbd {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 5px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface-soft);
+      font-size: var(--fs-sm);
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .license-details {
+      padding: 14px 18px;
+      font-size: var(--fs-sm);
+      color: var(--ink-secondary);
+    }
+
+    .license-details summary {
+      cursor: pointer;
+      font-weight: 500;
+      color: var(--ink-primary);
+    }
+
+    .license-list {
+      margin: 10px 0 0;
+      padding-left: 18px;
+      line-height: 1.7;
+    }
+
+    /* ===== Add Article Modal ===== */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 17, 21, 0.44);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 80;
+    }
+
+    .modal-overlay.is-open {
+      display: flex;
+    }
+
+    .modal-dialog {
+      width: 580px;
+      max-width: 100%;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-popover);
+      padding: 24px 26px;
+    }
+
+    .modal-title {
+      margin: 0 0 16px;
+      font-size: 19px;
+      font-weight: 700;
+    }
+
+    .field-group {
+      margin-bottom: 14px;
+    }
+
+    .field-label {
+      display: block;
+      font-size: var(--fs-sm);
+      font-weight: 500;
+      color: var(--ink-secondary);
+      margin-bottom: 6px;
+    }
+
+    .textarea-input {
+      width: 100%;
+      min-height: 180px;
+      resize: vertical;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-canvas);
+      color: var(--ink-primary);
+      font-size: 14px;
+      line-height: 1.6;
+      outline: none;
+    }
+
+    .textarea-input:focus {
+      border-color: var(--accent);
+    }
+
+    .modal-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 16px;
+    }
+
+    .modal-footer-btns {
+      display: flex;
+      gap: 8px;
+    }
+
+    /* ===== Toast Notification ===== */
+    .toast {
+      position: fixed;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      background: #1D1D1F;
+      color: #F9FAFB;
+      padding: 9px 16px;
+      border-radius: 99px;
+      font-size: var(--fs-sm);
+      font-weight: 500;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 120;
+      transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+    }
+
+    .toast.is-visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* ===== Responsive Breakpoints ===== */
+    @media (max-width: 1120px) {
+      .vocab-detail-grid {
+        grid-template-columns: 1fr;
+        gap: 0;
+      }
+    }
+
+    @media (max-width: 920px) {
+      .lookup-body-grid {
+        grid-template-columns: 1fr;
+        gap: 14px;
+      }
+
+      .lookup-side-col {
+        border-left: none;
+        border-top: 1px solid var(--border-hairline);
+        padding-left: 0;
+        padding-top: 12px;
+      }
+
+      .vocab-split {
+        flex-direction: column;
+      }
+
+      .vocab-left {
+        width: 100%;
+        max-height: 44%;
+        border-right: none;
+        border-bottom: 1px solid var(--border-hairline);
+      }
+
+      .vocab-right {
+        padding: 20px 22px 60px;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .sidebar {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 50;
+        box-shadow: var(--shadow-popover);
+      }
+
+      .icon-btn.sidebar-mobile-close {
+        display: inline-flex;
+      }
+
+      .sidebar-backdrop.is-open {
+        display: block;
+      }
+
+      .reader-topbar {
+        padding: 0 14px;
+      }
+
+      .reader-scroll {
+        padding: 20px 18px 80px;
+      }
+
+      .sentence-block,
+      .sentence-block.is-focused {
+        margin-left: -6px;
+        margin-right: -6px;
+        padding-left: 14px;
+        padding-right: 14px;
+      }
+
+      .page-scroll {
+        padding: 24px 18px 80px;
+      }
+
+      .shortcut-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="app" data-theme="paper" data-extended-hl="true">
+    <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+
+    <!-- Left Sidebar -->
+    <aside class="sidebar" id="sidebar" aria-label="主導覽">
+      <div class="sidebar-brand">
+        <div class="brand-mark">R</div>
+        <div class="brand-name">英文閱讀</div>
+        <button class="icon-btn sidebar-mobile-close" id="btn-close-mobile-sidebar" title="收合側欄">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <nav class="sidebar-nav">
+        <button class="nav-item" id="nav-articles" data-nav="articles">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+          <span>文章庫</span>
+          <span class="nav-count tabular" id="nav-articles-count">2</span>
+        </button>
+
+        <button class="nav-item" id="nav-vocab" data-nav="vocab">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
+          <span>單字庫</span>
+          <span class="nav-count tabular" id="nav-vocab-count">0</span>
+        </button>
+      </nav>
+
+      <!-- Settings anchored cleanly at bottom-left (Point 2) -->
+      <div class="sidebar-bottom">
+        <button class="nav-item" id="nav-settings" data-nav="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>設定</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="main-area" id="main-area"></main>
+  </div>
+
+  <!-- Add Article Modal -->
+  <div class="modal-overlay" id="add-modal" role="dialog" aria-modal="true" aria-labelledby="add-modal-title">
+    <div class="modal-dialog">
+      <h2 class="modal-title" id="add-modal-title">新增文章</h2>
+      <div class="field-group">
+        <label class="field-label" for="input-article-title">文章標題（選填，留空將自動擷取首句）</label>
+        <input class="text-input" id="input-article-title" type="text" placeholder="例如：The Quiet Craft of Deep Reading" />
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="input-article-body">貼上英文內文（空行將保留為分段）</label>
+        <textarea class="textarea-input" id="input-article-body" placeholder="Paste any English article, news story, or paper excerpt here..."></textarea>
+      </div>
+      <div class="modal-footer">
+        <span class="tabular" id="sentence-detect-count" style="font-size: 13px; color: var(--ink-muted);">已偵測 0 句</span>
+        <div class="modal-footer-btns">
+          <button class="btn-secondary" id="btn-cancel-modal">取消</button>
+          <button class="btn-primary" id="btn-submit-article">開始閱讀</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    /* =========================================================================
+       1. Offline Reference Dictionary & Related Word Glossary (Mock SQLite)
+       ========================================================================= */
+    const DICT = {
+      transformer: {
+        lemma: "transformer",
+        ipa: "/trænsˈfɔːrmər/",
+        defs: [
+          { pos: "名", zh: "變壓器（改變交流電壓的電機裝置）" },
+          { pos: "名", zh: "使轉變的人或事物" }
+        ],
+        inflections: ["複數 transformers"],
+        examples: [
+          { en: "An electrical transformer lowers the voltage before power enters a home.", zh: "電力變壓器會在電流進入家庭前降低電壓。" },
+          { en: "Engineers inspected the old transformer after the storm.", zh: "暴風雨過後，工程師檢查了那座老舊的變壓器。" }
+        ],
+        relations: {
+          pos: ["transform", "transformation"],
+          synonym: ["converter"],
+          lookalike: ["transporter", "transmitter"]
+        }
+      },
+      transform: {
+        lemma: "transform",
+        ipa: "/trænsˈfɔːrm/",
+        defs: [{ pos: "動", zh: "徹底改變、改造、轉化" }],
+        inflections: ["三單 transforms", "過去式 transformed", "進行式 transforming"],
+        examples: [
+          { en: "Clear feedback can transform how students adapt to difficult texts.", zh: "清楚的回饋能徹底改變學生適應艱深文本的方式。" }
+        ],
+        relations: {
+          pos: ["transformation", "transformer"],
+          synonym: ["reshape", "alter", "shift"],
+          lookalike: ["transfer", "transmit"]
+        }
+      },
+      transformation: {
+        lemma: "transformation",
+        ipa: "/ˌtrænsfərˈmeɪʃən/",
+        defs: [{ pos: "名", zh: "重大轉變、改造、變革" }],
+        inflections: ["複數 transformations"],
+        examples: [
+          { en: "The shift to local tools marked a subtle transformation in daily reading.", zh: "轉向本機工具標誌著日常閱讀的一場微妙變革。" }
+        ],
+        relations: { pos: ["transform"], synonym: ["shift"], lookalike: ["transportation"] }
+      },
+      adapt: {
+        lemma: "adapt",
+        ipa: "/əˈdæpt/",
+        defs: [
+          { pos: "動", zh: "適應（新環境或變化）" },
+          { pos: "動", zh: "調整、改編以符合特定需求" }
+        ],
+        inflections: ["三單 adapts", "過去式 adapted", "過去分詞 adapted", "進行式 adapting"],
+        examples: [
+          { en: "Readers quickly adjust their pace as they adapt to denser academic prose.", zh: "當讀者適應較密集的學術散文時，會迅速調整自己的閱讀節奏。" },
+          { en: "Modern software can adapt its layout without adding visual friction.", zh: "現代軟體能在不增加視覺阻力的前提下調整版面。" }
+        ],
+        relations: {
+          pos: ["adaptation", "adaptive"],
+          synonym: ["adjust", "modify", "tailor"],
+          lookalike: ["adopt", "adept"]
+        }
+      },
+      adopt: {
+        lemma: "adopt",
+        ipa: "/əˈdɒpt/",
+        defs: [
+          { pos: "動", zh: "採用、採納（方法、技術或制度）" },
+          { pos: "動", zh: "收養、領養" }
+        ],
+        inflections: ["三單 adopts", "過去式 adopted", "過去分詞 adopted", "進行式 adopting"],
+        examples: [
+          { en: "Small teams often adopt simpler habits before scaling their workflow.", zh: "小型團隊在擴展流程之前，通常會先採用較單純的習慣。" }
+        ],
+        relations: {
+          pos: ["adoption"],
+          synonym: ["embrace", "accept"],
+          lookalike: ["adapt", "adept"]
+        }
+      },
+      adept: {
+        lemma: "adept",
+        ipa: "/əˈdept/",
+        defs: [{ pos: "形", zh: "熟練的、擅長的、內行的" }],
+        inflections: ["比較級 more adept"],
+        examples: [
+          { en: "She became adept at spotting subtle nuance in technical essays.", zh: "她變得非常擅長察覺技術文章中的細微語氣差異。" }
+        ],
+        relations: { pos: [], synonym: ["skilled"], lookalike: ["adapt", "adopt"] }
+      },
+      adaptation: {
+        lemma: "adaptation",
+        ipa: "/ˌædæpˈteɪʃən/",
+        defs: [{ pos: "名", zh: "適應、改編版本" }],
+        inflections: ["複數 adaptations"],
+        examples: [
+          { en: "Gradual adaptation is far more reliable than forcing sudden habits.", zh: "漸進式的適應遠比強迫養成突兀習慣更可靠。" }
+        ],
+        relations: { pos: ["adapt", "adaptive"], synonym: ["adjustment"], lookalike: ["adoption"] }
+      },
+      adaptive: {
+        lemma: "adaptive",
+        ipa: "/əˈdæptɪv/",
+        defs: [{ pos: "形", zh: "具適應力的、能隨情況調整的" }],
+        inflections: [],
+        examples: [
+          { en: "An adaptive interface stays calm while responding to your focus.", zh: "具適應力的介面在回應你焦點的同時仍能保持沉靜。" }
+        ],
+        relations: { pos: ["adapt", "adaptation"], synonym: ["flexible"], lookalike: ["adoptive"] }
+      },
+      adjust: {
+        lemma: "adjust",
+        ipa: "/əˈdʒʌst/",
+        defs: [
+          { pos: "動", zh: "微調、校準、調整" },
+          { pos: "動", zh: "逐步適應" }
+        ],
+        inflections: ["三單 adjusts", "過去式 adjusted", "進行式 adjusting"],
+        examples: [
+          { en: "You can modify font size to adjust reading comfort for long sessions.", zh: "你可以修改字體大小，微調長時間閱讀的舒適度。" }
+        ],
+        relations: { pos: ["adjustment"], synonym: ["modify", "adapt", "tune"], lookalike: ["adjoin"] }
+      },
+      modify: {
+        lemma: "modify",
+        ipa: "/ˈmɒdɪfaɪ/",
+        defs: [{ pos: "動", zh: "修改、局部更動、修飾" }],
+        inflections: ["三單 modifies", "過去式 modified", "進行式 modifying"],
+        examples: [
+          { en: "Rather than rebuild everything, they chose to alter only the core layout.", zh: "他們沒有全部重做，而是選擇只微調核心版面。" }
+        ],
+        relations: { pos: ["modification"], synonym: ["alter", "adjust", "revise"], lookalike: ["mollify"] }
+      },
+      alter: {
+        lemma: "alter",
+        ipa: "/ˈɔːltər/",
+        defs: [{ pos: "動", zh: "改變、改動（外觀、方向或性質）" }],
+        inflections: ["三單 alters", "過去式 altered", "進行式 altering"],
+        examples: [
+          { en: "Even a quiet shift in spacing can alter how coherent a page feels.", zh: "即便是行距上一點安靜的轉變，也能改變頁面的連貫感。" }
+        ],
+        relations: { pos: ["alteration"], synonym: ["shift", "modify", "transform"], lookalike: ["altar"] }
+      },
+      shift: {
+        lemma: "shift",
+        ipa: "/ʃɪft/",
+        defs: [
+          { pos: "名", zh: "轉變、移動、重心轉移" },
+          { pos: "動", zh: "轉移、移動位置" }
+        ],
+        inflections: ["複數 shifts", "過去式 shifted", "進行式 shifting"],
+        examples: [
+          { en: "This gradual shift lets readers stay coherent without losing context.", zh: "這種漸進的轉變讓讀者在不流失脈絡下維持連貫理解。" }
+        ],
+        relations: { pos: [], synonym: ["alter", "transition"], lookalike: ["shaft", "swift"] }
+      },
+      gradual: {
+        lemma: "gradual",
+        ipa: "/ˈɡrædʒuəl/",
+        defs: [{ pos: "形", zh: "漸進的、逐步發生的" }],
+        inflections: ["副詞 gradually"],
+        examples: [
+          { en: "Vocabulary grows through gradual exposure across real sentences.", zh: "字彙量是在真實句子中透過漸進接觸累積起來的。" }
+        ],
+        relations: { pos: ["gradually"], synonym: ["steady"], lookalike: ["graduate"] }
+      },
+      subtle: {
+        lemma: "subtle",
+        ipa: "/ˈsʌtl/",
+        defs: [
+          { pos: "形", zh: "微妙的、細緻而不張揚的" },
+          { pos: "形", zh: "不易察覺卻關鍵的" }
+        ],
+        inflections: ["比較級 subtler", "最高級 subtlest", "副詞 subtly"],
+        examples: [
+          { en: "Good typography uses subtle contrast to reveal nuance without shouting.", zh: "優秀的排版透過細緻對比呈現語意層次，而不喧賓奪主。" }
+        ],
+        relations: {
+          pos: ["subtlety"],
+          synonym: ["nuanced", "delicate", "understated"],
+          lookalike: ["shuttle", "settle"]
+        }
+      },
+      nuance: {
+        lemma: "nuance",
+        ipa: "/ˈnjuːɑːns/",
+        defs: [{ pos: "名", zh: "細微差別、語氣或含義上的微妙層次" }],
+        inflections: ["複數 nuances", "形容詞 nuanced"],
+        examples: [
+          { en: "Slow reading helps you perceive the subtle nuance behind each word.", zh: "慢讀能幫助你察覺每個詞背後的細微語氣。" }
+        ],
+        relations: { pos: ["nuanced"], synonym: ["subtlety", "shade"], lookalike: ["nuisance"] }
+      },
+      perceive: {
+        lemma: "perceive",
+        ipa: "/pərˈsiːv/",
+        defs: [{ pos: "動", zh: "察覺、感知、理解為" }],
+        inflections: ["三單 perceives", "過去式 perceived", "進行式 perceiving"],
+        examples: [
+          { en: "Once you discern the structure of a sentence, the meaning clicks into place.", zh: "一旦你辨識出句子的結構，語意就會立刻清晰起來。" }
+        ],
+        relations: { pos: ["perception"], synonym: ["discern", "notice"], lookalike: ["receive"] }
+      },
+      discern: {
+        lemma: "discern",
+        ipa: "/dɪˈsɜːrn/",
+        defs: [{ pos: "動", zh: "辨別、洞察、看清差異" }],
+        inflections: ["三單 discerns", "過去式 discerned", "進行式 discerning"],
+        examples: [
+          { en: "Deliberate comparison trains the eye to discern look-alike words.", zh: "刻意對比能訓練雙眼辨識長得相似的單字。" }
+        ],
+        relations: { pos: ["discernment"], synonym: ["perceive", "distinguish"], lookalike: ["concern"] }
+      },
+      go: {
+        lemma: "go",
+        ipa: "/ɡoʊ/",
+        defs: [
+          { pos: "動", zh: "去、前進、運行" },
+          { pos: "動", zh: "變得、進入某種狀態" }
+        ],
+        inflections: ["三單 goes", "過去式 went", "過去分詞 gone", "進行式 going"],
+        examples: [
+          { en: "Early models went from research labs into everyday tools in just five years.", zh: "早期模型僅花五年就從研究實驗室走進了日常工具。" }
+        ],
+        relations: { pos: [], synonym: ["move", "proceed"], lookalike: ["do"] }
+      },
+      reshape: {
+        lemma: "reshape",
+        ipa: "/ˌriːˈʃeɪp/",
+        defs: [{ pos: "動", zh: "重塑、重新塑造（形態或格局）" }],
+        inflections: ["三單 reshapes", "過去式 reshaped", "進行式 reshaping"],
+        examples: [
+          { en: "Offline dictionaries can reshape how smoothly we read foreign articles.", zh: "離線詞典能重塑我們閱讀外語文章的流暢程度。" }
+        ],
+        relations: { pos: ["shape"], synonym: ["transform", "redefine"], lookalike: ["escape"] }
+      },
+      matter: {
+        lemma: "matter",
+        ipa: "/ˈmætər/",
+        defs: [
+          { pos: "動", zh: "要緊、具有重要性" },
+          { pos: "名", zh: "事情、問題、物質" }
+        ],
+        inflections: ["三單 matters", "過去式 mattered"],
+        examples: [
+          { en: "Quiet reading habits still matter when information moves fast.", zh: "當資訊飛快流動時，安靜閱讀的習慣依然舉足輕重。" }
+        ],
+        relations: { pos: [], synonym: ["count"], lookalike: ["manner", "master"] }
+      },
+      architecture: {
+        lemma: "architecture",
+        ipa: "/ˈɑːrkɪtektʃər/",
+        defs: [
+          { pos: "名", zh: "架構、系統結構設計" },
+          { pos: "名", zh: "建築學、建築風格" }
+        ],
+        inflections: ["複數 architectures"],
+        examples: [
+          { en: "A clean architecture lets the same core logic run reliably on desktop and mobile.", zh: "乾淨的架構能讓同一份核心邏輯在桌面與手機上穩定運作。" }
+        ],
+        relations: { pos: ["architectural"], synonym: ["structure", "framework"], lookalike: ["agriculture"] }
+      },
+      context: {
+        lemma: "context",
+        ipa: "/ˈkɒntekst/",
+        defs: [
+          { pos: "名", zh: "上下文、語境" },
+          { pos: "名", zh: "背景脈絡" }
+        ],
+        inflections: ["複數 contexts"],
+        examples: [
+          { en: "Keeping surrounding sentences visible preserves context without breaking focus.", zh: "讓上下句保持淡淡可見，能在不打斷專注下保留語境。" }
+        ],
+        relations: { pos: ["contextual"], synonym: ["background", "setting"], lookalike: ["contest", "content"] }
+      },
+      attention: {
+        lemma: "attention",
+        ipa: "/əˈtenʃən/",
+        defs: [
+          { pos: "名", zh: "注意力、專注" },
+          { pos: "名", zh: "（AI）注意力機制" }
+        ],
+        inflections: [],
+        examples: [
+          { en: "Every visual detail should protect the reader's attention rather than compete for it.", zh: "每個視覺細節都該保護讀者的注意力，而不是搶奪它。" }
+        ],
+        relations: { pos: ["attentive"], synonym: ["focus"], lookalike: ["intention", "retention"] }
+      },
+      coherent: {
+        lemma: "coherent",
+        ipa: "/koʊˈhɪərənt/",
+        defs: [{ pos: "形", zh: "連貫的、有條理且邏輯一致的" }],
+        inflections: ["副詞 coherently", "名詞 coherence"],
+        examples: [
+          { en: "Sentence-level focus turns dense prose into a coherent rhythm.", zh: "逐句聚焦能把密集的長文轉化為連貫的閱讀節奏。" }
+        ],
+        relations: { pos: ["coherence"], synonym: ["consistent", "logical"], lookalike: ["inherent"] }
+      },
+      friction: {
+        lemma: "friction",
+        ipa: "/ˈfrɪkʃən/",
+        defs: [
+          { pos: "名", zh: "阻力、操作上的卡頓感" },
+          { pos: "名", zh: "摩擦力、意見衝突" }
+        ],
+        inflections: [],
+        examples: [
+          { en: "Removing lookup friction keeps learners immersed in real articles.", zh: "消除查字的操作阻力，能讓學習者持續沉浸在真實文章裡。" }
+        ],
+        relations: { pos: ["frictionless"], synonym: ["resistance", "drag"], lookalike: ["fiction", "fraction"] }
+      },
+      deliberate: {
+        lemma: "deliberate",
+        ipa: "/dɪˈlɪbərət/",
+        defs: [
+          { pos: "形", zh: "有意識的、刻意的、從容審慎的" },
+          { pos: "動", zh: "仔細斟酌、深思熟慮" }
+        ],
+        inflections: ["副詞 deliberately"],
+        examples: [
+          { en: "Deliberate reading builds far stronger retention than rapid skimming.", zh: "從容審慎的閱讀比快速略讀更能建立牢固的記憶保留。" }
+        ],
+        relations: { pos: ["deliberately"], synonym: ["intentional", "measured"], lookalike: ["deliver"] }
+      },
+      retention: {
+        lemma: "retention",
+        ipa: "/rɪˈtenʃən/",
+        defs: [{ pos: "名", zh: "記憶保留、留存率" }],
+        inflections: [],
+        examples: [
+          { en: "Seeing a familiar word in two different articles doubles long-term retention.", zh: "在兩篇不同文章裡重逢同一個字，能讓長期記憶保留加倍。" }
+        ],
+        relations: { pos: ["retain"], synonym: ["recall", "memory"], lookalike: ["attention", "intention"] }
+      },
+      skim: {
+        lemma: "skim",
+        ipa: "/skɪm/",
+        defs: [
+          { pos: "動", zh: "略讀、快速瀏覽" },
+          { pos: "動", zh: "撇去表面漂浮物" }
+        ],
+        inflections: ["三單 skims", "過去式 skimmed", "進行式 skimming"],
+        examples: [
+          { en: "When we skim too fast, we often mistake unfamiliar words for ones we know.", zh: "當我們略讀得太快時，常會把生字誤認成已學過的字。" }
+        ],
+        relations: { pos: [], synonym: ["scan", "browse"], lookalike: ["slim", "skip"] }
+      },
+      comprehension: {
+        lemma: "comprehension",
+        ipa: "/ˌkɒmprɪˈhenʃən/",
+        defs: [{ pos: "名", zh: "理解力、閱讀理解" }],
+        inflections: [],
+        examples: [
+          { en: "Full-sentence translation acts as a safety net for comprehension.", zh: "整句翻譯就像是閱讀理解的安全網。" }
+        ],
+        relations: { pos: ["comprehend", "comprehensive"], synonym: ["understanding", "grasp"], lookalike: ["compression"] }
+      },
+      fragmented: {
+        lemma: "fragmented",
+        ipa: "/fræɡˈmentɪd/",
+        defs: [{ pos: "形", zh: "碎片化的、支離破碎的" }],
+        inflections: ["原型 fragment"],
+        examples: [
+          { en: "Constant pop-ups leave our reading attention fragmented.", zh: "接連不斷的彈跳視窗會讓我們的閱讀注意力變得碎片化。" }
+        ],
+        relations: { pos: ["fragment"], synonym: ["scattered", "broken"], lookalike: ["fragrant"] }
+      },
+      immerse: {
+        lemma: "immerse",
+        ipa: "/ɪˈmɜːrs/",
+        defs: [{ pos: "動", zh: "沉浸、全神貫注於" }],
+        inflections: ["三單 immerses", "過去式 immersed", "進行式 immersing"],
+        examples: [
+          { en: "A quiet page helps you immerse yourself in one sentence at a time.", zh: "安靜的頁面能幫助你一次沉浸在一句話之中。" }
+        ],
+        relations: { pos: ["immersion", "immersive"], synonym: ["absorb", "engage"], lookalike: ["emerge"] }
+      },
+      reliable: {
+        lemma: "reliable",
+        ipa: "/rɪˈlaɪəbl/",
+        defs: [{ pos: "形", zh: "可靠的、穩定可信賴的" }],
+        inflections: ["副詞 reliably", "名詞 reliability"],
+        examples: [
+          { en: "Offline dictionaries work reliably even on a long flight.", zh: "離線詞典即使在長途飛行上也能穩定可靠地運作。" }
+        ],
+        relations: { pos: ["reliably", "rely"], synonym: ["dependable", "steady"], lookalike: ["relatable"] }
+      },
+      breakthrough: {
+        lemma: "breakthrough",
+        ipa: "/ˈbreɪkθruː/",
+        defs: [{ pos: "名", zh: "重大突破、關鍵進展" }],
+        inflections: ["複數 breakthroughs"],
+        examples: [
+          { en: "The original paper was seen as a quiet breakthrough before it became famous.", zh: "這篇原始論文在爆紅前曾被視為一場安靜的突破。" }
+        ],
+        relations: { pos: [], synonym: ["advance", "milestone"], lookalike: ["breakdown"] }
+      },
+      clarity: {
+        lemma: "clarity",
+        ipa: "/ˈklærəti/",
+        defs: [{ pos: "名", zh: "清晰度、明晰、條理分明" }],
+        inflections: [],
+        examples: [
+          { en: "Visual clarity makes difficult ideas feel approachable.", zh: "視覺上的清晰能讓艱深的概念顯得平易近人。" }
+        ],
+        relations: { pos: ["clear", "clarify"], synonym: ["lucidity", "precision"], lookalike: ["charity"] }
+      },
+      quietly: {
+        lemma: "quietly",
+        ipa: "/ˈkwaɪətli/",
+        defs: [{ pos: "副", zh: "安靜地、悄然無聲地" }],
+        inflections: ["形容詞 quiet"],
+        examples: [
+          { en: "Good tools quietly stay out of the way while you read.", zh: "好的工具會在你閱讀時悄然退居幕後、不打擾你。" }
+        ],
+        relations: { pos: ["quiet"], synonym: ["silently", "calmly"], lookalike: ["quickly", "quite"] }
+      }
+    };
+
+    // Complete Traditional Chinese + POS glossary for every related word so ZERO chips lack 中文 or 詞性 (Point 4)
+    const REL_GLOSSARY = {
+      adoption: { zh: "採用", pos: "名" },
+      embrace: { zh: "接納", pos: "動" },
+      accept: { zh: "接受", pos: "動" },
+      converter: { zh: "轉換器", pos: "名" },
+      transporter: { zh: "運輸器", pos: "名" },
+      transmitter: { zh: "發射器", pos: "名" },
+      transfer: { zh: "轉移", pos: "動" },
+      transmit: { zh: "傳輸", pos: "動" },
+      transportation: { zh: "運輸", pos: "名" },
+      tailor: { zh: "量身調整", pos: "動" },
+      skilled: { zh: "熟練的", pos: "形" },
+      adjustment: { zh: "調整", pos: "名" },
+      flexible: { zh: "靈活的", pos: "形" },
+      adoptive: { zh: "收養的", pos: "形" },
+      tune: { zh: "微調", pos: "動" },
+      adjoin: { zh: "鄰接", pos: "動" },
+      modification: { zh: "修改", pos: "名" },
+      revise: { zh: "修訂", pos: "動" },
+      mollify: { zh: "安撫", pos: "動" },
+      alteration: { zh: "更動", pos: "名" },
+      altar: { zh: "祭壇", pos: "名" },
+      transition: { zh: "過渡", pos: "名" },
+      shaft: { zh: "軸桿", pos: "名" },
+      swift: { zh: "迅速的", pos: "形" },
+      gradually: { zh: "逐漸地", pos: "副" },
+      steady: { zh: "穩定的", pos: "形" },
+      graduate: { zh: "畢業", pos: "動" },
+      subtlety: { zh: "微妙之處", pos: "名" },
+      nuanced: { zh: "細膩的", pos: "形" },
+      delicate: { zh: "細緻的", pos: "形" },
+      understated: { zh: "低調克制的", pos: "形" },
+      shuttle: { zh: "穿梭往返", pos: "動" },
+      settle: { zh: "安定", pos: "動" },
+      shade: { zh: "細微差異", pos: "名" },
+      nuisance: { zh: "討厭的事", pos: "名" },
+      perception: { zh: "感知", pos: "名" },
+      notice: { zh: "注意到", pos: "動" },
+      receive: { zh: "收到", pos: "動" },
+      discernment: { zh: "洞察力", pos: "名" },
+      distinguish: { zh: "區分", pos: "動" },
+      concern: { zh: "關心", pos: "名" },
+      move: { zh: "移動", pos: "動" },
+      proceed: { zh: "繼續前進", pos: "動" },
+      do: { zh: "做", pos: "動" },
+      shape: { zh: "塑造", pos: "動" },
+      redefine: { zh: "重新定義", pos: "動" },
+      escape: { zh: "逃離", pos: "動" },
+      count: { zh: "重要", pos: "動" },
+      manner: { zh: "方式", pos: "名" },
+      master: { zh: "精通", pos: "動" },
+      architectural: { zh: "架構的", pos: "形" },
+      structure: { zh: "結構", pos: "名" },
+      framework: { zh: "框架", pos: "名" },
+      agriculture: { zh: "農業", pos: "名" },
+      contextual: { zh: "語境的", pos: "形" },
+      background: { zh: "背景", pos: "名" },
+      setting: { zh: "情境", pos: "名" },
+      contest: { zh: "競賽", pos: "名" },
+      content: { zh: "內容", pos: "名" },
+      attentive: { zh: "專注的", pos: "形" },
+      focus: { zh: "聚焦", pos: "名" },
+      intention: { zh: "意圖", pos: "名" },
+      coherence: { zh: "連貫性", pos: "名" },
+      consistent: { zh: "一致的", pos: "形" },
+      logical: { zh: "合邏輯的", pos: "形" },
+      inherent: { zh: "固有的", pos: "形" },
+      frictionless: { zh: "無阻力的", pos: "形" },
+      resistance: { zh: "阻力", pos: "名" },
+      drag: { zh: "拖曳阻力", pos: "名" },
+      fiction: { zh: "小說", pos: "名" },
+      fraction: { zh: "微小部分", pos: "名" },
+      deliberately: { zh: "刻意地", pos: "副" },
+      intentional: { zh: "有意的", pos: "形" },
+      measured: { zh: "從容審慎的", pos: "形" },
+      deliver: { zh: "傳遞", pos: "動" },
+      retain: { zh: "保留", pos: "動" },
+      recall: { zh: "回想", pos: "名" },
+      memory: { zh: "記憶", pos: "名" },
+      scan: { zh: "掃視", pos: "動" },
+      browse: { zh: "瀏覽", pos: "動" },
+      slim: { zh: "纖細的", pos: "形" },
+      skip: { zh: "跳過", pos: "動" },
+      comprehend: { zh: "理解", pos: "動" },
+      comprehensive: { zh: "全面的", pos: "形" },
+      understanding: { zh: "理解", pos: "名" },
+      grasp: { zh: "掌握", pos: "名" },
+      compression: { zh: "壓縮", pos: "名" },
+      fragment: { zh: "碎片", pos: "名" },
+      scattered: { zh: "零散的", pos: "形" },
+      broken: { zh: "破碎的", pos: "形" },
+      fragrant: { zh: "芳香的", pos: "形" },
+      immersion: { zh: "沉浸", pos: "名" },
+      immersive: { zh: "沉浸式的", pos: "形" },
+      absorb: { zh: "全神貫注", pos: "動" },
+      engage: { zh: "投入", pos: "動" },
+      emerge: { zh: "浮現", pos: "動" },
+      reliably: { zh: "可靠地", pos: "副" },
+      rely: { zh: "依賴", pos: "動" },
+      dependable: { zh: "值得信賴的", pos: "形" },
+      relatable: { zh: "易共鳴的", pos: "形" },
+      advance: { zh: "進展", pos: "名" },
+      milestone: { zh: "里程碑", pos: "名" },
+      breakdown: { zh: "故障", pos: "名" },
+      clear: { zh: "清楚的", pos: "形" },
+      clarify: { zh: "釐清", pos: "動" },
+      lucidity: { zh: "清晰明朗", pos: "名" },
+      precision: { zh: "精準", pos: "名" },
+      charity: { zh: "慈善", pos: "名" },
+      quiet: { zh: "安靜的", pos: "形" },
+      silently: { zh: "無聲地", pos: "副" },
+      calmly: { zh: "平靜地", pos: "副" },
+      quickly: { zh: "快速地", pos: "副" },
+      quite: { zh: "相當", pos: "副" }
+    };
+
+    const INFLECTIONS = {
+      went: { lemma: "go", note: "過去式" },
+      gone: { lemma: "go", note: "過去分詞" },
+      going: { lemma: "go", note: "進行式" },
+      goes: { lemma: "go", note: "第三人稱單數" },
+      reshaped: { lemma: "reshape", note: "過去式" },
+      reshaping: { lemma: "reshape", note: "進行式" },
+      transformers: { lemma: "transformer", note: "複數" },
+      transformed: { lemma: "transform", note: "過去式" },
+      matters: { lemma: "matter", note: "第三人稱單數" },
+      mattered: { lemma: "matter", note: "過去式" },
+      adapts: { lemma: "adapt", note: "第三人稱單數" },
+      adapted: { lemma: "adapt", note: "過去式／過去分詞" },
+      adapting: { lemma: "adapt", note: "進行式" },
+      adopts: { lemma: "adopt", note: "第三人稱單數" },
+      adopted: { lemma: "adopt", note: "過去式／過去分詞" },
+      adopting: { lemma: "adopt", note: "進行式" },
+      adjusts: { lemma: "adjust", note: "第三人稱單數" },
+      adjusted: { lemma: "adjust", note: "過去式" },
+      modifies: { lemma: "modify", note: "第三人稱單數" },
+      modified: { lemma: "modify", note: "過去式" },
+      alters: { lemma: "alter", note: "第三人稱單數" },
+      altered: { lemma: "alter", note: "過去式" },
+      shifts: { lemma: "shift", note: "複數／三單" },
+      shifted: { lemma: "shift", note: "過去式" },
+      nuances: { lemma: "nuance", note: "複數" },
+      nuanced: { lemma: "nuance", note: "形容詞形" },
+      skimming: { lemma: "skim", note: "動名詞／進行式" },
+      skimmed: { lemma: "skim", note: "過去式" },
+      reliably: { lemma: "reliable", note: "副詞形" },
+      contexts: { lemma: "context", note: "複數" },
+      breakthroughs: { lemma: "breakthrough", note: "複數" },
+      immersed: { lemma: "immerse", note: "過去分詞" },
+      immersing: { lemma: "immerse", note: "進行式" },
+      deliberately: { lemma: "deliberate", note: "副詞形" },
+      gradually: { lemma: "gradual", note: "副詞形" },
+      subtly: { lemma: "subtle", note: "副詞形" },
+      perceives: { lemma: "perceive", note: "第三人稱單數" },
+      discerns: { lemma: "discern", note: "第三人稱單數" },
+      architectures: { lemma: "architecture", note: "複數" }
+    };
+
+    /* =========================================================================
+       2. Preloaded Sample Articles (with interactive titles!) & Vocab
+       ========================================================================= */
+    const INITIAL_ARTICLES = [
+      {
+        id: "art-1",
+        title: "How Transformers Quietly Reshaped Everyday Software",
+        titleZh: "Transformer 如何悄然重塑日常軟體",
+        addedAt: "今天 14:20",
+        focusedIdx: 3, // Index 0 = Title; 1 = S1; 2 = S2; 3 = S3 (adapt/adopt/subtle/friction)
+        maxReachedIdx: 3,
+        paragraphs: [
+          [
+            {
+              en: "In less than a decade, the Transformer architecture went from a niche research breakthrough to the quiet engine behind modern software.",
+              zh: "不到十年間，Transformer 架構就從一項小眾研究突破，變成了現代軟體背後安靜運作的核心引擎。"
+            },
+            {
+              en: "Rather than reading words one by one, it weighs attention across the entire context so each sentence stays coherent.",
+              zh: "它不是逐字依序閱讀，而是在整個上下文脈絡中權衡注意力，讓每個句子都能維持語意連貫。"
+            },
+            {
+              en: "Teams quickly began to adopt this pattern, yet many still struggle to adapt existing products without adding subtle friction.",
+              zh: "許多團隊很快便開始採用這種模式，但仍有不少人難以在不增加細微操作阻力的前提下，讓既有產品順利適應。"
+            },
+            {
+              en: "When a tool feels calm and reliable, users rarely notice the complex inference happening beneath the surface.",
+              zh: "當一款工具用起來沉靜且可靠時，使用者幾乎不會察覺表層底下正在進行複雜的推論運算。"
+            }
+          ],
+          [
+            {
+              en: "Good design still depends on deliberate restraint and visual clarity.",
+              zh: "優秀的設計依然仰賴刻意的克制與視覺上的清晰度。"
+            },
+            {
+              en: "Engineers who modify an interface too aggressively often alter the habits readers worked hard to build.",
+              zh: "過度激進地修改介面的工程師，往往會改動讀者好不容易建立起來的使用習慣。"
+            },
+            {
+              en: "The most lasting tools instead favor a gradual shift that respects human nuance.",
+              zh: "最經得起時間考驗的工具，反而偏好尊重人類細微感受的漸進式轉變。"
+            }
+          ]
+        ]
+      },
+      {
+        id: "art-2",
+        title: "Why Slow Reading Still Matters in an Age of Skimming",
+        titleZh: "在快速略讀的時代，為何慢讀依然重要",
+        addedAt: "昨天 21:05",
+        focusedIdx: 0,
+        maxReachedIdx: 3,
+        paragraphs: [
+          [
+            {
+              en: "Most of our daily reading happens in a hurry, bouncing between fragmented tabs and brief notifications.",
+              zh: "我們日常絕大多數的閱讀都發生在匆忙之中，在碎片化的分頁與簡短通知之間來回跳動。"
+            },
+            {
+              en: "Skimming feels productive in the moment, yet comprehension fades almost as soon as we close the window.",
+              zh: "快速略讀在當下讓人覺得很有效率，但理解往往在關掉視窗的那一刻就迅速消散。"
+            },
+            {
+              en: "When you slow down and immerse yourself in one sentence at a time, subtle details begin to stand out.",
+              zh: "當你放慢速度、一次只沉浸在一句話裡時，原本容易忽略的細微層次便會開始浮現。"
+            }
+          ],
+          [
+            {
+              en: "Language learners especially benefit from this deliberate rhythm because long-term retention grows out of real context.",
+              zh: "語言學習者特別能從這種從容的節奏中受益，因為長期記憶保留正是從真實語境中長出來的。"
+            },
+            {
+              en: "Encountering a familiar word again in a new paragraph reinforces clarity far better than memorizing an isolated list.",
+              zh: "在新的段落裡再次遇見熟悉的單字，遠比死背孤立的單字表更能強化理解清晰度。"
+            }
+          ]
+        ]
+      }
+    ];
+
+    const INITIAL_VOCAB = {
+      "adapt": { status: "unknown", addedAt: "今天 14:25" },
+      "subtle": { status: "learning", addedAt: "今天 14:28" },
+      "go": { status: "mastered", addedAt: "昨天 19:10" },
+      "friction": { status: "unknown", addedAt: "今天 14:30" },
+      "adopt": { status: "extended", extendedFrom: "adapt", relType: "形似字" },
+      "adaptation": { status: "extended", extendedFrom: "adapt", relType: "其他詞性" },
+      "adjust": { status: "extended", extendedFrom: "adapt", relType: "語意相近" },
+      "nuance": { status: "extended", extendedFrom: "subtle", relType: "語意相近" },
+      "proper:Transformer": {
+        status: "proper",
+        display: "Transformer",
+        linkedLemma: "transformer",
+        note: "轉換器架構（現代 AI 深度學習核心模型）",
+        addedAt: "今天 14:22"
+      }
+    };
+
+    /* =========================================================================
+       3. Live Application State
+       ========================================================================= */
+    const state = {
+      theme: "paper",
+      fontSizeStep: 1,
+      speechRateStep: 2,
+      showEnglishDefinitions: false,
+      showExtendedHighlight: true,
+      sidebarCollapsed: window.innerWidth <= 640,
+      view: "reader",
+      currentArticleId: "art-1",
+      articles: structuredClone(INITIAL_ARTICLES),
+      vocab: structuredClone(INITIAL_VOCAB),
+      openTranslations: new Set(["art-1:3"]),
+      speakingKey: null,
+      lookup: {
+        open: true,
+        articleId: "art-1",
+        sentenceIdx: 3,
+        trimmed: false,
+        stack: [{ key: "adapt", lemma: "adapt", surface: "adapt", inflectionNote: null, isProper: false }]
+      },
+      lastLookupBySentence: new Map([
+        ["art-1:0", { key: "reshape", lemma: "reshape", surface: "Reshaped", inflectionNote: "過去式", isProper: false }],
+        ["art-1:1", { key: "proper:Transformer", lemma: "transformer", surface: "Transformer", inflectionNote: null, isProper: true }],
+        ["art-1:3", { key: "adapt", lemma: "adapt", surface: "adapt", inflectionNote: null, isProper: false }]
+      ]),
+      moreMenuOpen: false,
+      vocabFilter: "all",
+      vocabSearch: "",
+      vocabSelectedKey: "nuance",
+      vocabHistory: []
+    };
+
+    /* =========================================================================
+       4. Core Lexical & Article Helpers
+       ========================================================================= */
+    function getArticle(id) {
+      return state.articles.find(a => a.id === id) || state.articles[0];
+    }
+
+    // Index 0 is the interactive article title; indices 1..N are body sentences
+    function flattenFocusUnits(article) {
+      const list = [
+        {
+          en: article.title,
+          zh: article.titleZh || `【標題離線翻譯模擬】${article.title}`,
+          isTitle: true,
+          idx: 0
+        }
+      ];
+      article.paragraphs.forEach((para, pIdx) => {
+        para.forEach((sent, sIdxInPara) => {
+          list.push({ ...sent, isTitle: false, pIdx, sIdxInPara, idx: list.length });
+        });
+      });
+      return list;
+    }
+
+    function getArticleProgressPct(article) {
+      const total = flattenFocusUnits(article).length;
+      if (total === 0) return 0;
+      return Math.min(100, Math.round(((article.maxReachedIdx + 1) / total) * 100));
+    }
+
+    function resolveWord(rawWord) {
+      const clean = rawWord.replace(/^[^A-Za-z-]+|[^A-Za-z-]+$/g, "");
+      if (!clean) return null;
+      const lower = clean.toLowerCase();
+
+      const properKey = Object.keys(state.vocab).find(k => {
+        if (!k.startsWith("proper:")) return false;
+        const entry = state.vocab[k];
+        return entry.display === clean || (entry.display.toLowerCase() === lower && /^[A-Z]/.test(clean));
+      });
+
+      let lemma = lower;
+      let inflectionNote = null;
+
+      if (INFLECTIONS[lower]) {
+        lemma = INFLECTIONS[lower].lemma;
+        inflectionNote = INFLECTIONS[lower].note;
+      } else if (!DICT[lower]) {
+        if (lower.endsWith("ing") && DICT[lower.slice(0, -3)]) {
+          lemma = lower.slice(0, -3);
+          inflectionNote = "進行式";
+        } else if (lower.endsWith("ed") && DICT[lower.slice(0, -2)]) {
+          lemma = lower.slice(0, -2);
+          inflectionNote = "過去式";
+        } else if (lower.endsWith("s") && DICT[lower.slice(0, -1)]) {
+          lemma = lower.slice(0, -1);
+          inflectionNote = "複數／三單";
+        }
+      }
+
+      if (properKey) {
+        return { key: properKey, lemma, surface: clean, inflectionNote: null, isProper: true };
+      }
+
+      return {
+        key: lemma,
+        lemma,
+        surface: clean,
+        inflectionNote: lemma !== lower ? inflectionNote : null,
+        isProper: false
+      };
+    }
+
+    function getDictEntry(lemma) {
+      const low = lemma.toLowerCase();
+      if (DICT[low]) return DICT[low];
+      if (REL_GLOSSARY[low]) {
+        const g = REL_GLOSSARY[low];
+        return {
+          lemma: low,
+          ipa: "/" + low + "/",
+          defs: [{ pos: g.pos, zh: g.zh }],
+          inflections: [],
+          examples: [
+            { en: `Readers encounter ${low} naturally across authentic English passages.`, zh: `讀者會在真實英文段落裡自然遇見「${low}」（${g.zh}）。` }
+          ],
+          relations: { pos: [], synonym: [], lookalike: [] }
+        };
+      }
+      return {
+        lemma: low,
+        ipa: "/" + low + "/",
+        defs: [
+          { pos: "詞", zh: `「${low}」的離線詞典模擬釋義（原型示範用，可正常收錄、標記專有名詞或忽略）` }
+        ],
+        inflections: [],
+        examples: [
+          { en: `Readers can click any word like ${low} to adapt their personal vocabulary.`, zh: `讀者可以點擊像 ${low} 這樣的任何單字來建立個人單字庫。` }
+        ],
+        relations: { pos: [], synonym: [], lookalike: [] }
+      };
+    }
+
+    // Returns { zh, pos } for any related word (Point 4: "英文 中文 詞性")
+    function getRelatedWordMeta(word) {
+      const low = word.toLowerCase();
+      if (DICT[low]) {
+        return {
+          zh: briefZh(DICT[low].defs[0].zh, 8),
+          pos: DICT[low].defs[0].pos
+        };
+      }
+      if (REL_GLOSSARY[low]) {
+        return REL_GLOSSARY[low];
+      }
+      return { zh: "相關詞", pos: "詞" };
+    }
+
+    function getHighlightClass(rawWord) {
+      const resolved = resolveWord(rawWord);
+      if (!resolved) return "";
+      const entry = state.vocab[resolved.key];
+      if (!entry) return "";
+      if (entry.status === "unknown") return "hl-unknown";
+      if (entry.status === "learning") return "hl-learning";
+      if (entry.status === "proper") return "hl-proper";
+      if (entry.status === "extended") return "hl-extended";
+      return "";
+    }
+
+    function findProperCounterpart(lemma) {
+      return Object.keys(state.vocab).find(k => k.startsWith("proper:") && state.vocab[k].linkedLemma === lemma.toLowerCase()) || null;
+    }
+
+    function collectActiveWord(lemma) {
+      const low = lemma.toLowerCase();
+      state.vocab[low] = { status: "unknown", addedAt: "剛剛" };
+      const dict = getDictEntry(low);
+      let addedExt = 0;
+
+      const addExt = (word, relType) => {
+        const w = word.toLowerCase();
+        if (w === low) return;
+        if (!state.vocab[w]) {
+          state.vocab[w] = { status: "extended", extendedFrom: low, relType };
+          addedExt++;
+        }
+      };
+
+      (dict.relations.pos || []).forEach(w => addExt(w, "其他詞性"));
+      (dict.relations.synonym || []).slice(0, 3).forEach(w => addExt(w, "語意相近"));
+      (dict.relations.lookalike || []).slice(0, 3).forEach(w => addExt(w, "形似字"));
+
+      showToast(addedExt > 0 ? `已加入單字庫，並自動連結 ${addedExt} 個延伸單字` : `已將「${low}」加入單字庫`);
+    }
+
+    function tokenizeSentenceHTML(text, isClickableInReader, selectedKey) {
+      const parts = text.split(/([A-Za-z]+(?:-[A-Za-z]+)*)/g);
+      return parts.map(part => {
+        if (!/^[A-Za-z]+(?:-[A-Za-z]+)*$/.test(part)) {
+          return escapeHtml(part);
+        }
+        if (isClickableInReader) {
+          const resolved = resolveWord(part);
+          const hl = getHighlightClass(part);
+          const sel = selectedKey && resolved && resolved.key === selectedKey ? " is-selected" : "";
+          return `<span class="word-token ${hl}${sel}" data-word="${escapeAttr(part)}">${escapeHtml(part)}</span>`;
+        }
+        return `<span class="ex-word" data-ex-word="${escapeAttr(part)}">${escapeHtml(part)}</span>`;
+      }).join("");
+    }
+
+    function splitArticleTextToParagraphs(rawText) {
+      const paras = rawText.trim().split(/\n\s*\n+/).filter(Boolean);
+      return paras.map(p => {
+        const normalized = p.replace(/\s+/g, " ").trim();
+        const matches = normalized.match(/[^.!?]+[.!?]+(?=\s|$)|[^.!?]+$/g) || [normalized];
+        return matches.map(s => ({
+          en: s.trim(),
+          zh: `【離線整句翻譯模擬】${s.trim()}（正式版將呼叫 macOS 內建離線翻譯並快取）`
+        })).filter(s => s.en.length > 0);
+      }).filter(p => p.length > 0);
+    }
+
+    function findSourceSentencesForKey(key) {
+      const isProper = key.startsWith("proper:");
+      const targetLemma = isProper ? state.vocab[key]?.linkedLemma : key.toLowerCase();
+      const targetDisplay = isProper ? state.vocab[key]?.display : null;
+      const results = [];
+
+      state.articles.forEach(art => {
+        const units = flattenFocusUnits(art);
+        units.forEach(u => {
+          const words = u.en.match(/[A-Za-z]+(?:-[A-Za-z]+)*/g) || [];
+          const hit = words.find(w => {
+            if (isProper) return w === targetDisplay || w.toLowerCase() === targetLemma;
+            const r = resolveWord(w);
+            return r && r.lemma === targetLemma;
+          });
+          if (hit) {
+            results.push({
+              articleId: art.id,
+              articleTitle: art.title,
+              sentenceIdx: u.idx,
+              isTitle: u.isTitle,
+              en: u.en,
+              hitWord: hit
+            });
+          }
+        });
+      });
+      return results;
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function escapeAttr(str) {
+      return escapeHtml(str);
+    }
+
+    function briefZh(str, maxLen = 12) {
+      if (!str) return "";
+      const primary = str.split(/[（(]/)[0].trim();
+      const firstClause = primary.split(/[、，,]/)[0].trim();
+      if (firstClause.length > 0 && firstClause.length <= maxLen) return firstClause;
+      if (primary.length <= maxLen) return primary;
+      return primary.slice(0, maxLen).replace(/[、，,（(\s]+$/, "") + "…";
+    }
+
+    /* =========================================================================
+       5. Speech Synthesis
+       ========================================================================= */
+    function stopSpeaking() {
+      try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (_) {}
+      state.speakingKey = null;
+      document.querySelectorAll(".sent-btn.is-speaking").forEach(b => b.classList.remove("is-active", "is-speaking"));
+    }
+
+    function toggleSpeak(text, key) {
+      if (state.speakingKey === key) {
+        stopSpeaking();
+        showToast("已停止朗讀");
+        return;
+      }
+      stopSpeaking();
+      state.speakingKey = key;
+      try {
+        if ("speechSynthesis" in window) {
+          const u = new SpeechSynthesisUtterance(text);
+          const rates = [0.72, 0.84, 0.96, 1.08, 1.22];
+          u.lang = "en-US";
+          u.rate = rates[state.speechRateStep] || 0.96;
+          u.onend = () => {
+            if (state.speakingKey === key) {
+              state.speakingKey = null;
+              syncSpeakingButtonUI();
+            }
+          };
+          window.speechSynthesis.speak(u);
+        }
+      } catch (_) {}
+      syncSpeakingButtonUI();
+    }
+
+    function syncSpeakingButtonUI() {
+      document.querySelectorAll("[data-speak-key]").forEach(btn => {
+        const active = btn.getAttribute("data-speak-key") === state.speakingKey;
+        btn.classList.toggle("is-active", active);
+        btn.classList.toggle("is-speaking", active);
+      });
+    }
+
+    /* =========================================================================
+       6. Toast Helper
+       ========================================================================= */
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("is-visible");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove("is-visible"), 2200);
+    }
+
+    /* =========================================================================
+       7. Related Words Chip Builder ("英文 中文 詞性" — Point 4)
+       ========================================================================= */
+    function renderRelatedChipsHTML(words, attrName) {
+      if (!words || words.length === 0) return "";
+      return words.map(w => {
+        const wLow = w.toLowerCase();
+        const meta = getRelatedWordMeta(wLow);
+        return `
+          <button class="rel-link-btn" ${attrName}="${escapeAttr(wLow)}">
+            <span class="rel-en">${escapeHtml(wLow)}</span>
+            <span class="rel-zh">${escapeHtml(meta.zh)}</span>
+            <span class="rel-pos">${escapeHtml(meta.pos)}</span>
+          </button>
+        `;
+      }).join("");
+    }
+
+    /* =========================================================================
+       8. Inline Below-Sentence Lookup HTML Builder (Variant B Balanced 2-Col)
+       ========================================================================= */
+    function renderLookupInnerHTML() {
+      const stack = state.lookup.stack;
+      if (!stack || stack.length === 0) return "";
+
+      const top = stack[stack.length - 1];
+      const entry = state.vocab[top.key];
+      const isProper = top.isProper || (entry && entry.status === "proper");
+      const dict = getDictEntry(top.lemma);
+      const displayWord = isProper ? (entry?.display || top.surface) : dict.lemma;
+      const status = entry ? entry.status : "none";
+      const isActiveWord = ["unknown", "learning", "mastered"].includes(status);
+
+      let breadcrumbHtml = "";
+      if (stack.length >= 2) {
+        const trail = stack.map((item, idx) => {
+          const label = item.isProper ? (state.vocab[item.key]?.display || item.surface) : item.lemma;
+          if (idx === stack.length - 1) return `<span class="crumb-current">${escapeHtml(label)}</span>`;
+          return `<button class="crumb-link" data-crumb-idx="${idx}">${escapeHtml(label)}</button><span>›</span>`;
+        }).join("");
+        const prefix = state.lookup.trimmed ? `<span title="僅保留最近 5 步回溯">…</span><span>›</span>` : "";
+        breadcrumbHtml = `
+          <div class="lookup-breadcrumb">
+            <button class="crumb-back" data-lookup-back>← 返回</button>
+            <div class="crumb-trail">${prefix}${trail}</div>
+            <span class="crumb-depth tabular">${state.lookup.trimmed ? "最近 5 步" : `${stack.length} / 5`}</span>
+          </div>
+        `;
+      }
+
+      const subnotes = [];
+      if (top.inflectionNote && top.surface.toLowerCase() !== dict.lemma) {
+        subnotes.push(`原文 ${top.surface} · ${dict.lemma} 的${top.inflectionNote}`);
+      }
+      if (status === "extended" && entry.extendedFrom) {
+        subnotes.push(`延伸單字 · 來自 ${entry.extendedFrom}（${entry.relType || "關聯字"}）`);
+      }
+      if (status === "ignored") {
+        subnotes.push("目前已標記為已忽略（不上色、不計統計）");
+      }
+
+      let actionHtml = "";
+      if (!isProper) {
+        if (isActiveWord) {
+          actionHtml = `
+            <div class="seg-control" role="group" aria-label="熟悉度">
+              <button class="seg-opt ${status === "unknown" ? "is-selected" : ""}" data-set-fam="unknown">不會</button>
+              <button class="seg-opt ${status === "learning" ? "is-selected" : ""}" data-set-fam="learning">不熟</button>
+              <button class="seg-opt ${status === "mastered" ? "is-selected" : ""}" data-set-fam="mastered">已掌握</button>
+            </div>
+          `;
+        } else {
+          actionHtml = `<button class="btn-primary" data-add-vocab>＋ 加入單字庫</button>`;
+        }
+      }
+
+      let properBlockHtml = "";
+      if (isProper) {
+        const noteVal = entry?.note || "";
+        const regDict = getDictEntry(top.lemma);
+        const regFirstDef = regDict.defs[0]?.zh || "一般詞條";
+        properBlockHtml = `
+          <div class="proper-box">
+            <div class="proper-label">
+              <span class="status-dot dot-proper"></span>
+              <span>專有名詞筆記</span>
+            </div>
+            <div class="proper-input-row">
+              <input class="text-input" id="proper-note-input" type="text" value="${escapeAttr(noteVal)}" placeholder="輸入此領域的中文筆記，按 Enter 儲存" />
+              <button class="btn-secondary" data-save-proper-note style="flex-shrink:0;">儲存</button>
+            </div>
+            <button class="bi-link-btn" data-jump-regular="${escapeAttr(top.lemma)}">
+              <span>對應一般詞條：<strong>${escapeHtml(top.lemma)}</strong><span class="bi-link-muted">（${escapeHtml(briefZh(regFirstDef, 10))}）</span></span>
+              <span class="bi-link-cta">對照 →</span>
+            </button>
+          </div>
+        `;
+      }
+
+      let regularToProperHtml = "";
+      if (!isProper) {
+        const properKey = findProperCounterpart(dict.lemma);
+        if (properKey) {
+          const pEntry = state.vocab[properKey];
+          regularToProperHtml = `
+            <div style="margin-bottom:10px;">
+              <button class="bi-link-btn" data-jump-proper="${escapeAttr(properKey)}" style="margin-top:0;">
+                <span><span class="status-dot dot-proper" style="display:inline-block;margin-right:6px;"></span>對應專有名詞：<strong>${escapeHtml(pEntry.display)}</strong><span class="bi-link-muted">（${escapeHtml(briefZh(pEntry.note || "未填筆記", 10))}）</span></span>
+                <span class="bi-link-cta">切換 →</span>
+              </button>
+            </div>
+          `;
+        }
+      }
+
+      const defsHtml = dict.defs.map(d => `
+        <div class="def-item">
+          <span class="def-pos">${escapeHtml(d.pos)}</span>
+          <span>${escapeHtml(d.zh)}</span>
+        </div>
+      `).join("");
+
+      const examplesHtml = dict.examples.map(ex => `
+        <div class="example-item">
+          <div class="example-en">${tokenizeSentenceHTML(ex.en, false, null)}</div>
+          <div class="example-zh">${escapeHtml(ex.zh)}</div>
+        </div>
+      `).join("");
+
+      const inflectionsHtml = dict.inflections.length > 0 ? `
+        <details class="lookup-details">
+          <summary>詞形變化</summary>
+          <div class="inflection-line">${dict.inflections.map(escapeHtml).join(" · ")}</div>
+        </details>
+      ` : "";
+
+      const rel = dict.relations || {};
+      const hasRels = (rel.pos?.length || 0) + (rel.synonym?.length || 0) + (rel.lookalike?.length || 0) > 0;
+      const renderRelGroup = (title, words) => {
+        if (!words || words.length === 0) return "";
+        return `
+          <div class="rel-group">
+            <div class="rel-group-label">${title}</div>
+            <div class="rel-links">${renderRelatedChipsHTML(words, "data-ex-word")}</div>
+          </div>
+        `;
+      };
+
+      const relsHtml = hasRels ? `
+        <details class="lookup-details">
+          <summary>關聯字（同義字、其他詞性與形似字）</summary>
+          ${renderRelGroup("其他詞性", rel.pos)}
+          ${renderRelGroup("語意相近", rel.synonym)}
+          ${renderRelGroup("形似字", rel.lookalike)}
+        </details>
+      ` : "";
+
+      const hasSideCol = Boolean(properBlockHtml || regularToProperHtml || inflectionsHtml || relsHtml);
+
+      const moreItems = [];
+      if (!isProper) {
+        moreItems.push(`<button class="menu-item" data-mark-proper>標為專有名詞</button>`);
+        if (status === "ignored") {
+          moreItems.push(`<button class="menu-item" data-unignore>取消已忽略</button>`);
+        } else {
+          moreItems.push(`<button class="menu-item" data-mark-ignore>標為已忽略</button>`);
+        }
+        if (isActiveWord) {
+          moreItems.push(`<button class="menu-item is-danger" data-remove-vocab>移出單字庫</button>`);
+        }
+      } else {
+        moreItems.push(`<button class="menu-item is-danger" data-remove-proper>取消專有名詞標記</button>`);
+      }
+
+      return `
+        ${breadcrumbHtml}
+        <div class="lookup-head">
+          <div class="lookup-head-left">
+            <div class="lookup-word-group">
+              <div class="lookup-word-line">
+                <span class="lookup-word">${escapeHtml(displayWord)}</span>
+                <button class="icon-btn" data-speak-word="${escapeAttr(displayWord)}" data-speak-key="word:${escapeAttr(displayWord)}" title="發音朗讀">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                </button>
+              </div>
+              <div class="lookup-ipa">${escapeHtml(dict.ipa)}</div>
+              ${subnotes.map(s => `<div class="lookup-subnote">${escapeHtml(s)}</div>`).join("")}
+            </div>
+            ${actionHtml}
+          </div>
+
+          <div class="lookup-head-tools">
+            <button class="icon-btn" data-toggle-more title="更多動作">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+            </button>
+            <button class="icon-btn" data-close-lookup title="關閉（Esc）">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+            <div class="more-menu ${state.moreMenuOpen ? "is-open" : ""}">
+              ${moreItems.join("")}
+            </div>
+          </div>
+        </div>
+
+        <div class="lookup-body-grid ${hasSideCol ? "" : "is-single"}">
+          <div>
+            ${defsHtml}
+            <div class="example-list">${examplesHtml}</div>
+          </div>
+          ${hasSideCol ? `
+            <div class="lookup-side-col">
+              ${properBlockHtml}
+              ${regularToProperHtml}
+              ${inflectionsHtml}
+              ${relsHtml}
+            </div>
+          ` : ""}
+        </div>
+      `;
+    }
+
+    /* =========================================================================
+       9. View Renderers
+       ========================================================================= */
+    function renderAll(options = {}) {
+      const app = document.getElementById("app");
+      document.documentElement.setAttribute("data-theme", state.theme);
+      app.setAttribute("data-theme", state.theme);
+      app.setAttribute("data-extended-hl", String(state.showExtendedHighlight));
+
+      const scales = [0.92, 1.0, 1.12, 1.24];
+      document.documentElement.style.setProperty("--reader-scale", String(scales[state.fontSizeStep] || 1));
+
+      const sidebar = document.getElementById("sidebar");
+      sidebar.classList.toggle("is-collapsed", state.sidebarCollapsed);
+      const sbBackdrop = document.getElementById("sidebar-backdrop");
+      if (sbBackdrop) sbBackdrop.classList.toggle("is-open", !state.sidebarCollapsed && window.innerWidth <= 640);
+
+      document.querySelectorAll(".nav-item").forEach(btn => {
+        const nav = btn.getAttribute("data-nav");
+        const active = (nav === "articles" && (state.view === "articles" || state.view === "reader")) || nav === state.view;
+        btn.classList.toggle("is-active", active);
+      });
+
+      document.getElementById("nav-articles-count").textContent = String(state.articles.length);
+      const visibleVocabCount = Object.values(state.vocab).filter(v => v.status !== "ignored").length;
+      document.getElementById("nav-vocab-count").textContent = String(visibleVocabCount);
+
+      const main = document.getElementById("main-area");
+      if (state.view === "reader") {
+        renderReader(main, options);
+      } else if (state.view === "articles") {
+        renderArticles(main);
+      } else if (state.view === "vocab") {
+        renderVocab(main);
+      } else if (state.view === "settings") {
+        renderSettings(main);
+      }
+
+      syncSpeakingButtonUI();
+    }
+
+    function renderSentenceUnitHTML(article, unit, selectedKey) {
+      const idx = unit.idx;
+      const isFocused = idx === article.focusedIdx;
+      const transKey = `${article.id}:${idx}`;
+      const transOpen = state.openTranslations.has(transKey);
+      const speakKey = `sent:${article.id}:${idx}`;
+      const inlineOpen = state.lookup.open && state.lookup.articleId === article.id && state.lookup.sentenceIdx === idx;
+
+      const textTag = unit.isTitle ? "h1" : "div";
+
+      return `
+        <div class="sentence-block ${unit.isTitle ? "is-title-block" : ""} ${isFocused ? "is-focused" : ""}" data-sent-idx="${idx}">
+          <div class="sentence-row">
+            <${textTag} class="sentence-text" style="${unit.isTitle ? "margin:0;" : ""}">${tokenizeSentenceHTML(unit.en, true, isFocused ? selectedKey : null)}</${textTag}>
+            <div class="sentence-actions">
+              <button class="sent-btn ${transOpen ? "is-active" : ""}" data-toggle-trans="${idx}" title="整句中文翻譯（T）">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>
+              </button>
+              <button class="sent-btn ${state.speakingKey === speakKey ? "is-active is-speaking" : ""}" data-speak-sent="${idx}" data-speak-key="${speakKey}" title="朗讀整句（R）">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="translation-wrap ${transOpen ? "is-open" : ""}">
+            <div class="translation-inner">
+              <div class="translation-text">${escapeHtml(unit.zh)}</div>
+            </div>
+          </div>
+
+          <div class="inline-lookup-wrap ${inlineOpen ? "is-open" : ""}">
+            <div class="inline-lookup-inner">
+              <div class="inline-lookup-surface">
+                ${inlineOpen ? renderLookupInnerHTML() : ""}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderReader(container, options = {}) {
+      const article = getArticle(state.currentArticleId);
+      const units = flattenFocusUnits(article);
+      const pct = getArticleProgressPct(article);
+      const selectedKey = state.lookup.open && state.lookup.stack.length > 0 ? state.lookup.stack[0].key : null;
+
+      // Unit 0: Interactive article title (Point 3)
+      const titleBlockHtml = renderSentenceUnitHTML(article, units[0], selectedKey);
+
+      // Units 1..N grouped into paragraphs
+      let cursor = 1;
+      const paragraphsHtml = article.paragraphs.map(para => {
+        const sentsHtml = para.map(() => renderSentenceUnitHTML(article, units[cursor++], selectedKey)).join("");
+        return `<div class="paragraph-group">${sentsHtml}</div>`;
+      }).join("");
+
+      container.innerHTML = `
+        <div class="reader-shell">
+          <header class="reader-topbar">
+            <div class="topbar-left">
+              <div class="topbar-nav-capsule">
+                <button class="icon-btn" id="btn-back-library" title="返回文章庫">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+                </button>
+                <button class="icon-btn ${state.sidebarCollapsed ? "is-active" : ""}" id="btn-toggle-sidebar" title="${state.sidebarCollapsed ? "展開左側欄" : "收合左側欄"}">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+                </button>
+              </div>
+              <div class="topbar-title">${escapeHtml(article.title)}</div>
+            </div>
+            <div class="topbar-progress" title="閱讀進度 ${pct}%">
+              <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+              <span class="progress-pct tabular">${pct}%</span>
+            </div>
+          </header>
+
+          <div class="reader-scroll" id="reader-scroll">
+            <article class="reader-column">
+              ${titleBlockHtml}
+              ${paragraphsHtml}
+            </article>
+          </div>
+        </div>
+      `;
+
+      if (options.scrollToFocus) {
+        requestAnimationFrame(() => {
+          const focusedEl = container.querySelector(".sentence-block.is-focused");
+          if (focusedEl) {
+            focusedEl.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
+        });
+      }
+
+      if (options.focusProperInput) {
+        requestAnimationFrame(() => {
+          const inp = document.getElementById("proper-note-input");
+          if (inp) { inp.focus(); inp.select(); }
+        });
+      }
+    }
+
+    function renderArticles(container) {
+      const rowsHtml = state.articles.map(art => {
+        const bodyUnits = flattenFocusUnits(art).slice(1);
+        const preview = bodyUnits.slice(0, 2).map(s => s.en).join(" ");
+        const pct = getArticleProgressPct(art);
+
+        return `
+          <div class="article-row" data-open-article="${escapeAttr(art.id)}">
+            <div class="article-row-main">
+              <h2 class="article-row-title">${escapeHtml(art.title)}</h2>
+              <p class="article-row-preview">${escapeHtml(preview)}</p>
+              <div class="article-row-meta">
+                <span>${escapeHtml(art.addedAt)}</span>
+                <div style="display:inline-flex;align-items:center;gap:8px;">
+                  <div class="progress-track" style="width:68px;"><div class="progress-fill" style="width:${pct}%"></div></div>
+                  <span class="tabular">${pct}%</span>
+                </div>
+              </div>
+            </div>
+            <div class="article-row-actions">
+              <button class="icon-btn delete-btn" data-delete-article="${escapeAttr(art.id)}" title="刪除文章">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      container.innerHTML = `
+        <div class="page-scroll">
+          <div class="page-inner">
+            <div class="page-header">
+              <h1 class="page-title">文章庫</h1>
+              <button class="btn-primary" id="btn-open-add-modal">＋ 新增文章</button>
+            </div>
+            <div class="article-list">
+              ${rowsHtml || `<p style="color:var(--ink-muted);padding:32px 0;">目前還沒有文章，點擊右上角「＋ 新增文章」貼上英文即可開始閱讀。</p>`}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderVocab(container) {
+      const entries = Object.entries(state.vocab).filter(([, v]) => v.status !== "ignored");
+      const counts = {
+        all: entries.length,
+        unknown: entries.filter(([, v]) => v.status === "unknown").length,
+        learning: entries.filter(([, v]) => v.status === "learning").length,
+        mastered: entries.filter(([, v]) => v.status === "mastered").length,
+        extended: entries.filter(([, v]) => v.status === "extended").length,
+        proper: entries.filter(([, v]) => v.status === "proper").length
+      };
+
+      const q = state.vocabSearch.trim().toLowerCase();
+      const filtered = entries.filter(([key, val]) => {
+        if (state.vocabFilter !== "all" && val.status !== state.vocabFilter) return false;
+        if (!q) return true;
+        const word = (val.status === "proper" ? val.display : key).toLowerCase();
+        const dict = getDictEntry(val.status === "proper" ? val.linkedLemma : key);
+        const defs = (val.note || "") + " " + dict.defs.map(d => d.zh).join(" ");
+        return word.includes(q) || defs.toLowerCase().includes(q);
+      });
+
+      if (filtered.length > 0 && !filtered.some(([k]) => k === state.vocabSelectedKey)) {
+        state.vocabSelectedKey = filtered[0][0];
+      }
+
+      const filters = [
+        ["all", "全部"],
+        ["unknown", "不會"],
+        ["learning", "不熟"],
+        ["mastered", "已掌握"],
+        ["extended", "延伸單字"],
+        ["proper", "專有名詞"]
+      ];
+
+      const filterHtml = filters.map(([id, label]) => `
+        <button class="filter-tab ${state.vocabFilter === id ? "is-active" : ""}" data-vocab-filter="${id}">
+          <span>${label}</span>
+          <span class="tabular" style="opacity:0.75;">${counts[id]}</span>
+        </button>
+      `).join("");
+
+      const listHtml = filtered.map(([key, val]) => {
+        const isProper = val.status === "proper";
+        const display = isProper ? val.display : key;
+        const dict = getDictEntry(isProper ? val.linkedLemma : key);
+        const meaning = isProper ? (val.note || "專有名詞（尚未填寫筆記）") : dict.defs[0].zh;
+        return `
+          <button class="vocab-row ${key === state.vocabSelectedKey ? "is-selected" : ""}" data-select-vocab="${escapeAttr(key)}">
+            <span class="status-dot dot-${val.status}"></span>
+            <div class="vocab-row-info">
+              <div class="vocab-row-word">${escapeHtml(display)}</div>
+              <div class="vocab-row-meaning">${escapeHtml(meaning)}</div>
+            </div>
+          </button>
+        `;
+      }).join("");
+
+      let detailHtml = `<p style="color:var(--ink-muted);">點選左側任一詞條以檢視完整釋義、關聯字與出處句子。</p>`;
+      const selEntry = state.vocab[state.vocabSelectedKey];
+      if (selEntry) {
+        const key = state.vocabSelectedKey;
+        const isProper = selEntry.status === "proper";
+        const lemma = isProper ? selEntry.linkedLemma : key;
+        const display = isProper ? selEntry.display : key;
+        const dict = getDictEntry(lemma);
+        const isActive = ["unknown", "learning", "mastered"].includes(selEntry.status);
+
+        const backHtml = state.vocabHistory.length > 0 ? `
+          <button class="crumb-back" data-vocab-back style="margin-bottom:14px;">← 返回上一詞</button>
+        ` : "";
+
+        let controlHtml = "";
+        if (isActive) {
+          controlHtml = `
+            <div class="seg-control" style="margin-top:12px;">
+              <button class="seg-opt ${selEntry.status === "unknown" ? "is-selected" : ""}" data-vocab-fam="unknown">不會</button>
+              <button class="seg-opt ${selEntry.status === "learning" ? "is-selected" : ""}" data-vocab-fam="learning">不熟</button>
+              <button class="seg-opt ${selEntry.status === "mastered" ? "is-selected" : ""}" data-vocab-fam="mastered">已掌握</button>
+            </div>
+          `;
+        } else if (selEntry.status === "extended") {
+          controlHtml = `
+            <div style="margin-top:12px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+              <button class="btn-primary" data-vocab-promote="${escapeAttr(key)}">＋ 加入單字庫</button>
+              <span style="font-size:13px;color:var(--ink-muted);">延伸單字 · 來自 ${escapeHtml(selEntry.extendedFrom || "")}（${escapeHtml(selEntry.relType || "")}）</span>
+            </div>
+          `;
+        }
+
+        let properSectionHtml = "";
+        if (isProper) {
+          properSectionHtml = `
+            <div class="proper-box" style="margin-top:14px;margin-bottom:0;">
+              <div class="proper-label"><span class="status-dot dot-proper"></span>專有名詞筆記</div>
+              <div class="proper-input-row">
+                <input class="text-input" id="vocab-proper-note" type="text" value="${escapeAttr(selEntry.note || "")}" placeholder="填寫中文筆記" />
+                <button class="btn-secondary" data-save-vocab-proper-note style="flex-shrink:0;">儲存</button>
+              </div>
+              <button class="bi-link-btn" data-vocab-jump="${escapeAttr(lemma)}">
+                <span>對應一般詞條：<strong>${escapeHtml(lemma)}</strong><span class="bi-link-muted">（${escapeHtml(briefZh(dict.defs[0].zh, 10))}）</span></span>
+                <span class="bi-link-cta">前往 →</span>
+              </button>
+            </div>
+          `;
+        } else {
+          const counterProper = findProperCounterpart(lemma);
+          if (counterProper) {
+            const pe = state.vocab[counterProper];
+            properSectionHtml = `
+              <button class="bi-link-btn" data-vocab-jump="${escapeAttr(counterProper)}" style="margin-top:14px;">
+                <span><span class="status-dot dot-proper" style="display:inline-block;margin-right:6px;"></span>對應專有名詞：<strong>${escapeHtml(pe.display)}</strong><span class="bi-link-muted">（${escapeHtml(briefZh(pe.note || "未填筆記", 10))}）</span></span>
+                <span class="bi-link-cta">前往 →</span>
+              </button>
+            `;
+          }
+        }
+
+        const rel = dict.relations || {};
+        const renderRelSection = (label, arr) => {
+          if (!arr || arr.length === 0) return "";
+          return `
+            <div class="rel-group">
+              <div class="rel-group-label">${label}</div>
+              <div class="rel-links">${renderRelatedChipsHTML(arr, "data-vocab-jump")}</div>
+            </div>
+          `;
+        };
+
+        const hasAnyRel = (rel.pos?.length || 0) + (rel.synonym?.length || 0) + (rel.lookalike?.length || 0) > 0;
+
+        const sources = findSourceSentencesForKey(key);
+        const sourcesHtml = sources.length > 0 ? sources.map(src => {
+          const regex = new RegExp(`\\b(${src.hitWord.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})\\b`, "i");
+          const highlighted = escapeHtml(src.en).replace(regex, "<mark>$1</mark>");
+          return `
+            <button class="source-card" data-jump-source-art="${escapeAttr(src.articleId)}" data-jump-source-sent="${src.sentenceIdx}">
+              <div class="source-article-title">${escapeHtml(src.articleTitle)}${src.isTitle ? "（標題）" : ""} · 點擊回到該句</div>
+              <div class="source-sentence">${highlighted}</div>
+            </button>
+          `;
+        }).join("") : `<div style="font-size:13px;color:var(--ink-muted);margin-top:6px;">目前文章庫中尚未出現包含此詞條的句子。</div>`;
+
+        detailHtml = `
+          <div class="vocab-detail-inner">
+            <div class="vocab-detail-header">
+              ${backHtml}
+              <div class="lookup-word-line">
+                <h2 class="lookup-word" style="margin:0;font-size:30px;">${escapeHtml(display)}</h2>
+                <button class="icon-btn" data-speak-word="${escapeAttr(display)}" data-speak-key="word:${escapeAttr(display)}" title="發音朗讀">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                </button>
+              </div>
+              <div class="lookup-ipa">${escapeHtml(dict.ipa)}</div>
+              ${controlHtml}
+              ${properSectionHtml}
+            </div>
+
+            <!-- Balanced 2-Column Detail Grid: Left (釋義、例句、出處文章句子), Right (關聯字) -->
+            <div class="vocab-detail-grid">
+              <div>
+                <div class="vocab-col-section">
+                  <h3 class="vocab-section-title">釋義與詞形</h3>
+                  ${dict.defs.map(d => `<div class="def-item"><span class="def-pos">${escapeHtml(d.pos)}</span><span>${escapeHtml(d.zh)}</span></div>`).join("")}
+                  ${dict.inflections.length > 0 ? `<div class="inflection-line" style="margin-top:10px;"><strong>詞形變化：</strong>${dict.inflections.map(escapeHtml).join(" · ")}</div>` : ""}
+                </div>
+
+                <div class="vocab-col-section">
+                  <h3 class="vocab-section-title">例句</h3>
+                  <div class="example-list" style="margin-top:0;">
+                    ${dict.examples.map(ex => `<div class="example-item"><div class="example-en">${escapeHtml(ex.en)}</div><div class="example-zh">${escapeHtml(ex.zh)}</div></div>`).join("")}
+                  </div>
+                </div>
+
+                <div class="vocab-col-section">
+                  <h3 class="vocab-section-title">出處文章句子</h3>
+                  ${sourcesHtml}
+                </div>
+              </div>
+
+              <div>
+                <div class="vocab-col-section">
+                  <h3 class="vocab-section-title">關聯字</h3>
+                  ${hasAnyRel ? `
+                    ${renderRelSection("其他詞性", rel.pos)}
+                    ${renderRelSection("語意相近", rel.synonym)}
+                    ${renderRelSection("形似字", rel.lookalike)}
+                  ` : `<div style="font-size:13px;color:var(--ink-muted);">此詞條目前無額外關聯字。</div>`}
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      container.innerHTML = `
+        <div class="vocab-split">
+          <section class="vocab-left">
+            <div class="vocab-left-head">
+              <h1>單字庫</h1>
+              <div class="vocab-search-wrap">
+                <svg class="vocab-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input class="text-input" id="vocab-search-input" type="search" value="${escapeAttr(state.vocabSearch)}" placeholder="搜尋英文詞條或中文釋義..." />
+              </div>
+              <div class="vocab-filters">${filterHtml}</div>
+            </div>
+            <div class="vocab-list">${listHtml || `<div style="padding:20px 12px;font-size:13px;color:var(--ink-muted);">此分類目前沒有詞條。</div>`}</div>
+          </section>
+          <section class="vocab-right">${detailHtml}</section>
+        </div>
+      `;
+
+      if (state._focusSearch) {
+        const inp = document.getElementById("vocab-search-input");
+        if (inp) {
+          inp.focus();
+          inp.setSelectionRange(inp.value.length, inp.value.length);
+        }
+        state._focusSearch = false;
+      }
+    }
+
+    function renderSettings(container) {
+      const sizeLabels = ["小", "標準", "大", "特大"];
+      const rateLabels = ["慢速", "稍慢", "標準", "稍快", "快速"];
+      container.innerHTML = `
+        <div class="page-scroll is-settings-bg">
+          <div class="settings-inner">
+            <h1 class="page-title">設定</h1>
+
+            <div class="settings-group">
+              <h2 class="settings-group-title">外觀與閱讀</h2>
+              <div class="settings-surface">
+                <div class="settings-row">
+                  <div class="settings-row-text">
+                    <div class="settings-row-label">外觀主題</div>
+                    <div class="settings-row-desc">切換淺色、暖紙與深色底色，檢視五種螢光筆對比效果</div>
+                  </div>
+                  <div class="seg-control">
+                    <button class="seg-opt ${state.theme === "light" ? "is-selected" : ""}" data-set-theme="light">淺色</button>
+                    <button class="seg-opt ${state.theme === "paper" ? "is-selected" : ""}" data-set-theme="paper">暖紙</button>
+                    <button class="seg-opt ${state.theme === "dark" ? "is-selected" : ""}" data-set-theme="dark">深色</button>
+                  </div>
+                </div>
+
+                <div class="settings-row">
+                  <div class="settings-row-text">
+                    <div class="settings-row-label">閱讀文字大小</div>
+                    <div class="settings-row-desc">目前為「${sizeLabels[state.fontSizeStep]}」</div>
+                  </div>
+                  <div class="seg-control">
+                    ${sizeLabels.map((lbl, idx) => `<button class="seg-opt ${state.fontSizeStep === idx ? "is-selected" : ""}" data-set-fontsize="${idx}">${lbl}</button>`).join("")}
+                  </div>
+                </div>
+
+                <div class="settings-row">
+                  <div class="settings-row-text">
+                    <div class="settings-row-label">朗讀語速</div>
+                    <div class="settings-row-desc">目前為「${rateLabels[state.speechRateStep]}」</div>
+                  </div>
+                  <div class="seg-control">
+                    ${rateLabels.map((lbl, idx) => `<button class="seg-opt ${state.speechRateStep === idx ? "is-selected" : ""}" data-set-speechrate="${idx}">${lbl}</button>`).join("")}
+                  </div>
+                </div>
+
+                <div class="settings-row">
+                  <div class="settings-row-text">
+                    <div class="settings-row-label">查詞區顯示英英釋義</div>
+                    <div class="settings-row-desc">在中文釋義下方同時顯示英文原版釋義</div>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" id="toggle-en-def" ${state.showEnglishDefinitions ? "checked" : ""} />
+                    <span class="switch-track"></span>
+                  </label>
+                </div>
+
+                <div class="settings-row">
+                  <div class="settings-row-text">
+                    <div class="settings-row-label">文章中顯示延伸單字標記</div>
+                    <div class="settings-row-desc">以柔和淡紫虛線底線提示系統自動連結的親戚詞條</div>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" id="toggle-ext-hl" ${state.showExtendedHighlight ? "checked" : ""} />
+                    <span class="switch-track"></span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-group">
+              <h2 class="settings-group-title">閱讀鍵盤快捷鍵</h2>
+              <div class="settings-surface">
+                <div class="shortcut-grid">
+                  <div class="shortcut-item"><span>上一句聚焦句（含標題）</span><span><span class="kbd">↑</span> / <span class="kbd">←</span></span></div>
+                  <div class="shortcut-item"><span>下一句聚焦句</span><span><span class="kbd">↓</span> / <span class="kbd">→</span></span></div>
+                  <div class="shortcut-item"><span>展開／收合整句翻譯</span><span class="kbd">T</span></div>
+                  <div class="shortcut-item"><span>朗讀／停止目前聚焦句</span><span class="kbd">R</span></div>
+                  <div class="shortcut-item"><span>開關句下查詞區</span><span class="kbd">Space</span></div>
+                  <div class="shortcut-item"><span>關閉查詞、翻譯並停止朗讀</span><span class="kbd">Esc</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-group">
+              <h2 class="settings-group-title">個人資料庫備份</h2>
+              <div class="settings-surface">
+                <div class="settings-row">
+                  <div class="settings-row-text">
+                    <div class="settings-row-label">本機 SQLite 資料庫</div>
+                    <div class="settings-row-desc">文章、整句翻譯快取、單字庫與關聯字皆完整存於本機</div>
+                  </div>
+                  <div style="display:flex;gap:8px;flex-shrink:0;">
+                    <button class="btn-secondary" data-export-db>匯出備份</button>
+                    <button class="btn-secondary" data-import-db>匯入還原</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-group">
+              <h2 class="settings-group-title">開源詞典資料與授權鳴謝</h2>
+              <div class="settings-surface">
+                <details class="license-details">
+                  <summary>檢視離線詞典參考資料來源（CC BY-SA 4.0 / CC BY 4.0 / MIT）</summary>
+                  <ul class="license-list">
+                    <li><strong>Kaikki.org（英文維基詞典 JSONL）</strong>：核心原型詞條、音標、釋義與例句（CC BY-SA 4.0）。</li>
+                    <li><strong>Open English Wordnet (OEWN)</strong>：衍生詞性詞族與精選同義字關聯（CC BY 4.0）。</li>
+                    <li><strong>lemminflect</strong>：英文詞形變化表與原型反查索引（MIT）。</li>
+                    <li><strong>wordfreq &amp; OpenCC</strong>：詞頻過濾與台灣繁體中文轉換（Apache 2.0 / CC BY-SA 4.0）。</li>
+                  </ul>
+                </details>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    /* =========================================================================
+       10. Interactions
+       ========================================================================= */
+    function moveFocusSentence(newIdx, opts = {}) {
+      const article = getArticle(state.currentArticleId);
+      const total = flattenFocusUnits(article).length;
+      const clamped = Math.max(0, Math.min(total - 1, newIdx));
+      if (clamped === article.focusedIdx && !opts.force) return;
+
+      article.focusedIdx = clamped;
+      if (clamped > article.maxReachedIdx) article.maxReachedIdx = clamped;
+
+      if (!opts.keepLookup) {
+        state.lookup.open = false;
+      }
+      state.moreMenuOpen = false;
+      renderAll({ scrollToFocus: true });
+    }
+
+    function openWordLookup(rawWord, sentenceIdx) {
+      const article = getArticle(state.currentArticleId);
+      const resolved = resolveWord(rawWord);
+      if (!resolved) return;
+
+      const moved = sentenceIdx !== article.focusedIdx;
+      article.focusedIdx = sentenceIdx;
+      if (sentenceIdx > article.maxReachedIdx) article.maxReachedIdx = sentenceIdx;
+
+      state.lookup = {
+        open: true,
+        articleId: article.id,
+        sentenceIdx,
+        trimmed: false,
+        stack: [resolved]
+      };
+      state.lastLookupBySentence.set(`${article.id}:${sentenceIdx}`, resolved);
+      state.moreMenuOpen = false;
+      renderAll({ scrollToFocus: moved });
+    }
+
+    function pushLookupEntry(resolved) {
+      if (!resolved) return;
+      const top = state.lookup.stack[state.lookup.stack.length - 1];
+      if (top && top.key === resolved.key && top.isProper === resolved.isProper) return;
+      if (state.lookup.stack.length >= 5) {
+        state.lookup.stack.shift();
+        state.lookup.trimmed = true;
+      }
+      state.lookup.stack.push(resolved);
+      state.moreMenuOpen = false;
+      renderAll();
+    }
+
+    function pushNestedLookup(rawWord) {
+      pushLookupEntry(resolveWord(rawWord));
+    }
+
+    function toggleSpaceLookupPanel() {
+      if (state.view !== "reader") return;
+      if (state.lookup.open) {
+        state.lookup.open = false;
+        state.moreMenuOpen = false;
+        renderAll();
+        return;
+      }
+      const article = getArticle(state.currentArticleId);
+      const idx = article.focusedIdx;
+      const saved = state.lastLookupBySentence.get(`${article.id}:${idx}`);
+      if (saved) {
+        state.lookup = { open: true, articleId: article.id, sentenceIdx: idx, trimmed: false, stack: [saved] };
+        state.moreMenuOpen = false;
+        renderAll();
+        return;
+      }
+      const unit = flattenFocusUnits(article)[idx];
+      if (!unit) return;
+      const words = unit.en.match(/[A-Za-z]+(?:-[A-Za-z]+)*/g) || [];
+      const highlighted = words.find(w => getHighlightClass(w) !== "");
+      const candidate = highlighted || words.find(w => w.length >= 4) || words[0];
+      if (candidate) openWordLookup(candidate, idx);
+    }
+
+    function handleEscapeEverything() {
+      const modal = document.getElementById("add-modal");
+      if (modal.classList.contains("is-open")) {
+        modal.classList.remove("is-open");
+        return;
+      }
+      if (state.moreMenuOpen) state.moreMenuOpen = false;
+
+      let didSomething = false;
+      if (state.speakingKey) {
+        stopSpeaking();
+        didSomething = true;
+      }
+      if (state.lookup.open) {
+        state.lookup.open = false;
+        didSomething = true;
+      }
+      if (state.view === "reader") {
+        const art = getArticle(state.currentArticleId);
+        const key = `${art.id}:${art.focusedIdx}`;
+        if (state.openTranslations.has(key)) {
+          state.openTranslations.delete(key);
+          didSomething = true;
+        }
+      }
+      if (didSomething) renderAll();
+    }
+
+    /* =========================================================================
+       11. Event Delegation
+       ========================================================================= */
+    document.addEventListener("click", (e) => {
+      const target = e.target;
+
+      if (target.closest("#btn-close-mobile-sidebar") || target.id === "sidebar-backdrop") {
+        state.sidebarCollapsed = true;
+        renderAll();
+        return;
+      }
+
+      const navBtn = target.closest("[data-nav]");
+      if (navBtn) {
+        state.view = navBtn.getAttribute("data-nav");
+        state.moreMenuOpen = false;
+        if (window.innerWidth <= 640) state.sidebarCollapsed = true;
+        renderAll();
+        return;
+      }
+
+      if (target.closest("#btn-back-library")) {
+        stopSpeaking();
+        state.view = "articles";
+        state.lookup.open = false;
+        renderAll();
+        return;
+      }
+
+      if (target.closest("#btn-toggle-sidebar")) {
+        state.sidebarCollapsed = !state.sidebarCollapsed;
+        renderAll();
+        return;
+      }
+
+      // Inline Lookup controls
+      if (target.closest("[data-close-lookup]")) {
+        state.lookup.open = false;
+        state.moreMenuOpen = false;
+        renderAll();
+        return;
+      }
+      if (target.closest("[data-lookup-back]")) {
+        if (state.lookup.stack.length > 1) {
+          state.lookup.stack.pop();
+          state.moreMenuOpen = false;
+          renderAll();
+        }
+        return;
+      }
+      const crumbBtn = target.closest("[data-crumb-idx]");
+      if (crumbBtn) {
+        const idx = Number(crumbBtn.getAttribute("data-crumb-idx"));
+        state.lookup.stack = state.lookup.stack.slice(0, idx + 1);
+        state.moreMenuOpen = false;
+        renderAll();
+        return;
+      }
+      if (target.closest("[data-toggle-more]")) {
+        state.moreMenuOpen = !state.moreMenuOpen;
+        renderAll();
+        return;
+      }
+      if (target.closest("[data-add-vocab]")) {
+        const top = state.lookup.stack[state.lookup.stack.length - 1];
+        collectActiveWord(top.lemma);
+        renderAll();
+        return;
+      }
+      const famBtn = target.closest("[data-set-fam]");
+      if (famBtn) {
+        const fam = famBtn.getAttribute("data-set-fam");
+        const top = state.lookup.stack[state.lookup.stack.length - 1];
+        state.vocab[top.key] = { ...(state.vocab[top.key] || {}), status: fam };
+        const names = { unknown: "不會", learning: "不熟", mastered: "已掌握" };
+        showToast(`已將「${top.lemma}」切換為「${names[fam]}」`);
+        renderAll();
+        return;
+      }
+      if (target.closest("[data-mark-proper]")) {
+        const top = state.lookup.stack[state.lookup.stack.length - 1];
+        const pKey = "proper:" + top.surface;
+        if (!state.vocab[pKey]) {
+          state.vocab[pKey] = {
+            status: "proper",
+            display: top.surface,
+            linkedLemma: top.lemma,
+            note: "",
+            addedAt: "剛剛"
+          };
+        }
+        state.lookup.stack[state.lookup.stack.length - 1] = {
+          key: pKey,
+          lemma: top.lemma,
+          surface: top.surface,
+          inflectionNote: null,
+          isProper: true
+        };
+        state.moreMenuOpen = false;
+        showToast(`已標記「${top.surface}」為專有名詞並建立雙向關聯`);
+        renderAll({ focusProperInput: true });
+        return;
+      }
+      if (target.closest("[data-save-proper-note]")) {
+        const inp = document.getElementById("proper-note-input");
+        const top = state.lookup.stack[state.lookup.stack.length - 1];
+        if (inp && state.vocab[top.key]) {
+          state.vocab[top.key].note = inp.value.trim();
+          showToast("已儲存專有名詞筆記");
+          renderAll();
+        }
+        return;
+      }
+      if (target.closest("[data-remove-proper]")) {
+        const top = state.lookup.stack[state.lookup.stack.length - 1];
+        delete state.vocab[top.key];
+        state.lookup.stack[state.lookup.stack.length - 1] = {
+          key: top.lemma,
+          lemma: top.lemma,
+          surface: top.surface,
+          inflectionNote: null,
+          isProper: false
+        };
+        state.moreMenuOpen = false;
+        showToast("已取消專有名詞標記");
+        renderAll();
+        return;
+      }
+      if (target.closest("[data-mark-ignore]")) {
+        const top = state.lookup.stack[state.lookup.stack.length - 1];
+        state.vocab[top.key] = { status: "ignored" };
+        state.moreMenuOpen = false;
+        showToast(`已忽略「${top.lemma}」`);
+        renderAll();
+        return;
+      }
+      if (target.closest("[data-unignore]") || target.closest("[data-remove-vocab]")) {
+        const top = state.lookup.stack[state.lookup.stack.length - 1];
+        delete state.vocab[top.key];
+        state.moreMenuOpen = false;
+        showToast(`已將「${top.lemma}」移出單字庫`);
+        renderAll();
+        return;
+      }
+      const jumpReg = target.closest("[data-jump-regular]");
+      if (jumpReg) {
+        const lemma = jumpReg.getAttribute("data-jump-regular");
+        pushLookupEntry({ key: lemma, lemma, surface: lemma, inflectionNote: null, isProper: false });
+        return;
+      }
+      const jumpProp = target.closest("[data-jump-proper]");
+      if (jumpProp) {
+        const pKey = jumpProp.getAttribute("data-jump-proper");
+        const pEntry = state.vocab[pKey];
+        if (pEntry) {
+          pushLookupEntry({ key: pKey, lemma: pEntry.linkedLemma, surface: pEntry.display, inflectionNote: null, isProper: true });
+        }
+        return;
+      }
+
+      const exWord = target.closest("[data-ex-word]");
+      if (exWord) {
+        pushNestedLookup(exWord.getAttribute("data-ex-word"));
+        return;
+      }
+
+      const speakWordBtn = target.closest("[data-speak-word]");
+      if (speakWordBtn) {
+        const w = speakWordBtn.getAttribute("data-speak-word");
+        toggleSpeak(w, `word:${w}`);
+        return;
+      }
+
+      const transBtn = target.closest("[data-toggle-trans]");
+      if (transBtn) {
+        e.stopPropagation();
+        const idx = Number(transBtn.getAttribute("data-toggle-trans"));
+        const art = getArticle(state.currentArticleId);
+        const key = `${art.id}:${idx}`;
+        if (state.openTranslations.has(key)) state.openTranslations.delete(key);
+        else state.openTranslations.add(key);
+        renderAll();
+        return;
+      }
+
+      const speakSentBtn = target.closest("[data-speak-sent]");
+      if (speakSentBtn) {
+        e.stopPropagation();
+        const idx = Number(speakSentBtn.getAttribute("data-speak-sent"));
+        const art = getArticle(state.currentArticleId);
+        const unit = flattenFocusUnits(art)[idx];
+        if (unit) toggleSpeak(unit.en, `sent:${art.id}:${idx}`);
+        return;
+      }
+
+      const wordToken = target.closest(".word-token");
+      if (wordToken) {
+        e.stopPropagation();
+        const sentEl = wordToken.closest(".sentence-block");
+        const idx = Number(sentEl.getAttribute("data-sent-idx"));
+        openWordLookup(wordToken.getAttribute("data-word"), idx);
+        return;
+      }
+
+      const sentBlock = target.closest(".sentence-block");
+      if (sentBlock && !target.closest(".inline-lookup-surface")) {
+        const idx = Number(sentBlock.getAttribute("data-sent-idx"));
+        moveFocusSentence(idx);
+        return;
+      }
+
+      // Article Library actions
+      if (target.closest("#btn-open-add-modal")) {
+        document.getElementById("add-modal").classList.add("is-open");
+        document.getElementById("input-article-body").focus();
+        return;
+      }
+      if (target.closest("#btn-cancel-modal") || target.id === "add-modal") {
+        document.getElementById("add-modal").classList.remove("is-open");
+        return;
+      }
+      if (target.closest("#btn-submit-article")) {
+        const titleInput = document.getElementById("input-article-title").value.trim();
+        const bodyInput = document.getElementById("input-article-body").value.trim();
+        if (!bodyInput) {
+          showToast("請先貼上英文內文");
+          return;
+        }
+        const paragraphs = splitArticleTextToParagraphs(bodyInput);
+        const firstSentence = paragraphs[0]?.[0]?.en || "Untitled Article";
+        const autoTitle = firstSentence.length > 56 ? firstSentence.slice(0, 56).trim() + "..." : firstSentence;
+        const finalTitle = titleInput || autoTitle;
+        const newArt = {
+          id: "art-" + Date.now(),
+          title: finalTitle,
+          titleZh: `【標題離線翻譯模擬】${finalTitle}`,
+          addedAt: "剛剛",
+          focusedIdx: 0,
+          maxReachedIdx: 0,
+          paragraphs
+        };
+        state.articles.unshift(newArt);
+        state.currentArticleId = newArt.id;
+        state.view = "reader";
+        state.lookup.open = false;
+        document.getElementById("input-article-title").value = "";
+        document.getElementById("input-article-body").value = "";
+        document.getElementById("sentence-detect-count").textContent = "已偵測 0 句";
+        document.getElementById("add-modal").classList.remove("is-open");
+        showToast("已建立新文章並進入逐句閱讀");
+        renderAll({ scrollToFocus: true });
+        return;
+      }
+
+      const delArtBtn = target.closest("[data-delete-article]");
+      if (delArtBtn) {
+        e.stopPropagation();
+        const id = delArtBtn.getAttribute("data-delete-article");
+        const art = getArticle(id);
+        if (window.confirm(`確定要刪除「${art.title}」嗎？`)) {
+          state.articles = state.articles.filter(a => a.id !== id);
+          if (state.currentArticleId === id && state.articles[0]) {
+            state.currentArticleId = state.articles[0].id;
+          }
+          showToast("已刪除文章");
+          renderAll();
+        }
+        return;
+      }
+
+      const openArtRow = target.closest("[data-open-article]");
+      if (openArtRow) {
+        state.currentArticleId = openArtRow.getAttribute("data-open-article");
+        state.view = "reader";
+        state.lookup.open = false;
+        renderAll({ scrollToFocus: true });
+        return;
+      }
+
+      // Vocabulary View actions
+      const filterBtn = target.closest("[data-vocab-filter]");
+      if (filterBtn) {
+        state.vocabFilter = filterBtn.getAttribute("data-vocab-filter");
+        state.vocabHistory = [];
+        renderAll();
+        return;
+      }
+      const selVocabBtn = target.closest("[data-select-vocab]");
+      if (selVocabBtn) {
+        state.vocabSelectedKey = selVocabBtn.getAttribute("data-select-vocab");
+        state.vocabHistory = [];
+        renderAll();
+        return;
+      }
+      const vocabFamBtn = target.closest("[data-vocab-fam]");
+      if (vocabFamBtn) {
+        state.vocab[state.vocabSelectedKey].status = vocabFamBtn.getAttribute("data-vocab-fam");
+        renderAll();
+        return;
+      }
+      const promoteBtn = target.closest("[data-vocab-promote]");
+      if (promoteBtn) {
+        collectActiveWord(promoteBtn.getAttribute("data-vocab-promote"));
+        renderAll();
+        return;
+      }
+      if (target.closest("[data-save-vocab-proper-note]")) {
+        const inp = document.getElementById("vocab-proper-note");
+        if (inp && state.vocab[state.vocabSelectedKey]) {
+          state.vocab[state.vocabSelectedKey].note = inp.value.trim();
+          showToast("已更新專有名詞筆記");
+          renderAll();
+        }
+        return;
+      }
+      const vocabJumpBtn = target.closest("[data-vocab-jump]");
+      if (vocabJumpBtn) {
+        const destKey = vocabJumpBtn.getAttribute("data-vocab-jump");
+        if (!state.vocab[destKey]) {
+          state.vocab[destKey] = { status: "extended", extendedFrom: state.vocabSelectedKey, relType: "關聯字" };
+        }
+        state.vocabHistory.push(state.vocabSelectedKey);
+        state.vocabFilter = "all";
+        state.vocabSelectedKey = destKey;
+        renderAll();
+        return;
+      }
+      if (target.closest("[data-vocab-back]")) {
+        const prev = state.vocabHistory.pop();
+        if (prev) {
+          state.vocabSelectedKey = prev;
+          renderAll();
+        }
+        return;
+      }
+      const jumpSourceBtn = target.closest("[data-jump-source-art]");
+      if (jumpSourceBtn) {
+        const artId = jumpSourceBtn.getAttribute("data-jump-source-art");
+        const sIdx = Number(jumpSourceBtn.getAttribute("data-jump-source-sent"));
+        state.currentArticleId = artId;
+        const art = getArticle(artId);
+        art.focusedIdx = sIdx;
+        if (sIdx > art.maxReachedIdx) art.maxReachedIdx = sIdx;
+        state.view = "reader";
+        state.lookup.open = false;
+        renderAll({ scrollToFocus: true });
+        return;
+      }
+
+      // Settings actions
+      const themeBtn = target.closest("[data-set-theme]");
+      if (themeBtn) {
+        state.theme = themeBtn.getAttribute("data-set-theme");
+        renderAll();
+        return;
+      }
+      const fsBtn = target.closest("[data-set-fontsize]");
+      if (fsBtn) {
+        state.fontSizeStep = Number(fsBtn.getAttribute("data-set-fontsize"));
+        renderAll();
+        return;
+      }
+      const rateBtn = target.closest("[data-set-speechrate]");
+      if (rateBtn) {
+        state.speechRateStep = Number(rateBtn.getAttribute("data-set-speechrate"));
+        renderAll();
+        return;
+      }
+      if (target.closest("[data-export-db]")) {
+        showToast("已匯出個人資料庫備份檔（原型模擬）");
+        return;
+      }
+      if (target.closest("[data-import-db]")) {
+        showToast("已就緒匯入還原流程（原型模擬）");
+        return;
+      }
+
+      if (state.moreMenuOpen && !target.closest(".lookup-head-tools")) {
+        state.moreMenuOpen = false;
+        renderAll();
+      }
+    });
+
+    document.addEventListener("input", (e) => {
+      if (e.target.id === "vocab-search-input") {
+        state.vocabSearch = e.target.value;
+        state._focusSearch = true;
+        renderAll();
+      }
+      if (e.target.id === "input-article-body") {
+        const paras = splitArticleTextToParagraphs(e.target.value);
+        const count = paras.reduce((sum, p) => sum + p.length, 0);
+        document.getElementById("sentence-detect-count").textContent = `已偵測 ${count} 句`;
+      }
+    });
+
+    document.addEventListener("change", (e) => {
+      if (e.target.id === "toggle-ext-hl") {
+        state.showExtendedHighlight = e.target.checked;
+        renderAll();
+      }
+      if (e.target.id === "toggle-en-def") {
+        state.showEnglishDefinitions = e.target.checked;
+        renderAll();
+      }
+    });
+
+    /* =========================================================================
+       12. Keyboard Shortcuts
+       ========================================================================= */
+    document.addEventListener("keydown", (e) => {
+      const tag = (document.activeElement?.tagName || "").toLowerCase();
+      const isTyping = tag === "input" || tag === "textarea" || document.activeElement?.isContentEditable;
+
+      if (e.key === "Enter" && document.activeElement?.id === "proper-note-input") {
+        const top = state.lookup.stack[state.lookup.stack.length - 1];
+        if (state.vocab[top.key]) {
+          state.vocab[top.key].note = document.activeElement.value.trim();
+          showToast("已儲存專有名詞筆記");
+          renderAll();
+        }
+        return;
+      }
+      if (e.key === "Enter" && document.activeElement?.id === "vocab-proper-note") {
+        if (state.vocab[state.vocabSelectedKey]) {
+          state.vocab[state.vocabSelectedKey].note = document.activeElement.value.trim();
+          showToast("已更新專有名詞筆記");
+          renderAll();
+        }
+        return;
+      }
+
+      if (e.key === "Escape") {
+        e.preventDefault();
+        handleEscapeEverything();
+        return;
+      }
+
+      if (isTyping || state.view !== "reader") return;
+
+      if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
+        e.preventDefault();
+        const art = getArticle(state.currentArticleId);
+        moveFocusSentence(art.focusedIdx - 1);
+      } else if (e.key === "ArrowDown" || e.key === "ArrowRight") {
+        e.preventDefault();
+        const art = getArticle(state.currentArticleId);
+        moveFocusSentence(art.focusedIdx + 1);
+      } else if (e.key === "t" || e.key === "T") {
+        e.preventDefault();
+        const art = getArticle(state.currentArticleId);
+        const key = `${art.id}:${art.focusedIdx}`;
+        if (state.openTranslations.has(key)) state.openTranslations.delete(key);
+        else state.openTranslations.add(key);
+        renderAll();
+      } else if (e.key === "r" || e.key === "R") {
+        e.preventDefault();
+        const art = getArticle(state.currentArticleId);
+        const unit = flattenFocusUnits(art)[art.focusedIdx];
+        if (unit) toggleSpeak(unit.en, `sent:${art.id}:${art.focusedIdx}`);
+      } else if (e.code === "Space" || e.key === " ") {
+        e.preventDefault();
+        toggleSpaceLookupPanel();
+      }
+    });
+
+    let lastViewportNarrow = window.innerWidth <= 640;
+    window.addEventListener("resize", () => {
+      const nowNarrow = window.innerWidth <= 640;
+      if (nowNarrow !== lastViewportNarrow) {
+        lastViewportNarrow = nowNarrow;
+        state.sidebarCollapsed = nowNarrow;
+        renderAll();
+      }
+    });
+
+    // Initial render
+    renderAll({ scrollToFocus: true });
+  </script>
+</body>
+</html>

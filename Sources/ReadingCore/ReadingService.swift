@@ -2018,9 +2018,10 @@ public final class ReadingService: @unchecked Sendable {
             candidates.append((entry, entryTags))
         }
 
-        // Batch-fetch lightweight reference summaries & fallback cache in O(1) SQLite round-trips.
+        // Batch-fetch lightweight reference summaries, free-root flags & fallback cache in O(1) SQLite round-trips.
         let candidateLemmas = candidates.map { $0.entry.lemma }
         let briefMap = referenceDictionary?.briefRecords(forLemmas: candidateLemmas, includeDefinitions: !query.isEmpty) ?? [:]
+        let freeRootSet = referenceDictionary?.freeRootLemmas(forLemmas: candidateLemmas) ?? []
         let fallbackMap = try userDB.fetchFallbackEntries(forLemmas: candidateLemmas)
 
         var matchedEntries: [VocabEntry] = []
@@ -2094,7 +2095,8 @@ public final class ReadingService: @unchecked Sendable {
                     originArticleId: entry.originArticleId,
                     originFocusIndex: entry.originFocusIndex,
                     originSourceLemma: entry.originSourceLemma,
-                    tags: entryTags
+                    tags: entryTags,
+                    isFreeRoot: !entry.isProperNoun && freeRootSet.contains(entry.lemma)
                 )
             )
         }

@@ -1,0 +1,1590 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="paper">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Glossa — Phase 5-2 TTS 朗讀設定定案原型</title>
+  <style>
+    /* =====================================================================
+       Glossa Design Tokens — Exact 1:1 Match from ThemePalette.swift
+       ===================================================================== */
+    :root,
+    [data-theme="paper"] {
+      color-scheme: light;
+      --titlebar-bg: #F2ECE0;
+      --bg-canvas: #FAF7F0;
+      --bg-sidebar: #F2ECE0;
+      --bg-surface: #FFFFFF;
+      --bg-surface-soft: #F5EFE4;
+      --bg-hover: rgba(36, 31, 27, 0.055);
+      --bg-active: rgba(140, 74, 39, 0.10);
+      --border-hairline: rgba(36, 31, 27, 0.10);
+      --border-strong: rgba(36, 31, 27, 0.18);
+      --ink-primary: #231E1A;
+      --ink-secondary: #5B534B;
+      --ink-muted: #766D64;
+      --accent: #8C4A27;
+      --accent-hover: #733B1D;
+      --accent-soft: rgba(140, 74, 39, 0.11);
+      --accent-ink: #FFFFFF;
+      --hl-unknown-bg: rgba(220, 68, 68, 0.16);
+      --hl-unknown-dot: #D64545;
+      --hl-unknown-ink: #A62828;
+      --hl-learning-dot: #C98A0C;
+      --hl-mastered-dot: #2E8B57;
+      --card-shadow: 0 4px 14px rgba(35, 30, 26, 0.06);
+      --focus-ring: rgba(140, 74, 39, 0.35);
+    }
+
+    [data-theme="light"] {
+      color-scheme: light;
+      --titlebar-bg: #F5F5F7;
+      --bg-canvas: #FFFFFF;
+      --bg-sidebar: #F5F5F7;
+      --bg-surface: #FFFFFF;
+      --bg-surface-soft: #F7F7F9;
+      --bg-hover: rgba(29, 29, 31, 0.05);
+      --bg-active: rgba(37, 99, 235, 0.09);
+      --border-hairline: rgba(29, 29, 31, 0.09);
+      --border-strong: rgba(29, 29, 31, 0.17);
+      --ink-primary: #1D1D1F;
+      --ink-secondary: #515156;
+      --ink-muted: #6E6E73;
+      --accent: #2563EB;
+      --accent-hover: #1D4ED8;
+      --accent-soft: rgba(37, 99, 235, 0.10);
+      --accent-ink: #FFFFFF;
+      --hl-unknown-bg: rgba(239, 68, 68, 0.14);
+      --hl-unknown-dot: #DC2626;
+      --hl-unknown-ink: #B91C1C;
+      --hl-learning-dot: #CA8A04;
+      --hl-mastered-dot: #16A34A;
+      --card-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+      --focus-ring: rgba(37, 99, 235, 0.32);
+    }
+
+    [data-theme="dark"] {
+      color-scheme: dark;
+      --titlebar-bg: #1C1F25;
+      --bg-canvas: #15171B;
+      --bg-sidebar: #1C1F25;
+      --bg-surface: #1F2229;
+      --bg-surface-soft: #252932;
+      --bg-hover: rgba(255, 255, 255, 0.06);
+      --bg-active: rgba(96, 165, 250, 0.14);
+      --border-hairline: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --ink-primary: #ECEEF2;
+      --ink-secondary: #B7BDC9;
+      --ink-muted: #8E95A4;
+      --accent: #60A5FA;
+      --accent-hover: #93C5FD;
+      --accent-soft: rgba(96, 165, 250, 0.15);
+      --accent-ink: #0F172A;
+      --hl-unknown-bg: rgba(248, 113, 113, 0.22);
+      --hl-unknown-dot: #F87171;
+      --hl-unknown-ink: #FCA5A5;
+      --hl-learning-dot: #FACC15;
+      --hl-mastered-dot: #4ADE80;
+      --card-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+      --focus-ring: rgba(96, 165, 250, 0.40);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Noto Sans TC", sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      color: var(--ink-primary);
+      background: var(--bg-canvas);
+      -webkit-font-smoothing: antialiased;
+      font-variant-numeric: tabular-nums;
+      overflow: hidden;
+    }
+
+    .t-title { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; color: var(--ink-primary); }
+    .t-sm { font-size: 12.5px; font-weight: 400; color: var(--ink-muted); line-height: 1.48; }
+
+    button, input { font-family: inherit; color: inherit; }
+    button { cursor: pointer; border: none; background: transparent; }
+    button:focus-visible, input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+    /* =====================================================================
+       App Shell (Exact Glossa macOS RootShellView)
+       ===================================================================== */
+    .app-shell {
+      display: flex;
+      width: 100vw;
+      height: 100vh;
+      background: var(--bg-canvas);
+      transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1), color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .sidebar {
+      width: 216px;
+      flex-shrink: 0;
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      padding: 14px 12px 14px;
+      transition: width 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease, background-color 180ms ease;
+      overflow: hidden;
+    }
+
+    .sidebar.collapsed {
+      width: 0;
+      padding-left: 0;
+      padding-right: 0;
+      border-right-color: transparent;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .sidebar-brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 0 8px 18px;
+      min-width: 192px;
+    }
+
+    .brand-mark {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-family: Georgia, serif;
+      font-weight: 700;
+      font-size: 14px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .brand-name { font-size: 15px; font-weight: 600; color: var(--ink-primary); letter-spacing: -0.01em; }
+
+    .icon-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      display: grid;
+      place-items: center;
+      color: var(--ink-muted);
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .icon-btn:hover { background: var(--bg-hover); color: var(--ink-primary); }
+
+    .sidebar-nav { display: flex; flex-direction: column; gap: 3px; min-width: 192px; }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      text-align: left;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .nav-item:hover { background: var(--bg-hover); color: var(--ink-primary); }
+    .nav-item.active { background: var(--bg-active); color: var(--accent); font-weight: 600; }
+    .nav-item .nav-count { margin-left: auto; font-size: 12.5px; font-weight: 500; color: var(--ink-muted); }
+    .nav-item .nav-due {
+      margin-left: auto;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #FFFFFF;
+      background: var(--hl-unknown-dot);
+      padding: 1px 7px;
+      border-radius: 999px;
+      line-height: 1.4;
+    }
+
+    .sidebar-spacer { flex: 1; }
+    .sidebar-divider { height: 1px; background: var(--border-hairline); margin-bottom: 10px; }
+
+    .main-workspace {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-canvas);
+      overflow: hidden;
+    }
+
+    .sidebar-restore-btn {
+      position: absolute;
+      top: 14px;
+      left: 14px;
+      z-index: 20;
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      color: var(--ink-secondary);
+      display: grid;
+      place-items: center;
+      box-shadow: var(--card-shadow);
+    }
+    .sidebar-restore-btn:hover { background: var(--bg-surface-soft); color: var(--ink-primary); }
+
+    /* =====================================================================
+       Settings Layout & Controls (Exact Glossa SettingsView)
+       ===================================================================== */
+    .settings-scroll { flex: 1; overflow-y: auto; overflow-x: hidden; padding-bottom: 72px; }
+
+    .settings-wrap {
+      max-width: 820px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 32px 36px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    .settings-tabs {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 10px;
+      background: var(--bg-surface-soft);
+      border: 1px solid var(--border-hairline);
+      align-self: flex-start;
+      flex-wrap: wrap;
+    }
+
+    .settings-tab {
+      padding: 7px 14px;
+      border-radius: 7px;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+    }
+    .settings-tab:hover { color: var(--ink-primary); }
+    .settings-tab.active {
+      background: var(--bg-surface);
+      color: var(--ink-primary);
+      font-weight: 600;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+    }
+
+    .section-group { display: flex; flex-direction: column; gap: 10px; }
+
+    .section-label {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .surface-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: 11px;
+      overflow: hidden;
+      transition: background-color 180ms ease, border-color 180ms ease;
+    }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      padding: 14px 18px;
+    }
+    .setting-row + .setting-row { border-top: 1px solid var(--border-hairline); }
+
+    .setting-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .setting-title { font-size: 14.5px; font-weight: 500; color: var(--ink-primary); }
+    .setting-sub { font-size: 12.5px; color: var(--ink-muted); line-height: 1.45; }
+
+    .row-control-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      flex-shrink: 0;
+    }
+
+    /* Segmented Controls */
+    .segmented {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 3px;
+      border-radius: 8px;
+      background: var(--bg-surface-soft);
+      border: 1px solid var(--border-hairline);
+      flex-shrink: 0;
+    }
+
+    .seg-btn {
+      padding: 5px 11px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+      white-space: nowrap;
+    }
+    .seg-btn:hover:not(:disabled) { color: var(--ink-primary); }
+    .seg-btn.active {
+      background: var(--bg-surface);
+      color: var(--ink-primary);
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    }
+
+    .theme-swatch {
+      width: 13px; height: 13px; border-radius: 50%;
+      border: 1px solid rgba(0,0,0,0.18);
+      display: inline-grid; place-items: center; flex-shrink: 0;
+    }
+    .theme-swatch::after {
+      content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--swatch-accent);
+    }
+
+    /* Native macOS Switch */
+    .switch {
+      position: relative;
+      width: 38px; height: 22px;
+      border-radius: 999px;
+      background: var(--border-strong);
+      flex-shrink: 0;
+      transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .switch::after {
+      content: "";
+      position: absolute; top: 2px; left: 2px;
+      width: 18px; height: 18px; border-radius: 50%;
+      background: #FFFFFF;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.22);
+      transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .switch[aria-checked="true"] { background: var(--accent); }
+    .switch[aria-checked="true"]::after { transform: translateX(16px); }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-primary);
+      background: var(--bg-surface-soft);
+      border: 1px solid var(--border-strong);
+      transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+      white-space: nowrap;
+    }
+    .btn:hover:not(:disabled) { background: var(--bg-hover); }
+    .btn:disabled { opacity: 0.42; cursor: not-allowed; }
+
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-color: transparent;
+      font-weight: 600;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+
+    .btn-active-soft {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+    .btn-active-soft:hover:not(:disabled) {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .btn-sm { padding: 4px 9px; font-size: 12px; border-radius: 6px; }
+
+    .btn-danger-ghost {
+      background: transparent;
+      border-color: transparent;
+      color: var(--hl-unknown-ink);
+      padding: 3px 7px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      transition: background-color 140ms ease;
+    }
+    .btn-danger-ghost:hover { background: var(--hl-unknown-bg); }
+
+    .text-input {
+      width: 100%; padding: 6px 10px; border-radius: 7px; font-size: 13px;
+      background: var(--bg-surface); border: 1px solid var(--border-hairline);
+      color: var(--ink-primary); transition: border-color 140ms ease;
+    }
+    .text-input:focus { outline: none; border-color: var(--accent); }
+
+    /* =====================================================================
+       Finalized Variant B: Engine Split Cards + Inline Voice Drawer
+       ===================================================================== */
+    .engine-cards {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      padding: 14px 18px;
+    }
+
+    .engine-card {
+      padding: 14px 15px;
+      border-radius: 9px;
+      background: var(--bg-surface-soft);
+      border: 1.5px solid var(--border-hairline);
+      text-align: left;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      transition: border-color 150ms ease, background-color 150ms ease;
+      cursor: pointer;
+    }
+    .engine-card:hover { border-color: var(--border-strong); }
+    .engine-card.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .engine-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .engine-card-title { font-size: 14px; font-weight: 600; color: var(--ink-primary); }
+    .engine-card.active .engine-card-title { color: var(--accent); }
+    .engine-card-foot {
+      margin-top: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 26px;
+    }
+
+    .tts-progress-panel {
+      padding: 12px 18px 14px;
+      border-top: 1px solid var(--border-hairline);
+      background: var(--bg-surface-soft);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .tts-progress-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12.5px;
+    }
+    .tts-progress-stage { font-weight: 600; color: var(--ink-primary); }
+    .tts-progress-meta { color: var(--ink-muted); }
+
+    .progress-track {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--border-hairline);
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: width 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .progress-track.mini {
+      width: 64px;
+      height: 4px;
+    }
+
+    .inline-voice-drawer {
+      border-top: 1px solid var(--border-hairline);
+      background: var(--bg-surface-soft);
+      padding: 14px 18px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .drawer-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .voice-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      max-height: 310px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+
+    .voice-tile {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 11px;
+      border-radius: 8px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      transition: border-color 140ms ease, background-color 140ms ease;
+      cursor: pointer;
+    }
+    .voice-tile:hover { border-color: var(--border-strong); }
+    .voice-tile.selected {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .voice-row-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .voice-radio {
+      width: 15px; height: 15px; border-radius: 50%;
+      border: 1.5px solid var(--border-strong);
+      display: grid; place-items: center; flex-shrink: 0;
+    }
+    .selected .voice-radio { border-color: var(--accent); }
+    .selected .voice-radio::after {
+      content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
+    }
+    .voice-name { font-size: 13.5px; font-weight: 600; color: var(--ink-primary); }
+    .voice-meta { font-size: 12px; color: var(--ink-muted); }
+    .voice-row-right { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
+    .voice-state-text { font-size: 11.5px; color: var(--ink-muted); }
+    .voice-state-text.cached { color: var(--accent); font-weight: 500; }
+
+    .play-circle-btn {
+      width: 28px; height: 28px;
+      border-radius: 50%;
+      background: var(--bg-surface-soft);
+      border: 1px solid var(--border-strong);
+      color: var(--ink-secondary);
+      display: grid; place-items: center;
+      flex-shrink: 0;
+      transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+    .play-circle-btn:hover { background: var(--bg-hover); color: var(--ink-primary); }
+    .play-circle-btn.playing {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    /* =====================================================================
+       FSRS 3-Tier Cards, Shortcuts & Licenses
+       ===================================================================== */
+    .fsrs-guide { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 0 18px 18px; }
+    .fsrs-tier {
+      padding: 13px 14px; border-radius: 9px;
+      background: var(--bg-surface-soft); border: 1.5px solid var(--border-hairline);
+      text-align: left; display: flex; flex-direction: column; gap: 4px;
+      transition: border-color 150ms ease, background-color 150ms ease;
+    }
+    .fsrs-tier:hover { border-color: var(--border-strong); background: var(--bg-hover); }
+    .fsrs-tier.active { border-color: var(--accent); background: var(--accent-soft); }
+    .fsrs-tier-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .fsrs-tier-title { font-size: 13.5px; font-weight: 600; color: var(--ink-primary); }
+    .fsrs-tier.active .fsrs-tier-title { color: var(--accent); }
+    .fsrs-radio-dot {
+      width: 14px; height: 14px; border-radius: 50%;
+      border: 1.5px solid var(--border-strong); display: grid; place-items: center; flex-shrink: 0;
+    }
+    .fsrs-tier.active .fsrs-radio-dot,
+    .engine-card.active .fsrs-radio-dot { border-color: var(--accent); }
+    .fsrs-tier.active .fsrs-radio-dot::after,
+    .engine-card.active .fsrs-radio-dot::after {
+      content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
+    }
+    .fsrs-tier-desc { font-size: 12px; color: var(--ink-muted); line-height: 1.48; }
+
+    .shortcuts-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px 24px; padding: 16px 18px; }
+    .shortcut-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--ink-secondary); }
+    .keycaps { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    .keycap {
+      padding: 2px 7px; border-radius: 5px; font-size: 11.5px; font-weight: 600;
+      background: var(--bg-surface-soft); border: 1px solid var(--border-strong); color: var(--ink-primary);
+    }
+    .license-list { padding: 0 18px 16px; display: flex; flex-direction: column; gap: 12px; }
+    .license-item { padding-top: 10px; border-top: 1px solid var(--border-hairline); }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      top: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--ink-primary);
+      color: var(--bg-canvas);
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      box-shadow: 0 10px 28px rgba(0,0,0,0.22);
+      z-index: 80;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms ease, transform 180ms ease;
+      max-width: 90vw;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(4px); }
+
+    @media (max-width: 900px) {
+      .engine-cards, .voice-grid-2, .fsrs-guide, .shortcuts-grid { grid-template-columns: 1fr; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app" class="app-shell"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const TABS = [
+      { id: 'appearance', label: '外觀與閱讀' },
+      { id: 'speech_quiz', label: '朗讀與測驗' },
+      { id: 'ai', label: 'AI 模型' },
+      { id: 'data', label: '資料與備份' },
+      { id: 'help', label: '說明與教學' }
+    ];
+
+    const FONT_SIZES = [
+      { id: 'small', label: '小', pt: 17 },
+      { id: 'standard', label: '標準', pt: 20 },
+      { id: 'large', label: '大', pt: 23 },
+      { id: 'xlarge', label: '特大', pt: 26 }
+    ];
+
+    const SPEECH_RATES = [
+      { id: 'slow', label: '慢速', mult: 0.72 },
+      { id: 'slightly_slow', label: '稍慢', mult: 0.84 },
+      { id: 'standard', label: '標準', mult: 0.96 },
+      { id: 'slightly_fast', label: '稍快', mult: 1.08 },
+      { id: 'fast', label: '快速', mult: 1.22 }
+    ];
+
+    const RETENTION_OPTIONS = [
+      { val: 0.80, title: '80% 輕鬆', desc: '複習間隔拉很長、每天題量最少，適合輕鬆維持印象，但偶爾會忘記。' },
+      { val: 0.85, title: '85% 標準（推薦）', desc: '記憶率與每日題量最平衡，適合多數人長期累積單字。' },
+      { val: 0.90, title: '90% 嚴格', desc: '複習間隔明顯縮短、題量比 85% 多出許多，適合考前衝刺或要求極低遺忘率。' }
+    ];
+
+    // All 28 Kokoro-82M ANE-v3 US/UK English Voices
+    const KOKORO_VOICES = [
+      // US Female (11)
+      { id: 'af_heart', name: 'Heart', group: 'us_f', groupLabel: '美式女聲', lang: 'en-US', note: '預設・自然溫潤', pitch: 1.04 },
+      { id: 'af_bella', name: 'Bella', group: 'us_f', groupLabel: '美式女聲', lang: 'en-US', note: '清晰明快', pitch: 1.08 },
+      { id: 'af_sarah', name: 'Sarah', group: 'us_f', groupLabel: '美式女聲', lang: 'en-US', note: '沉穩朗讀感', pitch: 0.98 },
+      { id: 'af_nicole', name: 'Nicole', group: 'us_f', groupLabel: '美式女聲', lang: 'en-US', note: '輕柔細膩', pitch: 1.12 },
+      { id: 'af_nova', name: 'Nova', group: 'us_f', groupLabel: '美式女聲', lang: 'en-US', note: '活潑現代', pitch: 1.06 },
+      { id: 'af_alloy', name: 'Alloy', group: 'us_f', groupLabel: '美式女聲', lang: 'en-US', note: '中性平衡', pitch: 1.00 },
+      { id: 'af_aoede', name: 'Aoede', group: 'us_f', groupLabel: '美式女聲', lang: 'en-US', note: '柔和敘事', pitch: 1.02 },
+      { id: 'af_jessica', name: 'Jessica', group: 'us_f', groupLabel: '美式女聲', lang: 'en-US', note: '日常對話', pitch: 1.05 },
+      { id: 'af_kore', name: 'Kore', group: 'us_f', groupLabel: '美式女聲', lang: 'en-US', note: '俐落清楚', pitch: 1.03 },
+      { id: 'af_river', name: 'River', group: 'us_f', groupLabel: '美式女聲', lang: 'en-US', note: '平緩舒適', pitch: 0.96 },
+      { id: 'af_sky', name: 'Sky', group: 'us_f', groupLabel: '美式女聲', lang: 'en-US', note: '清亮輕快', pitch: 1.10 },
+      // US Male (9)
+      { id: 'am_fenrir', name: 'Fenrir', group: 'us_m', groupLabel: '美式男聲', lang: 'en-US', note: '厚實沉穩', pitch: 0.86 },
+      { id: 'am_michael', name: 'Michael', group: 'us_m', groupLabel: '美式男聲', lang: 'en-US', note: '播報清晰', pitch: 0.90 },
+      { id: 'am_adam', name: 'Adam', group: 'us_m', groupLabel: '美式男聲', lang: 'en-US', note: '低沉敘事', pitch: 0.84 },
+      { id: 'am_echo', name: 'Echo', group: 'us_m', groupLabel: '美式男聲', lang: 'en-US', note: '溫和自然', pitch: 0.92 },
+      { id: 'am_eric', name: 'Eric', group: 'us_m', groupLabel: '美式男聲', lang: 'en-US', note: '穩重平實', pitch: 0.88 },
+      { id: 'am_liam', name: 'Liam', group: 'us_m', groupLabel: '美式男聲', lang: 'en-US', note: '年輕輕快', pitch: 0.95 },
+      { id: 'am_onyx', name: 'Onyx', group: 'us_m', groupLabel: '美式男聲', lang: 'en-US', note: '深沉磁感', pitch: 0.80 },
+      { id: 'am_puck', name: 'Puck', group: 'us_m', groupLabel: '美式男聲', lang: 'en-US', note: '生動有節奏', pitch: 0.97 },
+      { id: 'am_santa', name: 'Santa', group: 'us_m', groupLabel: '美式男聲', lang: 'en-US', note: '渾厚長輩感', pitch: 0.78 },
+      // UK Female (4)
+      { id: 'bf_emma', name: 'Emma', group: 'uk_f', groupLabel: '英式女聲', lang: 'en-GB', note: '標準英音・自然', pitch: 1.03 },
+      { id: 'bf_alice', name: 'Alice', group: 'uk_f', groupLabel: '英式女聲', lang: 'en-GB', note: '柔和清晰', pitch: 1.06 },
+      { id: 'bf_isabella', name: 'Isabella', group: 'uk_f', groupLabel: '英式女聲', lang: 'en-GB', note: '典雅敘事', pitch: 1.00 },
+      { id: 'bf_lily', name: 'Lily', group: 'uk_f', groupLabel: '英式女聲', lang: 'en-GB', note: '輕盈清脆', pitch: 1.09 },
+      // UK Male (4)
+      { id: 'bm_george', name: 'George', group: 'uk_m', groupLabel: '英式男聲', lang: 'en-GB', note: '標準英音・沉穩', pitch: 0.87 },
+      { id: 'bm_daniel', name: 'Daniel', group: 'uk_m', groupLabel: '英式男聲', lang: 'en-GB', note: '新聞播報感', pitch: 0.90 },
+      { id: 'bm_fable', name: 'Fable', group: 'uk_m', groupLabel: '英式男聲', lang: 'en-GB', note: '有聲書說書感', pitch: 0.92 },
+      { id: 'bm_lewis', name: 'Lewis', group: 'uk_m', groupLabel: '英式男聲', lang: 'en-GB', note: '低沉從容', pitch: 0.84 }
+    ];
+
+    const KOKORO_GROUPS = [
+      { id: 'all', label: '全部聲線' },
+      { id: 'us_f', label: '美式女聲' },
+      { id: 'us_m', label: '美式男聲' },
+      { id: 'uk_f', label: '英式女聲' },
+      { id: 'uk_m', label: '英式男聲' }
+    ];
+
+    // Installed macOS English System Voices
+    const SYSTEM_VOICES = [
+      { id: 'sys_samantha', name: 'Samantha', group: 'en-US', groupLabel: '美式英文', lang: 'en-US', note: '系統預設' },
+      { id: 'sys_ava_enh', name: 'Ava（進階）', group: 'en-US', groupLabel: '美式英文', lang: 'en-US', note: '高品質語音' },
+      { id: 'sys_zoe_prem', name: 'Zoe（高音質）', group: 'en-US', groupLabel: '美式英文', lang: 'en-US', note: 'Premium 語音' },
+      { id: 'sys_alex', name: 'Alex', group: 'en-US', groupLabel: '美式英文', lang: 'en-US', note: '經典美式男聲' },
+      { id: 'sys_evan_enh', name: 'Evan（進階）', group: 'en-US', groupLabel: '美式英文', lang: 'en-US', note: '高品質男聲' },
+      { id: 'sys_daniel', name: 'Daniel', group: 'en-GB', groupLabel: '英式英文', lang: 'en-GB', note: '標準英式男聲' },
+      { id: 'sys_serena_enh', name: 'Serena（進階）', group: 'en-GB', groupLabel: '英式英文', lang: 'en-GB', note: '高品質英式女聲' },
+      { id: 'sys_stephanie_prem', name: 'Stephanie（高音質）', group: 'en-GB', groupLabel: '英式英文', lang: 'en-GB', note: 'Premium 英式女聲' },
+      { id: 'sys_karen_enh', name: 'Karen（進階）', group: 'en-AU', groupLabel: '其他英語', lang: 'en-AU', note: '澳式英文女聲' },
+      { id: 'sys_moira', name: 'Moira', group: 'en-IE', groupLabel: '其他英語', lang: 'en-IE', note: '愛爾蘭英文女聲' }
+    ];
+
+    const SYSTEM_GROUPS = [
+      { id: 'all', label: '全部英文聲線' },
+      { id: 'en-US', label: '美式英文' },
+      { id: 'en-GB', label: '英式英文' },
+      { id: 'other', label: '其他英語' }
+    ];
+
+    const SHORTCUTS = [
+      ['上一句聚焦句（未選字時亦可用 ←）', ['↑', '←']],
+      ['下一句聚焦句（未選字時亦可用 →）', ['↓', '→']],
+      ['選字查詞時，向左／向右多包一字', ['←', '→']],
+      ['展開／收合目前聚焦句的整句中文翻譯', ['T']],
+      ['朗讀／停止目前聚焦句（或標題）', ['R']],
+      ['朗讀／停止目前查詞區所選單字或片語', ['⌘ + R']],
+      ['字卡測驗：翻面／例句／翻譯／回溯／不會・會', ['Space', 'E', 'T', '←', '1', '2']],
+      ['一次關閉查詞區、收合翻譯、停止朗讀與彈窗', ['Esc']]
+    ];
+
+    const LICENSES = [
+      { name: 'FluidAudio', license: 'Apache-2.0', note: 'Apple Silicon CoreML / ANE 本機離線 TTS 朗讀框架。' },
+      { name: 'Kokoro-82M & kokoro-82m-coreml (ANE-v3)', license: 'Apache-2.0', note: '本機離線英文神經語音模型權重、Misaki 英文詞庫與 BART G2P。' },
+      { name: 'NemoTextProcessing (text-processing-rs v0.3.4)', license: 'Apache-2.0 / MIT', note: '開源 Rust 文字正規化引擎（對應原始碼公開於 FluidInference/text-processing-rs）。' },
+      { name: 'FastClusterWrapper & LuxTtsG2pResources', license: 'BSD-2-Clause / GPL-3.0+ / CC-BY-SA 4.0', note: 'FluidAudio 內建輔助元件與英文 G2P 詞典資料。' },
+      { name: 'Kaikki.org (English & Chinese Wiktionary)', license: 'CC BY-SA 4.0', note: '核心英文詞條、IPA 音標、釋義、例句與片語。' },
+      { name: 'Open English Wordnet & Chinese Open Wordnet', license: 'CC BY 4.0 / WordNet', note: '衍生詞性詞族與同義字關聯。' },
+      { name: 'lemminflect / wordfreq / OpenCC', license: 'MIT / Apache-2.0', note: '詞形變化表、詞頻分級與繁體中文轉換。' }
+    ];
+
+    const PREVIEW_SENTENCE = 'Deep reading rewards patience, one clear sentence at a time.';
+
+    const state = {
+      sidebarCollapsed: false,
+      activeTab: 'speech_quiz',
+
+      theme: 'paper',
+      fontSize: 'standard',
+
+      speechRate: 'standard',
+      autoSpeakOnLookup: false,
+      autoSpeakOnQuiz: false,
+      desiredRetention: 0.85,
+
+      engine: 'system', // 'system' | 'tts'
+      ttsModelState: 'not_downloaded', // 'not_downloaded' | 'downloading' | 'compiling' | 'ready'
+      downloadPct: 0,
+      compilePct: 0,
+
+      selectedTtsVoice: 'af_heart',
+      selectedSystemVoice: 'sys_samantha',
+      tempPreviewVoices: new Set(),
+      voiceDownloading: null, // { id, pct } | null
+      playingVoiceId: null,
+
+      drawerExpanded: false,
+      voiceGroupFilter: 'all',
+      voiceSearch: '',
+      showLicenses: false
+    };
+
+    let downloadInterval = null;
+    let voiceDownloadInterval = null;
+    let speakDelayTimer = null;
+    let playbackSessionId = 0;
+    let toastTimer = null;
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+    }
+
+    function effectiveEngine() {
+      return state.ttsModelState === 'ready' ? state.engine : 'system';
+    }
+
+    function getCurrentVoiceObj() {
+      if (effectiveEngine() === 'tts') {
+        return KOKORO_VOICES.find(v => v.id === state.selectedTtsVoice) || KOKORO_VOICES[0];
+      }
+      return SYSTEM_VOICES.find(v => v.id === state.selectedSystemVoice) || SYSTEM_VOICES[0];
+    }
+
+    function cleanupTempVoicesIfAny() {
+      const toRemove = [...state.tempPreviewVoices].filter(id => id !== state.selectedTtsVoice);
+      state.tempPreviewVoices.clear();
+      if (toRemove.length > 0) {
+        showToast(`已自動清理 ${toRemove.length} 組未選用的暫存聲線，僅保留目前聲線（0.5 MB）`);
+      }
+    }
+
+    // Strict single-channel playback: immediately cuts off any active speech or pending voice download
+    function stopSpeaking() {
+      playbackSessionId += 1;
+      clearTimeout(speakDelayTimer);
+      speakDelayTimer = null;
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+      state.playingVoiceId = null;
+    }
+
+    function cancelPendingVoiceDownload() {
+      clearInterval(voiceDownloadInterval);
+      voiceDownloadInterval = null;
+      state.voiceDownloading = null;
+    }
+
+    function playSampleVoice(voiceObj, targetKey) {
+      if (state.playingVoiceId === targetKey) {
+        stopSpeaking();
+        render();
+        return;
+      }
+
+      // Immediately cut off any previous voice before starting the new one
+      stopSpeaking();
+      const mySession = playbackSessionId;
+      state.playingVoiceId = targetKey;
+      render();
+
+      if ('speechSynthesis' in window) {
+        speakDelayTimer = setTimeout(() => {
+          if (mySession !== playbackSessionId) return;
+          const u = new SpeechSynthesisUtterance(PREVIEW_SENTENCE);
+          u.lang = voiceObj.lang || 'en-US';
+          const rateObj = SPEECH_RATES.find(r => r.id === state.speechRate) || SPEECH_RATES[2];
+          u.rate = rateObj.mult;
+          if (voiceObj.pitch) u.pitch = voiceObj.pitch;
+          u.onend = () => {
+            if (mySession !== playbackSessionId) return;
+            state.playingVoiceId = null;
+            render();
+          };
+          u.onerror = () => {
+            if (mySession !== playbackSessionId) return;
+            state.playingVoiceId = null;
+            render();
+          };
+          window.speechSynthesis.speak(u);
+        }, 35);
+      } else {
+        speakDelayTimer = setTimeout(() => {
+          if (mySession !== playbackSessionId) return;
+          state.playingVoiceId = null;
+          render();
+        }, 1800);
+      }
+    }
+
+    function triggerVoicePreview(voiceId) {
+      // Clicking the currently playing voice stops it cleanly
+      if (state.playingVoiceId === voiceId) {
+        stopSpeaking();
+        render();
+        return;
+      }
+
+      // Always cut off the previous voice immediately on clicking another voice
+      stopSpeaking();
+      cancelPendingVoiceDownload();
+
+      if (effectiveEngine() === 'system') {
+        const v = SYSTEM_VOICES.find(x => x.id === voiceId);
+        if (v) playSampleVoice(v, voiceId);
+        return;
+      }
+
+      const v = KOKORO_VOICES.find(x => x.id === voiceId);
+      if (!v) return;
+
+      if (voiceId === state.selectedTtsVoice || state.tempPreviewVoices.has(voiceId)) {
+        playSampleVoice(v, voiceId);
+        return;
+      }
+
+      // Download 0.5 MB voice into temporary cache with progress bar, then play
+      const dlSession = playbackSessionId;
+      state.voiceDownloading = { id: voiceId, pct: 10 };
+      render();
+
+      voiceDownloadInterval = setInterval(() => {
+        if (dlSession !== playbackSessionId || !state.voiceDownloading || state.voiceDownloading.id !== voiceId) {
+          cancelPendingVoiceDownload();
+          return;
+        }
+        state.voiceDownloading.pct = Math.min(100, state.voiceDownloading.pct + 24);
+        if (state.voiceDownloading.pct >= 100) {
+          cancelPendingVoiceDownload();
+          state.tempPreviewVoices.add(voiceId);
+          playSampleVoice(v, voiceId);
+        } else {
+          render();
+        }
+      }, 105);
+    }
+
+    function selectVoice(voiceId) {
+      // Always cut off any currently playing voice immediately
+      stopSpeaking();
+      cancelPendingVoiceDownload();
+
+      if (effectiveEngine() === 'system') {
+        state.selectedSystemVoice = voiceId;
+        const v = SYSTEM_VOICES.find(x => x.id === voiceId);
+        if (v) playSampleVoice(v, voiceId);
+        return;
+      }
+
+      if (voiceId !== state.selectedTtsVoice && !state.tempPreviewVoices.has(voiceId)) {
+        const v = KOKORO_VOICES.find(x => x.id === voiceId);
+        if (!v) return;
+        const dlSession = playbackSessionId;
+        state.voiceDownloading = { id: voiceId, pct: 12 };
+        render();
+        voiceDownloadInterval = setInterval(() => {
+          if (dlSession !== playbackSessionId || !state.voiceDownloading || state.voiceDownloading.id !== voiceId) {
+            cancelPendingVoiceDownload();
+            return;
+          }
+          state.voiceDownloading.pct = Math.min(100, state.voiceDownloading.pct + 24);
+          if (state.voiceDownloading.pct >= 100) {
+            cancelPendingVoiceDownload();
+            if (state.selectedTtsVoice !== voiceId) {
+              state.tempPreviewVoices.add(state.selectedTtsVoice);
+            }
+            state.selectedTtsVoice = voiceId;
+            state.tempPreviewVoices.delete(voiceId);
+            playSampleVoice(v, voiceId);
+          } else {
+            render();
+          }
+        }, 105);
+        return;
+      }
+
+      if (state.selectedTtsVoice !== voiceId) {
+        state.tempPreviewVoices.add(state.selectedTtsVoice);
+        state.selectedTtsVoice = voiceId;
+        state.tempPreviewVoices.delete(voiceId);
+      }
+      const v = KOKORO_VOICES.find(x => x.id === voiceId);
+      if (v) playSampleVoice(v, voiceId);
+    }
+
+    function startModelDownload() {
+      clearInterval(downloadInterval);
+      state.ttsModelState = 'downloading';
+      state.downloadPct = 0;
+      state.compilePct = 0;
+      render();
+
+      downloadInterval = setInterval(() => {
+        if (state.ttsModelState === 'downloading') {
+          state.downloadPct = Math.min(100, state.downloadPct + 8);
+          if (state.downloadPct >= 100) {
+            state.ttsModelState = 'compiling';
+            state.compilePct = 5;
+          }
+          render();
+        } else if (state.ttsModelState === 'compiling') {
+          state.compilePct = Math.min(100, state.compilePct + 11);
+          if (state.compilePct >= 100) {
+            clearInterval(downloadInterval);
+            state.ttsModelState = 'ready';
+            state.engine = 'tts';
+            state.voiceGroupFilter = 'all';
+            state.voiceSearch = '';
+            render();
+            showToast('TTS 朗讀已就緒（約 215 MB），已自動切換使用');
+          } else {
+            render();
+          }
+        }
+      }, 170);
+    }
+
+    function cancelModelDownload() {
+      clearInterval(downloadInterval);
+      state.ttsModelState = 'not_downloaded';
+      state.downloadPct = 0;
+      state.compilePct = 0;
+      showToast('已取消下載，維持使用系統朗讀');
+      render();
+    }
+
+    function deleteModelWeights() {
+      clearInterval(downloadInterval);
+      stopSpeaking();
+      cancelPendingVoiceDownload();
+      state.ttsModelState = 'not_downloaded';
+      state.engine = 'system';
+      state.tempPreviewVoices.clear();
+      state.voiceGroupFilter = 'all';
+      state.voiceSearch = '';
+      render();
+      showToast('已刪除本機 TTS 語音模型，釋放約 215 MB 空間');
+    }
+
+    function getFilteredVoices() {
+      const isTts = effectiveEngine() === 'tts';
+      const list = isTts ? KOKORO_VOICES : SYSTEM_VOICES;
+      const g = state.voiceGroupFilter;
+      const q = state.voiceSearch.trim().toLowerCase();
+      return list.filter(v => {
+        const matchGroup = g === 'all'
+          || (g === 'other' ? !['en-US', 'en-GB'].includes(v.group) : v.group === g);
+        const matchQuery = !q || v.name.toLowerCase().includes(q) || v.groupLabel.includes(q) || v.note.toLowerCase().includes(q) || v.id.toLowerCase().includes(q);
+        return matchGroup && matchQuery;
+      });
+    }
+
+    function renderVoiceStatusRight(v, isSelected) {
+      const isTts = effectiveEngine() === 'tts';
+      const isDownloading = state.voiceDownloading && state.voiceDownloading.id === v.id;
+      const isPlaying = state.playingVoiceId === v.id;
+
+      let stateText = '';
+      if (isDownloading) {
+        stateText = `
+          <div style="display:flex; align-items:center; gap:6px;">
+            <div class="progress-track mini"><div class="progress-fill" style="width:${state.voiceDownloading.pct}%;"></div></div>
+            <span class="voice-state-text">0.5 MB</span>
+          </div>
+        `;
+      } else if (isTts) {
+        if (isSelected) stateText = `<span class="voice-state-text cached">使用中</span>`;
+        else if (state.tempPreviewVoices.has(v.id)) stateText = `<span class="voice-state-text">已暫存</span>`;
+        else stateText = `<span class="voice-state-text">0.5 MB</span>`;
+      } else {
+        stateText = isSelected ? `<span class="voice-state-text cached">使用中</span>` : '';
+      }
+
+      return `
+        <div class="voice-row-right">
+          ${stateText}
+          <button class="play-circle-btn ${isPlaying ? 'playing' : ''}" data-action="preview-voice" data-voice-id="${v.id}" title="${isPlaying ? '停止試聽' : '試聽聲線'}" aria-label="試聽 ${v.name}">
+            ${isPlaying
+              ? `<svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor"><rect x="3" y="3" width="10" height="10" rx="1.5"/></svg>`
+              : `<svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 3.2L13 8l-8.5 4.8V3.2z"/></svg>`}
+          </button>
+        </div>
+      `;
+    }
+
+    function renderTwoStageProgressPanel() {
+      if (state.ttsModelState === 'downloading') {
+        const dlMb = Math.round((state.downloadPct / 100) * 425);
+        return `
+          <div class="tts-progress-panel">
+            <div class="tts-progress-head">
+              <span class="tts-progress-stage">步驟 1 / 2：正在下載 Kokoro-82M 模型…</span>
+              <div style="display:flex; align-items:center; gap:10px;">
+                <span class="tts-progress-meta">${dlMb} / 425 MB（${state.downloadPct}%）</span>
+                <button class="btn btn-sm" data-action="cancel-download">取消</button>
+              </div>
+            </div>
+            <div class="progress-track"><div class="progress-fill" style="width:${state.downloadPct}%;"></div></div>
+          </div>
+        `;
+      }
+      if (state.ttsModelState === 'compiling') {
+        return `
+          <div class="tts-progress-panel">
+            <div class="tts-progress-head">
+              <span class="tts-progress-stage">步驟 2 / 2：首次最佳化編譯（一次性，約 10–30 秒）…</span>
+              <span class="tts-progress-meta">${state.compilePct}% · 完成後之後啟動皆免等待</span>
+            </div>
+            <div class="progress-track"><div class="progress-fill" style="width:${state.compilePct}%;"></div></div>
+          </div>
+        `;
+      }
+      return '';
+    }
+
+    function renderSpeechCard() {
+      const eng = effectiveEngine();
+      const voice = getCurrentVoiceObj();
+      const groups = eng === 'tts' ? KOKORO_GROUPS : SYSTEM_GROUPS;
+      const filtered = getFilteredVoices();
+      const curRate = SPEECH_RATES.find(r => r.id === state.speechRate) || SPEECH_RATES[2];
+      const isPreviewing = state.playingVoiceId === 'preview_sentence';
+      const sysVoiceName = (SYSTEM_VOICES.find(v => v.id === state.selectedSystemVoice) || SYSTEM_VOICES[0]).name;
+      const ttsVoiceName = (KOKORO_VOICES.find(v => v.id === state.selectedTtsVoice) || KOKORO_VOICES[0]).name;
+
+      return `
+        <div class="section-group">
+          <div class="section-label"><span>朗讀設定</span></div>
+          <div class="surface-card">
+            <div class="engine-cards">
+              <div class="engine-card ${eng === 'system' ? 'active' : ''}" data-action="set-engine" data-value="system">
+                <div class="engine-card-head">
+                  <span class="engine-card-title">系統朗讀</span>
+                  <span class="fsrs-radio-dot"></span>
+                </div>
+                <div class="fsrs-tier-desc">使用 macOS 內建語音，零下載、即開即用，支援本機全部已安裝英文聲線。</div>
+                <div class="engine-card-foot">
+                  <span class="t-sm">目前聲線：${sysVoiceName}</span>
+                </div>
+              </div>
+
+              <div class="engine-card ${eng === 'tts' ? 'active' : ''}" data-action="${state.ttsModelState === 'ready' ? 'set-engine' : 'noop'}" data-value="tts">
+                <div class="engine-card-head">
+                  <span class="engine-card-title">TTS 朗讀（Kokoro-82M）</span>
+                  <span class="fsrs-radio-dot"></span>
+                </div>
+                <div class="fsrs-tier-desc">本機離線神經語音，28 組自然英美聲線，閒置 3 分鐘自動釋放記憶體。</div>
+                <div class="engine-card-foot">
+                  ${state.ttsModelState === 'not_downloaded' ? `
+                    <button class="btn btn-sm btn-primary" data-action="start-download">下載模型（約 425 MB）</button>
+                  ` : state.ttsModelState === 'ready' ? `
+                    <span class="t-sm">目前聲線：${ttsVoiceName} · 約 215 MB</span>
+                    <button class="btn-danger-ghost" data-action="delete-model">刪除模型</button>
+                  ` : `
+                    <span class="t-sm" style="color:var(--accent); font-weight:600;">正在下載與初始化…</span>
+                  `}
+                </div>
+              </div>
+            </div>
+
+            ${renderTwoStageProgressPanel()}
+
+            <div class="setting-row" style="cursor:pointer;" data-action="toggle-voice-drawer">
+              <div class="setting-meta">
+                <div class="setting-title">聲線：${voice.name}（${voice.groupLabel}）</div>
+                <div class="setting-sub">
+                  ${eng === 'tts'
+                    ? `共 ${KOKORO_VOICES.length} 組英美聲線可試聽（0.5 MB 隨選暫存，收合或離開設定頁自動清理未選用項目）`
+                    : `共 ${SYSTEM_VOICES.length} 組本機已安裝英文系統聲線`}
+                </div>
+              </div>
+              <span class="t-sm" style="color:var(--accent); font-weight:600;">${state.drawerExpanded ? '收合清單' : '展開挑選'}</span>
+            </div>
+
+            ${state.drawerExpanded ? `
+              <div class="inline-voice-drawer">
+                <div class="drawer-toolbar">
+                  <div class="segmented">
+                    ${groups.map(g => `
+                      <button class="seg-btn ${state.voiceGroupFilter === g.id ? 'active' : ''}" data-action="set-voice-group" data-value="${g.id}" style="padding:4px 9px; font-size:12px;">
+                        ${g.label}
+                      </button>
+                    `).join('')}
+                  </div>
+                  <input class="text-input" style="width:180px;" type="text" placeholder="搜尋聲線" value="${state.voiceSearch}" data-action="voice-search-input" />
+                </div>
+
+                <div class="voice-grid-2">
+                  ${filtered.map(v => {
+                    const isSel = eng === 'tts' ? state.selectedTtsVoice === v.id : state.selectedSystemVoice === v.id;
+                    return `
+                      <div class="voice-tile ${isSel ? 'selected' : ''}" data-action="select-voice" data-voice-id="${v.id}">
+                        <div class="voice-row-left">
+                          <span class="voice-radio"></span>
+                          <div style="min-width:0;">
+                            <div class="voice-name">${v.name}</div>
+                            <div class="voice-meta">${v.groupLabel} · ${v.note}</div>
+                          </div>
+                        </div>
+                        ${renderVoiceStatusRight(v, isSel)}
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            ` : ''}
+
+            <div class="setting-row">
+              <div class="setting-meta">
+                <div class="setting-title">朗讀速度</div>
+                <div class="setting-sub">套用於整句、查詞與例句朗讀（目前為「${curRate.label}」）</div>
+              </div>
+              <div class="row-control-group">
+                <div class="segmented" role="radiogroup" aria-label="朗讀速度">
+                  ${SPEECH_RATES.map(r => `
+                    <button class="seg-btn ${state.speechRate === r.id ? 'active' : ''}" data-action="set-speechrate" data-value="${r.id}" style="padding:5px 9px; font-size:12.5px;">
+                      ${r.label}
+                    </button>
+                  `).join('')}
+                </div>
+                <button class="btn ${isPreviewing ? 'btn-active-soft' : ''}" data-action="toggle-speak-preview">
+                  ${isPreviewing ? '停止' : '試聽'}
+                </button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-meta">
+                <div class="setting-title">查詞時自動發音</div>
+                <div class="setting-sub">在閱讀區點擊單字展開句下查詞區時，自動朗讀該單字</div>
+              </div>
+              <button class="switch" role="switch" aria-checked="${state.autoSpeakOnLookup}" data-action="toggle-pref" data-key="autoSpeakOnLookup"></button>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-meta">
+                <div class="setting-title">測驗時自動朗讀單字</div>
+                <div class="setting-sub">字卡測驗出題時自動朗讀英文詞條，強化聽讀連結</div>
+              </div>
+              <button class="switch" role="switch" aria-checked="${state.autoSpeakOnQuiz}" data-action="toggle-pref" data-key="autoSpeakOnQuiz"></button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderQuizCard() {
+      return `
+        <div class="section-group">
+          <div class="section-label"><span>字卡測驗（FSRS 間隔重複）</span></div>
+          <div class="surface-card">
+            <div class="setting-row" style="padding-bottom:12px;">
+              <div class="setting-meta">
+                <div class="setting-title">FSRS 測驗目標保留率</div>
+                <div class="setting-sub">設定下次測驗見到字卡時，你希望自己還記得的比例；數值越高越不容易忘，但每日待複習題數會明顯增加。</div>
+              </div>
+            </div>
+            <div class="fsrs-guide" role="radiogroup" aria-label="FSRS 測驗目標保留率">
+              ${RETENTION_OPTIONS.map(o => {
+                const active = Math.abs(state.desiredRetention - o.val) < 0.005;
+                return `
+                  <button class="fsrs-tier ${active ? 'active' : ''}" role="radio" aria-checked="${active}" data-action="set-retention" data-value="${o.val}">
+                    <div class="fsrs-tier-head">
+                      <span class="fsrs-tier-title">${o.title}</span>
+                      <span class="fsrs-radio-dot"></span>
+                    </div>
+                    <div class="fsrs-tier-desc">${o.desc}</div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAppearanceTab() {
+      const themes = [
+        { id: 'light', label: '淺色', bg: '#FFFFFF', accent: '#2563EB' },
+        { id: 'paper', label: '暖紙', bg: '#FAF7F0', accent: '#8C4A27' },
+        { id: 'dark', label: '深色', bg: '#15171B', accent: '#60A5FA' }
+      ];
+      return `
+        <div class="section-group">
+          <div class="section-label"><span>外觀與閱讀選項</span></div>
+          <div class="surface-card">
+            <div class="setting-row">
+              <div class="setting-meta">
+                <div class="setting-title">外觀主題</div>
+                <div class="setting-sub">切換淺色、暖紙與深色底色，自動適配螢光筆對比</div>
+              </div>
+              <div class="segmented" role="radiogroup" aria-label="外觀主題">
+                ${themes.map(t => `
+                  <button class="seg-btn ${state.theme === t.id ? 'active' : ''}" data-action="set-theme" data-value="${t.id}">
+                    <span class="theme-swatch" style="background:${t.bg}; --swatch-accent:${t.accent}"></span>
+                    <span>${t.label}</span>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-meta">
+                <div class="setting-title">閱讀文字大小</div>
+                <div class="setting-sub">切換文章閱讀字級大小</div>
+              </div>
+              <div class="segmented">
+                ${FONT_SIZES.map(f => `<button class="seg-btn ${state.fontSize === f.id ? 'active' : ''}" data-action="set-fontsize" data-value="${f.id}">${f.label}</button>`).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderHelpTab() {
+      return `
+        <div class="section-group">
+          <div class="section-label"><span>鍵盤快捷鍵參考</span></div>
+          <div class="surface-card">
+            <div class="shortcuts-grid">
+              ${SHORTCUTS.map(([desc, keys]) => `
+                <div class="shortcut-row">
+                  <span>${desc}</span>
+                  <span class="keycaps">${keys.map(k => `<kbd class="keycap">${k}</kbd>`).join('')}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+        <div class="section-group">
+          <div class="section-label"><span>開源資料與授權鳴謝</span></div>
+          <div class="surface-card">
+            <div class="setting-row" style="cursor:pointer;" data-action="toggle-licenses">
+              <div class="setting-meta">
+                <div class="setting-title">查看開源詞典與 TTS 語音授權條款（${LICENSES.length} 項）</div>
+                <div class="setting-sub">包含離線詞典語料與 FluidAudio / Kokoro-82M 開源授權聲明</div>
+              </div>
+              <span class="t-sm" style="font-weight:600; color:var(--accent);">${state.showLicenses ? '收合' : '展開'}</span>
+            </div>
+            ${state.showLicenses ? `
+              <div class="license-list">
+                ${LICENSES.map(l => `
+                  <div class="license-item">
+                    <div style="display:flex; justify-content:space-between; gap:8px; align-items:baseline;">
+                      <strong style="font-size:13.5px; color:var(--ink-primary);">${l.name}</strong>
+                      <span style="font-size:12px; color:var(--accent); font-weight:500;">${l.license}</span>
+                    </div>
+                    <div class="t-sm" style="margin-top:2px;">${l.note}</div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderPlaceholderTab(title) {
+      return `
+        <div class="section-group">
+          <div class="section-label"><span>${title}</span></div>
+          <div class="surface-card">
+            <div class="setting-row">
+              <div class="setting-meta">
+                <div class="setting-title">${title}</div>
+                <div class="setting-sub">此分頁維持現有設定內容，切回「朗讀與測驗」可操作 TTS 朗讀設定。</div>
+              </div>
+              <button class="btn btn-active-soft" data-action="set-tab" data-tab="speech_quiz">回到朗讀與測驗</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderSidebar() {
+      return `
+        <aside class="sidebar ${state.sidebarCollapsed ? 'collapsed' : ''}" aria-label="主導覽">
+          <div class="sidebar-brand">
+            <div class="brand-mark">G</div>
+            <span class="brand-name">Glossa</span>
+            <button class="icon-btn" style="margin-left:auto" data-action="toggle-sidebar" title="收合側邊欄">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+            </button>
+          </div>
+          <nav class="sidebar-nav">
+            <button class="nav-item" data-action="leave-settings" data-label="文章庫">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+              <span>文章庫</span><span class="nav-count">12</span>
+            </button>
+            <button class="nav-item" data-action="leave-settings" data-label="單字庫">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+              <span>單字庫</span><span class="nav-count">148</span>
+            </button>
+            <button class="nav-item" data-action="leave-settings" data-label="測驗">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="14" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-2"/></svg>
+              <span>測驗</span><span class="nav-due">14</span>
+            </button>
+          </nav>
+          <div class="sidebar-spacer"></div>
+          <div class="sidebar-divider"></div>
+          <button class="nav-item active" data-action="noop">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>設定</span>
+          </button>
+        </aside>
+      `;
+    }
+
+    function render() {
+      document.documentElement.setAttribute('data-theme', state.theme);
+      let tabHTML = '';
+      if (state.activeTab === 'appearance') tabHTML = renderAppearanceTab();
+      else if (state.activeTab === 'speech_quiz') tabHTML = `${renderSpeechCard()}${renderQuizCard()}`;
+      else if (state.activeTab === 'ai') tabHTML = renderPlaceholderTab('AI 模型');
+      else if (state.activeTab === 'data') tabHTML = renderPlaceholderTab('資料與備份');
+      else tabHTML = renderHelpTab();
+
+      document.getElementById('app').innerHTML = `
+        ${renderSidebar()}
+        <main class="main-workspace">
+          ${state.sidebarCollapsed ? `
+            <button class="sidebar-restore-btn" data-action="toggle-sidebar" title="展開側邊欄">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+            </button>
+          ` : ''}
+          <div class="settings-scroll">
+            <div class="settings-wrap">
+              <h1 class="t-title" style="${state.sidebarCollapsed ? 'padding-left:28px;' : ''}">設定</h1>
+              <div class="settings-tabs" role="tablist">
+                ${TABS.map(t => `
+                  <button class="settings-tab ${state.activeTab === t.id ? 'active' : ''}" role="tab" aria-selected="${state.activeTab === t.id}" data-action="set-tab" data-tab="${t.id}">
+                    ${t.label}
+                  </button>
+                `).join('')}
+              </div>
+              ${tabHTML}
+            </div>
+          </div>
+        </main>
+      `;
+    }
+
+    document.addEventListener('click', (e) => {
+      const target = e.target.closest('[data-action]');
+      if (!target) return;
+      const action = target.dataset.action;
+
+      if (action === 'preview-voice' || action === 'delete-model' || action === 'start-download') {
+        e.stopPropagation();
+      }
+
+      switch (action) {
+        case 'noop': break;
+        case 'toggle-sidebar':
+          state.sidebarCollapsed = !state.sidebarCollapsed;
+          render();
+          break;
+        case 'set-tab': {
+          const prev = state.activeTab;
+          state.activeTab = target.dataset.tab;
+          if (prev === 'speech_quiz' && state.activeTab !== 'speech_quiz') {
+            stopSpeaking();
+            cancelPendingVoiceDownload();
+            cleanupTempVoicesIfAny();
+          }
+          render();
+          break;
+        }
+        case 'leave-settings':
+          stopSpeaking();
+          cancelPendingVoiceDownload();
+          cleanupTempVoicesIfAny();
+          render();
+          break;
+        case 'set-theme':
+          state.theme = target.dataset.value;
+          render();
+          break;
+        case 'set-fontsize':
+          state.fontSize = target.dataset.value;
+          render();
+          break;
+        case 'toggle-pref':
+          state[target.dataset.key] = !state[target.dataset.key];
+          render();
+          break;
+        case 'set-speechrate':
+          state.speechRate = target.dataset.value;
+          playSampleVoice(getCurrentVoiceObj(), 'preview_sentence');
+          break;
+        case 'toggle-speak-preview':
+          playSampleVoice(getCurrentVoiceObj(), 'preview_sentence');
+          break;
+        case 'set-retention':
+          state.desiredRetention = parseFloat(target.dataset.value);
+          render();
+          break;
+        case 'set-engine':
+          if (target.dataset.value === 'tts' && state.ttsModelState !== 'ready') return;
+          if (state.engine !== target.dataset.value) {
+            stopSpeaking();
+            cancelPendingVoiceDownload();
+            state.engine = target.dataset.value;
+            state.voiceGroupFilter = 'all';
+            state.voiceSearch = '';
+          }
+          render();
+          break;
+        case 'start-download':
+          startModelDownload();
+          break;
+        case 'cancel-download':
+          cancelModelDownload();
+          break;
+        case 'delete-model':
+          deleteModelWeights();
+          break;
+        case 'toggle-voice-drawer':
+          state.drawerExpanded = !state.drawerExpanded;
+          if (!state.drawerExpanded) {
+            stopSpeaking();
+            cancelPendingVoiceDownload();
+            cleanupTempVoicesIfAny();
+          }
+          render();
+          break;
+        case 'set-voice-group':
+          state.voiceGroupFilter = target.dataset.value;
+          render();
+          break;
+        case 'preview-voice':
+          triggerVoicePreview(target.dataset.voiceId);
+          break;
+        case 'select-voice':
+          selectVoice(target.dataset.voiceId);
+          break;
+        case 'toggle-licenses':
+          state.showLicenses = !state.showLicenses;
+          render();
+          break;
+      }
+    });
+
+    document.addEventListener('input', (e) => {
+      if (e.target.dataset.action === 'voice-search-input') {
+        const pos = e.target.selectionStart;
+        state.voiceSearch = e.target.value;
+        render();
+        const input = document.querySelector('[data-action="voice-search-input"]');
+        if (input) {
+          input.focus();
+          input.setSelectionRange(pos, pos);
+        }
+      }
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && state.playingVoiceId) {
+        stopSpeaking();
+        render();
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>

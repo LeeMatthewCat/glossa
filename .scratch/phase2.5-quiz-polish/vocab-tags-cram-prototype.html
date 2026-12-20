@@ -1,0 +1,1562 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>英文閱讀 — 詞條標籤與標籤刷題原型</title>
+  <style>
+    :root,
+    [data-theme="paper"] {
+      --bg-canvas: #FAF7F0;
+      --bg-sidebar: #F2ECE0;
+      --bg-surface: #FFFFFF;
+      --bg-surface-soft: #F5EFE4;
+      --bg-hover: rgba(36, 31, 27, 0.055);
+      --bg-active: rgba(140, 74, 39, 0.10);
+      --border-hairline: rgba(36, 31, 27, 0.10);
+      --border-strong: rgba(36, 31, 27, 0.18);
+      --ink-primary: #231E1A;
+      --ink-secondary: #5B534B;
+      --ink-muted: #766D64;
+      --accent: #8C4A27;
+      --accent-hover: #733B1D;
+      --accent-soft: rgba(140, 74, 39, 0.11);
+      --accent-ink: #FFFFFF;
+      --hl-unknown-dot: #D64545;
+      --hl-unknown-pill: rgba(220, 68, 68, 0.16);
+      --hl-unknown-ring: rgba(220, 68, 68, 0.24);
+      --hl-unknown-ink: #A62828;
+      --hl-learning-dot: #C98A0C;
+      --hl-learning-pill: rgba(217, 155, 16, 0.22);
+      --hl-learning-ring: rgba(201, 138, 12, 0.28);
+      --hl-learning-ink: #8C5B00;
+      --hl-mastered-dot: #2E8B57;
+      --hl-mastered-pill: rgba(46, 139, 87, 0.16);
+      --hl-mastered-ring: rgba(46, 139, 87, 0.24);
+      --hl-mastered-ink: #1F6B41;
+      --hl-cram-dot: #8A8178;
+      --hl-cram-bg: rgba(118, 109, 100, 0.17);
+      --hl-cram-ring: rgba(118, 109, 100, 0.28);
+      --hl-cram-ink: #575049;
+      --hl-pos-dot: #7C3AED;
+      --hl-related-dot: #DB2777;
+      --hl-proper-dot: #2563EB;
+      --card-shadow: 0 1px 3px rgba(35, 30, 26, 0.08);
+      --modal-shadow: 0 18px 46px rgba(35, 30, 26, 0.18);
+      --proto-bar-bg: #231E1A;
+      --proto-bar-ink: #FAF7F0;
+      --proto-bar-muted: rgba(250, 247, 240, 0.62);
+    }
+
+    [data-theme="light"] {
+      --bg-canvas: #FFFFFF;
+      --bg-sidebar: #F5F5F7;
+      --bg-surface: #FFFFFF;
+      --bg-surface-soft: #F7F7F9;
+      --bg-hover: rgba(29, 29, 31, 0.05);
+      --bg-active: rgba(37, 99, 235, 0.09);
+      --border-hairline: rgba(29, 29, 31, 0.09);
+      --border-strong: rgba(29, 29, 31, 0.17);
+      --ink-primary: #1D1D1F;
+      --ink-secondary: #515156;
+      --ink-muted: #6E6E73;
+      --accent: #2563EB;
+      --accent-hover: #1D4ED8;
+      --accent-soft: rgba(37, 99, 235, 0.10);
+      --accent-ink: #FFFFFF;
+      --hl-unknown-dot: #DC2626;
+      --hl-unknown-pill: rgba(239, 68, 68, 0.14);
+      --hl-unknown-ring: rgba(220, 38, 38, 0.22);
+      --hl-unknown-ink: #B91C1C;
+      --hl-learning-dot: #CA8A04;
+      --hl-learning-pill: rgba(234, 179, 8, 0.20);
+      --hl-learning-ring: rgba(202, 138, 4, 0.26);
+      --hl-learning-ink: #92400E;
+      --hl-mastered-dot: #16A34A;
+      --hl-mastered-pill: rgba(22, 163, 74, 0.14);
+      --hl-mastered-ring: rgba(22, 163, 74, 0.22);
+      --hl-mastered-ink: #15803D;
+      --hl-cram-dot: #71717A;
+      --hl-cram-bg: rgba(113, 113, 122, 0.15);
+      --hl-cram-ring: rgba(113, 113, 122, 0.26);
+      --hl-cram-ink: #52525B;
+      --hl-pos-dot: #7C3AED;
+      --hl-related-dot: #DB2777;
+      --hl-proper-dot: #2563EB;
+      --card-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+      --modal-shadow: 0 18px 46px rgba(15, 23, 42, 0.16);
+      --proto-bar-bg: #1D1D1F;
+      --proto-bar-ink: #FFFFFF;
+      --proto-bar-muted: rgba(255, 255, 255, 0.62);
+    }
+
+    [data-theme="dark"] {
+      --bg-canvas: #15171B;
+      --bg-sidebar: #1C1F25;
+      --bg-surface: #1F2229;
+      --bg-surface-soft: #252932;
+      --bg-hover: rgba(255, 255, 255, 0.06);
+      --bg-active: rgba(96, 165, 250, 0.14);
+      --border-hairline: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --ink-primary: #ECEEF2;
+      --ink-secondary: #B7BDC9;
+      --ink-muted: #8E95A4;
+      --accent: #60A5FA;
+      --accent-hover: #93C5FD;
+      --accent-soft: rgba(96, 165, 250, 0.15);
+      --accent-ink: #0F172A;
+      --hl-unknown-dot: #F87171;
+      --hl-unknown-pill: rgba(248, 113, 113, 0.22);
+      --hl-unknown-ring: rgba(248, 113, 113, 0.30);
+      --hl-unknown-ink: #FCA5A5;
+      --hl-learning-dot: #FACC15;
+      --hl-learning-pill: rgba(250, 204, 21, 0.20);
+      --hl-learning-ring: rgba(250, 204, 21, 0.28);
+      --hl-learning-ink: #FDE047;
+      --hl-mastered-dot: #4ADE80;
+      --hl-mastered-pill: rgba(74, 222, 128, 0.18);
+      --hl-mastered-ring: rgba(74, 222, 128, 0.28);
+      --hl-mastered-ink: #86EFAC;
+      --hl-cram-dot: #9CA3AF;
+      --hl-cram-bg: rgba(156, 163, 175, 0.20);
+      --hl-cram-ring: rgba(156, 163, 175, 0.30);
+      --hl-cram-ink: #D1D5DB;
+      --hl-pos-dot: #A78BFA;
+      --hl-related-dot: #F472B6;
+      --hl-proper-dot: #60A5FA;
+      --card-shadow: 0 2px 6px rgba(0, 0, 0, 0.32);
+      --modal-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);
+      --proto-bar-bg: #ECEEF2;
+      --proto-bar-ink: #15171B;
+      --proto-bar-muted: rgba(21, 23, 27, 0.62);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Noto Sans TC", sans-serif;
+      background: var(--bg-canvas);
+      color: var(--ink-primary);
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+    button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+    input, textarea { font: inherit; color: inherit; background: none; border: none; outline: none; }
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    /* App Shell */
+    .app-shell { display: flex; height: 100vh; width: 100vw; background: var(--bg-canvas); }
+
+    .app-sidebar {
+      width: 216px; flex-shrink: 0; background: var(--bg-sidebar);
+      border-right: 1px solid var(--border-hairline);
+      display: flex; flex-direction: column; padding: 14px 12px; user-select: none;
+    }
+    .sidebar-brand { display: flex; align-items: center; gap: 9px; padding: 0 10px 18px; }
+    .brand-mark {
+      width: 24px; height: 24px; border-radius: 7px; background: var(--accent); color: var(--accent-ink);
+      font-family: Georgia, "New York", serif; font-size: 14px; font-weight: 700; display: grid; place-items: center;
+    }
+    .brand-name { font-size: 15px; font-weight: 600; color: var(--ink-primary); }
+
+    .nav-list { display: flex; flex-direction: column; gap: 3px; }
+    .nav-item {
+      width: 100%; display: flex; align-items: center; gap: 10px;
+      padding: 8px 10px; border-radius: 8px; font-size: 14px; font-weight: 500;
+      color: var(--ink-secondary); text-align: left;
+      transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms;
+    }
+    .nav-item:hover { background: var(--bg-hover); }
+    .nav-item.active { background: var(--bg-active); color: var(--accent); font-weight: 600; }
+    .nav-count { margin-left: auto; font-size: 12.5px; color: var(--ink-muted); }
+    .nav-item.active .nav-count { color: var(--accent); }
+    .nav-due-pill {
+      margin-left: auto; background: var(--hl-unknown-dot); color: #FFFFFF;
+      font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+    }
+
+    .main-stage { flex: 1; height: 100%; overflow: hidden; display: flex; position: relative; }
+
+    /* Sliding Segmented Control */
+    .seg-track {
+      position: relative; display: grid; padding: 3px; border-radius: 8px;
+      background: var(--bg-surface-soft); border: 1px solid var(--border-hairline); user-select: none;
+    }
+    .seg-track.cols-4 { grid-template-columns: repeat(4, 1fr); }
+    .seg-track.cols-3 { grid-template-columns: repeat(3, 1fr); }
+    .seg-track.in-drawer { background: var(--bg-canvas); }
+
+    .seg-thumb {
+      position: absolute; top: 3px; bottom: 3px; left: 3px; border-radius: 6px;
+      background: var(--bg-surface); box-shadow: var(--card-shadow); pointer-events: none; z-index: 0;
+      transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+                  background-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+                  box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+                  opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .seg-track.cols-4 .seg-thumb { width: calc((100% - 6px) / 4); }
+    .seg-track.cols-3 .seg-thumb { width: calc((100% - 6px) / 3); }
+    .seg-thumb.hidden { opacity: 0; }
+    .seg-thumb.tone-default { background: var(--bg-surface); box-shadow: var(--card-shadow); }
+    .seg-thumb.tone-cram { background: var(--hl-cram-bg); box-shadow: inset 0 0 0 1px var(--hl-cram-ring); }
+    .seg-thumb.tone-unknown { background: var(--hl-unknown-pill); box-shadow: inset 0 0 0 1px var(--hl-unknown-ring); }
+    .seg-thumb.tone-learning { background: var(--hl-learning-pill); box-shadow: inset 0 0 0 1px var(--hl-learning-ring); }
+    .seg-thumb.tone-mastered { background: var(--hl-mastered-pill); box-shadow: inset 0 0 0 1px var(--hl-mastered-ring); }
+
+    .seg-btn {
+      position: relative; z-index: 1; display: flex; align-items: center; justify-content: center;
+      gap: 3px; padding: 5px 2px; border-radius: 6px; font-size: 12px; font-weight: 500;
+      color: var(--ink-secondary); white-space: nowrap; transition: color 200ms;
+    }
+    .seg-btn:hover:not(.active) { color: var(--ink-primary); }
+    .seg-btn.active { color: var(--accent); font-weight: 600; }
+    .seg-btn.active.tone-cram { color: var(--hl-cram-ink); }
+    .seg-btn.active.tone-unknown { color: var(--hl-unknown-ink); }
+    .seg-btn.active.tone-learning { color: var(--hl-learning-ink); }
+    .seg-btn.active.tone-mastered { color: var(--hl-mastered-ink); }
+    .seg-btn .cnt { font-size: 11px; color: var(--ink-muted); }
+    .seg-btn.active .cnt { color: currentColor; opacity: 0.85; }
+
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .status-dot.unknown { background: var(--hl-unknown-dot); }
+    .status-dot.learning { background: var(--hl-learning-dot); }
+    .status-dot.mastered { background: var(--hl-mastered-dot); }
+    .status-dot.cram { background: var(--hl-cram-dot); }
+    .status-dot.pos { border: 1.5px dashed var(--hl-pos-dot); background: transparent; }
+
+    /* Neutral Tag Capsules */
+    .tag-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .tag-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3.5px 9px; border-radius: 999px;
+      background: var(--bg-surface-soft); border: 1px solid var(--border-hairline);
+      font-size: 12px; font-weight: 500; color: var(--ink-secondary);
+    }
+    .tag-pill-x { font-size: 10.5px; color: var(--ink-muted); line-height: 1; padding-left: 1px; }
+    .tag-pill-x:hover { color: var(--ink-primary); }
+
+    .tag-add-btn {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3.5px 9px; border-radius: 999px; border: 1px dashed var(--border-strong);
+      font-size: 12px; font-weight: 500; color: var(--ink-muted);
+      transition: border-color 140ms, color 140ms, background-color 140ms;
+    }
+    .tag-add-btn:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+    .tag-inline-editor {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 2.5px 8px; border-radius: 999px; background: var(--bg-surface); border: 1px solid var(--accent);
+    }
+    .tag-inline-editor input { font-size: 12px; width: 92px; color: var(--ink-primary); }
+
+    .tag-suggestions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+    .tag-suggest-chip {
+      font-size: 11.5px; padding: 2.5px 8px; border-radius: 999px;
+      background: var(--bg-surface); border: 1px solid var(--border-hairline); color: var(--ink-secondary);
+    }
+    .tag-suggest-chip:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+    .cram-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 10px; border-radius: 7px;
+      background: var(--hl-cram-bg); border: 1px solid var(--hl-cram-ring);
+      font-size: 12px; font-weight: 500; color: var(--hl-cram-ink);
+    }
+
+    /* SCREEN 1: Vocab Library */
+    .vocab-master {
+      width: 324px; flex-shrink: 0; background: var(--bg-canvas);
+      border-right: 1px solid var(--border-hairline);
+      display: flex; flex-direction: column; height: 100%; overflow: hidden;
+    }
+    .va-header {
+      padding: 18px 16px 12px; border-bottom: 1px solid var(--border-hairline);
+      display: flex; flex-direction: column; gap: 10px; flex-shrink: 0;
+    }
+    .va-title-row { display: flex; align-items: center; justify-content: space-between; }
+    .va-title { font-size: 20px; font-weight: 700; color: var(--ink-primary); }
+
+    .batch-import-btn {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 5px 10px; border-radius: 7px; background: var(--bg-surface);
+      border: 1px solid var(--border-strong); font-size: 12px; font-weight: 600; color: var(--ink-secondary);
+      transition: background-color 140ms, border-color 140ms, color 140ms;
+    }
+    .batch-import-btn:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+
+    .va-search-row { display: flex; align-items: center; gap: 7px; }
+    .search-box {
+      flex: 1; display: flex; align-items: center; gap: 7px; height: 34px;
+      padding: 0 10px; background: var(--bg-surface);
+      border: 1px solid var(--border-strong); border-radius: 8px; min-width: 0;
+    }
+    .search-box:focus-within { border-color: var(--accent); }
+    .search-box input { width: 100%; font-size: 13px; }
+    .search-box input::placeholder { color: var(--ink-muted); }
+
+    .va-filter-btn {
+      height: 34px; min-width: 34px; padding: 0 9px; border-radius: 8px;
+      border: 1px solid var(--border-strong); background: var(--bg-surface);
+      display: inline-flex; align-items: center; justify-content: center;
+      color: var(--ink-secondary); flex-shrink: 0;
+      transition: background-color 180ms, border-color 180ms, color 180ms;
+    }
+    .va-filter-btn.open, .va-filter-btn.has-active {
+      background: var(--accent-soft); border-color: var(--accent); color: var(--accent);
+    }
+    .filter-badge-wrap {
+      display: inline-flex; align-items: center; overflow: hidden;
+      max-width: 0; margin-left: 0; opacity: 0; transform: scale(0.55);
+      transition: max-width 220ms cubic-bezier(0.22, 1, 0.36, 1),
+                  margin-left 220ms cubic-bezier(0.22, 1, 0.36, 1),
+                  opacity 180ms, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .filter-badge-wrap.visible { max-width: 24px; margin-left: 5px; opacity: 1; transform: scale(1); }
+    .filter-count-dot {
+      min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px;
+      background: var(--accent); color: var(--accent-ink);
+      font-size: 10.5px; font-weight: 700; display: inline-grid; place-items: center;
+    }
+
+    .va-cat-group { display: flex; flex-direction: column; gap: 5px; }
+    .va-cat-secondary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+    .va-cat-sub-tab {
+      display: flex; align-items: center; justify-content: center; gap: 4px;
+      padding: 4.5px 4px; border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--ink-secondary);
+    }
+    .va-cat-sub-tab:hover { background: var(--bg-hover); color: var(--ink-primary); }
+    .va-cat-sub-tab.active { background: var(--bg-active); color: var(--accent); font-weight: 600; }
+    .va-cat-sub-tab .cnt { font-size: 11px; opacity: 0.72; }
+
+    .drawer-collapse-wrap {
+      display: grid; grid-template-rows: 0fr; opacity: 0; flex-shrink: 0;
+      transition: grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 190ms;
+    }
+    .drawer-collapse-wrap.open { grid-template-rows: 1fr; opacity: 1; }
+    .drawer-collapse-inner { overflow: hidden; }
+    .va-drawer {
+      background: var(--bg-surface-soft); border-bottom: 1px solid var(--border-hairline);
+      padding: 12px 16px; display: flex; flex-direction: column; gap: 11px;
+      max-height: 54vh; overflow-y: auto;
+    }
+    .filter-section-label {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 11.5px; font-weight: 600; color: var(--ink-muted); margin-bottom: 6px;
+    }
+    .tag-filter-wrap { display: flex; flex-wrap: wrap; gap: 5px; }
+    .tag-filter-chip {
+      display: inline-flex; align-items: center; gap: 4px;
+      font-size: 12px; font-weight: 500; color: var(--ink-secondary);
+      padding: 4.5px 9px; border-radius: 7px;
+      background: var(--bg-surface); border: 1px solid var(--border-hairline);
+      transition: background-color 140ms, border-color 140ms, color 140ms;
+    }
+    .tag-filter-chip:hover { background: var(--bg-hover); color: var(--ink-primary); }
+    .tag-filter-chip.active {
+      background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600;
+    }
+    .tag-filter-chip .cnt { font-size: 11px; opacity: 0.7; }
+
+    .date-preset-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+    .date-preset-btn {
+      font-size: 12px; font-weight: 500; color: var(--ink-secondary);
+      padding: 5px 6px; border-radius: 6px; background: var(--bg-surface);
+      border: 1px solid var(--border-hairline); text-align: center;
+    }
+    .date-preset-btn.active {
+      background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600;
+    }
+
+    .drawer-footer {
+      display: flex; align-items: center; justify-content: space-between;
+      padding-top: 9px; border-top: 1px solid var(--border-hairline); font-size: 12px;
+    }
+    .drawer-footer-actions { display: flex; gap: 6px; }
+    .drawer-cancel-btn { font-size: 12px; color: var(--ink-secondary); padding: 4px 10px; border-radius: 6px; }
+    .drawer-cancel-btn:hover { background: var(--bg-hover); }
+    .drawer-done-btn {
+      font-size: 12px; font-weight: 600; color: var(--accent-ink);
+      background: var(--accent); padding: 4px 12px; border-radius: 6px;
+    }
+
+    .va-active-strip {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 7px 14px; background: var(--bg-surface-soft);
+      border-bottom: 1px solid var(--border-hairline); flex-shrink: 0;
+    }
+    .active-chips-wrap { display: flex; flex-wrap: wrap; gap: 5px; flex: 1; min-width: 0; }
+    .active-chip {
+      display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 500;
+      color: var(--accent); background: var(--bg-surface); border: 1px solid var(--border-hairline);
+      padding: 2px 7px; border-radius: 6px;
+    }
+
+    .master-scroll { flex: 1; overflow-y: auto; padding: 8px 10px 88px; }
+    .vocab-row {
+      width: 100%; display: flex; align-items: center; gap: 10px;
+      padding: 9px 11px; border-radius: 7px; text-align: left; transition: background-color 140ms;
+    }
+    .vocab-row:hover { background: var(--bg-hover); }
+    .vocab-row.selected { background: var(--bg-active); }
+    .vocab-row-body { min-width: 0; flex: 1; }
+    .vocab-row-top { display: flex; align-items: baseline; gap: 6px; }
+    .vocab-row-word { font-size: 15px; font-weight: 600; color: var(--ink-primary); }
+    .vocab-pos-tag {
+      font-size: 11px; font-weight: 500; padding: 1px 5px; border-radius: 4px;
+      background: var(--accent-soft); color: var(--accent);
+    }
+    .vocab-row-sub {
+      margin-top: 2px; font-size: 12.5px; color: var(--ink-muted);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+
+    /* Right Detail */
+    .vocab-detail { flex: 1; height: 100%; overflow-y: auto; background: var(--bg-canvas); }
+    .detail-scroll { max-width: 920px; padding: 28px 40px 96px; }
+    .detail-head { padding-bottom: 18px; border-bottom: 1px solid var(--border-hairline); }
+    .detail-word { font-family: Georgia, "New York", serif; font-size: 30px; font-weight: 700; }
+    .detail-ipa { margin-top: 4px; font-size: 14px; color: var(--ink-muted); }
+    .detail-controls-row { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .fam-seg-track { width: 216px; }
+    .fam-seg-track-4 { width: 272px; }
+    .fam-seg-track .seg-btn, .fam-seg-track-4 .seg-btn { font-size: 13px; padding: 5.5px 0; }
+    .origin-inline {
+      display: inline-flex; align-items: center; gap: 5px; padding: 5.5px 10px;
+      border-radius: 7px; background: var(--bg-surface-soft);
+      border: 1px solid var(--border-hairline); font-size: 12.5px; color: var(--ink-secondary);
+    }
+    .detail-tags-block { margin-top: 12px; }
+    .detail-section { margin-top: 22px; padding-bottom: 18px; border-bottom: 1px solid var(--border-hairline); }
+    .detail-section:last-child { border-bottom: none; }
+    .detail-section-title { font-size: 13.5px; font-weight: 600; color: var(--ink-secondary); margin-bottom: 10px; }
+    .example-quote { border-left: 2px solid var(--border-strong); padding-left: 12px; }
+    .example-en { font-family: Georgia, "New York", serif; font-size: 15px; line-height: 1.55; }
+    .example-zh { font-size: 13px; color: var(--ink-muted); margin-top: 3px; }
+
+    /* SCREEN 2: Reader */
+    .reader-page { flex: 1; height: 100%; overflow-y: auto; padding: 48px 48px 120px; }
+    .reader-column { max-width: 720px; margin: 0 auto; }
+    .reader-article-title {
+      font-family: Georgia, "New York", serif; font-size: 28px; font-weight: 700;
+      line-height: 1.3; margin-bottom: 28px;
+    }
+    .reader-sentence {
+      font-family: Georgia, "New York", serif; font-size: 20px; line-height: 1.85;
+      color: var(--ink-primary); margin-bottom: 20px;
+    }
+    .r-word {
+      display: inline; padding: 1px 4px; border-radius: 5px; cursor: pointer;
+      transition: background-color 150ms, box-shadow 150ms;
+    }
+    .r-word:hover { background: var(--bg-hover); }
+    .r-word.hl-unknown { background: var(--hl-unknown-pill); }
+    .r-word.hl-learning { background: var(--hl-learning-pill); }
+    .r-word.hl-cram { background: var(--hl-cram-bg); }
+    .r-word.selected { box-shadow: 0 0 0 2px var(--accent); }
+
+    .lookup-tray {
+      margin-top: 26px; padding: 20px 22px; border-radius: 12px;
+      background: var(--bg-surface); border: 1px solid var(--border-hairline); box-shadow: var(--card-shadow);
+    }
+    .lookup-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .lookup-word { font-family: Georgia, "New York", serif; font-size: 24px; font-weight: 700; }
+
+    /* SCREEN 3: Quiz Center */
+    .quiz-home-page {
+      flex: 1; height: 100%; overflow-y: auto; padding: 36px 40px 96px;
+    }
+    .quiz-home-wrap { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
+    .quiz-page-heading { font-size: 24px; font-weight: 700; color: var(--ink-primary); }
+    .quiz-hero-card {
+      padding: 24px 26px; border-radius: 14px;
+      background: var(--bg-surface); border: 1px solid var(--border-hairline);
+      box-shadow: var(--card-shadow);
+      display: flex; align-items: center; justify-content: space-between; gap: 20px;
+    }
+    .quiz-hero-title { font-size: 18px; font-weight: 700; color: var(--ink-primary); }
+    .quiz-hero-meta { margin-top: 6px; font-size: 13.5px; color: var(--ink-secondary); }
+    .quiz-section-title { font-size: 14px; font-weight: 600; color: var(--ink-secondary); margin-bottom: 12px; }
+    .tag-deck-list { display: flex; flex-direction: column; gap: 10px; }
+    .tag-deck-card {
+      padding: 16px 20px; border-radius: 12px;
+      background: var(--bg-surface); border: 1px solid var(--border-hairline);
+      box-shadow: var(--card-shadow);
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    }
+    .tag-deck-name { font-size: 15.5px; font-weight: 600; color: var(--ink-primary); }
+    .tag-deck-meta { margin-top: 4px; font-size: 12.5px; color: var(--ink-muted); }
+    .tag-deck-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+    .quiz-page {
+      flex: 1; height: 100%; overflow-y: auto; padding: 32px 36px 96px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .quiz-home-card {
+      width: 100%; max-width: 460px; padding: 36px 40px; border-radius: 18px;
+      background: var(--bg-surface); border: 1px solid var(--border-hairline);
+      box-shadow: 0 8px 24px rgba(35, 30, 26, 0.06);
+      display: flex; flex-direction: column; gap: 20px;
+    }
+    .quiz-home-title {
+      font-family: Georgia, "New York", serif; font-size: 30px; font-weight: 600;
+      color: var(--ink-primary);
+    }
+    .quiz-secondary-full {
+      width: 100%; padding: 10px 16px; border-radius: 10px;
+      background: var(--bg-surface-soft); border: 1px solid var(--border-strong);
+      font-size: 14px; font-weight: 500; color: var(--ink-primary); text-align: center;
+    }
+    .quiz-secondary-full:hover { background: var(--bg-hover); }
+
+    .primary-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 8px 16px; border-radius: 8px; background: var(--accent); color: var(--accent-ink);
+      font-size: 13.5px; font-weight: 600; transition: background-color 140ms;
+    }
+    .primary-btn:hover { background: var(--accent-hover); }
+    .secondary-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 7px 13px; border-radius: 8px; background: var(--bg-surface-soft);
+      border: 1px solid var(--border-hairline); font-size: 12.5px; font-weight: 600; color: var(--ink-secondary);
+    }
+    .secondary-btn:hover { background: var(--bg-hover); color: var(--ink-primary); }
+
+    /* Layout B Flashcard Stage */
+    .quiz-stage-wrap { width: 100%; max-width: 800px; display: flex; flex-direction: column; gap: 14px; }
+    .quiz-topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 60px; font-size: 13.5px; color: var(--ink-muted);
+    }
+    .quiz-back-btn { font-size: 13.5px; font-weight: 500; color: var(--ink-secondary); }
+    .quiz-back-btn:hover { color: var(--ink-primary); }
+    .quiz-layout-b { display: flex; align-items: center; gap: 18px; }
+    .side-arrow-btn {
+      width: 42px; height: 42px; border-radius: 50%; flex-shrink: 0;
+      background: var(--bg-surface); border: 1px solid var(--border-hairline);
+      box-shadow: var(--card-shadow); display: grid; place-items: center;
+      font-size: 15px; color: var(--ink-primary);
+    }
+    .side-arrow-btn:disabled { opacity: 0.4; cursor: default; box-shadow: none; }
+    .quiz-flashcard {
+      flex: 1; min-height: 400px; padding: 34px 40px; border-radius: 18px;
+      background: var(--bg-surface); border: 1px solid var(--border-hairline);
+      box-shadow: 0 8px 24px rgba(35, 30, 26, 0.06);
+      display: flex; flex-direction: column;
+    }
+    .quiz-card-top {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .quiz-source-badge {
+      display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-muted);
+    }
+    .quiz-speaker-btn {
+      width: 34px; height: 34px; border-radius: 8px; background: var(--bg-surface-soft);
+      display: grid; place-items: center; color: var(--ink-secondary);
+    }
+    .quiz-speaker-btn:hover { background: var(--bg-hover); color: var(--ink-primary); }
+    .quiz-card-word {
+      font-family: Georgia, "New York", serif; font-size: 42px; font-weight: 600;
+      text-align: center; margin-top: 22px; color: var(--ink-primary);
+    }
+    .quiz-card-ipa { font-size: 15px; color: var(--ink-muted); text-align: center; margin-top: 6px; }
+    .quiz-hint-row { display: flex; justify-content: center; gap: 8px; margin-top: 20px; }
+    .quiz-hint-btn {
+      padding: 6.5px 14px; border-radius: 8px; background: var(--bg-surface-soft);
+      border: 1px solid var(--border-hairline); font-size: 13.5px; font-weight: 500; color: var(--ink-secondary);
+    }
+    .quiz-hint-box {
+      margin-top: 12px; padding: 14px 16px; border-radius: 10px;
+      background: var(--bg-surface-soft); border: 1px solid var(--border-hairline);
+      font-family: Georgia, "New York", serif; font-size: 16.5px; line-height: 1.55;
+    }
+    .quiz-card-answer {
+      margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--border-hairline);
+      font-size: 16px; color: var(--ink-primary);
+    }
+    .quiz-bottom-actions { margin-top: auto; padding-top: 24px; display: flex; flex-direction: column; gap: 10px; }
+    .quiz-rating-row { display: flex; gap: 12px; }
+    .rate-btn {
+      flex: 1; padding: 12px 10px; border-radius: 11px;
+      display: flex; flex-direction: column; align-items: center; gap: 3px;
+      border: 1px solid transparent; transition: transform 120ms;
+    }
+    .rate-btn:active { transform: scale(0.98); }
+    .rate-btn-title { font-size: 15.5px; font-weight: 600; }
+    .rate-btn-sub { font-size: 12px; color: var(--ink-muted); }
+    .rate-btn.unknown { background: var(--hl-unknown-pill); border-color: var(--hl-unknown-ring); }
+    .rate-btn.unknown .rate-btn-title { color: var(--hl-unknown-dot); }
+    .rate-btn.learning { background: var(--hl-learning-pill); border-color: var(--hl-learning-ring); }
+    .rate-btn.learning .rate-btn-title { color: var(--hl-learning-dot); }
+    .rate-btn.mastered { background: var(--hl-mastered-pill); border-color: var(--hl-mastered-ring); }
+    .rate-btn.mastered .rate-btn-title { color: var(--hl-mastered-dot); }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(20, 17, 14, 0.36);
+      display: none; align-items: center; justify-content: center; z-index: 900; padding: 24px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      width: 100%; max-width: 520px; border-radius: 14px;
+      background: var(--bg-canvas); border: 1px solid var(--border-strong);
+      box-shadow: var(--modal-shadow); padding: 24px 26px; display: flex; flex-direction: column; gap: 16px;
+    }
+    .modal-title { font-size: 18px; font-weight: 700; }
+    .modal-field-label { font-size: 12.5px; font-weight: 600; color: var(--ink-secondary); margin-bottom: 6px; }
+    .modal-input {
+      width: 100%; padding: 8px 11px; border-radius: 8px; background: var(--bg-surface);
+      border: 1px solid var(--border-strong); font-size: 13.5px;
+    }
+    .modal-textarea {
+      width: 100%; min-height: 132px; padding: 10px 12px; border-radius: 8px;
+      background: var(--bg-surface); border: 1px solid var(--border-strong);
+      font-size: 13.5px; line-height: 1.6; resize: vertical;
+    }
+    .modal-summary {
+      padding: 9px 12px; border-radius: 8px; background: var(--bg-surface-soft);
+      font-size: 12.5px; color: var(--ink-secondary);
+    }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+    .preview-card-box {
+      padding: 24px 22px; border-radius: 12px; background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+    }
+    .preview-nav-row {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-top: 4px;
+    }
+
+    /* Minimal Floating Theme Bar */
+    .proto-bar {
+      position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 999;
+      display: flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px;
+      background: var(--proto-bar-bg); color: var(--proto-bar-ink);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28); font-size: 12px; user-select: none;
+    }
+    .proto-tab { padding: 4px 10px; border-radius: 999px; color: var(--proto-bar-muted); font-weight: 500; }
+    .proto-tab.active { background: rgba(128, 128, 128, 0.30); color: var(--proto-bar-ink); font-weight: 600; }
+    .proto-sep { width: 1px; height: 14px; background: rgba(128, 128, 128, 0.35); }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 0.01ms !important; }
+    }
+  </style>
+</head>
+<body data-theme="paper">
+  <div class="app-shell">
+    <aside class="app-sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-mark">R</div>
+        <div class="brand-name">英文閱讀</div>
+      </div>
+      <nav class="nav-list">
+        <button class="nav-item" data-screen="reader">
+          <span>文章庫</span>
+          <span class="nav-count tabular">1</span>
+        </button>
+        <button class="nav-item active" data-screen="vocab">
+          <span>單字庫</span>
+          <span class="nav-count tabular" id="nav-vocab-count">9</span>
+        </button>
+        <button class="nav-item" data-screen="quiz">
+          <span>測驗</span>
+          <span class="nav-due-pill tabular" id="nav-due-count">2</span>
+        </button>
+      </nav>
+    </aside>
+
+    <div class="main-stage" id="main-stage"></div>
+  </div>
+
+  <div class="modal-backdrop" id="modal-backdrop">
+    <div class="modal-card" id="modal-card"></div>
+  </div>
+
+  <div class="proto-bar">
+    <button class="proto-tab active" data-set-theme="paper">暖紙</button>
+    <button class="proto-tab" data-set-theme="light">淺色</button>
+    <button class="proto-tab" data-set-theme="dark">深色</button>
+  </div>
+
+  <script>
+    const DICT = {
+      resilient: { pos: '形', ipa: '/rɪˈzɪliənt/', zh: '有韌性的；能迅速恢復的', en: 'Resilient habits survive busy exam weeks.', exZh: '有韌性的習慣能撐過忙碌的考試週。' },
+      pragmatic: { pos: '形', ipa: '/præɡˈmætɪk/', zh: '務實的；講求實效的', en: 'A pragmatic schedule avoids cramming burnout.', exZh: '務實的排程能避免考前熬夜耗竭。' },
+      eloquent: { pos: '形', ipa: '/ˈɛləkwənt/', zh: '雄辯的；有說服力的', en: 'She gave an eloquent summary of the paper.', exZh: '她對這篇論文做了非常有說服力的總結。' },
+      nuance: { pos: '名', ipa: '/ˈnjuːɑːns/', zh: '細微差別；微妙之處', en: 'Context reveals the subtle nuance of every phrase.', exZh: '語境能揭示每個片語的細微差別。' },
+      synthesis: { pos: '名', ipa: '/ˈsɪnθəsɪs/', zh: '綜合；整合', en: 'Good notes require active synthesis.', exZh: '好筆記需要主動整合思考。' },
+      refresh: { pos: '動', ipa: '/rɪˈfrɛʃ/', zh: '提神；重新整理', en: 'A short walk can refresh your focus.', exZh: '短暫散步能重新提振你的專注力。' },
+      defer: { pos: '動', ipa: '/dɪˈfɜːr/', zh: '延緩；推遲', en: 'Do not defer verifying key assumptions.', exZh: '別把驗證關鍵假設往後延緩。' },
+      cognitive: { pos: '形', ipa: '/ˈkɒɡnətɪv/', zh: '認知的；思考過程的', en: 'Clean typography lowers cognitive load.', exZh: '乾淨的排版能降低認知負擔。' },
+      advocate: { pos: '名', ipa: '/ˈædvəkət/', zh: '倡導者；提倡', en: 'He became an advocate for spaced review.', exZh: '他成為間隔複習的倡導者。' },
+      coherent: { pos: '形', ipa: '/koʊˈhɪrənt/', zh: '連貫的；一致的', en: 'Keep the interface coherent across themes.', exZh: '讓介面在三套主題下維持連貫一致。' },
+      catalyst: { pos: '名', ipa: '/ˈkætəlɪst/', zh: '催化劑；促成因素', en: 'Curiosity is a catalyst for deep reading.', exZh: '好奇心是深度閱讀的催化劑。' }
+    };
+
+    const state = {
+      screen: 'vocab',
+      theme: 'paper',
+      search: '',
+      category: 'all',
+      drawerOpen: false,
+      tagFilter: 'all',
+      datePreset: 'all',
+      originFilter: 'all',
+      selectedLemma: 'nuance',
+      addingTagInDetail: false,
+      addingTagInLookup: false,
+      readerSelectedLemma: 'nuance',
+      tagMeta: {
+        '第一課': { daysSinceLastCram: 0, handedOff: false },
+        '期中考': { daysSinceLastCram: 2, handedOff: false },
+        '寫作常用': { daysSinceLastCram: 8, handedOff: true }
+      },
+      entries: [
+        { lemma: 'nuance', status: 'cram', familiarity: null, origin: 'manual', tags: ['第一課', '期中考'], dueToday: false, fsrsUpdatedToday: false },
+        { lemma: 'eloquent', status: 'cram', familiarity: null, origin: 'manual', tags: ['第一課'], dueToday: false, fsrsUpdatedToday: false },
+        { lemma: 'synthesis', status: 'cram', familiarity: null, origin: 'manual', tags: ['第一課'], dueToday: false, fsrsUpdatedToday: false },
+        { lemma: 'coherent', status: 'cram', familiarity: null, origin: 'manual', tags: ['期中考'], dueToday: false, fsrsUpdatedToday: false },
+        { lemma: 'refresh', status: 'active', familiarity: 'unknown', origin: 'article', tags: ['第一課'], dueToday: true, fsrsUpdatedToday: false },
+        { lemma: 'defer', status: 'active', familiarity: 'learning', origin: 'article', tags: ['第一課', '寫作常用'], dueToday: true, fsrsUpdatedToday: false },
+        { lemma: 'cognitive', status: 'active', familiarity: 'learning', origin: 'article', tags: [], dueToday: false, fsrsUpdatedToday: false },
+        { lemma: 'advocate', status: 'active', familiarity: 'mastered', origin: 'article', tags: ['寫作常用'], dueToday: false, fsrsUpdatedToday: false },
+        { lemma: 'pragmatic', status: 'posFamily', familiarity: null, origin: 'extended', tags: [], dueToday: false, fsrsUpdatedToday: false }
+      ],
+      quizHomeTab: 'daily',
+      selectedQuizTag: '第一課',
+      includePosFamily: false,
+      includeRelated: false,
+      quizSession: null,
+      modal: null
+    };
+
+    const ORIGIN_LABEL = { article: '文章加入', extended: '延伸帶入', manual: '手動加入' };
+
+    function getAllTags() {
+      const counts = {};
+      state.entries.forEach(e => e.tags.forEach(t => { counts[t] = (counts[t] || 0) + 1; }));
+      return Object.keys(counts).sort().map(name => ({
+        name,
+        count: counts[name],
+        meta: state.tagMeta[name] || { daysSinceLastCram: 0, handedOff: false }
+      }));
+    }
+
+    function isCramHandedOff(entry) {
+      if (entry.status !== 'cram') return false;
+      if (entry.tags.length === 0) return true;
+      return entry.tags.some(t => {
+        const m = state.tagMeta[t];
+        return m && (m.handedOff || m.daysSinceLastCram >= 7);
+      });
+    }
+
+    function getDailyDueCount() {
+      const activeDue = state.entries.filter(e => e.status === 'active' && e.dueToday).length;
+      const handedOffCram = Math.min(2, state.entries.filter(isCramHandedOff).length);
+      return activeDue + handedOffCram;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function dictFor(lemma) {
+      return DICT[lemma] || { pos: '詞', ipa: '', zh: '系統詞典釋義', en: `Example sentence using ${lemma}.`, exZh: `包含 ${lemma} 的例句。` };
+    }
+
+    function promoteOrSetFamiliarity(lemma, level) {
+      const entry = state.entries.find(e => e.lemma === lemma);
+      if (!entry) return;
+      if (level === 'cram') {
+        entry.status = 'cram';
+        entry.familiarity = null;
+        entry.dueToday = false;
+        return;
+      }
+      entry.status = 'active';
+      entry.familiarity = level;
+      entry.dueToday = false;
+      entry.fsrsUpdatedToday = true;
+    }
+
+    function addTagToEntry(lemma, rawTag) {
+      const tag = rawTag.trim();
+      if (!tag) return;
+      const entry = state.entries.find(e => e.lemma === lemma);
+      if (!entry) return;
+      if (!entry.tags.includes(tag)) entry.tags.push(tag);
+      if (!state.tagMeta[tag]) state.tagMeta[tag] = { daysSinceLastCram: 0, handedOff: false };
+    }
+
+    function removeTagFromEntry(lemma, tag) {
+      const entry = state.entries.find(e => e.lemma === lemma);
+      if (!entry) return;
+      entry.tags = entry.tags.filter(t => t !== tag);
+      if (!state.entries.some(e => e.tags.includes(tag))) {
+        delete state.tagMeta[tag];
+        if (state.tagFilter === tag) state.tagFilter = 'all';
+      }
+    }
+
+    function parseBatchWords(text) {
+      const raw = text
+        .replace(/[,;，；]/g, '\n')
+        .split('\n')
+        .map(line => line.replace(/^\s*\d+[\.\)、\-\s]+/, '').trim().toLowerCase())
+        .filter(w => /^[a-z][a-z\s\-']*$/.test(w));
+      return [...new Set(raw)];
+    }
+
+    function queryVocab() {
+      const q = state.search.trim().toLowerCase();
+      const base = state.entries.filter(e => {
+        if (state.tagFilter === 'untagged' && e.tags.length > 0) return false;
+        if (state.tagFilter !== 'all' && state.tagFilter !== 'untagged' && !e.tags.includes(state.tagFilter)) return false;
+        if (state.originFilter !== 'all' && e.origin !== state.originFilter) return false;
+        if (q && !(e.lemma.includes(q) || dictFor(e.lemma).zh.includes(q))) return false;
+        return true;
+      });
+      const counts = {
+        all: base.length,
+        unknown: base.filter(e => e.status === 'active' && e.familiarity === 'unknown').length,
+        learning: base.filter(e => e.status === 'active' && e.familiarity === 'learning').length,
+        mastered: base.filter(e => e.status === 'active' && e.familiarity === 'mastered').length,
+        posFamily: base.filter(e => e.status === 'posFamily').length,
+        related: base.filter(e => e.status === 'related').length,
+        properNoun: base.filter(e => e.status === 'properNoun').length
+      };
+      const items = base.filter(e => {
+        if (state.category === 'all') return true;
+        if (['unknown','learning','mastered'].includes(state.category)) return e.status === 'active' && e.familiarity === state.category;
+        return e.status === state.category;
+      });
+      return { items, counts };
+    }
+
+    function activeFilterCount() {
+      let c = 0;
+      if (state.tagFilter !== 'all') c++;
+      if (state.datePreset !== 'all') c++;
+      if (state.originFilter !== 'all') c++;
+      return c;
+    }
+
+    // SCREEN 1: Vocab Library
+    function renderVocabScreen() {
+      const { items, counts } = queryVocab();
+      if (!items.some(i => i.lemma === state.selectedLemma)) {
+        state.selectedLemma = items[0]?.lemma || null;
+      }
+      const selected = items.find(i => i.lemma === state.selectedLemma) || null;
+      const allTags = getAllTags();
+      const afCount = activeFilterCount();
+
+      const catIdx = ['all','unknown','learning','mastered'].indexOf(state.category);
+      const catTone = catIdx <= 0 ? 'tone-default' : `tone-${state.category}`;
+      const originIdx = ['all','article','extended','manual'].indexOf(state.originFilter);
+
+      return `
+        <section class="vocab-master">
+          <div class="va-header">
+            <div class="va-title-row">
+              <h1 class="va-title">單字庫</h1>
+              <button class="batch-import-btn" id="open-batch-btn">＋ 批次加入</button>
+            </div>
+
+            <div class="va-search-row">
+              <div class="search-box">
+                <input id="vocab-search" type="text" placeholder="搜尋單字庫或查新單字…" value="${escapeHtml(state.search)}" />
+              </div>
+              <button class="va-filter-btn ${state.drawerOpen ? 'open' : ''} ${afCount > 0 ? 'has-active' : ''}" id="toggle-drawer-btn" aria-label="篩選">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 4.5h11M4.5 8h7M6.5 11.5h3"/></svg>
+                <span class="filter-badge-wrap ${afCount > 0 ? 'visible' : ''}">
+                  <span class="filter-count-dot tabular">${afCount}</span>
+                </span>
+              </button>
+            </div>
+
+            <div class="va-cat-group">
+              <div class="seg-track cols-4">
+                <div class="seg-thumb ${catIdx < 0 ? 'hidden' : catTone}" style="transform:translateX(${Math.max(0,catIdx)*100}%)"></div>
+                ${[['all','全部',counts.all],['unknown','不會',counts.unknown],['learning','不熟',counts.learning],['mastered','已掌握',counts.mastered]].map(([id,lbl,cnt]) => `
+                  <button class="seg-btn ${state.category===id ? 'active ' + (id!=='all'?'tone-'+id:'') : ''}" data-cat="${id}">
+                    <span>${lbl}</span><span class="cnt tabular">${cnt}</span>
+                  </button>
+                `).join('')}
+              </div>
+              <div class="va-cat-secondary">
+                ${[['posFamily','其他詞性',counts.posFamily],['related','關聯字',counts.related],['properNoun','專有名詞',counts.properNoun]].map(([id,lbl,cnt]) => `
+                  <button class="va-cat-sub-tab ${state.category===id?'active':''}" data-cat="${id}">
+                    <span>${lbl}</span><span class="cnt tabular">${cnt}</span>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+
+          <div class="drawer-collapse-wrap ${state.drawerOpen ? 'open' : ''}">
+            <div class="drawer-collapse-inner">
+              <div class="va-drawer">
+                <div>
+                  <div class="filter-section-label">
+                    <span>標籤</span>
+                    ${state.tagFilter !== 'all' ? `<span style="color:var(--accent)">${state.tagFilter === 'untagged' ? '未貼標籤' : escapeHtml(state.tagFilter)}</span>` : ''}
+                  </div>
+                  <div class="tag-filter-wrap">
+                    <button class="tag-filter-chip ${state.tagFilter==='all'?'active':''}" data-tag-filter="all">全部標籤</button>
+                    <button class="tag-filter-chip ${state.tagFilter==='untagged'?'active':''}" data-tag-filter="untagged">未貼標籤</button>
+                    ${allTags.map(t => `
+                      <button class="tag-filter-chip ${state.tagFilter===t.name?'active':''}" data-tag-filter="${escapeHtml(t.name)}">
+                        <span>${escapeHtml(t.name)}</span>
+                        <span class="cnt tabular">${t.count}</span>
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+
+                <div>
+                  <div class="filter-section-label"><span>加入日期</span></div>
+                  <div class="date-preset-grid">
+                    ${[['all','全部'],['today','今天'],['yesterday','昨天'],['last7','7 天'],['older7','7 天前'],['custom','自訂']].map(([id,lbl]) => `
+                      <button class="date-preset-btn ${state.datePreset===id?'active':''}" data-date="${id}">${lbl}</button>
+                    `).join('')}
+                  </div>
+                </div>
+
+                <div>
+                  <div class="filter-section-label"><span>出處</span></div>
+                  <div class="seg-track cols-4 in-drawer">
+                    <div class="seg-thumb tone-default" style="transform:translateX(${originIdx*100}%)"></div>
+                    ${[['all','全部'],['article','文章'],['extended','延伸'],['manual','手動']].map(([id,lbl]) => `
+                      <button class="seg-btn ${state.originFilter===id?'active':''}" data-origin="${id}">${lbl}</button>
+                    `).join('')}
+                  </div>
+                </div>
+
+                <div class="drawer-footer">
+                  <span class="tabular" style="color:var(--ink-secondary)">符合 <strong style="color:var(--accent)">${items.length}</strong> 詞</span>
+                  <div class="drawer-footer-actions">
+                    <button class="drawer-cancel-btn" id="drawer-cancel-btn">取消</button>
+                    <button class="drawer-done-btn" id="drawer-done-btn">完成</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          ${(!state.drawerOpen && afCount > 0) ? `
+            <div class="va-active-strip">
+              <div class="active-chips-wrap">
+                ${state.tagFilter !== 'all' ? `<span class="active-chip"><span>${state.tagFilter==='untagged'?'未貼標籤':escapeHtml(state.tagFilter)}</span><button data-clear-f="tag">✕</button></span>` : ''}
+                ${state.originFilter !== 'all' ? `<span class="active-chip"><span>${ORIGIN_LABEL[state.originFilter]}</span><button data-clear-f="origin">✕</button></span>` : ''}
+              </div>
+              <span class="tabular" style="font-size:11.5px;font-weight:600;color:var(--accent)">${items.length} 詞</span>
+            </div>
+          ` : ''}
+
+          <div class="master-scroll">
+            ${items.length === 0 ? `<div style="padding:36px 16px;text-align:center;color:var(--ink-muted);font-size:13px;">沒有符合條件的單字</div>` :
+              items.map(e => {
+                const d = dictFor(e.lemma);
+                const dotCls = e.status === 'cram' ? 'cram' : (e.status === 'active' ? e.familiarity : 'pos');
+                return `
+                  <button class="vocab-row ${state.selectedLemma === e.lemma ? 'selected' : ''}" data-select-lemma="${e.lemma}">
+                    <span class="status-dot ${dotCls}"></span>
+                    <div class="vocab-row-body">
+                      <div class="vocab-row-top">
+                        <span class="vocab-row-word">${e.lemma}</span>
+                        <span class="vocab-pos-tag">${d.pos}</span>
+                      </div>
+                      <div class="vocab-row-sub">${d.zh}</div>
+                    </div>
+                  </button>
+                `;
+              }).join('')
+            }
+          </div>
+        </section>
+
+        <main class="vocab-detail">
+          ${selected ? renderVocabDetail(selected, allTags) : ''}
+        </main>
+      `;
+    }
+
+    function renderVocabDetail(entry, allTags) {
+      const d = dictFor(entry.lemma);
+      const isActive = entry.status === 'active';
+      const isCram = entry.status === 'cram';
+      const currentLevel = isCram ? 'cram' : (isActive ? entry.familiarity : null);
+      const famLevels = isCram ? [['cram','暫存'],['unknown','不會'],['learning','不熟'],['mastered','已掌握']] : [['unknown','不會'],['learning','不熟'],['mastered','已掌握']];
+      const famIdx = famLevels.findIndex(([lv]) => lv === currentLevel);
+      const famTone = famIdx >= 0 ? `tone-${currentLevel}` : 'hidden';
+      const unusedTags = allTags.map(t => t.name).filter(t => !entry.tags.includes(t));
+
+      return `
+        <div class="detail-scroll">
+          <div class="detail-head">
+            <div class="detail-word">${entry.lemma}</div>
+            ${d.ipa ? `<div class="detail-ipa">${d.ipa}</div>` : ''}
+
+            <div class="detail-controls-row">
+              ${(isActive || isCram) ? `
+                <div class="seg-track ${isCram ? 'cols-4 fam-seg-track-4' : 'cols-3 fam-seg-track'}">
+                  <div class="seg-thumb ${famTone}" style="transform:translateX(${Math.max(0,famIdx)*100}%)"></div>
+                  ${famLevels.map(([lv,lbl]) => `
+                    <button class="seg-btn ${currentLevel===lv ? 'active tone-'+lv : ''}" data-promote-lemma="${entry.lemma}" data-level="${lv}">${lbl}</button>
+                  `).join('')}
+                </div>
+              ` : ''}
+
+              <span class="origin-inline">
+                <span>出處</span>
+                <strong style="color:var(--ink-primary)">${ORIGIN_LABEL[entry.origin]}</strong>
+              </span>
+            </div>
+
+            <div class="detail-tags-block">
+              <div class="tag-row">
+                ${entry.tags.map(t => `
+                  <span class="tag-pill">
+                    <span># ${escapeHtml(t)}</span>
+                    <button class="tag-pill-x" data-rm-tag-lemma="${entry.lemma}" data-rm-tag="${escapeHtml(t)}">✕</button>
+                  </span>
+                `).join('')}
+
+                ${state.addingTagInDetail ? `
+                  <form class="tag-inline-editor" id="detail-tag-form" data-lemma="${entry.lemma}">
+                    <input id="detail-tag-input" placeholder="輸入標籤" autofocus />
+                  </form>
+                ` : `<button class="tag-add-btn" id="open-detail-tag-btn">＋ 標籤</button>`}
+              </div>
+
+              ${state.addingTagInDetail && unusedTags.length ? `
+                <div class="tag-suggestions">
+                  ${unusedTags.map(t => `<button class="tag-suggest-chip" data-quick-add-tag="${escapeHtml(t)}" data-lemma="${entry.lemma}">＋ ${escapeHtml(t)}</button>`).join('')}
+                </div>
+              ` : ''}
+            </div>
+          </div>
+
+          <div class="detail-section">
+            <div class="detail-section-title">釋義</div>
+            <div style="display:flex;gap:8px;align-items:baseline;font-size:15px;">
+              <span class="vocab-pos-tag">${d.pos}</span>
+              <span>${d.zh}</span>
+            </div>
+          </div>
+
+          <div class="detail-section">
+            <div class="detail-section-title">例句</div>
+            <div class="example-quote">
+              <div class="example-en">${d.en}</div>
+              <div class="example-zh">${d.exZh}</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // SCREEN 2: Reader
+    function renderReaderScreen() {
+      function wordSpan(lemma, surface) {
+        const e = state.entries.find(x => x.lemma === lemma);
+        let cls = 'r-word';
+        if (e) {
+          if (e.status === 'cram') cls += ' hl-cram';
+          else if (e.status === 'active' && e.familiarity === 'unknown') cls += ' hl-unknown';
+          else if (e.status === 'active' && e.familiarity === 'learning') cls += ' hl-learning';
+        }
+        if (state.readerSelectedLemma === lemma) cls += ' selected';
+        return `<span class="${cls}" data-reader-word="${lemma}">${surface}</span>`;
+      }
+
+      const sel = state.entries.find(e => e.lemma === state.readerSelectedLemma) || state.entries[0];
+      const d = dictFor(sel.lemma);
+      const isCram = sel.status === 'cram';
+      const isActive = sel.status === 'active';
+      const currentLevel = isCram ? 'cram' : (isActive ? sel.familiarity : null);
+      const famLevels = isCram ? [['cram','暫存'],['unknown','不會'],['learning','不熟'],['mastered','已掌握']] : [['unknown','不會'],['learning','不熟'],['mastered','已掌握']];
+      const famIdx = famLevels.findIndex(([lv]) => lv === currentLevel);
+      const famTone = famIdx >= 0 ? `tone-${currentLevel}` : 'hidden';
+      const unusedTags = getAllTags().map(t => t.name).filter(t => !sel.tags.includes(t));
+
+      return `
+        <div class="reader-page">
+          <div class="reader-column">
+            <h1 class="reader-article-title">Critical thinking when agents do the work</h1>
+
+            <p class="reader-sentence">
+              Reading full passages helps you notice the subtle ${wordSpan('nuance', 'nuance')} behind an ${wordSpan('eloquent', 'eloquent')} argument, rather than letting you ${wordSpan('defer', 'defer')} judgment until an exam.
+            </p>
+            <p class="reader-sentence">
+              A short break can ${wordSpan('refresh', 'refresh')} your focus and keep ${wordSpan('cognitive', 'cognitive')} load low while building a ${wordSpan('coherent', 'coherent')} ${wordSpan('synthesis', 'synthesis')} of what you read.
+            </p>
+
+            <div class="lookup-tray">
+              <div class="lookup-top">
+                <div style="display:flex;align-items:baseline;gap:10px;">
+                  <span class="lookup-word">${sel.lemma}</span>
+                  <span style="font-size:13.5px;color:var(--ink-muted)">${d.ipa}</span>
+                  <span class="vocab-pos-tag">${d.pos}</span>
+                </div>
+              </div>
+
+              <div style="margin-top:10px;font-size:15px;">${d.zh}</div>
+
+              <div style="margin-top:14px;">
+                <div class="seg-track ${isCram ? 'cols-4 fam-seg-track-4' : 'cols-3 fam-seg-track'}">
+                  <div class="seg-thumb ${famTone}" style="transform:translateX(${Math.max(0,famIdx)*100}%)"></div>
+                  ${famLevels.map(([lv,lbl]) => `
+                    <button class="seg-btn ${currentLevel===lv ? 'active tone-'+lv : ''}" data-promote-lemma="${sel.lemma}" data-level="${lv}">${lbl}</button>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div class="detail-tags-block">
+                <div class="tag-row">
+                  ${sel.tags.map(t => `
+                    <span class="tag-pill">
+                      <span># ${escapeHtml(t)}</span>
+                      <button class="tag-pill-x" data-rm-tag-lemma="${sel.lemma}" data-rm-tag="${escapeHtml(t)}">✕</button>
+                    </span>
+                  `).join('')}
+                  ${state.addingTagInLookup ? `
+                    <form class="tag-inline-editor" id="lookup-tag-form" data-lemma="${sel.lemma}">
+                      <input id="lookup-tag-input" placeholder="輸入標籤" autofocus />
+                    </form>
+                  ` : `<button class="tag-add-btn" id="open-lookup-tag-btn">＋ 標籤</button>`}
+                </div>
+                ${state.addingTagInLookup && unusedTags.length ? `
+                  <div class="tag-suggestions">
+                    ${unusedTags.map(t => `<button class="tag-suggest-chip" data-quick-add-tag="${escapeHtml(t)}" data-lemma="${sel.lemma}">＋ ${escapeHtml(t)}</button>`).join('')}
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // SCREEN 3: Quiz Center
+    function renderQuizScreen() {
+      if (state.quizSession) return renderActiveQuizSession();
+
+      const allTags = getAllTags();
+      const dailyTotal = getDailyDueCount();
+
+      return `
+        <div class="quiz-home-page">
+          <div class="quiz-home-wrap">
+            <h1 class="quiz-page-heading">測驗</h1>
+
+            <div class="quiz-hero-card">
+              <div>
+                <div class="quiz-hero-title">每日複習</div>
+                <div class="quiz-hero-meta tabular">${dailyTotal > 0 ? `今日到期 ${dailyTotal} 題` : '今日待複習已完成'}</div>
+              </div>
+              <button class="primary-btn" id="start-daily-quiz-btn" ${dailyTotal === 0 ? 'disabled style="opacity:0.45"' : ''}>開始每日複習</button>
+            </div>
+
+            <div>
+              <div class="quiz-section-title">標籤刷題</div>
+              <div class="tag-deck-list">
+                ${allTags.map(t => {
+                  const entries = state.entries.filter(e => e.tags.includes(t.name));
+                  const cramCnt = entries.filter(e => e.status === 'cram').length;
+                  const handed = t.meta.handedOff || t.meta.daysSinceLastCram >= 7;
+                  return `
+                    <div class="tag-deck-card">
+                      <div>
+                        <div class="tag-deck-name"># ${escapeHtml(t.name)}</div>
+                        <div class="tag-deck-meta tabular">${entries.length} 詞${cramCnt > 0 ? ` · 考前暫存 ${cramCnt} 詞` : ''}</div>
+                      </div>
+                      <div class="tag-deck-actions">
+                        ${!handed && cramCnt > 0 ? `<button class="secondary-btn" data-handoff-tag="${escapeHtml(t.name)}">轉入長期複習</button>` : ''}
+                        <button class="primary-btn" data-start-tag-quiz="${escapeHtml(t.name)}">開始刷題</button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderActiveQuizSession() {
+      const q = state.quizSession;
+      if (q.idx >= q.queue.length) {
+        return `
+          <div class="quiz-page">
+            <div class="quiz-home-card" style="max-width:520px;align-items:center;text-align:center;">
+              <h1 class="quiz-home-title">今天辛苦了！</h1>
+              <div style="display:flex;gap:10px;margin-top:8px;">
+                ${q.mode === 'tag' ? `<button class="primary-btn" data-start-tag-quiz="${escapeHtml(q.tagName)}">再次測驗</button>` : ''}
+                <button class="secondary-btn" id="exit-quiz-btn">回到測驗首頁</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      const card = q.queue[q.idx];
+      const entry = state.entries.find(e => e.lemma === card.lemma);
+      const d = dictFor(card.lemma);
+      const is3Key = (q.mode === 'daily' && entry.status === 'cram');
+      const famMap = { unknown: '不會', learning: '不熟', mastered: '已掌握' };
+      const dotColor = entry.status === 'cram'
+        ? 'var(--hl-cram-dot)'
+        : (entry.familiarity === 'unknown' ? 'var(--hl-unknown-dot)' : (entry.familiarity === 'learning' ? 'var(--hl-learning-dot)' : 'var(--hl-mastered-dot)'));
+      const badgeLabel = entry.status === 'cram'
+        ? `考前暫存${q.mode === 'tag' ? ' · #' + q.tagName : ''}`
+        : `主動單字 · ${famMap[entry.familiarity] || '不會'}`;
+
+      return `
+        <div class="quiz-page">
+          <div class="quiz-stage-wrap">
+            <div class="quiz-topbar">
+              <button class="quiz-back-btn" id="exit-quiz-btn">‹ 返回測驗首頁</button>
+              <span class="tabular">${q.mode === 'tag' ? `#${escapeHtml(q.tagName)} · ` : '第 1 輪 · '}${q.idx + 1} / ${q.queue.length}</span>
+            </div>
+
+            <div class="quiz-layout-b">
+              <button class="side-arrow-btn" id="quiz-prev-btn" ${q.idx === 0 ? 'disabled' : ''} title="上一題">←</button>
+
+              <div class="quiz-flashcard">
+                <div class="quiz-card-top">
+                  <span class="quiz-source-badge">
+                    <span class="status-dot" style="background:${dotColor};width:7.5px;height:7.5px;"></span>
+                    <span>${escapeHtml(badgeLabel)}</span>
+                  </span>
+                  <button class="quiz-speaker-btn" title="朗讀單字發音">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+                  </button>
+                </div>
+
+                <div class="quiz-card-word">${entry.lemma}</div>
+                <div class="quiz-card-ipa">${d.ipa}</div>
+
+                <div class="quiz-hint-row">
+                  <button class="quiz-hint-btn" id="toggle-quiz-hint-btn">${q.showHint ? '隱藏例句' : '顯示例句'}</button>
+                </div>
+
+                ${q.showHint ? `<div class="quiz-hint-box">${d.en}</div>` : ''}
+
+                ${q.revealed ? `
+                  <div class="quiz-card-answer">
+                    <div style="display:flex;align-items:baseline;gap:8px;">
+                      <span class="vocab-pos-tag">${d.pos}</span>
+                      <span style="font-weight:500;">${d.zh}</span>
+                    </div>
+                    <div style="margin-top:10px;font-size:14.5px;color:var(--ink-secondary);font-family:Georgia,serif;">${d.en}</div>
+                    <div style="margin-top:3px;font-size:13px;color:var(--ink-muted);">${d.exZh}</div>
+                  </div>
+                ` : ''}
+
+                <div class="quiz-bottom-actions">
+                  ${!q.revealed ? `<button class="quiz-secondary-full" id="reveal-quiz-btn">顯示答案</button>` : ''}
+                  <div class="quiz-rating-row">
+                    ${is3Key ? `
+                      <button class="rate-btn unknown" data-quiz-rate="unknown"><span class="rate-btn-title">不會</span><span class="rate-btn-sub">明天</span></button>
+                      <button class="rate-btn learning" data-quiz-rate="learning"><span class="rate-btn-title">不熟</span><span class="rate-btn-sub">2 天後</span></button>
+                      <button class="rate-btn mastered" data-quiz-rate="mastered"><span class="rate-btn-title">已掌握</span><span class="rate-btn-sub">30 天後</span></button>
+                    ` : `
+                      <button class="rate-btn unknown" data-quiz-rate="again"><span class="rate-btn-title">不會</span><span class="rate-btn-sub">${entry.status === 'cram' ? '本輪重考' : '明天'}</span></button>
+                      <button class="rate-btn mastered" data-quiz-rate="good"><span class="rate-btn-title">會</span><span class="rate-btn-sub">${entry.status === 'cram' ? '過關' : '4 天後'}</span></button>
+                    `}
+                  </div>
+                </div>
+              </div>
+
+              <button class="side-arrow-btn" disabled title="回到目前題目">→</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // Modal: Batch Import & Preview
+    function renderModal() {
+      const backdrop = document.getElementById('modal-backdrop');
+      const card = document.getElementById('modal-card');
+      if (!state.modal) {
+        backdrop.classList.remove('open');
+        return;
+      }
+      backdrop.classList.add('open');
+
+      if (state.modal.type === 'batchImport') {
+        const parsed = parseBatchWords(state.modal.text);
+        const existingSet = new Set(state.entries.map(e => e.lemma));
+        const newCount = parsed.filter(w => !existingSet.has(w)).length;
+        const existCount = parsed.length - newCount;
+
+        card.innerHTML = `
+          <div class="modal-title">批次加入單字</div>
+          <div>
+            <div class="modal-field-label">標籤</div>
+            <input class="modal-input" id="batch-tag-input" value="${escapeHtml(state.modal.tag)}" placeholder="例如：第一課" />
+            <div class="tag-suggestions">
+              ${getAllTags().map(t => `<button class="tag-suggest-chip" data-batch-pick-tag="${escapeHtml(t.name)}"># ${escapeHtml(t.name)}</button>`).join('')}
+            </div>
+          </div>
+          <div>
+            <div class="modal-field-label">單字清單</div>
+            <textarea class="modal-textarea" id="batch-text-input" placeholder="每行一個英文單字或片語">${escapeHtml(state.modal.text)}</textarea>
+          </div>
+          <div class="modal-summary tabular">共 ${parsed.length} 詞（新增 ${newCount} 詞，已存在 ${existCount} 詞）</div>
+          <div class="modal-actions">
+            <button class="secondary-btn" id="close-modal-btn">取消</button>
+            <button class="primary-btn" id="confirm-batch-btn" ${parsed.length === 0 ? 'disabled style="opacity:0.45"' : ''}>匯入</button>
+          </div>
+        `;
+      } else if (state.modal.type === 'importDone') {
+        const m = state.modal;
+        card.innerHTML = `
+          <div class="modal-title">已匯入 ${m.addedLemmas.length} 個新詞條</div>
+          ${m.existingCount > 0 ? `<div class="modal-summary tabular">另有 ${m.existingCount} 個既有詞條已加上 ${m.tag ? `#${escapeHtml(m.tag)}` : '標籤'}</div>` : ''}
+          <div class="modal-actions">
+            <button class="secondary-btn" id="done-go-vocab-btn">前往單字庫</button>
+            ${m.addedLemmas.length > 0 ? `<button class="primary-btn" id="start-preview-btn">快速預覽</button>` : ''}
+          </div>
+        `;
+      } else if (state.modal.type === 'preview') {
+        const m = state.modal;
+        const lemma = m.lemmas[m.idx];
+        const entry = state.entries.find(e => e.lemma === lemma);
+        const d = dictFor(lemma);
+        const currentLevel = (entry && entry.status === 'active') ? entry.familiarity : 'cram';
+        const levels = [['cram','暫存'],['unknown','不會'],['learning','不熟'],['mastered','已掌握']];
+        const famIdx = levels.findIndex(([lv]) => lv === currentLevel);
+        const famTone = `tone-${currentLevel}`;
+
+        const existingTrack = card.querySelector('#preview-fam-track');
+        if (existingTrack && existingTrack.dataset.lemma === lemma) {
+          const thumb = existingTrack.querySelector('.seg-thumb');
+          thumb.className = `seg-thumb ${famTone}`;
+          thumb.style.transform = `translateX(${famIdx * 100}%)`;
+          existingTrack.querySelectorAll('.seg-btn').forEach(b => {
+            const lv = b.dataset.level;
+            b.className = `seg-btn ${currentLevel === lv ? 'active tone-' + lv : ''}`;
+          });
+          return;
+        }
+
+        card.innerHTML = `
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <div class="modal-title">${m.tag ? `#${escapeHtml(m.tag)}` : '快速預覽'}</div>
+            <span class="tabular" style="font-size:12.5px;color:var(--ink-muted)">${m.idx + 1} / ${m.lemmas.length}</span>
+          </div>
+
+          <div class="preview-card-box">
+            <div style="display:flex;align-items:baseline;gap:10px;">
+              <span style="font-family:Georgia,serif;font-size:28px;font-weight:700;">${lemma}</span>
+              <span style="font-size:13.5px;color:var(--ink-muted)">${d.ipa}</span>
+              <span class="vocab-pos-tag">${d.pos}</span>
+            </div>
+            <div style="margin-top:10px;font-size:16px;">${d.zh}</div>
+            <div class="example-quote" style="margin-top:14px;">
+              <div class="example-en">${d.en}</div>
+              <div class="example-zh">${d.exZh}</div>
+            </div>
+
+            <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border-hairline);">
+              <div class="seg-track cols-4 fam-seg-track-4" id="preview-fam-track" data-lemma="${lemma}">
+                <div class="seg-thumb ${famTone}" style="transform:translateX(${famIdx * 100}%)"></div>
+                ${levels.map(([lv,lbl]) => `
+                  <button class="seg-btn ${currentLevel===lv ? 'active tone-'+lv : ''}" data-promote-lemma="${lemma}" data-level="${lv}">${lbl}</button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+
+          <div class="preview-nav-row">
+            <button class="secondary-btn" id="preview-prev-btn" ${m.idx === 0 ? 'disabled style="opacity:0.4"' : ''}>上一詞</button>
+            ${m.idx < m.lemmas.length - 1
+              ? `<button class="primary-btn" id="preview-next-btn">下一詞</button>`
+              : `<button class="primary-btn" id="finish-preview-btn">開始刷題</button>`}
+          </div>
+        `;
+      }
+    }
+
+    function render(focusId = null) {
+      document.body.setAttribute('data-theme', state.theme);
+      document.getElementById('nav-vocab-count').textContent = state.entries.length;
+      document.getElementById('nav-due-count').textContent = getDailyDueCount();
+
+      document.querySelectorAll('[data-screen]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.screen === state.screen);
+      });
+      document.querySelectorAll('[data-set-theme]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.setTheme === state.theme);
+      });
+
+      const stage = document.getElementById('main-stage');
+      if (state.screen === 'vocab') stage.innerHTML = renderVocabScreen();
+      if (state.screen === 'reader') stage.innerHTML = renderReaderScreen();
+      if (state.screen === 'quiz') stage.innerHTML = renderQuizScreen();
+
+      renderModal();
+
+      if (focusId) {
+        const el = document.getElementById(focusId);
+        if (el) { el.focus(); if (el.setSelectionRange) el.setSelectionRange(el.value.length, el.value.length); }
+      }
+    }
+
+    function startTagQuiz(tagName) {
+      if (state.tagMeta[tagName]) state.tagMeta[tagName].daysSinceLastCram = 0;
+      const list = state.entries.filter(e => e.tags.includes(tagName));
+      state.screen = 'quiz';
+      state.quizSession = { mode: 'tag', tagName, queue: list.map(e => ({ lemma: e.lemma })), idx: 0, revealed: false };
+      render();
+    }
+
+    function startDailyQuiz() {
+      const activeDue = state.entries.filter(e => e.status === 'active' && e.dueToday);
+      const handedOffCram = state.entries.filter(isCramHandedOff).slice(0, 2);
+      state.quizSession = { mode: 'daily', queue: [...activeDue, ...handedOffCram].map(e => ({ lemma: e.lemma })), idx: 0, revealed: false };
+      render();
+    }
+
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('button, [data-reader-word]');
+      if (!btn) return;
+
+      if (btn.dataset.screen) { state.screen = btn.dataset.screen; state.quizSession = null; render(); return; }
+      if (btn.dataset.setTheme) { state.theme = btn.dataset.setTheme; render(); return; }
+      if (btn.id === 'toggle-drawer-btn' || btn.id === 'drawer-done-btn') { state.drawerOpen = !state.drawerOpen; render(); return; }
+      if (btn.id === 'drawer-cancel-btn') {
+        state.tagFilter = 'all'; state.datePreset = 'all'; state.originFilter = 'all'; state.drawerOpen = false;
+        render(); return;
+      }
+      if (btn.dataset.cat) { state.category = btn.dataset.cat; render(); return; }
+      if (btn.dataset.tagFilter) { state.tagFilter = btn.dataset.tagFilter; render(); return; }
+      if (btn.dataset.date) { state.datePreset = btn.dataset.date; render(); return; }
+      if (btn.dataset.origin) { state.originFilter = btn.dataset.origin; render(); return; }
+      if (btn.dataset.clearF === 'tag') { state.tagFilter = 'all'; render(); return; }
+      if (btn.dataset.clearF === 'origin') { state.originFilter = 'all'; render(); return; }
+      if (btn.dataset.selectLemma) { state.selectedLemma = btn.dataset.selectLemma; state.addingTagInDetail = false; render(); return; }
+      if (btn.dataset.readerWord) { state.readerSelectedLemma = btn.dataset.readerWord; state.addingTagInLookup = false; render(); return; }
+      if (btn.dataset.promoteLemma) { promoteOrSetFamiliarity(btn.dataset.promoteLemma, btn.dataset.level); render(); return; }
+      if (btn.dataset.rmTagLemma) { removeTagFromEntry(btn.dataset.rmTagLemma, btn.dataset.rmTag); render(); return; }
+      if (btn.id === 'open-detail-tag-btn') { state.addingTagInDetail = true; render('detail-tag-input'); return; }
+      if (btn.id === 'open-lookup-tag-btn') { state.addingTagInLookup = true; render('lookup-tag-input'); return; }
+      if (btn.dataset.quickAddTag) {
+        addTagToEntry(btn.dataset.lemma, btn.dataset.quickAddTag);
+        state.addingTagInDetail = false; state.addingTagInLookup = false;
+        render(); return;
+      }
+      if (btn.id === 'open-batch-btn') {
+        state.modal = { type: 'batchImport', tag: '第二課', text: '1. resilient\n2. catalyst\n3. refresh' };
+        render(); return;
+      }
+      if (btn.dataset.batchPickTag && state.modal?.type === 'batchImport') { state.modal.tag = btn.dataset.batchPickTag; render(); return; }
+      if (btn.id === 'close-modal-btn') { state.modal = null; render(); return; }
+      if (btn.id === 'confirm-batch-btn' && state.modal?.type === 'batchImport') {
+        const tag = state.modal.tag.trim();
+        const words = parseBatchWords(state.modal.text);
+        const addedLemmas = [];
+        let existingCount = 0;
+        words.forEach(w => {
+          const found = state.entries.find(x => x.lemma === w);
+          if (found) {
+            existingCount++;
+            if (tag) addTagToEntry(w, tag);
+          } else {
+            state.entries.unshift({
+              lemma: w, status: 'cram', familiarity: null, origin: 'manual',
+              tags: tag ? [tag] : [], dueToday: false, fsrsUpdatedToday: false
+            });
+            if (tag && !state.tagMeta[tag]) state.tagMeta[tag] = { daysSinceLastCram: 0, handedOff: false };
+            addedLemmas.push(w);
+          }
+        });
+        state.modal = { type: 'importDone', tag, addedLemmas, existingCount };
+        render(); return;
+      }
+      if (btn.id === 'done-go-vocab-btn') {
+        if (state.modal?.tag) state.tagFilter = state.modal.tag;
+        state.modal = null; render(); return;
+      }
+      if (btn.id === 'start-preview-btn' && state.modal?.type === 'importDone') {
+        state.modal = { type: 'preview', tag: state.modal.tag, lemmas: state.modal.addedLemmas, idx: 0 };
+        render(); return;
+      }
+      if (btn.id === 'preview-prev-btn' && state.modal?.type === 'preview') { state.modal.idx = Math.max(0, state.modal.idx - 1); render(); return; }
+      if (btn.id === 'preview-next-btn' && state.modal?.type === 'preview') { state.modal.idx = Math.min(state.modal.lemmas.length - 1, state.modal.idx + 1); render(); return; }
+      if (btn.id === 'finish-preview-btn' && state.modal?.type === 'preview') {
+        const tag = state.modal.tag;
+        state.modal = null;
+        if (tag) startTagQuiz(tag); else render();
+        return;
+      }
+      if (btn.dataset.quizHomeTab) { state.quizHomeTab = btn.dataset.quizHomeTab; render(); return; }
+      if (btn.dataset.toggleScope === 'pos') { state.includePosFamily = !state.includePosFamily; render(); return; }
+      if (btn.dataset.toggleScope === 'rel') { state.includeRelated = !state.includeRelated; render(); return; }
+      if (btn.dataset.pickQuizTag) { state.selectedQuizTag = btn.dataset.pickQuizTag; render(); return; }
+      if (btn.dataset.handoffTag) { state.tagMeta[btn.dataset.handoffTag].handedOff = true; render(); return; }
+      if (btn.id === 'start-daily-quiz-btn') { startDailyQuiz(); return; }
+      if (btn.dataset.startTagQuiz) { startTagQuiz(btn.dataset.startTagQuiz); return; }
+      if (btn.id === 'exit-quiz-btn') { state.quizSession = null; render(); return; }
+      if (btn.id === 'toggle-quiz-hint-btn' && state.quizSession) { state.quizSession.showHint = !state.quizSession.showHint; render(); return; }
+      if (btn.id === 'quiz-prev-btn' && state.quizSession && state.quizSession.idx > 0) { state.quizSession.idx--; state.quizSession.revealed = true; render(); return; }
+      if (btn.id === 'reveal-quiz-btn' && state.quizSession) { state.quizSession.revealed = true; render(); return; }
+      if (btn.dataset.quizRate && state.quizSession) {
+        const q = state.quizSession;
+        const rate = btn.dataset.quizRate;
+        const card = q.queue[q.idx];
+        const entry = state.entries.find(x => x.lemma === card.lemma);
+
+        if (q.mode === 'daily') {
+          if (entry.status === 'cram') {
+            entry.status = 'active'; entry.familiarity = rate; entry.dueToday = false; entry.fsrsUpdatedToday = true;
+          } else if (rate === 'again') {
+            entry.familiarity = 'unknown'; entry.dueToday = false; entry.fsrsUpdatedToday = true;
+            q.queue.push({ lemma: entry.lemma });
+          } else {
+            entry.familiarity = entry.familiarity === 'unknown' ? 'learning' : 'mastered';
+            entry.dueToday = false; entry.fsrsUpdatedToday = true;
+          }
+        } else {
+          if (entry.status === 'cram') {
+            if (rate === 'again') q.queue.push({ lemma: entry.lemma });
+          } else if (rate === 'again') {
+            entry.familiarity = 'unknown'; entry.dueToday = false; entry.fsrsUpdatedToday = true;
+            q.queue.push({ lemma: entry.lemma });
+          } else if (!entry.fsrsUpdatedToday && entry.dueToday) {
+            entry.familiarity = entry.familiarity === 'unknown' ? 'learning' : 'mastered';
+            entry.dueToday = false; entry.fsrsUpdatedToday = true;
+          }
+        }
+        q.idx++;
+        q.revealed = false;
+        render();
+      }
+    });
+
+    document.addEventListener('input', (e) => {
+      if (e.target.id === 'vocab-search') { state.search = e.target.value; render('vocab-search'); }
+      if (e.target.id === 'batch-tag-input' && state.modal?.type === 'batchImport') { state.modal.tag = e.target.value; }
+      if (e.target.id === 'batch-text-input' && state.modal?.type === 'batchImport') { state.modal.text = e.target.value; render('batch-text-input'); }
+    });
+
+    document.addEventListener('submit', (e) => {
+      if (e.target.id === 'detail-tag-form' || e.target.id === 'lookup-tag-form') {
+        e.preventDefault();
+        addTagToEntry(e.target.dataset.lemma, e.target.querySelector('input').value);
+        state.addingTagInDetail = false; state.addingTagInLookup = false;
+        render();
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>

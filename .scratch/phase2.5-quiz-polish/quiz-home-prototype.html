@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>英文閱讀 — 測驗首頁原型</title>
+  <style>
+    :root,
+    [data-theme="paper"] {
+      --bg-canvas: #FAF7F0;
+      --bg-sidebar: #F2ECE0;
+      --bg-surface: #FFFFFF;
+      --bg-surface-soft: #F5EFE4;
+      --bg-hover: rgba(36, 31, 27, 0.055);
+      --bg-active: rgba(140, 74, 39, 0.10);
+      --border-hairline: rgba(36, 31, 27, 0.10);
+      --border-strong: rgba(36, 31, 27, 0.18);
+      --ink-primary: #231E1A;
+      --ink-secondary: #5B534B;
+      --ink-muted: #766D64;
+      --accent: #8C4A27;
+      --accent-hover: #733B1D;
+      --accent-soft: rgba(140, 74, 39, 0.11);
+      --accent-ink: #FFFFFF;
+      --hl-unknown-dot: #D64545;
+      --hl-pos-dot: #7C3AED;
+      --hl-related-dot: #DB2777;
+      --hl-cram-dot: #8A8178;
+      --card-shadow: 0 1px 3px rgba(35, 30, 26, 0.07);
+      --proto-bar-bg: #231E1A;
+      --proto-bar-ink: #FAF7F0;
+      --proto-bar-muted: rgba(250, 247, 240, 0.62);
+    }
+
+    [data-theme="light"] {
+      --bg-canvas: #FFFFFF;
+      --bg-sidebar: #F5F5F7;
+      --bg-surface: #FFFFFF;
+      --bg-surface-soft: #F7F7F9;
+      --bg-hover: rgba(29, 29, 31, 0.05);
+      --bg-active: rgba(37, 99, 235, 0.09);
+      --border-hairline: rgba(29, 29, 31, 0.09);
+      --border-strong: rgba(29, 29, 31, 0.17);
+      --ink-primary: #1D1D1F;
+      --ink-secondary: #515156;
+      --ink-muted: #6E6E73;
+      --accent: #2563EB;
+      --accent-hover: #1D4ED8;
+      --accent-soft: rgba(37, 99, 235, 0.10);
+      --accent-ink: #FFFFFF;
+      --hl-unknown-dot: #DC2626;
+      --hl-pos-dot: #7C3AED;
+      --hl-related-dot: #DB2777;
+      --hl-cram-dot: #71717A;
+      --card-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+      --proto-bar-bg: #1D1D1F;
+      --proto-bar-ink: #FFFFFF;
+      --proto-bar-muted: rgba(255, 255, 255, 0.62);
+    }
+
+    [data-theme="dark"] {
+      --bg-canvas: #15171B;
+      --bg-sidebar: #1C1F25;
+      --bg-surface: #1F2229;
+      --bg-surface-soft: #252932;
+      --bg-hover: rgba(255, 255, 255, 0.06);
+      --bg-active: rgba(96, 165, 250, 0.14);
+      --border-hairline: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --ink-primary: #ECEEF2;
+      --ink-secondary: #B7BDC9;
+      --ink-muted: #8E95A4;
+      --accent: #60A5FA;
+      --accent-hover: #93C5FD;
+      --accent-soft: rgba(96, 165, 250, 0.15);
+      --accent-ink: #0F172A;
+      --hl-unknown-dot: #F87171;
+      --hl-pos-dot: #A78BFA;
+      --hl-related-dot: #F472B6;
+      --hl-cram-dot: #9CA3AF;
+      --card-shadow: 0 2px 6px rgba(0, 0, 0, 0.32);
+      --proto-bar-bg: #ECEEF2;
+      --proto-bar-ink: #15171B;
+      --proto-bar-muted: rgba(21, 23, 27, 0.62);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Noto Sans TC", sans-serif;
+      background: var(--bg-canvas);
+      color: var(--ink-primary);
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+    button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    /* App Shell */
+    .app-shell { display: flex; height: 100vh; width: 100vw; background: var(--bg-canvas); }
+
+    .app-sidebar {
+      width: 216px; flex-shrink: 0; background: var(--bg-sidebar);
+      border-right: 1px solid var(--border-hairline);
+      display: flex; flex-direction: column; padding: 14px 12px; user-select: none;
+    }
+    .sidebar-brand { display: flex; align-items: center; gap: 9px; padding: 0 10px 18px; }
+    .brand-mark {
+      width: 24px; height: 24px; border-radius: 7px; background: var(--accent); color: var(--accent-ink);
+      font-family: Georgia, "New York", serif; font-size: 14px; font-weight: 700; display: grid; place-items: center;
+    }
+    .brand-name { font-size: 15px; font-weight: 600; color: var(--ink-primary); }
+
+    .nav-list { display: flex; flex-direction: column; gap: 3px; }
+    .nav-item {
+      width: 100%; display: flex; align-items: center; gap: 10px;
+      padding: 8px 10px; border-radius: 8px; font-size: 14px; font-weight: 500;
+      color: var(--ink-secondary); text-align: left;
+      transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms;
+    }
+    .nav-item:hover { background: var(--bg-hover); }
+    .nav-item.active { background: var(--bg-active); color: var(--accent); font-weight: 600; }
+    .nav-count { margin-left: auto; font-size: 12.5px; color: var(--ink-muted); }
+    .nav-due-pill {
+      margin-left: auto; background: var(--hl-unknown-dot); color: #FFFFFF;
+      font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+    }
+
+    /* Main Quiz Home Stage */
+    .quiz-home-page {
+      flex: 1; height: 100%; overflow-y: auto; padding: 40px 44px 110px;
+    }
+    .quiz-home-wrap {
+      max-width: 760px; margin: 0 auto;
+      display: flex; flex-direction: column; gap: 28px;
+    }
+    .quiz-page-heading {
+      font-size: 26px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink-primary);
+    }
+
+    /* Daily Review Hero Card */
+    .quiz-hero-card {
+      border-radius: 14px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      box-shadow: var(--card-shadow);
+      overflow: hidden;
+    }
+    .quiz-hero-top {
+      padding: 24px 26px;
+      display: flex; align-items: center; justify-content: space-between; gap: 20px;
+    }
+    .quiz-hero-title { font-size: 18px; font-weight: 700; color: var(--ink-primary); }
+    .quiz-hero-meta { margin-top: 6px; font-size: 14px; color: var(--ink-secondary); }
+
+    .quiz-hero-scopes {
+      padding: 12px 26px;
+      border-top: 1px solid var(--border-hairline);
+      background: var(--bg-surface-soft);
+      display: flex; align-items: center; flex-wrap: wrap; gap: 18px;
+    }
+    .scope-toggle {
+      display: inline-flex; align-items: center; gap: 7px;
+      font-size: 13px; color: var(--ink-secondary);
+      transition: color 140ms;
+    }
+    .scope-toggle:hover { color: var(--ink-primary); }
+    .scope-box {
+      width: 15px; height: 15px; border-radius: 4px;
+      border: 1.5px solid var(--border-strong); background: var(--bg-surface);
+      display: grid; place-items: center; font-size: 10px; color: var(--accent-ink);
+      transition: background-color 140ms, border-color 140ms;
+    }
+    .scope-toggle.checked .scope-box {
+      background: var(--accent); border-color: var(--accent);
+    }
+    .scope-toggle.checked { color: var(--ink-primary); font-weight: 500; }
+    .scope-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .scope-cnt { color: var(--ink-muted); font-size: 12.5px; }
+
+    /* Buttons */
+    .primary-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 9px 18px; border-radius: 9px;
+      background: var(--accent); color: var(--accent-ink);
+      font-size: 14px; font-weight: 600; white-space: nowrap;
+      transition: background-color 140ms;
+    }
+    .primary-btn:hover { background: var(--accent-hover); }
+    .primary-btn:disabled { opacity: 0.42; cursor: default; }
+
+    .secondary-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 8px 14px; border-radius: 9px;
+      background: var(--bg-surface-soft);
+      border: 1px solid var(--border-hairline);
+      font-size: 13px; font-weight: 600; color: var(--ink-secondary); white-space: nowrap;
+      transition: background-color 140ms, color 140ms;
+    }
+    .secondary-btn:hover { background: var(--bg-hover); color: var(--ink-primary); }
+
+    /* Tag Cram Section */
+    .quiz-section-title {
+      font-size: 14px; font-weight: 600; color: var(--ink-secondary); margin-bottom: 12px;
+    }
+    .tag-deck-list { display: flex; flex-direction: column; gap: 10px; }
+    .tag-deck-card {
+      padding: 18px 22px; border-radius: 13px;
+      background: var(--bg-surface); border: 1px solid var(--border-hairline);
+      box-shadow: var(--card-shadow);
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    }
+    .tag-deck-name { font-size: 16px; font-weight: 600; color: var(--ink-primary); }
+    .tag-deck-meta { margin-top: 5px; font-size: 13px; color: var(--ink-muted); }
+    .tag-deck-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+    /* Empty Tag Deck Card — preserves exact layout rhythm */
+    .tag-empty-card {
+      padding: 26px 24px; border-radius: 13px;
+      background: var(--bg-surface); border: 1px dashed var(--border-strong);
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    }
+    .tag-empty-title { font-size: 15px; font-weight: 600; color: var(--ink-secondary); }
+    .tag-empty-sub { margin-top: 4px; font-size: 13px; color: var(--ink-muted); }
+
+    /* Toast */
+    .toast {
+      position: fixed; top: 20px; right: 24px; z-index: 950;
+      padding: 9px 15px; border-radius: 9px;
+      background: var(--proto-bar-bg); color: var(--proto-bar-ink);
+      font-size: 13px; font-weight: 500; box-shadow: 0 8px 24px rgba(0,0,0,0.2);
+      opacity: 0; transform: translateY(-6px); pointer-events: none;
+      transition: opacity 180ms, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    /* Floating Prototype Switcher Bar (outside app UI) */
+    .proto-bar {
+      position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 999;
+      display: flex; align-items: center; gap: 4px; padding: 6px 10px; border-radius: 999px;
+      background: var(--proto-bar-bg); color: var(--proto-bar-ink);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28); font-size: 12px; user-select: none;
+      white-space: nowrap;
+    }
+    .proto-tab {
+      padding: 4px 10px; border-radius: 999px; color: var(--proto-bar-muted); font-weight: 500;
+      transition: background-color 140ms, color 140ms;
+    }
+    .proto-tab:hover { color: var(--proto-bar-ink); }
+    .proto-tab.active { background: rgba(128, 128, 128, 0.30); color: var(--proto-bar-ink); font-weight: 600; }
+    .proto-sep { width: 1px; height: 14px; background: rgba(128, 128, 128, 0.35); margin: 0 4px; }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 0.01ms !important; }
+    }
+  </style>
+</head>
+<body data-theme="paper">
+  <div class="app-shell">
+    <aside class="app-sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-mark">R</div>
+        <div class="brand-name">英文閱讀</div>
+      </div>
+      <nav class="nav-list">
+        <button class="nav-item">
+          <span>文章庫</span>
+          <span class="nav-count tabular">1</span>
+        </button>
+        <button class="nav-item">
+          <span>單字庫</span>
+          <span class="nav-count tabular">12</span>
+        </button>
+        <button class="nav-item active">
+          <span>測驗</span>
+          <span class="nav-due-pill tabular" id="nav-due-count">2</span>
+        </button>
+      </nav>
+    </aside>
+
+    <main class="quiz-home-page" id="stage"></main>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <div class="proto-bar">
+    <button class="proto-tab active" data-scenario="with-tags-due">有標籤・有到期</button>
+    <button class="proto-tab" data-scenario="no-tags-due">無標籤・有到期</button>
+    <button class="proto-tab" data-scenario="with-tags-done">有標籤・已完成</button>
+    <button class="proto-tab" data-scenario="no-tags-done">無標籤・已完成</button>
+    <span class="proto-sep"></span>
+    <button class="proto-tab active" data-theme-set="paper">暖紙</button>
+    <button class="proto-tab" data-theme-set="light">淺色</button>
+    <button class="proto-tab" data-theme-set="dark">深色</button>
+  </div>
+
+  <script>
+    const state = {
+      scenario: 'no-tags-due',
+      theme: 'paper',
+      includePos: false,
+      includeRelated: false,
+      tags: [
+        { name: '寫作常用', total: 2, cram: 0, handedOff: true },
+        { name: '期中考', total: 2, cram: 2, handedOff: false },
+        { name: '第一課', total: 5, cram: 3, handedOff: false }
+      ]
+    };
+
+    const urlParams = new URLSearchParams(location.search);
+    if (urlParams.get('scenario')) state.scenario = urlParams.get('scenario');
+    if (urlParams.get('theme')) state.theme = urlParams.get('theme');
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2000);
+    }
+
+    function render() {
+      document.body.setAttribute('data-theme', state.theme);
+
+      const hasTags = state.scenario.startsWith('with-tags');
+      const hasDue = state.scenario.endsWith('-due');
+      const posCount = 3;
+      const relCount = 2;
+      const baseDue = hasDue ? 2 : 0;
+      const extraCount = (state.includePos ? Math.min(posCount, 5) : 0) + (state.includeRelated ? Math.min(relCount, 5) : 0);
+      const totalRound = baseDue + (hasDue ? Math.min(5, extraCount) : extraCount);
+
+      const duePill = document.getElementById('nav-due-count');
+      duePill.textContent = baseDue;
+      duePill.style.display = baseDue > 0 ? '' : 'none';
+
+      document.querySelectorAll('[data-scenario]').forEach(b => b.classList.toggle('active', b.dataset.scenario === state.scenario));
+      document.querySelectorAll('[data-theme-set]').forEach(b => b.classList.toggle('active', b.dataset.themeSet === state.theme));
+
+      const stage = document.getElementById('stage');
+      stage.innerHTML = `
+        <div class="quiz-home-wrap">
+          <h1 class="quiz-page-heading">測驗</h1>
+
+          <section class="quiz-hero-card">
+            <div class="quiz-hero-top">
+              <div>
+                <div class="quiz-hero-title">每日複習</div>
+                <div class="quiz-hero-meta tabular">
+                  ${totalRound > 0 ? `今日到期 ${totalRound} 題` : '今日待複習已完成'}
+                </div>
+              </div>
+              ${totalRound > 0
+                ? `<button class="primary-btn" id="start-daily-btn">開始每日複習</button>`
+                : `<button class="secondary-btn" id="early-practice-btn">提前複習</button>`}
+            </div>
+
+            <div class="quiz-hero-scopes">
+              <button class="scope-toggle ${state.includePos ? 'checked' : ''}" data-toggle="pos">
+                <span class="scope-box">${state.includePos ? '✓' : ''}</span>
+                <span class="scope-dot" style="background:var(--hl-pos-dot)"></span>
+                <span>包含其他詞性</span>
+                <span class="scope-cnt tabular">${posCount}</span>
+              </button>
+              <button class="scope-toggle ${state.includeRelated ? 'checked' : ''}" data-toggle="rel">
+                <span class="scope-box">${state.includeRelated ? '✓' : ''}</span>
+                <span class="scope-dot" style="background:var(--hl-related-dot)"></span>
+                <span>包含關聯字</span>
+                <span class="scope-cnt tabular">${relCount}</span>
+              </button>
+            </div>
+          </section>
+
+          <section>
+            <div class="quiz-section-title">標籤刷題</div>
+            ${hasTags ? `
+              <div class="tag-deck-list">
+                ${state.tags.map(t => `
+                  <div class="tag-deck-card">
+                    <div>
+                      <div class="tag-deck-name"># ${t.name}</div>
+                      <div class="tag-deck-meta tabular">${t.total} 詞${t.cram > 0 ? ` · 考前暫存 ${t.cram} 詞` : ''}</div>
+                    </div>
+                    <div class="tag-deck-actions">
+                      ${(!t.handedOff && t.cram > 0) ? `<button class="secondary-btn" data-handoff="${t.name}">轉入長期複習</button>` : ''}
+                      <button class="primary-btn" data-start-tag="${t.name}">開始刷題</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : `
+              <div class="tag-empty-card">
+                <div>
+                  <div class="tag-empty-title">尚未建立詞條標籤</div>
+                  <div class="tag-empty-sub">在單字庫批次加入或替詞條貼上標籤後，即可在這裡刷題</div>
+                </div>
+                <button class="secondary-btn" id="go-vocab-btn">前往單字庫</button>
+              </div>
+            `}
+          </section>
+        </div>
+      `;
+    }
+
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      if (btn.dataset.scenario) { state.scenario = btn.dataset.scenario; render(); return; }
+      if (btn.dataset.themeSet) { state.theme = btn.dataset.themeSet; render(); return; }
+      if (btn.dataset.toggle === 'pos') { state.includePos = !state.includePos; render(); return; }
+      if (btn.dataset.toggle === 'rel') { state.includeRelated = !state.includeRelated; render(); return; }
+      if (btn.dataset.handoff) {
+        const t = state.tags.find(x => x.name === btn.dataset.handoff);
+        if (t) { t.handedOff = true; showToast(`已將 #${t.name} 轉入長期複習`); render(); }
+        return;
+      }
+      if (btn.dataset.startTag) { showToast(`開始 #${btn.dataset.startTag} 標籤刷題`); return; }
+      if (btn.id === 'start-daily-btn') { showToast('開始每日複習'); return; }
+      if (btn.id === 'early-practice-btn') { showToast('開始提前複習'); return; }
+      if (btn.id === 'go-vocab-btn') { showToast('切換至單字庫'); return; }
+    });
+
+    render();
+  </script>
+</body>
+</html>

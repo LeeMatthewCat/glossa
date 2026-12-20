@@ -1,0 +1,361 @@
+import Foundation
+
+// MARK: - Offline Word-Root Queries (Schema v2, ADR-0011)
+
+extension ReferenceDictionary {
+    /// Returns true only when all four Schema v2 word-root tables exist in this reference database.
+    /// Legacy Schema v1 databases safely degrade to `false`.
+    public var supportsWordRoots: Bool {
+        if let cached = cacheLock.withLock({ cachedHasWordRootTables }) {
+            return cached
+        }
+        let count = (try? db.query(
+            """
+            SELECT COUNT(*) FROM sqlite_master
+            WHERE type = 'table' AND name IN ('roots', 'root_allomorphs', 'affixes', 'word_morphemes');
+            """
+        ).first)?.int(0) ?? 0
+        let supported = (count == 4)
+        cacheLock.withLock { cachedHasWordRootTables = supported }
+        return supported
+    }
+
+    /// Returns the offline word-root breakdown for `lemma`, or `nil` for `opaque_or_atomic`, missing words,
+    /// or legacy databases without Schema v2 word-root tables.
+    public func wordRootBreakdown(forLemma lemma: String) -> WordRootBreakdown? {
+        let key = lemma.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !key.isEmpty, supportsWordRoots else { return nil }
+
+        if let cached = cacheLock.withLock({ wordRootBreakdownCache[key] }) {
+            return cached
+        }
+
+        let breakdown = loadWordRootBreakdownUncached(forLemma: key)
+        cacheLock.withLock {
+            evictIfNeeded(&wordRootBreakdownCache)
+            wordRootBreakdownCache[key] = breakdown
+        }
+        return breakdown
+    }
+
+    /// Fetches root metadata by `root_id` (cached).
+    public func rootInfo(forRootId rootId: String) -> WordRootInfo? {
+        let key = rootId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, supportsWordRoots else { return nil }
+
+        if let cached = cacheLock.withLock({ rootInfoCache[key] }) {
+            return cached
+        }
+
+        guard let row = try? db.query(
+            """
+            SELECT root_id, family_id, canonical_form, origin, core_meaning_zh,
+                   all_meanings_zh_json, explanation_zh, meaning_en, etymology_note
+            FROM roots WHERE root_id = ? LIMIT 1;
+            """,
+            bindings: [.text(key)]
+        ).first else {
+            cacheLock.withLock {
+                evictIfNeeded(&rootInfoCache)
+                rootInfoCache[key] = nil
+            }
+            return nil
+        }
+
+        let info = WordRootInfo(
+            rootId: row.text(0),
+            familyId: row.text(1),
+            canonicalForm: row.text(2),
+            origin: row.text(3),
+            coreMeaningZh: row.text(4),
+            allMeaningsZh: decodeJSON([String].self, from: row.text(5)) ?? [],
+            explanationZh: row.text(6),
+            meaningEn: row.text(7),
+            etymologyNote: row.text(8)
+        )
+        cacheLock.withLock {
+            evictIfNeeded(&rootInfoCache)
+            rootInfoCache[key] = info
+        }
+        return info
+    }
+
+    /// Fetches metadata (including active cognate count and representative sample lemmas) for a specific `allomorph_id`.
+    public func rootAllomorph(forAllomorphId allomorphId: String) -> WordRootAllomorph? {
+        let key = allomorphId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, supportsWordRoots else { return nil }
+
+        if let cached = cacheLock.withLock({ allomorphMetaCache[key] }) {
+            return cached
+        }
+
+        guard let row = try? db.query(
+            """
+            SELECT allomorph_id, root_id, family_id, surface_form, is_canonical, note_zh
+            FROM root_allomorphs WHERE allomorph_id = ? LIMIT 1;
+            """,
+            bindings: [.text(key)]
+        ).first else {
+            cacheLock.withLock {
+                evictIfNeeded(&allomorphMetaCache)
+                allomorphMetaCache[key] = nil
+            }
+            return nil
+        }
+
+        let cognateRecords = cognates(forAllomorphId: key)
+        let model = WordRootAllomorph(
+            allomorphId: row.text(0),
+            rootId: row.text(1),
+            familyId: row.text(2),
+            surfaceForm: row.text(3),
+            isCanonical: row.int(4) != 0,
+            noteZh: row.text(5),
+            activeWordCount: cognateRecords.count,
+            sampleLemmas: Array(cognateRecords.prefix(2).map(\.lemma))
+        )
+        cacheLock.withLock {
+            evictIfNeeded(&allomorphMetaCache)
+            allomorphMetaCache[key] = model
+        }
+        return model
+    }
+
+    /// Returns all non-opaque words sharing the exact same spelling allomorph (`allomorph_id`),
+    /// sorted by frequency descending then lemma ascending (cached).
+    public func cognates(forAllomorphId allomorphId: String) -> [WordRootCognateRecord] {
+        let key = allomorphId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, supportsWordRoots else { return [] }
+
+        if let cached = cacheLock.withLock({ allomorphCognatesCache[key] }) {
+            return cached
+        }
+
+        let rows = (try? db.query(
+            """
+            SELECT wm.lemma, e.primary_pos, e.zh_brief, e.word_freq, wm.classification
+            FROM word_morphemes wm
+            JOIN entries e ON e.lemma = wm.lemma
+            WHERE wm.classification != 'opaque_or_atomic'
+              AND (
+                  wm.primary_allomorph_id = ?
+                  OR EXISTS (SELECT 1 FROM json_each(wm.allomorph_ids_json) WHERE value = ?)
+              )
+            ORDER BY e.word_freq DESC, wm.lemma ASC;
+            """,
+            bindings: [.text(key), .text(key)]
+        )) ?? []
+
+        var seen: Set<String> = []
+        var records: [WordRootCognateRecord] = []
+        records.reserveCapacity(rows.count)
+        for row in rows {
+            let lemma = row.text(0).lowercased()
+            guard seen.insert(lemma).inserted,
+                  let classification = WordMorphemeClassification(rawValue: row.text(4)),
+                  classification != .opaqueOrAtomic else { continue }
+            records.append(
+                WordRootCognateRecord(
+                    lemma: lemma,
+                    primaryPos: row.text(1),
+                    zhBrief: row.text(2),
+                    wordFreq: row.double(3),
+                    classification: classification
+                )
+            )
+        }
+
+        cacheLock.withLock {
+            evictIfNeeded(&allomorphCognatesCache)
+            allomorphCognatesCache[key] = records
+        }
+        return records
+    }
+
+    /// Returns all allomorphs in `familyId` that have at least one active (non-opaque) word in the dictionary,
+    /// along with representative high-frequency sample lemmas.
+    public func activeFamilyAllomorphs(forFamilyId familyId: String, maxSampleLemmas: Int = 2) -> [WordRootAllomorph] {
+        let key = familyId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, supportsWordRoots else { return [] }
+
+        if maxSampleLemmas == 2, let cached = cacheLock.withLock({ familyAllomorphsCache[key] }) {
+            return cached
+        }
+
+        let rows = (try? db.query(
+            """
+            SELECT allomorph_id, root_id, family_id, surface_form, is_canonical, note_zh
+            FROM root_allomorphs
+            WHERE family_id = ?;
+            """,
+            bindings: [.text(key)]
+        )) ?? []
+
+        var active: [WordRootAllomorph] = []
+        active.reserveCapacity(rows.count)
+        for row in rows {
+            let allomorphId = row.text(0)
+            let cognateList = cognates(forAllomorphId: allomorphId)
+            guard !cognateList.isEmpty else { continue }
+            let sampleLimit = max(0, maxSampleLemmas)
+            let item = WordRootAllomorph(
+                allomorphId: allomorphId,
+                rootId: row.text(1),
+                familyId: row.text(2),
+                surfaceForm: row.text(3),
+                isCanonical: row.int(4) != 0,
+                noteZh: row.text(5),
+                activeWordCount: cognateList.count,
+                sampleLemmas: Array(cognateList.prefix(sampleLimit).map(\.lemma))
+            )
+            active.append(item)
+        }
+
+        active.sort { lhs, rhs in
+            if lhs.isCanonical != rhs.isCanonical { return lhs.isCanonical && !rhs.isCanonical }
+            if lhs.activeWordCount != rhs.activeWordCount { return lhs.activeWordCount > rhs.activeWordCount }
+            if lhs.surfaceForm != rhs.surfaceForm { return lhs.surfaceForm < rhs.surfaceForm }
+            return lhs.allomorphId < rhs.allomorphId
+        }
+
+        if maxSampleLemmas == 2 {
+            cacheLock.withLock {
+                evictIfNeeded(&familyAllomorphsCache)
+                familyAllomorphsCache[key] = active
+                for item in active {
+                    evictIfNeeded(&allomorphMetaCache)
+                    allomorphMetaCache[item.allomorphId] = item
+                }
+            }
+        }
+        return active
+    }
+
+    /// Batch-checks which lemmas are classified as `free_root` (本身即字根) with in-memory caching and zero N+1 queries.
+    public func freeRootLemmas(forLemmas lemmas: [String]) -> Set<String> {
+        guard supportsWordRoots else { return [] }
+        let unique = Array(Set(lemmas.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty }))
+        guard !unique.isEmpty else { return [] }
+
+        var found: Set<String> = []
+        var misses: [String] = []
+        cacheLock.withLock {
+            for key in unique {
+                if let hit = freeRootCache[key] {
+                    if hit { found.insert(key) }
+                } else {
+                    misses.append(key)
+                }
+            }
+        }
+        guard !misses.isEmpty else { return found }
+
+        var queriedFound: Set<String> = []
+        SQLiteDatabase.forEachChunk(misses, size: 250) { chunk, ph in
+            if let rows = try? db.query(
+                "SELECT lemma FROM word_morphemes WHERE classification = 'free_root' AND lemma IN (\(ph));",
+                bindings: chunk.map(SQLiteValue.text)
+            ) {
+                for row in rows {
+                    queriedFound.insert(row.text(0).lowercased())
+                }
+            }
+        }
+
+        cacheLock.withLock {
+            evictIfNeeded(&freeRootCache, incoming: misses.count)
+            for key in misses {
+                let isFree = queriedFound.contains(key)
+                freeRootCache[key] = isFree
+                if isFree { found.insert(key) }
+            }
+        }
+        return found
+    }
+
+    // MARK: - Internal Breakdown Loader
+
+    private func loadWordRootBreakdownUncached(forLemma key: String) -> WordRootBreakdown? {
+        guard let row = try? db.query(
+            """
+            SELECT lemma, classification, segments_json, primary_root_id, primary_allomorph_id,
+                   root_ids_json, allomorph_ids_json, bridge_zh
+            FROM word_morphemes
+            WHERE lemma = ?
+            LIMIT 1;
+            """,
+            bindings: [.text(key)]
+        ).first else {
+            return nil
+        }
+
+        guard let classification = WordMorphemeClassification(rawValue: row.text(1)),
+              classification != .opaqueOrAtomic else {
+            return nil
+        }
+
+        let segments = decodeJSON([WordMorphemeSegment].self, from: row.text(2)) ?? []
+        let primaryRootId = row.text(3)
+        let primaryAllomorphId = row.text(4)
+        let rootIds = decodeJSON([String].self, from: row.text(5)) ?? []
+        let allomorphIds = decodeJSON([String].self, from: row.text(6)) ?? []
+        let bridgeZh = row.text(7)
+
+        guard !primaryRootId.isEmpty,
+              !primaryAllomorphId.isEmpty,
+              let primaryRoot = rootInfo(forRootId: primaryRootId) else {
+            return nil
+        }
+
+        let primarySurface = allomorphSurfaceForm(forAllomorphId: primaryAllomorphId) ?? primaryRoot.canonicalForm
+
+        var orderedRefs: [WordRootEntryRef] = []
+        var seenPairs: Set<String> = []
+
+        func appendRootRef(rootId: String, allomorphId: String) {
+            guard !rootId.isEmpty, !allomorphId.isEmpty else { return }
+            let pairKey = "\(rootId)#\(allomorphId)"
+            guard seenPairs.insert(pairKey).inserted else { return }
+            guard let info = rootInfo(forRootId: rootId) else { return }
+            let surface = allomorphSurfaceForm(forAllomorphId: allomorphId) ?? info.canonicalForm
+            orderedRefs.append(
+                WordRootEntryRef(root: info, allomorphId: allomorphId, allomorphSurfaceForm: surface)
+            )
+        }
+
+        // Preserve order of root segments in the word first.
+        for seg in segments where seg.kind == .root {
+            if let alloId = seg.allomorphId, !alloId.isEmpty {
+                appendRootRef(rootId: seg.morphemeId, allomorphId: alloId)
+            }
+        }
+        // Include any additional pairs declared in root_ids_json / allomorph_ids_json.
+        for (idx, rId) in rootIds.enumerated() {
+            let aId = idx < allomorphIds.count ? allomorphIds[idx] : rId
+            appendRootRef(rootId: rId, allomorphId: aId)
+        }
+        // Guarantee primary root is present.
+        appendRootRef(rootId: primaryRootId, allomorphId: primaryAllomorphId)
+
+        return WordRootBreakdown(
+            lemma: row.text(0).lowercased(),
+            classification: classification,
+            segments: segments,
+            primaryRoot: primaryRoot,
+            primaryAllomorphId: primaryAllomorphId,
+            primaryAllomorphSurfaceForm: primarySurface,
+            roots: orderedRefs,
+            bridgeZh: bridgeZh
+        )
+    }
+
+    private func allomorphSurfaceForm(forAllomorphId allomorphId: String) -> String? {
+        if let cached = cacheLock.withLock({ allomorphMetaCache[allomorphId] }), let model = cached {
+            return model.surfaceForm
+        }
+        return (try? db.query(
+            "SELECT surface_form FROM root_allomorphs WHERE allomorph_id = ? LIMIT 1;",
+            bindings: [.text(allomorphId)]
+        ).first)?.text(0)
+    }
+}

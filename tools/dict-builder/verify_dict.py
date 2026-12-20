@@ -11,6 +11,20 @@ import sys
 from pathlib import Path
 from typing import Any
 
+# Ensure sibling imports work whether run as script or module
+_SCRIPT_DIR = Path(__file__).resolve().parent
+if str(_SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPT_DIR))
+
+from morpheme_contract import (
+    MORPHEME_EXPECTED_INDEXES,
+    MORPHEME_EXPECTED_TABLES,
+    MORPHEME_SCHEMA_VERSION,
+    VALID_AFFIX_KINDS,
+    validate_traditional_chinese,
+    validate_word_morpheme_record,
+)
+
 VALID_POS_TAGS = {"動", "名", "形", "副", "介", "連", "代", "感", "片", "縮"}
 VALID_RELATION_TYPES = {"pos_family", "synonym", "confusable"}
 
@@ -28,9 +42,10 @@ EXPECTED_TABLES: dict[str, set[str]] = {
     "inflections": {"form", "lemma", "form_label"},
     "relations": {"source_lemma", "target_lemma", "relation_type", "rank"},
     "metadata": {"key", "value"},
+    **MORPHEME_EXPECTED_TABLES,
 }
 
-EXPECTED_INDEXES = {"idx_inflections_form", "idx_relations_source"}
+EXPECTED_INDEXES = {"idx_inflections_form", "idx_relations_source"} | MORPHEME_EXPECTED_INDEXES
 
 REQUIRED_INFLECTION_LOOKUPS: list[tuple[str, str]] = [
     ("went", "go"),
@@ -92,8 +107,10 @@ def verify_database(db_path: Path) -> tuple[bool, list[str], dict[str, Any]]:
 
         # 3. Metadata validation
         meta = dict(conn.execute("SELECT key, value FROM metadata").fetchall())
-        if meta.get("schema_version") != "1":
-            errors.append(f"Unexpected schema_version: {meta.get('schema_version')!r}")
+        if meta.get("schema_version") != MORPHEME_SCHEMA_VERSION:
+            errors.append(
+                f"Unexpected schema_version: {meta.get('schema_version')!r} (expected {MORPHEME_SCHEMA_VERSION!r})"
+            )
         if meta.get("build_mode") not in {"sample", "full"}:
             errors.append(f"Unexpected build_mode: {meta.get('build_mode')!r}")
         if not meta.get("built_at"):
@@ -111,11 +128,23 @@ def verify_database(db_path: Path) -> tuple[bool, list[str], dict[str, Any]]:
             licenses = json.loads(meta.get("licenses", "[]"))
             if not isinstance(licenses, list) or not licenses:
                 errors.append("metadata.licenses must be a non-empty JSON array")
+            else:
+                has_morphemes_mit = any(
+                    isinstance(lic, dict)
+                    and "colingoldberg/morphemes" in str(lic.get("name", ""))
+                    and str(lic.get("license", "")).strip().upper() == "MIT"
+                    for lic in licenses
+                )
+                if not has_morphemes_mit:
+                    errors.append(
+                        "metadata.licenses missing required MIT attribution for 'colingoldberg/morphemes'"
+                    )
         except json.JSONDecodeError as exc:
             errors.append(f"metadata.licenses invalid JSON: {exc}")
 
         # 4. 100% of entries have valid primary_pos, valid JSON payloads, and zh OR en gloss
         bad_entries: list[str] = []
+        all_entry_lemmas: set[str] = set()
         valid_entry_lemmas: set[str] = set()
         zh_gloss_entries = 0
         for (
@@ -131,6 +160,7 @@ def verify_database(db_path: Path) -> tuple[bool, list[str], dict[str, Any]]:
             FROM entries
             """
         ):
+            all_entry_lemmas.add(lemma)
             entry_ok = True
             if primary_pos not in VALID_POS_TAGS:
                 bad_entries.append(f"{lemma}: invalid primary_pos {primary_pos!r}")
@@ -282,6 +312,215 @@ def verify_database(db_path: Path) -> tuple[bool, list[str], dict[str, Any]]:
             ).fetchall()
         )
 
+        # 7. Morpheme & word-root integrity, FK consistency, and Taiwan zh-TW quality
+        roots_rows = conn.execute(
+            """
+            SELECT root_id, family_id, canonical_form, core_meaning_zh,
+                   all_meanings_zh_json, explanation_zh
+            FROM roots
+            """
+        ).fetchall()
+        allomorph_rows = conn.execute(
+            """
+            SELECT allomorph_id, root_id, family_id, surface_form, is_canonical, note_zh
+            FROM root_allomorphs
+            """
+        ).fetchall()
+        affix_rows = conn.execute(
+            """
+            SELECT affix_id, kind, canonical_form, surface_forms_json,
+                   core_meaning_zh, all_meanings_zh_json, explanation_zh
+            FROM affixes
+            """
+        ).fetchall()
+        word_morpheme_rows = conn.execute(
+            """
+            SELECT lemma, classification, segments_json, primary_root_id,
+                   primary_allomorph_id, root_ids_json, allomorph_ids_json, bridge_zh
+            FROM word_morphemes
+            """
+        ).fetchall()
+
+        if not roots_rows:
+            errors.append("roots table is empty")
+        if not allomorph_rows:
+            errors.append("root_allomorphs table is empty")
+        if not affix_rows:
+            errors.append("affixes table is empty")
+        if not word_morpheme_rows:
+            errors.append("word_morphemes table is empty")
+
+        root_family_map: dict[str, str] = {}
+        bad_roots: list[str] = []
+        for root_id, family_id, canonical_form, core_zh, all_zh_json, expl_zh in roots_rows:
+            rid = str(root_id or "").strip()
+            fid = str(family_id or "").strip()
+            cform = str(canonical_form or "").strip()
+            if not rid:
+                bad_roots.append("root row missing root_id")
+                continue
+            root_family_map[rid] = fid
+            if not fid:
+                bad_roots.append(f"root[{rid}] missing family_id")
+            if not cform:
+                bad_roots.append(f"root[{rid}] missing canonical_form")
+            bad_roots.extend(
+                validate_traditional_chinese(core_zh, field_name=f"root[{rid}].core_meaning_zh")
+            )
+            bad_roots.extend(
+                validate_traditional_chinese(expl_zh, field_name=f"root[{rid}].explanation_zh")
+            )
+            try:
+                all_meanings = json.loads(all_zh_json)
+                if not isinstance(all_meanings, list) or not all_meanings:
+                    bad_roots.append(f"root[{rid}].all_meanings_zh_json must be a non-empty JSON list")
+                else:
+                    for m_idx, m in enumerate(all_meanings):
+                        bad_roots.extend(
+                            validate_traditional_chinese(
+                                m, field_name=f"root[{rid}].all_meanings_zh[{m_idx}]"
+                            )
+                        )
+            except json.JSONDecodeError:
+                bad_roots.append(f"root[{rid}].all_meanings_zh_json is invalid JSON")
+
+        if bad_roots:
+            errors.append(f"Invalid roots ({len(bad_roots)}): {bad_roots[:10]}")
+
+        allomorph_to_root: dict[str, str] = {}
+        roots_with_allomorph: set[str] = set()
+        bad_allomorphs: list[str] = []
+        for aid, rid, fid, surface_form, _is_canonical, note_zh in allomorph_rows:
+            aid_s = str(aid or "").strip()
+            rid_s = str(rid or "").strip()
+            fid_s = str(fid or "").strip()
+            sform = str(surface_form or "").strip()
+            if not aid_s:
+                bad_allomorphs.append("root_allomorphs row missing allomorph_id")
+                continue
+            if rid_s not in root_family_map:
+                bad_allomorphs.append(f"allomorph[{aid_s}] references missing root_id {rid_s!r}")
+            else:
+                allomorph_to_root[aid_s] = rid_s
+                roots_with_allomorph.add(rid_s)
+                if fid_s != root_family_map[rid_s]:
+                    bad_allomorphs.append(
+                        f"allomorph[{aid_s}] family_id {fid_s!r} != root[{rid_s}].family_id {root_family_map[rid_s]!r}"
+                    )
+            if not sform:
+                bad_allomorphs.append(f"allomorph[{aid_s}] missing surface_form")
+            if note_zh:
+                bad_allomorphs.extend(
+                    validate_traditional_chinese(
+                        note_zh, field_name=f"allomorph[{aid_s}].note_zh", allow_empty=True
+                    )
+                )
+
+        missing_allo_roots = sorted(set(root_family_map) - roots_with_allomorph)
+        if missing_allo_roots:
+            bad_allomorphs.append(
+                f"roots missing allomorph entries ({len(missing_allo_roots)}): {missing_allo_roots[:5]}"
+            )
+        if bad_allomorphs:
+            errors.append(f"Invalid root_allomorphs ({len(bad_allomorphs)}): {bad_allomorphs[:10]}")
+
+        affix_kinds: dict[str, str] = {}
+        bad_affixes: list[str] = []
+        for af_id, kind, canonical_form, sforms_json, core_zh, all_zh_json, expl_zh in affix_rows:
+            af_s = str(af_id or "").strip()
+            kind_s = str(kind or "").strip()
+            cform = str(canonical_form or "").strip()
+            if not af_s:
+                bad_affixes.append("affixes row missing affix_id")
+                continue
+            if kind_s not in VALID_AFFIX_KINDS:
+                bad_affixes.append(f"affix[{af_s}] invalid kind {kind_s!r}")
+            else:
+                affix_kinds[af_s] = kind_s
+            if not cform:
+                bad_affixes.append(f"affix[{af_s}] missing canonical_form")
+            try:
+                sforms = json.loads(sforms_json)
+                if not isinstance(sforms, list) or not sforms:
+                    bad_affixes.append(f"affix[{af_s}].surface_forms_json must be a non-empty JSON list")
+            except json.JSONDecodeError:
+                bad_affixes.append(f"affix[{af_s}].surface_forms_json is invalid JSON")
+            bad_affixes.extend(
+                validate_traditional_chinese(core_zh, field_name=f"affix[{af_s}].core_meaning_zh")
+            )
+            bad_affixes.extend(
+                validate_traditional_chinese(expl_zh, field_name=f"affix[{af_s}].explanation_zh")
+            )
+            try:
+                all_meanings = json.loads(all_zh_json)
+                if not isinstance(all_meanings, list) or not all_meanings:
+                    bad_affixes.append(f"affix[{af_s}].all_meanings_zh_json must be a non-empty JSON list")
+                else:
+                    for m_idx, m in enumerate(all_meanings):
+                        bad_affixes.extend(
+                            validate_traditional_chinese(
+                                m, field_name=f"affix[{af_s}].all_meanings_zh[{m_idx}]"
+                            )
+                        )
+            except json.JSONDecodeError:
+                bad_affixes.append(f"affix[{af_s}].all_meanings_zh_json is invalid JSON")
+
+        if bad_affixes:
+            errors.append(f"Invalid affixes ({len(bad_affixes)}): {bad_affixes[:10]}")
+
+        root_id_set = set(root_family_map)
+        class_counts: dict[str, int] = {
+            "decomposable": 0,
+            "free_root": 0,
+            "opaque_or_atomic": 0,
+        }
+        bad_word_morphemes: list[str] = []
+        for (
+            lemma,
+            classification,
+            segments_json,
+            primary_root_id,
+            primary_allomorph_id,
+            root_ids_json,
+            allomorph_ids_json,
+            bridge_zh,
+        ) in word_morpheme_rows:
+            if lemma not in all_entry_lemmas:
+                bad_word_morphemes.append(f"{lemma}: lemma missing from entries table")
+            if classification in class_counts:
+                class_counts[classification] += 1
+            try:
+                segments = json.loads(segments_json)
+                rec_root_ids = json.loads(root_ids_json)
+                rec_allomorph_ids = json.loads(allomorph_ids_json)
+            except json.JSONDecodeError as exc:
+                bad_word_morphemes.append(f"{lemma}: invalid morpheme JSON payload: {exc}")
+                continue
+            rec = {
+                "lemma": lemma,
+                "classification": classification,
+                "segments": segments,
+                "primary_root_id": primary_root_id,
+                "primary_allomorph_id": primary_allomorph_id,
+                "root_ids": rec_root_ids,
+                "allomorph_ids": rec_allomorph_ids,
+                "bridge_zh": bridge_zh,
+            }
+            bad_word_morphemes.extend(
+                validate_word_morpheme_record(
+                    rec,
+                    root_ids=root_id_set,
+                    allomorph_to_root=allomorph_to_root,
+                    affix_kinds=affix_kinds,
+                    check_zh=True,
+                )
+            )
+
+        if bad_word_morphemes:
+            errors.append(
+                f"Invalid word_morphemes ({len(bad_word_morphemes)}): {bad_word_morphemes[:10]}"
+            )
+
         summary = {
             "build_mode": meta.get("build_mode"),
             "schema_version": meta.get("schema_version"),
@@ -292,6 +531,15 @@ def verify_database(db_path: Path) -> tuple[bool, list[str], dict[str, Any]]:
                 "pos_family": rel_counts.get("pos_family", 0),
                 "synonym": rel_counts.get("synonym", 0),
                 "confusable": rel_counts.get("confusable", 0),
+            },
+            "morphemes": {
+                "roots": len(roots_rows),
+                "root_allomorphs": len(allomorph_rows),
+                "affixes": len(affix_rows),
+                "word_morphemes": len(word_morpheme_rows),
+                "decomposable": class_counts["decomposable"],
+                "free_root": class_counts["free_root"],
+                "opaque_or_atomic": class_counts["opaque_or_atomic"],
             },
         }
     finally:
@@ -310,11 +558,15 @@ def main(argv: list[str] | None = None) -> int:
     ok, errors, summary = verify_database(args.db)
     if ok:
         rels = summary["relations"]
+        morph = summary["morphemes"]
         print(
             f"[PASS] {args.db} verified successfully "
             f"(mode={summary['build_mode']}, schema=v{summary['schema_version']}, "
             f"entries={summary['entries']}, inflections={summary['inflections']}, "
-            f"relations: pos_family={rels['pos_family']}, synonym={rels['synonym']}, confusable={rels['confusable']})"
+            f"relations: pos_family={rels['pos_family']}, synonym={rels['synonym']}, confusable={rels['confusable']}, "
+            f"morphemes: roots={morph['roots']}, allomorphs={morph['root_allomorphs']}, "
+            f"affixes={morph['affixes']}, words={morph['word_morphemes']} "
+            f"[decomposable={morph['decomposable']}, free_root={morph['free_root']}, opaque={morph['opaque_or_atomic']}])"
         )
         return 0
 

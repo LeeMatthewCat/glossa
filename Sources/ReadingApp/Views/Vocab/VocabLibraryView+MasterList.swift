@@ -332,6 +332,24 @@ extension VocabLibraryView {
                                         )
                                 )
                         }
+
+                        if item.isFreeRoot {
+                            Text("本身即字根")
+                                .font(.system(size: 9.5, weight: .medium))
+                                .foregroundStyle(palette.rootInk)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .fill(palette.rootBg)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .stroke(palette.rootBorder, lineWidth: 1)
+                                )
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
                     }
 
                     Text(subtitle)

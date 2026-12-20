@@ -1,0 +1,58 @@
+// Glossa Paper theme tokens synced from Sources/ReadingApp/Theme/ThemePalette.swift
+
+export colors = tokens {
+  bg-canvas: #FAF7F0,
+  bg-sidebar: #F2ECE0,
+  bg-surface: #FFFFFF,
+  bg-surface-soft: #F5EFE4,
+  bg-hover: #EFE9DC,
+  bg-active: #EAE0D2,
+  border-hairline: #E5DED0,
+  border-strong: #D3C9B8,
+
+  // macOS window chrome dots
+  traffic-red: #FF5F57,
+  traffic-yellow: #FEBC2E,
+  traffic-green: #28C840,
+
+  ink-primary: #231E1A,
+  ink-secondary: #5B534B,
+  ink-muted: #766D64,
+
+  accent: #8C4A27,
+  accent-soft: #F3E8DF,
+  accent-ink: #FFFFFF,
+
+  // Familiarity status colors
+  mastered-dot: #2E8B57,
+  mastered-bg: #E6F2EB,
+  mastered-ink: #1F6B41,
+
+  learning-dot: #C98A0C,
+  learning-bg: #FBF1D9,
+  learning-ink: #8C5B00,
+
+  unknown-dot: #D64545,
+  unknown-bg: #FAE6E6,
+  unknown-ink: #A62828,
+
+  // Relation & morpheme pill accents
+  pos-family-dot: #7C3AED,
+  related-dot: #DB2777,
+  proper-dot: #2563EB,
+
+  prefix-bg: #EBF1FA,
+  prefix-border: #C9DAEE,
+  prefix-ink: #29528A,
+
+  root-bg: #F6E9DC,
+  root-border: #DFC2A7,
+  root-ink: #7A3E1D,
+
+  root-active-bg: #8C4A27,
+  root-active-ink: #FFFFFF,
+
+  variant-bg: #E9F3F4,
+  variant-border: #BED8DB,
+  variant-ink: #175C66
+}

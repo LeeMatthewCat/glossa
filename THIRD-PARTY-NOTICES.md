@@ -15,6 +15,7 @@ The bundled offline reference dictionary (`reference.sqlite`) is built exclusive
 | **Kaikki.org (Chinese Wiktionary / 中文維基詞典)** | CC BY-SA 4.0 | https://kaikki.org/dictionary/rawdata.html | Supplementary Taiwan Traditional Chinese definitions for English entries |
 | **Open English Wordnet (OEWN)** | CC BY 4.0 | https://en-word.net/ | Derivational part-of-speech word families and semantic synonyms |
 | **Chinese Open Wordnet (Open Multilingual Wordnet / omw-cmn)** | Princeton WordNet License | https://bond-lab.github.io/cow/ | Cross-lingual synset mapping for Taiwan Traditional Chinese definitions |
+| **colingoldberg/morphemes** | MIT | https://github.com/colingoldberg/morphemes | Open-source English word root, cognate allomorph, and affix master dataset |
 | **lemminflect** | MIT | https://github.com/bjascob/lemminflect | English verb/noun/adjective inflections and reverse lemmatization |
 | **wordfreq** | Apache-2.0 / CC BY-SA 4.0 | https://github.com/rspeer/wordfreq | English word frequency ranking and rare-word filtering |
 | **OpenCC** | Apache-2.0 | https://github.com/BYVoid/OpenCC | Simplified-to-Taiwan Traditional Chinese lexical conversion (`s2twp`) |

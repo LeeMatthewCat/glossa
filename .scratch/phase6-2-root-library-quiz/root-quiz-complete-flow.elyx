@@ -1,0 +1,1560 @@
+import ".scratch/tokens/colors.elyx" as c
+
+file {
+  draw-connections: .true
+}
+
+// 設計問題：測驗首頁（新增字根測驗區＋未看完灰態鎖定＋未完成續考條）與字根測驗完整流程（正面不劇透＋範圍切換、背面已收錄字根拆解與錨點、背面未收錄順手入庫三段定級、未考完退出確認彈窗與跨午夜 1 小時緩衝）。
+quizHomeWithRoots = frame {
+  doc: "1. 測驗首頁：保留既有每日測驗（FSRS）與標籤刷題，新增獨立「字根測驗」區；顯示未完成測驗續考橫幅（含跨午夜保留至 00:49）、已解鎖可考字根，以及尚未看完常用字的灰態鎖定字根。",
+  left: 40px,
+  top: 40px,
+  width: 1600px,
+  height: 900px,
+  layout: {stack: {direction: .column}},
+  fill: c.colors.bg-canvas,
+  border: c.colors.border-strong,
+  corner-radius: 12px,
+  children: [qhChrome, qhBody],
+
+  qhChrome = frame {
+    width: 100%,
+    height: 34px,
+    layout: {stack: {align-items: .center, item-gap: 12px}},
+    fill: c.colors.bg-sidebar,
+    border: {color: c.colors.border-hairline, sides: .bottom},
+    padding: [0px, 14px],
+    children: [qhLights, qhTitle],
+
+    qhLights = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 7px}},
+      children: [qhLR, qhLY, qhLG],
+
+      qhLR = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-red,
+        type: .ellipse
+      }
+
+      qhLY = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-yellow,
+        type: .ellipse
+      }
+
+      qhLG = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-green,
+        type: .ellipse
+      }
+    }
+
+    qhTitle = text {
+      fill: c.colors.ink-secondary,
+      contents: "Glossa — 1. 測驗首頁：每日測驗 ＋ 標籤刷題 ＋ 字根測驗（含鎖定與續考）",
+      font-size: 12,
+      font-style: "Bold"
+    }
+  }
+
+  qhBody = frame {
+    width: 100%,
+    height: 866px,
+    layout: {stack: {}},
+    children: [qhSide, qhMain],
+
+    qhSide = frame {
+      width: 212px,
+      height: 100%,
+      layout: {stack: {direction: .column, justify-content: .space-between}},
+      fill: c.colors.bg-sidebar,
+      border: {color: c.colors.border-hairline, sides: .right},
+      padding: [14px, 10px, 12px],
+      children: [qhST, qhSF],
+
+      qhST = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 14px}},
+        children: [qhBrand, qhNav],
+
+        qhBrand = text {
+          fill: c.colors.ink-primary,
+          contents: "Glossa",
+          font-size: 14,
+          font-style: "Bold"
+        }
+
+        qhNav = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 4px}},
+          children: [qhN1, qhN2, qhN3, qhN4],
+
+          qhN1 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            padding: [7px, 10px],
+            children: qhN1T,
+
+            qhN1T = text {
+              fill: c.colors.ink-secondary,
+              contents: "文章庫  2",
+              font-size: 13
+            }
+          }
+
+          qhN2 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            padding: [7px, 10px],
+            children: qhN2T,
+
+            qhN2T = text {
+              fill: c.colors.ink-secondary,
+              contents: "單字庫  137",
+              font-size: 13
+            }
+          }
+
+          qhN3 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            padding: [7px, 10px],
+            children: qhN3T,
+
+            qhN3T = text {
+              fill: c.colors.ink-secondary,
+              contents: "字根庫  2,798",
+              font-size: 13
+            }
+          }
+
+          qhN4 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            fill: c.colors.bg-active,
+            corner-radius: 8px,
+            padding: [7px, 10px],
+            children: qhN4T,
+
+            qhN4T = text {
+              fill: c.colors.accent,
+              contents: "測驗  17",
+              font-size: 13,
+              font-style: "Bold"
+            }
+          }
+        }
+      }
+
+      qhSF = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        border: {color: c.colors.border-hairline, sides: .top},
+        padding: [10px, 8px, 2px],
+        children: qhSet,
+
+        qhSet = text {
+          fill: c.colors.ink-secondary,
+          contents: "設定",
+          font-size: 13
+        }
+      }
+    }
+
+    qhMain = frame {
+      width: 1388px,
+      height: 100%,
+      layout: {stack: {direction: .column, item-gap: 18px}},
+      fill: c.colors.bg-canvas,
+      padding: [26px, 48px, 22px],
+      children: [qhHeader, qhTopRow, qhRootSection],
+
+      qhHeader = text {
+        fill: c.colors.ink-primary,
+        contents: "字卡測驗",
+        font-size: 24,
+        font-style: "Bold"
+      }
+
+      qhTopRow = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {item-gap: 16px}},
+        children: [qhDailyCard, qhTagCard],
+
+        qhDailyCard = frame {
+          width: 638px,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 10px}},
+          fill: c.colors.bg-surface,
+          border: c.colors.border-hairline,
+          corner-radius: 14px,
+          padding: [18px, 22px],
+          children: [qhDT, qhDS, qhDBtn],
+
+          qhDT = text {
+            fill: c.colors.ink-primary,
+            contents: "每日正常測驗（FSRS）",
+            font-size: 16,
+            font-style: "Bold"
+          }
+
+          qhDS = text {
+            fill: c.colors.ink-secondary,
+            contents: "今日待複習 15 字（已自動扣除今日在字根測驗考過之詞條 · 同字根詞單輪間隔 8–10 題防連考）",
+            font-size: 12.5
+          }
+
+          qhDBtn = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            fill: c.colors.accent,
+            corner-radius: 8px,
+            padding: [8px, 16px],
+            children: qhDBtnT,
+
+            qhDBtnT = text {
+              fill: c.colors.accent-ink,
+              contents: "開始今日測驗（20 題／輪）",
+              font-size: 12.5,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        qhTagCard = frame {
+          width: 638px,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 10px}},
+          fill: c.colors.bg-surface,
+          border: c.colors.border-hairline,
+          corner-radius: 14px,
+          padding: [18px, 22px],
+          children: [qhTT, qhTS, qhTPills],
+
+          qhTT = text {
+            fill: c.colors.ink-primary,
+            contents: "標籤刷題",
+            font-size: 16,
+            font-style: "Bold"
+          }
+
+          qhTS = text {
+            fill: c.colors.ink-secondary,
+            contents: "考前高頻抽考特定標籤詞條，與每日 FSRS 雙軌交棒",
+            font-size: 12.5
+          }
+
+          qhTPills = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {item-gap: 8px}},
+            children: [qhTP1, qhTP2],
+
+            qhTP1 = frame {
+              width: .auto,
+              height: .auto,
+              layout: {stack: {align-items: .center}},
+              fill: c.colors.bg-surface-soft,
+              border: c.colors.border-hairline,
+              corner-radius: 7px,
+              padding: [6px, 12px],
+              children: qhTP1T,
+
+              qhTP1T = text {
+                fill: c.colors.ink-primary,
+                contents: "#期中考（24 字）",
+                font-size: 12
+              }
+            }
+
+            qhTP2 = frame {
+              width: .auto,
+              height: .auto,
+              layout: {stack: {align-items: .center}},
+              fill: c.colors.bg-surface-soft,
+              border: c.colors.border-hairline,
+              corner-radius: 7px,
+              padding: [6px, 12px],
+              children: qhTP2T,
+
+              qhTP2T = text {
+                fill: c.colors.ink-primary,
+                contents: "#第一課（18 字）",
+                font-size: 12
+              }
+            }
+          }
+        }
+      }
+
+      qhRootSection = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 14px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.root-border,
+        corner-radius: 14px,
+        padding: [20px, 24px],
+        children: [qhRSHead, qhResumeBar, qhRootGrid],
+
+        qhRSHead = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: [qhRST, qhRSNote],
+
+          qhRST = text {
+            fill: c.colors.root-ink,
+            contents: "字根測驗（自主觸發 · 僅已看完常用字的字根可開考）",
+            font-size: 16,
+            font-style: "Bold"
+          }
+
+          qhRSNote = text {
+            fill: c.colors.ink-muted,
+            contents: "與每日正常測驗當日雙向去重",
+            font-size: 12
+          }
+        }
+
+        qhResumeBar = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          fill: c.colors.learning-bg,
+          border: c.colors.learning-dot,
+          corner-radius: 10px,
+          padding: [12px, 16px],
+          children: [qhResL, qhResBtn],
+
+          qhResL = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {direction: .column, item-gap: 2px}},
+            children: [qhResT1, qhResT2],
+
+            qhResT1 = text {
+              fill: c.colors.learning-ink,
+              contents: "未完成進度：ject 字根測驗（已完成 10 / 17 題 · 尚餘 7 題）",
+              font-size: 13.5,
+              font-style: "Bold"
+            }
+
+            qhResT2 = text {
+              fill: c.colors.ink-secondary,
+              contents: "已作答題目已寫入 FSRS · 跨午夜緩衝保留至 00:49",
+              font-size: 12
+            }
+          }
+
+          qhResBtn = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            fill: c.colors.accent,
+            corner-radius: 8px,
+            padding: [7px, 16px],
+            connections: {
+              target: quizCardFront,
+              label: "從第 11 題繼續作答"
+            },
+            children: qhResBtnT,
+
+            qhResBtnT = text {
+              fill: c.colors.accent-ink,
+              contents: "繼續未完成測驗 →",
+              font-size: 12.5,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        qhRootGrid = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {item-gap: 14px}},
+          children: [qhRC1, qhRC2, qhRC3],
+
+          qhRC1 = frame {
+            width: 404px,
+            height: .auto,
+            layout: {stack: {direction: .column, item-gap: 8px}},
+            fill: c.colors.bg-canvas,
+            border: c.colors.root-border,
+            corner-radius: 11px,
+            padding: [14px, 16px],
+            children: [qhRC1T, qhRC1S, qhRC1B],
+
+            qhRC1T = text {
+              fill: c.colors.ink-primary,
+              contents: "ject · 投、擲   [已解鎖]",
+              font-size: 15,
+              font-style: "Bold"
+            }
+
+            qhRC1S = text {
+              fill: c.colors.ink-secondary,
+              contents: "常用 15 字已看完 · 單字庫 12 字（今日 2 字已於每日測驗考過自動排除）",
+              font-size: 12
+            }
+
+            qhRC1B = frame {
+              width: .auto,
+              height: .auto,
+              layout: {stack: {align-items: .center}},
+              fill: c.colors.accent,
+              corner-radius: 7px,
+              padding: [6px, 13px],
+              connections: {
+                target: quizCardFront,
+                label: "開始 ject 字根測驗"
+              },
+              children: qhRC1BT,
+
+              qhRC1BT = text {
+                fill: c.colors.accent-ink,
+                contents: "開始測驗 →",
+                font-size: 12,
+                font-style: "Bold"
+              }
+            }
+          }
+
+          qhRC2 = frame {
+            width: 404px,
+            height: .auto,
+            layout: {stack: {direction: .column, item-gap: 8px}},
+            fill: c.colors.bg-canvas,
+            border: c.colors.border-hairline,
+            corner-radius: 11px,
+            padding: [14px, 16px],
+            children: [qhRC2T, qhRC2S, qhRC2B],
+
+            qhRC2T = text {
+              fill: c.colors.ink-primary,
+              contents: "port · 攜帶、運送   [已解鎖]",
+              font-size: 15,
+              font-style: "Bold"
+            }
+
+            qhRC2S = text {
+              fill: c.colors.ink-secondary,
+              contents: "常用 18 字已看完 · 單字庫 14 字（5 字待考）",
+              font-size: 12
+            }
+
+            qhRC2B = frame {
+              width: .auto,
+              height: .auto,
+              layout: {stack: {align-items: .center}},
+              fill: c.colors.bg-surface,
+              border: c.colors.border-strong,
+              corner-radius: 7px,
+              padding: [6px, 13px],
+              children: qhRC2BT,
+
+              qhRC2BT = text {
+                fill: c.colors.ink-primary,
+                contents: "開始測驗 →",
+                font-size: 12,
+                font-style: "Bold"
+              }
+            }
+          }
+
+          qhRC3 = frame {
+            width: 404px,
+            height: .auto,
+            opacity: 0.65,
+            layout: {stack: {direction: .column, item-gap: 8px}},
+            fill: c.colors.bg-surface-soft,
+            border: c.colors.border-hairline,
+            corner-radius: 11px,
+            padding: [14px, 16px],
+            children: [qhRC3T, qhRC3S, qhRC3B],
+
+            qhRC3T = text {
+              fill: c.colors.ink-muted,
+              contents: "spect · 看、觀察   [尚未解鎖]",
+              font-size: 15,
+              font-style: "Bold"
+            }
+
+            qhRC3S = text {
+              fill: c.colors.ink-muted,
+              contents: "已看 10 / 15 個常用字，看完剩餘 5 個常用字即可解鎖字根測驗",
+              font-size: 12
+            }
+
+            qhRC3B = frame {
+              width: .auto,
+              height: .auto,
+              layout: {stack: {align-items: .center}},
+              fill: c.colors.bg-hover,
+              corner-radius: 7px,
+              padding: [6px, 13px],
+              children: qhRC3BT,
+
+              qhRC3BT = text {
+                fill: c.colors.ink-muted,
+                contents: "前往字根庫繼續看 →",
+                font-size: 12
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+quizCardFront = frame {
+  doc: "2. 字根測驗正面：純單字不劇透字根拆解；頂部提供「← 返回字根庫：ject」（未考完點擊觸發提醒彈窗）、出題範圍切換（僅考單字庫／全部都考）與雙向去重提示。",
+  left: 2040px,
+  top: 40px,
+  width: 1600px,
+  height: 900px,
+  layout: {stack: {direction: .column}},
+  fill: c.colors.bg-canvas,
+  border: c.colors.border-strong,
+  corner-radius: 12px,
+  children: [qfChrome, qfBody],
+
+  qfChrome = frame {
+    width: 100%,
+    height: 34px,
+    layout: {stack: {align-items: .center, item-gap: 12px}},
+    fill: c.colors.bg-sidebar,
+    border: {color: c.colors.border-hairline, sides: .bottom},
+    padding: [0px, 14px],
+    children: [qfLights, qfTitle],
+
+    qfLights = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 7px}},
+      children: [qfLR, qfLY, qfLG],
+
+      qfLR = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-red,
+        type: .ellipse
+      }
+
+      qfLY = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-yellow,
+        type: .ellipse
+      }
+
+      qfLG = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-green,
+        type: .ellipse
+      }
+    }
+
+    qfTitle = text {
+      fill: c.colors.ink-secondary,
+      contents: "Glossa — 2. 字根測驗正面（純單字不劇透 ＋ 範圍切換 ＋ 去重提示）",
+      font-size: 12,
+      font-style: "Bold"
+    }
+  }
+
+  qfBody = frame {
+    width: 100%,
+    height: 866px,
+    layout: {
+      stack: {
+        direction: .column,
+        justify-content: .space-between,
+        align-items: .center
+      }
+    },
+    fill: c.colors.bg-canvas,
+    padding: [22px, 48px, 32px],
+    children: [qfTopBar, qfCenterCard, qfFootActions],
+
+    qfTopBar = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [qfBackBtn, qfMidMeta, qfScopeSeg],
+
+      qfBackBtn = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-strong,
+        corner-radius: 8px,
+        padding: [7px, 14px],
+        connections: {
+          target: quizExitConfirm,
+          label: "未考完按返回 → 彈出二次確認"
+        },
+        children: qfBackBtnT,
+
+        qfBackBtnT = text {
+          fill: c.colors.ink-primary,
+          contents: "← 返回字根庫：ject",
+          font-size: 12.5,
+          font-style: "Bold"
+        }
+      }
+
+      qfMidMeta = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 10px}},
+        children: [qfProg, qfDedup],
+
+        qfProg = text {
+          fill: c.colors.ink-primary,
+          contents: "字根測驗 · ject（第 11 / 17 題）",
+          font-size: 14,
+          font-style: "Bold"
+        }
+
+        qfDedup = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.bg-surface-soft,
+          border: c.colors.border-hairline,
+          corner-radius: 99px,
+          padding: [3px, 10px],
+          children: qfDedupT,
+
+          qfDedupT = text {
+            fill: c.colors.ink-secondary,
+            contents: "已自動排除今日每日測驗考過 2 字",
+            font-size: 11.5
+          }
+        }
+      }
+
+      qfScopeSeg = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 2px}},
+        fill: c.colors.bg-surface-soft,
+        border: c.colors.border-hairline,
+        corner-radius: 8px,
+        padding: [3px, 4px],
+        children: [qfSc1, qfSc2],
+
+        qfSc1 = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          corner-radius: 6px,
+          padding: [5px, 12px],
+          children: qfSc1T,
+
+          qfSc1T = text {
+            fill: c.colors.ink-secondary,
+            contents: "僅考單字庫 (12)",
+            font-size: 12
+          }
+        }
+
+        qfSc2 = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.bg-surface,
+          border: c.colors.border-strong,
+          corner-radius: 6px,
+          padding: [5px, 12px],
+          children: qfSc2T,
+
+          qfSc2T = text {
+            fill: c.colors.accent,
+            contents: "全部都考 (17)",
+            font-size: 12,
+            font-style: "Bold"
+          }
+        }
+      }
+    }
+
+    qfCenterCard = frame {
+      width: 780px,
+      height: 480px,
+      layout: {
+        stack: {
+          direction: .column,
+          justify-content: .center,
+          align-items: .center,
+          item-gap: 18px
+        }
+      },
+      fill: c.colors.bg-surface,
+      border: c.colors.border-strong,
+      corner-radius: 20px,
+      padding: [40px, 48px],
+      children: [qfTag, qfWord, qfIpa, qfHint],
+
+      qfTag = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        fill: c.colors.bg-surface-soft,
+        corner-radius: 99px,
+        padding: [4px, 12px],
+        children: qfTagT,
+
+        qfTagT = text {
+          fill: c.colors.ink-muted,
+          contents: "正面不劇透字根拆解 · 請先回想詞義",
+          font-size: 12
+        }
+      }
+
+      qfWord = text {
+        fill: c.colors.ink-primary,
+        contents: "conjecture",
+        font-size: 52,
+        font-family: "Georgia",
+        font-style: "Bold"
+      }
+
+      qfIpa = text {
+        fill: c.colors.ink-muted,
+        contents: "/kənˈdʒɛk.tʃər/   [朗讀]",
+        font-size: 16,
+        font-family: "Menlo"
+      }
+
+      qfHint = text {
+        fill: c.colors.ink-secondary,
+        contents: "按空白鍵翻看釋義、字根拆解與已掌握同字根錨點",
+        font-size: 13
+      }
+    }
+
+    qfFootActions = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 14px}},
+      children: [qfFlipCollected, qfFlipUncollected],
+
+      qfFlipCollected = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        fill: c.colors.accent,
+        corner-radius: 9px,
+        padding: [10px, 22px],
+        connections: {
+          target: quizCardBackCollected,
+          label: "翻面（若為單字庫詞條）"
+        },
+        children: qfFCT,
+
+        qfFCT = text {
+          fill: c.colors.accent-ink,
+          contents: "空白鍵翻面 → 已收錄詞條背面",
+          font-size: 13,
+          font-style: "Bold"
+        }
+      }
+
+      qfFlipUncollected = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        fill: c.colors.bg-surface,
+        border: c.colors.root-border,
+        corner-radius: 9px,
+        padding: [10px, 22px],
+        connections: {
+          target: quizCardBackUncollected,
+          label: "翻面（若為未收錄單字）"
+        },
+        children: qfFUT,
+
+        qfFUT = text {
+          fill: c.colors.accent,
+          contents: "空白鍵翻面 → 未收錄單字背面",
+          font-size: 13,
+          font-style: "Bold"
+        }
+      }
+    }
+  }
+}
+
+quizExitConfirm = frame {
+  doc: "3. 未考完點擊返回／退出的二次確認彈窗：清楚告知已作答題目照常寫入 FSRS、剩餘題目當日保留續考，並針對距午夜不足 1 小時（如 23:49）顯示自動延長至 00:49 的緩衝提示。",
+  left: 4040px,
+  top: 40px,
+  width: 1600px,
+  height: 900px,
+  layout: {stack: {direction: .column}},
+  fill: c.colors.bg-active,
+  border: c.colors.border-strong,
+  corner-radius: 12px,
+  children: [qeChrome, qeStage],
+
+  qeChrome = frame {
+    width: 100%,
+    height: 34px,
+    layout: {stack: {align-items: .center, item-gap: 12px}},
+    fill: c.colors.bg-sidebar,
+    border: {color: c.colors.border-hairline, sides: .bottom},
+    padding: [0px, 14px],
+    children: [qeLights, qeTitle],
+
+    qeLights = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 7px}},
+      children: [qeLR, qeLY, qeLG],
+
+      qeLR = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-red,
+        type: .ellipse
+      }
+
+      qeLY = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-yellow,
+        type: .ellipse
+      }
+
+      qeLG = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-green,
+        type: .ellipse
+      }
+    }
+
+    qeTitle = text {
+      fill: c.colors.ink-secondary,
+      contents: "Glossa — 3. 未考完退出二次確認彈窗（含跨午夜 1 小時緩衝提示）",
+      font-size: 12,
+      font-style: "Bold"
+    }
+  }
+
+  qeStage = frame {
+    width: 100%,
+    height: 866px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: c.colors.bg-active,
+    children: qeModal,
+
+    qeModal = frame {
+      width: 580px,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 16px}},
+      fill: c.colors.bg-surface,
+      border: c.colors.border-strong,
+      corner-radius: 16px,
+      padding: [28px, 32px],
+      children: [qeHead, qeDesc, qeMidnightBox, qeBtnRow],
+
+      qeHead = text {
+        fill: c.colors.ink-primary,
+        contents: "字根測驗尚未完成（已完成 10 / 17 題）",
+        font-size: 19,
+        font-style: "Bold"
+      }
+
+      qeDesc = text {
+        width: 100%,
+        fill: c.colors.ink-secondary,
+        contents: "你確定要暫時離開回到字根庫嗎？已作答的 10 題會立刻寫入 FSRS 排程，剩餘 7 題會先為你保留進度，稍後再進測驗即可接續作答。",
+        font-size: 13.5
+      }
+
+      qeMidnightBox = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 4px}},
+        fill: c.colors.learning-bg,
+        border: c.colors.learning-dot,
+        corner-radius: 10px,
+        padding: [12px, 16px],
+        children: [qeMT1, qeMT2],
+
+        qeMT1 = text {
+          fill: c.colors.learning-ink,
+          contents: "跨午夜進度保護已啟用（目前 23:49）",
+          font-size: 13,
+          font-style: "Bold"
+        }
+
+        qeMT2 = text {
+          width: 100%,
+          fill: c.colors.ink-secondary,
+          contents: "因距離今日結束不足 1 小時，本次未完成進度將自動延長保留至 00:49，不會在午夜被立即抹除。",
+          font-size: 12
+        }
+      }
+
+      qeBtnRow = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 10px}},
+        padding: [6px, 0px, 0px],
+        children: [qeLeaveBtn, qeStayBtn],
+
+        qeLeaveBtn = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.bg-surface-soft,
+          border: c.colors.border-strong,
+          corner-radius: 8px,
+          padding: [9px, 16px],
+          connections: {
+            target: quizHomeWithRoots,
+            label: "退出並保留未完成進度"
+          },
+          children: qeLeaveT,
+
+          qeLeaveT = text {
+            fill: c.colors.ink-primary,
+            contents: "暫時退出並保留進度",
+            font-size: 13
+          }
+        }
+
+        qeStayBtn = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.accent,
+          corner-radius: 8px,
+          padding: [9px, 20px],
+          connections: {
+            target: quizCardFront,
+            label: "取消離開、繼續作答"
+          },
+          children: qeStayT,
+
+          qeStayT = text {
+            fill: c.colors.accent-ink,
+            contents: "繼續作答",
+            font-size: 13,
+            font-style: "Bold"
+          }
+        }
+      }
+    }
+  }
+}
+
+quizCardBackCollected = frame {
+  doc: "4. 字根測驗背面（已收錄於單字庫之詞條）：翻牌後顯示釋義、字根拆解、已掌握同字根錨點（綠點），底部以既有 2 鍵評分直接寫入 FSRS（未到期詞條答對則標註為練習不重複升級）。",
+  left: 40px,
+  top: 1260px,
+  width: 1600px,
+  height: 900px,
+  layout: {stack: {direction: .column}},
+  fill: c.colors.bg-canvas,
+  border: c.colors.border-strong,
+  corner-radius: 12px,
+  children: [qb1Chrome, qb1Body],
+
+  qb1Chrome = frame {
+    width: 100%,
+    height: 34px,
+    layout: {stack: {align-items: .center, item-gap: 12px}},
+    fill: c.colors.bg-sidebar,
+    border: {color: c.colors.border-hairline, sides: .bottom},
+    padding: [0px, 14px],
+    children: [qb1Lights, qb1Title],
+
+    qb1Lights = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 7px}},
+      children: [qb1LR, qb1LY, qb1LG],
+
+      qb1LR = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-red,
+        type: .ellipse
+      }
+
+      qb1LY = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-yellow,
+        type: .ellipse
+      }
+
+      qb1LG = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-green,
+        type: .ellipse
+      }
+    }
+
+    qb1Title = text {
+      fill: c.colors.ink-secondary,
+      contents: "Glossa — 4. 字根測驗背面（已收錄詞條：字根拆解 ＋ 已掌握錨點 ＋ FSRS 兩鍵）",
+      font-size: 12,
+      font-style: "Bold"
+    }
+  }
+
+  qb1Body = frame {
+    width: 100%,
+    height: 866px,
+    layout: {
+      stack: {
+        direction: .column,
+        justify-content: .center,
+        align-items: .center,
+        item-gap: 20px
+      }
+    },
+    fill: c.colors.bg-canvas,
+    padding: [24px, 48px],
+    children: [qb1Card, qb1GradeRow],
+
+    qb1Card = frame {
+      width: 820px,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 16px}},
+      fill: c.colors.bg-surface,
+      border: c.colors.border-strong,
+      corner-radius: 20px,
+      padding: [32px, 38px],
+      children: [qb1Top, qb1Def, qb1RootBox, qb1AnchorBox, qb1Ex],
+
+      qb1Top = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        children: [qb1W, qb1Badge],
+
+        qb1W = text {
+          fill: c.colors.ink-primary,
+          contents: "dejected   /dɪˈdʒɛk.tɪd/",
+          font-size: 30,
+          font-family: "Georgia",
+          font-style: "Bold"
+        }
+
+        qb1Badge = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.unknown-bg,
+          corner-radius: 6px,
+          padding: [4px, 10px],
+          children: qb1BT,
+
+          qb1BT = text {
+            fill: c.colors.unknown-dot,
+            contents: "單字庫 · 不會（已到期，走 FSRS）",
+            font-size: 12,
+            font-style: "Bold"
+          }
+        }
+      }
+
+      qb1Def = text {
+        fill: c.colors.ink-primary,
+        contents: "形   沮喪的、情緒低落的、灰心的",
+        font-size: 18,
+        font-style: "Bold"
+      }
+
+      qb1RootBox = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.root-bg,
+        border: c.colors.root-border,
+        corner-radius: 10px,
+        padding: [12px, 16px],
+        children: [qb1R1, qb1R2],
+
+        qb1R1 = text {
+          fill: c.colors.root-ink,
+          contents: "字根拆解：de- 向下 + ject 投擲 + -ed 形容詞",
+          font-size: 13.5,
+          font-style: "Bold"
+        }
+
+        qb1R2 = text {
+          fill: c.colors.ink-primary,
+          contents: "語意橋接：情緒被往下丟 → 沮喪的、灰心的",
+          font-size: 13.5
+        }
+      }
+
+      qb1AnchorBox = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 8px}},
+        fill: c.colors.mastered-bg,
+        corner-radius: 9px,
+        padding: [10px, 14px],
+        children: [qb1AL, qb1A1, qb1A2],
+
+        qb1AL = text {
+          fill: c.colors.mastered-ink,
+          contents: "你已掌握的同字根錨點：",
+          font-size: 12.5,
+          font-style: "Bold"
+        }
+
+        qb1A1 = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.bg-surface,
+          corner-radius: 6px,
+          padding: [3px, 10px],
+          children: qb1A1T,
+
+          qb1A1T = text {
+            fill: c.colors.ink-primary,
+            contents: "● project（計畫、投射）",
+            font-size: 12,
+            font-style: "Bold"
+          }
+        }
+
+        qb1A2 = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.bg-surface,
+          corner-radius: 6px,
+          padding: [3px, 10px],
+          children: qb1A2T,
+
+          qb1A2T = text {
+            fill: c.colors.ink-primary,
+            contents: "● reject（拒絕、駁回）",
+            font-size: 12,
+            font-style: "Bold"
+          }
+        }
+      }
+
+      qb1Ex = text {
+        width: 100%,
+        fill: c.colors.ink-secondary,
+        contents: "He looked dejected after hearing that his proposal had been rejected.",
+        font-size: 14,
+        font-family: "Georgia"
+      }
+    }
+
+    qb1GradeRow = frame {
+      width: 820px,
+      height: .auto,
+      layout: {stack: {item-gap: 16px}},
+      children: [qb1Again, qb1Good],
+
+      qb1Again = frame {
+        width: 402px,
+        height: .auto,
+        layout: {
+          stack: {direction: .column, align-items: .center, item-gap: 3px}
+        },
+        fill: c.colors.unknown-bg,
+        border: c.colors.unknown-dot,
+        corner-radius: 12px,
+        padding: [14px, 20px],
+        children: [qb1Ag1, qb1Ag2],
+
+        qb1Ag1 = text {
+          fill: c.colors.unknown-dot,
+          contents: "1  不會",
+          font-size: 16,
+          font-style: "Bold"
+        }
+
+        qb1Ag2 = text {
+          fill: c.colors.unknown-ink,
+          contents: "維持不會 · 本輪重考 · 明天到期",
+          font-size: 12
+        }
+      }
+
+      qb1Good = frame {
+        width: 402px,
+        height: .auto,
+        layout: {
+          stack: {direction: .column, align-items: .center, item-gap: 3px}
+        },
+        fill: c.colors.mastered-bg,
+        border: c.colors.mastered-dot,
+        corner-radius: 12px,
+        padding: [14px, 20px],
+        children: [qb1Gd1, qb1Gd2],
+
+        qb1Gd1 = text {
+          fill: c.colors.mastered-ink,
+          contents: "2  會",
+          font-size: 16,
+          font-style: "Bold"
+        }
+
+        qb1Gd2 = text {
+          fill: c.colors.mastered-ink,
+          contents: "升為不熟 · 走 FSRS（3 天後再考 · 今日正常測驗排除）",
+          font-size: 12
+        }
+      }
+    }
+  }
+}
+
+quizCardBackUncollected = frame {
+  doc: "5. 字根測驗背面（全部都考模式・未收錄單字）：預設純練習不入庫也不跑演算法；下方提供快捷三段「加入單字庫（不會／不熟／已掌握）」，點選即完成首次 FSRS 定級並直接進下一題，不重複評分。",
+  left: 2040px,
+  top: 1260px,
+  width: 1600px,
+  height: 900px,
+  layout: {stack: {direction: .column}},
+  fill: c.colors.bg-canvas,
+  border: c.colors.border-strong,
+  corner-radius: 12px,
+  children: [qb2Chrome, qb2Body],
+
+  qb2Chrome = frame {
+    width: 100%,
+    height: 34px,
+    layout: {stack: {align-items: .center, item-gap: 12px}},
+    fill: c.colors.bg-sidebar,
+    border: {color: c.colors.border-hairline, sides: .bottom},
+    padding: [0px, 14px],
+    children: [qb2Lights, qb2Title],
+
+    qb2Lights = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 7px}},
+      children: [qb2LR, qb2LY, qb2LG],
+
+      qb2LR = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-red,
+        type: .ellipse
+      }
+
+      qb2LY = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-yellow,
+        type: .ellipse
+      }
+
+      qb2LG = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-green,
+        type: .ellipse
+      }
+    }
+
+    qb2Title = text {
+      fill: c.colors.ink-secondary,
+      contents: "Glossa — 5. 字根測驗背面（未收錄單字：純練習過題 ＋ 順手入庫三段定級）",
+      font-size: 12,
+      font-style: "Bold"
+    }
+  }
+
+  qb2Body = frame {
+    width: 100%,
+    height: 866px,
+    layout: {
+      stack: {
+        direction: .column,
+        justify-content: .center,
+        align-items: .center,
+        item-gap: 18px
+      }
+    },
+    fill: c.colors.bg-canvas,
+    padding: [20px, 48px],
+    children: [qb2Card, qb2PracticeRow, qb2CollectBar],
+
+    qb2Card = frame {
+      width: 820px,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 14px}},
+      fill: c.colors.bg-surface,
+      border: c.colors.border-strong,
+      corner-radius: 20px,
+      padding: [28px, 36px],
+      children: [qb2Top, qb2Def, qb2RootBox, qb2Ex],
+
+      qb2Top = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        children: [qb2W, qb2Badge],
+
+        qb2W = text {
+          fill: c.colors.ink-primary,
+          contents: "conjecture   /kənˈdʒɛk.tʃər/",
+          font-size: 30,
+          font-family: "Georgia",
+          font-style: "Bold"
+        }
+
+        qb2Badge = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.bg-surface-soft,
+          border: c.colors.border-hairline,
+          corner-radius: 6px,
+          padding: [4px, 10px],
+          children: qb2BT,
+
+          qb2BT = text {
+            fill: c.colors.ink-muted,
+            contents: "未加入單字庫 · 純練習不寫入演算法",
+            font-size: 12,
+            font-style: "Bold"
+          }
+        }
+      }
+
+      qb2Def = text {
+        fill: c.colors.ink-primary,
+        contents: "名 / 動   推測、臆測、猜想",
+        font-size: 18,
+        font-style: "Bold"
+      }
+
+      qb2RootBox = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 5px}},
+        fill: c.colors.root-bg,
+        border: c.colors.root-border,
+        corner-radius: 10px,
+        padding: [11px, 16px],
+        children: [qb2R1, qb2R2],
+
+        qb2R1 = text {
+          fill: c.colors.root-ink,
+          contents: "字根拆解：con- 共同 + ject 投擲 + -ure 名詞",
+          font-size: 13.5,
+          font-style: "Bold"
+        }
+
+        qb2R2 = text {
+          fill: c.colors.ink-primary,
+          contents: "語意橋接：把想法一起丟出來猜 → 推測、臆測",
+          font-size: 13.5
+        }
+      }
+
+      qb2Ex = text {
+        width: 100%,
+        fill: c.colors.ink-secondary,
+        contents: "Without solid evidence, any claim about the cause remains mere conjecture.",
+        font-size: 14,
+        font-family: "Georgia"
+      }
+    }
+
+    qb2PracticeRow = frame {
+      width: 820px,
+      height: .auto,
+      layout: {stack: {item-gap: 16px}},
+      children: [qb2P1, qb2P2],
+
+      qb2P1 = frame {
+        width: 402px,
+        height: .auto,
+        layout: {
+          stack: {direction: .column, align-items: .center, item-gap: 2px}
+        },
+        fill: c.colors.bg-surface,
+        border: c.colors.border-strong,
+        corner-radius: 12px,
+        padding: [12px, 18px],
+        children: [qb2P1a, qb2P1b],
+
+        qb2P1a = text {
+          fill: c.colors.ink-primary,
+          contents: "1  不會（純練習）",
+          font-size: 15,
+          font-style: "Bold"
+        }
+
+        qb2P1b = text {
+          fill: c.colors.ink-muted,
+          contents: "僅本輪重考 · 不加入單字庫、不寫入 FSRS",
+          font-size: 11.5
+        }
+      }
+
+      qb2P2 = frame {
+        width: 402px,
+        height: .auto,
+        layout: {
+          stack: {direction: .column, align-items: .center, item-gap: 2px}
+        },
+        fill: c.colors.bg-surface,
+        border: c.colors.border-strong,
+        corner-radius: 12px,
+        padding: [12px, 18px],
+        children: [qb2P2a, qb2P2b],
+
+        qb2P2a = text {
+          fill: c.colors.ink-primary,
+          contents: "2  會（純練習）",
+          font-size: 15,
+          font-style: "Bold"
+        }
+
+        qb2P2b = text {
+          fill: c.colors.ink-muted,
+          contents: "過關進下一題 · 不加入單字庫、不寫入 FSRS",
+          font-size: 11.5
+        }
+      }
+    }
+
+    qb2CollectBar = frame {
+      width: 820px,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 10px}},
+      fill: c.colors.accent-soft,
+      border: c.colors.root-border,
+      corner-radius: 12px,
+      padding: [14px, 20px],
+      children: [qb2CH, qb2CBtns],
+
+      qb2CH = text {
+        fill: c.colors.accent,
+        contents: "或順手加入單字庫並直接定級（點選即完成本題進下一題，不重複評分 · 出處記為 字根庫 · ject）：",
+        font-size: 12.5,
+        font-style: "Bold"
+      }
+
+      qb2CBtns = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {item-gap: 12px}},
+        children: [qb2C1, qb2C2, qb2C3],
+
+        qb2C1 = frame {
+          width: 252px,
+          height: .auto,
+          layout: {
+            stack: {direction: .column, align-items: .center, item-gap: 2px}
+          },
+          fill: c.colors.unknown-bg,
+          border: c.colors.unknown-dot,
+          corner-radius: 9px,
+          padding: [9px, 12px],
+          children: [qb2C1a, qb2C1b],
+
+          qb2C1a = text {
+            fill: c.colors.unknown-dot,
+            contents: "+ 加入為「不會」",
+            font-size: 13,
+            font-style: "Bold"
+          }
+
+          qb2C1b = text {
+            fill: c.colors.unknown-ink,
+            contents: "本輪重考 · 明天到期（FSRS）",
+            font-size: 11
+          }
+        }
+
+        qb2C2 = frame {
+          width: 252px,
+          height: .auto,
+          layout: {
+            stack: {direction: .column, align-items: .center, item-gap: 2px}
+          },
+          fill: c.colors.learning-bg,
+          border: c.colors.learning-dot,
+          corner-radius: 9px,
+          padding: [9px, 12px],
+          children: [qb2C2a, qb2C2b],
+
+          qb2C2a = text {
+            fill: c.colors.learning-ink,
+            contents: "+ 加入為「不熟」",
+            font-size: 13,
+            font-style: "Bold"
+          }
+
+          qb2C2b = text {
+            fill: c.colors.learning-ink,
+            contents: "1～3 天後到期（FSRS）",
+            font-size: 11
+          }
+        }
+
+        qb2C3 = frame {
+          width: 252px,
+          height: .auto,
+          layout: {
+            stack: {direction: .column, align-items: .center, item-gap: 2px}
+          },
+          fill: c.colors.mastered-bg,
+          border: c.colors.mastered-dot,
+          corner-radius: 9px,
+          padding: [9px, 12px],
+          children: [qb2C3a, qb2C3b],
+
+          qb2C3a = text {
+            fill: c.colors.mastered-ink,
+            contents: "+ 加入為「已掌握」",
+            font-size: 13,
+            font-style: "Bold"
+          }
+
+          qb2C3b = text {
+            fill: c.colors.mastered-ink,
+            contents: "30 天後到期（FSRS）",
+            font-size: 11
+          }
+        }
+      }
+    }
+  }
+}

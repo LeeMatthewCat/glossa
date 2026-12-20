@@ -1,0 +1,2051 @@
+import ".scratch/tokens/colors.elyx" as c
+
+vocabOptionA = frame {
+  doc: "單字庫方案 A（全寬同軸抽屜，與閱讀頁一致）：1:1 對齊實機單字庫介面，在標題分隔線下方放置全寬字根拆解與同字根詞抽屜（收合時為單行條，展開即此圖）；兩頁心智模型完全統一。",
+  left: 40px,
+  top: 40px,
+  width: 1600px,
+  height: 900px,
+  layout: {stack: {direction: .column}},
+  fill: c.colors.bg-canvas,
+  border: c.colors.border-strong,
+  corner-radius: 12px,
+  children: [vaChrome, vaBody],
+
+  vaChrome = frame {
+    width: 100%,
+    height: 34px,
+    layout: {stack: {align-items: .center, item-gap: 12px}},
+    fill: c.colors.bg-sidebar,
+    border: {color: c.colors.border-hairline, sides: .bottom},
+    padding: [0px, 14px],
+    children: [vaLights, vaWinTitle],
+
+    vaLights = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 7px}},
+      children: [vaR, vaY, vaG],
+
+      vaR = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-red,
+        type: .ellipse
+      }
+
+      vaY = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-yellow,
+        type: .ellipse
+      }
+
+      vaG = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-green,
+        type: .ellipse
+      }
+    }
+
+    vaWinTitle = text {
+      fill: c.colors.ink-secondary,
+      contents: "Glossa — 單字庫方案 A：全寬同軸展開（與閱讀頁一致）",
+      font-size: 12,
+      font-style: "Bold"
+    }
+  }
+
+  vaBody = frame {
+    width: 100%,
+    height: 866px,
+    layout: {stack: {}},
+    children: [vaSidebar, vaListCol, vaDetailCol],
+
+    vaSidebar = frame {
+      width: 212px,
+      height: 100%,
+      layout: {stack: {direction: .column, justify-content: .space-between}},
+      fill: c.colors.bg-sidebar,
+      border: {color: c.colors.border-hairline, sides: .right},
+      padding: [14px, 10px, 12px],
+      children: [vaSideTop, vaSideFoot],
+
+      vaSideTop = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 14px}},
+        children: [vaBrandRow, vaNavList],
+
+        vaBrandRow = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          padding: [0px, 6px],
+          children: [vaBrandL, vaSideToggle],
+
+          vaBrandL = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 8px}},
+            children: [vaBrandIcon, vaBrandName],
+
+            vaBrandIcon = frame {
+              width: 22px,
+              height: 22px,
+              layout: {stack: {justify-content: .center, align-items: .center}},
+              fill: c.colors.bg-surface,
+              border: c.colors.border-strong,
+              corner-radius: 6px,
+              children: vaBrandG,
+
+              vaBrandG = text {
+                fill: c.colors.accent,
+                contents: "G",
+                font-size: 12,
+                font-family: "Georgia",
+                font-style: "Bold"
+              }
+            }
+
+            vaBrandName = text {
+              fill: c.colors.ink-primary,
+              contents: "Glossa",
+              font-size: 14,
+              font-style: "Bold"
+            }
+          }
+
+          vaSideToggle = text {
+            fill: c.colors.ink-muted,
+            contents: "[]",
+            font-size: 11
+          }
+        }
+
+        vaNavList = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 4px}},
+          children: [vaNavArt, vaNavVoc, vaNavQuiz],
+
+          vaNavArt = frame {
+            width: 100%,
+            height: .auto,
+            layout: {
+              stack: {justify-content: .space-between, align-items: .center}
+            },
+            corner-radius: 8px,
+            padding: [7px, 10px],
+            children: [vaNavArtL, vaNavArtC],
+
+            vaNavArtL = text {
+              fill: c.colors.ink-secondary,
+              contents: "文章庫",
+              font-size: 13
+            }
+
+            vaNavArtC = text {
+              fill: c.colors.ink-muted,
+              contents: "2",
+              font-size: 12
+            }
+          }
+
+          vaNavVoc = frame {
+            width: 100%,
+            height: .auto,
+            layout: {
+              stack: {justify-content: .space-between, align-items: .center}
+            },
+            fill: c.colors.bg-active,
+            corner-radius: 8px,
+            padding: [7px, 10px],
+            children: [vaNavVocL, vaNavVocC],
+
+            vaNavVocL = text {
+              fill: c.colors.accent,
+              contents: "單字庫",
+              font-size: 13,
+              font-style: "Bold"
+            }
+
+            vaNavVocC = text {
+              fill: c.colors.accent,
+              contents: "137",
+              font-size: 12
+            }
+          }
+
+          vaNavQuiz = frame {
+            width: 100%,
+            height: .auto,
+            layout: {
+              stack: {justify-content: .space-between, align-items: .center}
+            },
+            corner-radius: 8px,
+            padding: [7px, 10px],
+            children: [vaNavQuizL, vaNavQuizB],
+
+            vaNavQuizL = text {
+              fill: c.colors.ink-secondary,
+              contents: "測驗",
+              font-size: 13
+            }
+
+            vaNavQuizB = frame {
+              width: .auto,
+              height: .auto,
+              layout: {stack: {align-items: .center}},
+              fill: c.colors.unknown-dot,
+              corner-radius: 99px,
+              padding: [1px, 7px],
+              children: vaNavQuizBT,
+
+              vaNavQuizBT = text {
+                fill: c.colors.bg-surface,
+                contents: "17",
+                font-size: 11,
+                font-style: "Bold"
+              }
+            }
+          }
+        }
+      }
+
+      vaSideFoot = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        border: {color: c.colors.border-hairline, sides: .top},
+        padding: [10px, 8px, 2px],
+        children: vaSetTxt,
+
+        vaSetTxt = text {
+          fill: c.colors.ink-secondary,
+          contents: "設定",
+          font-size: 13
+        }
+      }
+    }
+
+    vaListCol = frame {
+      width: 324px,
+      height: 100%,
+      layout: {stack: {direction: .column, item-gap: 10px}},
+      fill: c.colors.bg-canvas,
+      border: {color: c.colors.border-hairline, sides: .right},
+      padding: [16px, 14px, 12px],
+      children: [
+        vaListHead,
+        vaSearchRow,
+        vaFilterRow1,
+        vaFilterRow2,
+        vaListDiv,
+        vaWordItems
+      ],
+
+      vaListHead = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        children: [vaListTitle, vaBatchBtn],
+
+        vaListTitle = text {
+          fill: c.colors.ink-primary,
+          contents: "單字庫",
+          font-size: 19,
+          font-style: "Bold"
+        }
+
+        vaBatchBtn = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.root-bg,
+          border: c.colors.root-border,
+          corner-radius: 8px,
+          padding: [5px, 11px],
+          children: vaBatchT,
+
+          vaBatchT = text {
+            fill: c.colors.accent,
+            contents: "+ 批次加入",
+            font-size: 12,
+            font-style: "Bold"
+          }
+        }
+      }
+
+      vaSearchRow = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 6px}},
+        children: [vaSearchBox, vaSortBtn],
+
+        vaSearchBox = frame {
+          width: 256px,
+          height: 32px,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.bg-surface,
+          border: c.colors.border-hairline,
+          corner-radius: 8px,
+          padding: [0px, 10px],
+          children: vaSearchT,
+
+          vaSearchT = text {
+            fill: c.colors.ink-muted,
+            contents: "搜尋單字庫或查新單字／片語...",
+            font-size: 12
+          }
+        }
+
+        vaSortBtn = frame {
+          width: 32px,
+          height: 32px,
+          layout: {stack: {justify-content: .center, align-items: .center}},
+          fill: c.colors.bg-surface,
+          border: c.colors.border-hairline,
+          corner-radius: 8px,
+          children: vaSortT,
+
+          vaSortT = text {
+            fill: c.colors.ink-secondary,
+            contents: "≡",
+            font-size: 13
+          }
+        }
+      }
+
+      vaFilterRow1 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 6px}},
+        children: [vaFAll, vaFUnk, vaFLrn, vaFMst],
+
+        vaFAll = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.bg-surface,
+          border: c.colors.border-strong,
+          corner-radius: 7px,
+          padding: [4px, 9px],
+          children: vaFAllT,
+
+          vaFAllT = text {
+            fill: c.colors.ink-primary,
+            contents: "全部 137",
+            font-size: 11.5,
+            font-style: "Bold"
+          }
+        }
+
+        vaFUnk = text {
+          fill: c.colors.ink-secondary,
+          contents: "不會 11",
+          font-size: 11.5
+        }
+
+        vaFLrn = text {
+          fill: c.colors.ink-secondary,
+          contents: "不熟 4",
+          font-size: 11.5
+        }
+
+        vaFMst = text {
+          fill: c.colors.ink-secondary,
+          contents: "已掌握 7",
+          font-size: 11.5
+        }
+      }
+
+      vaFilterRow2 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 14px}},
+        padding: [0px, 4px],
+        children: [vaFPos, vaFRel, vaFProp],
+
+        vaFPos = text {
+          fill: c.colors.ink-secondary,
+          contents: "其他詞性 41",
+          font-size: 11.5
+        }
+
+        vaFRel = text {
+          fill: c.colors.ink-secondary,
+          contents: "關聯字 74",
+          font-size: 11.5
+        }
+
+        vaFProp = text {
+          fill: c.colors.ink-muted,
+          contents: "專有名詞 0",
+          font-size: 11.5
+        }
+      }
+
+      vaListDiv = frame {
+        width: 100%,
+        height: 1px,
+        fill: c.colors.border-hairline
+      }
+
+      vaWordItems = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 3px}},
+        children: [
+          vaWI1,
+          vaWI2,
+          vaWI3,
+          vaWI4,
+          vaWI5,
+          vaWI6,
+          vaWI7,
+          vaWI8,
+          vaWI9,
+          vaWI10
+        ],
+
+        vaWI1 = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 9px}},
+          fill: c.colors.bg-active,
+          corner-radius: 9px,
+          padding: [7px, 10px],
+          children: [vaWI1D, vaWI1Body],
+
+          vaWI1D = shape {
+            width: 7px,
+            height: 7px,
+            fill: c.colors.unknown-dot,
+            type: .ellipse
+          }
+
+          vaWI1Body = frame {
+            width: 268px,
+            height: .auto,
+            layout: {stack: {direction: .column, item-gap: 2px}},
+            children: [vaWI1Top, vaWI1Gl],
+
+            vaWI1Top = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {align-items: .center, item-gap: 6px}},
+              children: [vaWI1W, vaWI1P],
+
+              vaWI1W = text {
+                fill: c.colors.ink-primary,
+                contents: "aesthetic",
+                font-size: 13.5,
+                font-style: "Bold"
+              }
+
+              vaWI1P = frame {
+                width: .auto,
+                height: .auto,
+                layout: {stack: {align-items: .center}},
+                fill: c.colors.bg-hover,
+                corner-radius: 4px,
+                padding: [1px, 5px],
+                children: vaWI1PT,
+
+                vaWI1PT = text {
+                  fill: c.colors.accent,
+                  contents: "形",
+                  font-size: 10
+                }
+              }
+            }
+
+            vaWI1Gl = text {
+              width: 100%,
+              fill: c.colors.ink-muted,
+              contents: "審美的",
+              font-size: 11.5
+            }
+          }
+        }
+
+        vaWI2 = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 9px}},
+          corner-radius: 9px,
+          padding: [7px, 10px],
+          children: [vaWI2D, vaWI2Body],
+
+          vaWI2D = shape {
+            width: 7px,
+            height: 7px,
+            fill: c.colors.unknown-dot,
+            type: .ellipse
+          }
+
+          vaWI2Body = frame {
+            width: 268px,
+            height: .auto,
+            layout: {stack: {direction: .column, item-gap: 2px}},
+            children: [vaWI2Top, vaWI2Gl],
+
+            vaWI2Top = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {align-items: .center, item-gap: 6px}},
+              children: [vaWI2W, vaWI2P],
+
+              vaWI2W = text {
+                fill: c.colors.ink-primary,
+                contents: "refresh",
+                font-size: 13.5,
+                font-style: "Bold"
+              }
+
+              vaWI2P = frame {
+                width: .auto,
+                height: .auto,
+                layout: {stack: {align-items: .center}},
+                fill: c.colors.bg-hover,
+                corner-radius: 4px,
+                padding: [1px, 5px],
+                children: vaWI2PT,
+
+                vaWI2PT = text {
+                  fill: c.colors.accent,
+                  contents: "動",
+                  font-size: 10
+                }
+              }
+            }
+
+            vaWI2Gl = text {
+              width: 100%,
+              fill: c.colors.ink-muted,
+              contents: "提神",
+              font-size: 11.5
+            }
+          }
+        }
+
+        vaWI3 = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 9px}},
+          corner-radius: 9px,
+          padding: [7px, 10px],
+          children: [vaWI3D, vaWI3Body],
+
+          vaWI3D = shape {
+            width: 7px,
+            height: 7px,
+            fill: c.colors.unknown-dot,
+            type: .ellipse
+          }
+
+          vaWI3Body = frame {
+            width: 268px,
+            height: .auto,
+            layout: {stack: {direction: .column, item-gap: 2px}},
+            children: [vaWI3Top, vaWI3Gl],
+
+            vaWI3Top = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {align-items: .center, item-gap: 6px}},
+              children: [vaWI3W, vaWI3P],
+
+              vaWI3W = text {
+                fill: c.colors.ink-primary,
+                contents: "cognitive",
+                font-size: 13.5,
+                font-style: "Bold"
+              }
+
+              vaWI3P = frame {
+                width: .auto,
+                height: .auto,
+                layout: {stack: {align-items: .center}},
+                fill: c.colors.bg-hover,
+                corner-radius: 4px,
+                padding: [1px, 5px],
+                children: vaWI3PT,
+
+                vaWI3PT = text {
+                  fill: c.colors.accent,
+                  contents: "形",
+                  font-size: 10
+                }
+              }
+            }
+
+            vaWI3Gl = text {
+              width: 100%,
+              fill: c.colors.ink-muted,
+              contents: "認知的",
+              font-size: 11.5
+            }
+          }
+        }
+
+        vaWI4 = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 9px}},
+          corner-radius: 9px,
+          padding: [7px, 10px],
+          children: [vaWI4D, vaWI4Body],
+
+          vaWI4D = shape {
+            width: 7px,
+            height: 7px,
+            fill: c.colors.unknown-dot,
+            type: .ellipse
+          }
+
+          vaWI4Body = frame {
+            width: 268px,
+            height: .auto,
+            layout: {stack: {direction: .column, item-gap: 2px}},
+            children: [vaWI4Top, vaWI4Gl],
+
+            vaWI4Top = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {align-items: .center, item-gap: 6px}},
+              children: [vaWI4W, vaWI4P],
+
+              vaWI4W = text {
+                fill: c.colors.ink-primary,
+                contents: "advocate",
+                font-size: 13.5,
+                font-style: "Bold"
+              }
+
+              vaWI4P = frame {
+                width: .auto,
+                height: .auto,
+                layout: {stack: {align-items: .center}},
+                fill: c.colors.bg-hover,
+                corner-radius: 4px,
+                padding: [1px, 5px],
+                children: vaWI4PT,
+
+                vaWI4PT = text {
+                  fill: c.colors.accent,
+                  contents: "名",
+                  font-size: 10
+                }
+              }
+            }
+
+            vaWI4Gl = text {
+              width: 100%,
+              fill: c.colors.ink-muted,
+              contents: "提倡者，擁護者...",
+              font-size: 11.5
+            }
+          }
+        }
+
+        vaWI5 = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 9px}},
+          corner-radius: 9px,
+          padding: [7px, 10px],
+          children: [vaWI5D, vaWI5Body],
+
+          vaWI5D = shape {
+            width: 7px,
+            height: 7px,
+            fill: c.colors.unknown-dot,
+            type: .ellipse
+          }
+
+          vaWI5Body = frame {
+            width: 268px,
+            height: .auto,
+            layout: {stack: {direction: .column, item-gap: 2px}},
+            children: [vaWI5Top, vaWI5Gl],
+
+            vaWI5Top = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {align-items: .center, item-gap: 6px}},
+              children: [vaWI5W, vaWI5P],
+
+              vaWI5W = text {
+                fill: c.colors.ink-primary,
+                contents: "defer",
+                font-size: 13.5,
+                font-style: "Bold"
+              }
+
+              vaWI5P = frame {
+                width: .auto,
+                height: .auto,
+                layout: {stack: {align-items: .center}},
+                fill: c.colors.bg-hover,
+                corner-radius: 4px,
+                padding: [1px, 5px],
+                children: vaWI5PT,
+
+                vaWI5PT = text {
+                  fill: c.colors.accent,
+                  contents: "動",
+                  font-size: 10
+                }
+              }
+            }
+
+            vaWI5Gl = text {
+              width: 100%,
+              fill: c.colors.ink-muted,
+              contents: "延緩",
+              font-size: 11.5
+            }
+          }
+        }
+
+        vaWI6 = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 9px}},
+          corner-radius: 9px,
+          padding: [7px, 10px],
+          children: [vaWI6D, vaWI6Body],
+
+          vaWI6D = shape {
+            width: 7px,
+            height: 7px,
+            fill: c.colors.unknown-dot,
+            type: .ellipse
+          }
+
+          vaWI6Body = frame {
+            width: 268px,
+            height: .auto,
+            layout: {stack: {direction: .column, item-gap: 2px}},
+            children: [vaWI6Top, vaWI6Gl],
+
+            vaWI6Top = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {align-items: .center, item-gap: 6px}},
+              children: [vaWI6W, vaWI6P],
+
+              vaWI6W = text {
+                fill: c.colors.ink-primary,
+                contents: "skeptical",
+                font-size: 13.5,
+                font-style: "Bold"
+              }
+
+              vaWI6P = frame {
+                width: .auto,
+                height: .auto,
+                layout: {stack: {align-items: .center}},
+                fill: c.colors.bg-hover,
+                corner-radius: 4px,
+                padding: [1px, 5px],
+                children: vaWI6PT,
+
+                vaWI6PT = text {
+                  fill: c.colors.accent,
+                  contents: "形",
+                  font-size: 10
+                }
+              }
+            }
+
+            vaWI6Gl = text {
+              width: 100%,
+              fill: c.colors.ink-muted,
+              contents: "懷疑論的",
+              font-size: 11.5
+            }
+          }
+        }
+
+        vaWI7 = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 9px}},
+          corner-radius: 9px,
+          padding: [7px, 10px],
+          children: [vaWI7D, vaWI7Body],
+
+          vaWI7D = shape {
+            width: 7px,
+            height: 7px,
+            fill: c.colors.unknown-dot,
+            type: .ellipse
+          }
+
+          vaWI7Body = frame {
+            width: 268px,
+            height: .auto,
+            layout: {stack: {direction: .column, item-gap: 2px}},
+            children: [vaWI7Top, vaWI7Gl],
+
+            vaWI7Top = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {align-items: .center, item-gap: 6px}},
+              children: [vaWI7W, vaWI7P],
+
+              vaWI7W = text {
+                fill: c.colors.ink-primary,
+                contents: "vigilant",
+                font-size: 13.5,
+                font-style: "Bold"
+              }
+
+              vaWI7P = frame {
+                width: .auto,
+                height: .auto,
+                layout: {stack: {align-items: .center}},
+                fill: c.colors.bg-hover,
+                corner-radius: 4px,
+                padding: [1px, 5px],
+                children: vaWI7PT,
+
+                vaWI7PT = text {
+                  fill: c.colors.accent,
+                  contents: "形",
+                  font-size: 10
+                }
+              }
+            }
+
+            vaWI7Gl = text {
+              width: 100%,
+              fill: c.colors.ink-muted,
+              contents: "Watchful, especially for danger...",
+              font-size: 11.5
+            }
+          }
+        }
+
+        vaWI8 = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 9px}},
+          corner-radius: 9px,
+          padding: [7px, 10px],
+          children: [vaWI8D, vaWI8Body],
+
+          vaWI8D = shape {
+            width: 7px,
+            height: 7px,
+            fill: c.colors.mastered-dot,
+            type: .ellipse
+          }
+
+          vaWI8Body = frame {
+            width: 268px,
+            height: .auto,
+            layout: {stack: {direction: .column, item-gap: 2px}},
+            children: [vaWI8Top, vaWI8Gl],
+
+            vaWI8Top = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {align-items: .center, item-gap: 6px}},
+              children: [vaWI8W, vaWI8P, vaWI8FR],
+
+              vaWI8W = text {
+                fill: c.colors.ink-primary,
+                contents: "port",
+                font-size: 13.5,
+                font-style: "Bold"
+              }
+
+              vaWI8P = frame {
+                width: .auto,
+                height: .auto,
+                layout: {stack: {align-items: .center}},
+                fill: c.colors.bg-hover,
+                corner-radius: 4px,
+                padding: [1px, 5px],
+                children: vaWI8PT,
+
+                vaWI8PT = text {
+                  fill: c.colors.accent,
+                  contents: "名",
+                  font-size: 10
+                }
+              }
+
+              vaWI8FR = frame {
+                width: .auto,
+                height: .auto,
+                layout: {stack: {align-items: .center}},
+                fill: c.colors.root-bg,
+                border: c.colors.root-border,
+                corner-radius: 4px,
+                padding: [1px, 5px],
+                children: vaWI8FRT,
+
+                vaWI8FRT = text {
+                  fill: c.colors.root-ink,
+                  contents: "本身即字根",
+                  font-size: 9.5
+                }
+              }
+            }
+
+            vaWI8Gl = text {
+              width: 100%,
+              fill: c.colors.ink-muted,
+              contents: "港口；口岸",
+              font-size: 11.5
+            }
+          }
+        }
+
+        vaWI9 = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 9px}},
+          corner-radius: 9px,
+          padding: [7px, 10px],
+          children: [vaWI9D, vaWI9Body],
+
+          vaWI9D = shape {
+            width: 7px,
+            height: 7px,
+            fill: c.colors.mastered-dot,
+            type: .ellipse
+          }
+
+          vaWI9Body = frame {
+            width: 268px,
+            height: .auto,
+            layout: {stack: {direction: .column, item-gap: 2px}},
+            children: [vaWI9Top, vaWI9Gl],
+
+            vaWI9Top = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {align-items: .center, item-gap: 6px}},
+              children: [vaWI9W, vaWI9P],
+
+              vaWI9W = text {
+                fill: c.colors.ink-primary,
+                contents: "humble",
+                font-size: 13.5,
+                font-style: "Bold"
+              }
+
+              vaWI9P = frame {
+                width: .auto,
+                height: .auto,
+                layout: {stack: {align-items: .center}},
+                fill: c.colors.bg-hover,
+                corner-radius: 4px,
+                padding: [1px, 5px],
+                children: vaWI9PT,
+
+                vaWI9PT = text {
+                  fill: c.colors.accent,
+                  contents: "形",
+                  font-size: 10
+                }
+              }
+            }
+
+            vaWI9Gl = text {
+              width: 100%,
+              fill: c.colors.ink-muted,
+              contents: "謙卑；謙遜",
+              font-size: 11.5
+            }
+          }
+        }
+
+        vaWI10 = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 9px}},
+          corner-radius: 9px,
+          padding: [7px, 10px],
+          children: [vaWI10D, vaWI10Body],
+
+          vaWI10D = shape {
+            width: 7px,
+            height: 7px,
+            fill: c.colors.mastered-dot,
+            type: .ellipse
+          }
+
+          vaWI10Body = frame {
+            width: 268px,
+            height: .auto,
+            layout: {stack: {direction: .column, item-gap: 2px}},
+            children: [vaWI10Top, vaWI10Gl],
+
+            vaWI10Top = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {align-items: .center, item-gap: 6px}},
+              children: [vaWI10W, vaWI10P],
+
+              vaWI10W = text {
+                fill: c.colors.ink-primary,
+                contents: "obvious",
+                font-size: 13.5,
+                font-style: "Bold"
+              }
+
+              vaWI10P = frame {
+                width: .auto,
+                height: .auto,
+                layout: {stack: {align-items: .center}},
+                fill: c.colors.bg-hover,
+                corner-radius: 4px,
+                padding: [1px, 5px],
+                children: vaWI10PT,
+
+                vaWI10PT = text {
+                  fill: c.colors.accent,
+                  contents: "形",
+                  font-size: 10
+                }
+              }
+            }
+
+            vaWI10Gl = text {
+              width: 100%,
+              fill: c.colors.ink-muted,
+              contents: "明顯；顯然",
+              font-size: 11.5
+            }
+          }
+        }
+      }
+    }
+
+    vaDetailCol = frame {
+      width: 1064px,
+      height: 100%,
+      layout: {stack: {direction: .column, item-gap: 10px}},
+      fill: c.colors.bg-canvas,
+      padding: [22px, 32px, 20px],
+      children: [
+        vaHead,
+        vaIpa,
+        vaStatusRow,
+        vaTagRow,
+        vaTopDiv,
+        vaRootDrawerA,
+        vaTwoCol
+      ],
+
+      vaHead = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        children: [vaHeadL, vaMore],
+
+        vaHeadL = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 12px}},
+          children: [vaWord, vaSpeak],
+
+          vaWord = text {
+            fill: c.colors.ink-primary,
+            contents: "aesthetic",
+            font-size: 30,
+            font-family: "Georgia",
+            font-style: "Bold"
+          }
+
+          vaSpeak = frame {
+            width: 28px,
+            height: 28px,
+            layout: {stack: {justify-content: .center, align-items: .center}},
+            fill: c.colors.bg-hover,
+            corner-radius: 7px,
+            children: vaSpeakT,
+
+            vaSpeakT = text {
+              fill: c.colors.ink-secondary,
+              contents: "朗",
+              font-size: 11.5
+            }
+          }
+        }
+
+        vaMore = text {
+          fill: c.colors.ink-secondary,
+          contents: "•••",
+          font-size: 13
+        }
+      }
+
+      vaIpa = text {
+        fill: c.colors.ink-muted,
+        contents: "/ɛsˈθɛ.tɪk/",
+        font-size: 13.5,
+        font-family: "Menlo"
+      }
+
+      vaStatusRow = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 12px, wrap: .true}},
+        children: [vaSeg, vaSourcePill],
+
+        vaSeg = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 2px}},
+          fill: c.colors.bg-surface-soft,
+          border: c.colors.border-hairline,
+          corner-radius: 8px,
+          padding: [3px, 4px],
+          children: [vaSegU, vaSegL, vaSegM],
+
+          vaSegU = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            fill: c.colors.unknown-bg,
+            corner-radius: 6px,
+            padding: [4px, 14px],
+            children: vaSegUT,
+
+            vaSegUT = text {
+              fill: c.colors.unknown-dot,
+              contents: "不會",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+
+          vaSegL = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            corner-radius: 6px,
+            padding: [4px, 14px],
+            children: vaSegLT,
+
+            vaSegLT = text {
+              fill: c.colors.ink-secondary,
+              contents: "不熟",
+              font-size: 12
+            }
+          }
+
+          vaSegM = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            corner-radius: 6px,
+            padding: [4px, 14px],
+            children: vaSegMT,
+
+            vaSegMT = text {
+              fill: c.colors.ink-secondary,
+              contents: "已掌握",
+              font-size: 12
+            }
+          }
+        }
+
+        vaSourcePill = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 6px}},
+          fill: c.colors.bg-surface-soft,
+          border: c.colors.border-hairline,
+          corner-radius: 8px,
+          padding: [6px, 12px],
+          children: [vaSrcLbl, vaSrcVal],
+
+          vaSrcLbl = text {
+            fill: c.colors.ink-muted,
+            contents: "出處",
+            font-size: 11.5
+          }
+
+          vaSrcVal = text {
+            fill: c.colors.ink-primary,
+            contents: "文章加入 · Critical thinking when agents do the work",
+            font-size: 12
+          }
+        }
+      }
+
+      vaTagRow = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        children: vaTagPill,
+
+        vaTagPill = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.bg-surface-soft,
+          border: c.colors.border-strong,
+          corner-radius: 99px,
+          padding: [3px, 11px],
+          children: vaTagT,
+
+          vaTagT = text {
+            fill: c.colors.ink-muted,
+            contents: "+ 加上標籤",
+            font-size: 11.5
+          }
+        }
+      }
+
+      vaTopDiv = frame {
+        width: 100%,
+        height: 1px,
+        fill: c.colors.border-hairline
+      }
+
+      vaRootDrawerA = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 8px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.root-border,
+        corner-radius: 10px,
+        padding: [11px, 14px],
+        children: [vaATop, vaADiv, vaASub, vaAMy, vaADict, vaAVar],
+
+        vaATop = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: [vaAMorph, vaAClose],
+
+          vaAMorph = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 7px, wrap: .true}},
+            children: [vaALbl, vaARoot, vaAPlus, vaASuf, vaABridge],
+
+            vaALbl = text {
+              fill: c.colors.root-ink,
+              contents: "字根拆解",
+              font-size: 12,
+              font-style: "Bold"
+            }
+
+            vaARoot = frame {
+              width: .auto,
+              height: .auto,
+              layout: {stack: {align-items: .center}},
+              fill: c.colors.root-active-bg,
+              corner-radius: 5px,
+              padding: [2px, 8px],
+              children: vaARootT,
+
+              vaARootT = text {
+                fill: c.colors.root-active-ink,
+                contents: "aesth- 感覺、感知",
+                font-size: 12,
+                font-style: "Bold"
+              }
+            }
+
+            vaAPlus = text {
+              fill: c.colors.ink-muted,
+              contents: "+",
+              font-size: 12
+            }
+
+            vaASuf = frame {
+              width: .auto,
+              height: .auto,
+              layout: {stack: {align-items: .center}},
+              fill: c.colors.prefix-bg,
+              border: c.colors.prefix-border,
+              corner-radius: 5px,
+              padding: [2px, 7px],
+              children: vaASufT,
+
+              vaASufT = text {
+                fill: c.colors.prefix-ink,
+                contents: "-etic 形容詞",
+                font-size: 12
+              }
+            }
+
+            vaABridge = text {
+              fill: c.colors.ink-secondary,
+              contents: "與感官感知有關的 → 審美的、美學的",
+              font-size: 12
+            }
+          }
+
+          vaAClose = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            fill: c.colors.bg-surface-soft,
+            border: c.colors.border-hairline,
+            corner-radius: 6px,
+            padding: [2px, 9px],
+            children: vaACloseT,
+
+            vaACloseT = text {
+              fill: c.colors.ink-secondary,
+              contents: "收合",
+              font-size: 11
+            }
+          }
+        }
+
+        vaADiv = frame {
+          width: 100%,
+          height: 1px,
+          fill: c.colors.border-hairline
+        }
+
+        vaASub = text {
+          fill: c.colors.root-ink,
+          contents: "同字根詞 · aesth（感覺、感知 · 希臘語）",
+          font-size: 12,
+          font-style: "Bold"
+        }
+
+        vaAMy = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 6px, wrap: .true}},
+          children: [vaAMyL, vaAM1, vaAM2],
+
+          vaAMyL = text {
+            fill: c.colors.ink-muted,
+            contents: "你的單字庫：",
+            font-size: 11.5
+          }
+
+          vaAM1 = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 5px}},
+            fill: c.colors.bg-surface-soft,
+            border: c.colors.border-hairline,
+            corner-radius: 6px,
+            padding: [4px, 9px],
+            children: [vaAM1D, vaAM1W, vaAM1Z],
+
+            vaAM1D = shape {
+              width: 6px,
+              height: 6px,
+              fill: c.colors.unknown-dot,
+              type: .ellipse
+            }
+
+            vaAM1W = text {
+              fill: c.colors.ink-primary,
+              contents: "anesthetic",
+              font-size: 12,
+              font-style: "Bold"
+            }
+
+            vaAM1Z = text {
+              fill: c.colors.ink-secondary,
+              contents: "麻醉劑、無知覺的",
+              font-size: 12
+            }
+          }
+
+          vaAM2 = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 5px}},
+            fill: c.colors.bg-surface-soft,
+            border: c.colors.border-hairline,
+            corner-radius: 6px,
+            padding: [4px, 9px],
+            children: [vaAM2D, vaAM2W, vaAM2Z],
+
+            vaAM2D = shape {
+              width: 6px,
+              height: 6px,
+              fill: c.colors.learning-dot,
+              type: .ellipse
+            }
+
+            vaAM2W = text {
+              fill: c.colors.ink-primary,
+              contents: "aesthetics",
+              font-size: 12,
+              font-style: "Bold"
+            }
+
+            vaAM2Z = text {
+              fill: c.colors.ink-secondary,
+              contents: "美學",
+              font-size: 12
+            }
+          }
+        }
+
+        vaADict = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 6px, wrap: .true}},
+          children: [vaADictL, vaAD1, vaAD2, vaAD3],
+
+          vaADictL = text {
+            fill: c.colors.ink-muted,
+            contents: "高頻詞典詞：",
+            font-size: 11.5
+          }
+
+          vaAD1 = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 5px}},
+            fill: c.colors.bg-surface,
+            border: c.colors.border-hairline,
+            corner-radius: 6px,
+            padding: [4px, 9px],
+            children: [vaAD1W, vaAD1Z],
+
+            vaAD1W = text {
+              fill: c.colors.ink-primary,
+              contents: "synesthesia",
+              font-size: 12,
+              font-style: "Bold"
+            }
+
+            vaAD1Z = text {
+              fill: c.colors.ink-secondary,
+              contents: "聯覺 +",
+              font-size: 12
+            }
+          }
+
+          vaAD2 = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 5px}},
+            fill: c.colors.bg-surface,
+            border: c.colors.border-hairline,
+            corner-radius: 6px,
+            padding: [4px, 9px],
+            children: [vaAD2W, vaAD2Z],
+
+            vaAD2W = text {
+              fill: c.colors.ink-primary,
+              contents: "kinesthetic",
+              font-size: 12,
+              font-style: "Bold"
+            }
+
+            vaAD2Z = text {
+              fill: c.colors.ink-secondary,
+              contents: "動覺的 +",
+              font-size: 12
+            }
+          }
+
+          vaAD3 = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 5px}},
+            fill: c.colors.bg-surface,
+            border: c.colors.border-hairline,
+            corner-radius: 6px,
+            padding: [4px, 9px],
+            children: [vaAD3W, vaAD3Z],
+
+            vaAD3W = text {
+              fill: c.colors.ink-primary,
+              contents: "anesthesia",
+              font-size: 12,
+              font-style: "Bold"
+            }
+
+            vaAD3Z = text {
+              fill: c.colors.ink-secondary,
+              contents: "麻醉 +",
+              font-size: 12
+            }
+          }
+        }
+
+        vaAVar = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 6px, wrap: .true}},
+          border: {color: c.colors.border-hairline, sides: .top},
+          padding: [6px, 0px, 0px],
+          children: [vaAVL, vaAV1, vaAV2],
+
+          vaAVL = text {
+            fill: c.colors.ink-muted,
+            contents: "同源變體：",
+            font-size: 11.5
+          }
+
+          vaAV1 = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            fill: c.colors.variant-ink,
+            corner-radius: 5px,
+            padding: [2px, 8px],
+            children: vaAV1T,
+
+            vaAV1T = text {
+              fill: c.colors.bg-surface,
+              contents: "aesth (aesthetic)",
+              font-size: 11.5
+            }
+          }
+
+          vaAV2 = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            fill: c.colors.variant-bg,
+            border: c.colors.variant-border,
+            corner-radius: 5px,
+            padding: [2px, 8px],
+            children: vaAV2T,
+
+            vaAV2T = text {
+              fill: c.colors.variant-ink,
+              contents: "esth (esthetic / anesthesia) →",
+              font-size: 11.5
+            }
+          }
+        }
+      }
+
+      vaTwoCol = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {item-gap: 24px}},
+        children: [vaLeftCol, vaRightCol],
+
+        vaLeftCol = frame {
+          width: 604px,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 10px}},
+          children: [vaDefSec, vaLDiv1, vaExSec, vaLDiv2, vaSrcSec],
+
+          vaDefSec = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {direction: .column, item-gap: 7px}},
+            children: [vaDefH, vaDef1, vaDef2, vaInflLbl, vaInflPill],
+
+            vaDefH = text {
+              fill: c.colors.ink-secondary,
+              contents: "釋義與詞形變化",
+              font-size: 12.5,
+              font-style: "Bold"
+            }
+
+            vaDef1 = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {align-items: .center, item-gap: 10px}},
+              children: [vaD1P, vaD1T],
+
+              vaD1P = text {
+                fill: c.colors.accent,
+                contents: "形",
+                font-size: 12.5
+              }
+
+              vaD1T = text {
+                fill: c.colors.ink-primary,
+                contents: "審美的",
+                font-size: 14,
+                font-style: "Bold"
+              }
+            }
+
+            vaDef2 = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {align-items: .center, item-gap: 10px}},
+              children: [vaD2P, vaD2T],
+
+              vaD2P = text {
+                fill: c.colors.accent,
+                contents: "名",
+                font-size: 12.5
+              }
+
+              vaD2T = text {
+                fill: c.colors.ink-primary,
+                contents: "感官享受",
+                font-size: 14,
+                font-style: "Bold"
+              }
+            }
+
+            vaInflLbl = text {
+              fill: c.colors.ink-muted,
+              contents: "詞形變化",
+              font-size: 11.5
+            }
+
+            vaInflPill = frame {
+              width: .auto,
+              height: .auto,
+              layout: {stack: {align-items: .center, item-gap: 5px}},
+              fill: c.colors.bg-surface-soft,
+              border: c.colors.border-hairline,
+              corner-radius: 6px,
+              padding: [4px, 10px],
+              children: [vaInflL, vaInflW],
+
+              vaInflL = text {
+                fill: c.colors.ink-muted,
+                contents: "複數",
+                font-size: 12
+              }
+
+              vaInflW = text {
+                fill: c.colors.ink-primary,
+                contents: "aesthetics",
+                font-size: 12,
+                font-style: "Bold"
+              }
+            }
+          }
+
+          vaLDiv1 = frame {
+            width: 100%,
+            height: 1px,
+            fill: c.colors.border-hairline
+          }
+
+          vaExSec = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {direction: .column, item-gap: 8px}},
+            children: [vaExH, vaEx1, vaEx2, vaEx3],
+
+            vaExH = text {
+              fill: c.colors.ink-secondary,
+              contents: "例句",
+              font-size: 12.5,
+              font-style: "Bold"
+            }
+
+            vaEx1 = frame {
+              width: 100%,
+              height: .auto,
+              layout: {
+                stack: {
+                  justify-content: .space-between,
+                  align-items: .center,
+                  item-gap: 10px
+                }
+              },
+              border: {color: c.colors.border-strong, sides: .left},
+              padding: [1px, 0px, 1px, 12px],
+              children: [vaEx1T, vaEx1S],
+
+              vaEx1T = text {
+                width: 530px,
+                fill: c.colors.ink-primary,
+                contents: "It works well enough, but the shabby exterior offends his aesthetic sensibilities.",
+                font-size: 13.5,
+                font-family: "Georgia"
+              }
+
+              vaEx1S = frame {
+                width: 24px,
+                height: 24px,
+                layout: {
+                  stack: {justify-content: .center, align-items: .center}
+                },
+                fill: c.colors.bg-surface-soft,
+                corner-radius: 6px,
+                children: vaEx1ST,
+
+                vaEx1ST = text {
+                  fill: c.colors.ink-muted,
+                  contents: "朗",
+                  font-size: 10.5
+                }
+              }
+            }
+
+            vaEx2 = frame {
+              width: 100%,
+              height: .auto,
+              layout: {
+                stack: {
+                  justify-content: .space-between,
+                  align-items: .center,
+                  item-gap: 10px
+                }
+              },
+              border: {color: c.colors.border-strong, sides: .left},
+              padding: [1px, 0px, 1px, 12px],
+              children: [vaEx2T, vaEx2S],
+
+              vaEx2T = text {
+                width: 530px,
+                fill: c.colors.ink-primary,
+                contents: "Her most recent works have this quirky, nonchalant aesthetic inspired by '90s teen culture.",
+                font-size: 13.5,
+                font-family: "Georgia"
+              }
+
+              vaEx2S = frame {
+                width: 24px,
+                height: 24px,
+                layout: {
+                  stack: {justify-content: .center, align-items: .center}
+                },
+                fill: c.colors.bg-surface-soft,
+                corner-radius: 6px,
+                children: vaEx2ST,
+
+                vaEx2ST = text {
+                  fill: c.colors.ink-muted,
+                  contents: "朗",
+                  font-size: 10.5
+                }
+              }
+            }
+
+            vaEx3 = frame {
+              width: 100%,
+              height: .auto,
+              layout: {
+                stack: {
+                  justify-content: .space-between,
+                  align-items: .center,
+                  item-gap: 10px
+                }
+              },
+              border: {color: c.colors.border-strong, sides: .left},
+              padding: [1px, 0px, 1px, 12px],
+              children: [vaEx3T, vaEx3S],
+
+              vaEx3T = text {
+                width: 530px,
+                fill: c.colors.ink-primary,
+                contents: "I really like the goth aesthetic you've got going there.",
+                font-size: 13.5,
+                font-family: "Georgia"
+              }
+
+              vaEx3S = frame {
+                width: 24px,
+                height: 24px,
+                layout: {
+                  stack: {justify-content: .center, align-items: .center}
+                },
+                fill: c.colors.bg-surface-soft,
+                corner-radius: 6px,
+                children: vaEx3ST,
+
+                vaEx3ST = text {
+                  fill: c.colors.ink-muted,
+                  contents: "朗",
+                  font-size: 10.5
+                }
+              }
+            }
+          }
+
+          vaLDiv2 = frame {
+            width: 100%,
+            height: 1px,
+            fill: c.colors.border-hairline
+          }
+
+          vaSrcSec = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {direction: .column, item-gap: 8px}},
+            children: [vaSrcH, vaSrcCard],
+
+            vaSrcH = text {
+              fill: c.colors.ink-secondary,
+              contents: "出現於",
+              font-size: 12.5,
+              font-style: "Bold"
+            }
+
+            vaSrcCard = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {direction: .column, item-gap: 6px}},
+              fill: c.colors.bg-surface-soft,
+              border: c.colors.border-hairline,
+              corner-radius: 10px,
+              padding: [11px, 14px],
+              children: [vaSrcTop, vaSrcQuote],
+
+              vaSrcTop = frame {
+                width: 100%,
+                height: .auto,
+                layout: {
+                  stack: {justify-content: .space-between, align-items: .center}
+                },
+                children: [vaSrcL, vaSrcJump],
+
+                vaSrcL = frame {
+                  width: .auto,
+                  height: .auto,
+                  layout: {stack: {align-items: .center, item-gap: 7px}},
+                  children: [vaSrcArt, vaSrcBadge],
+
+                  vaSrcArt = text {
+                    fill: c.colors.ink-secondary,
+                    contents: "Critical thinking when agents do the work",
+                    font-size: 11.5
+                  }
+
+                  vaSrcBadge = frame {
+                    width: .auto,
+                    height: .auto,
+                    layout: {stack: {align-items: .center}},
+                    fill: c.colors.bg-hover,
+                    corner-radius: 4px,
+                    padding: [1px, 6px],
+                    children: vaSrcBadgeT,
+
+                    vaSrcBadgeT = text {
+                      fill: c.colors.accent,
+                      contents: "加入原句",
+                      font-size: 10.5
+                    }
+                  }
+                }
+
+                vaSrcJump = text {
+                  fill: c.colors.ink-secondary,
+                  contents: "回到該句 ↗",
+                  font-size: 11.5
+                }
+              }
+
+              vaSrcQuote = text {
+                width: 100%,
+                fill: c.colors.ink-primary,
+                contents: "In the past, most of our cognitive and aesthetic processing happened in the space between question and answer.",
+                font-size: 13.5,
+                font-family: "Georgia"
+              }
+            }
+          }
+        }
+
+        vaRightCol = frame {
+          width: 372px,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 12px}},
+          children: vaRelCard,
+
+          vaRelCard = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {direction: .column, item-gap: 10px}},
+            fill: c.colors.bg-surface,
+            border: c.colors.border-hairline,
+            corner-radius: 12px,
+            padding: [15px, 16px],
+            children: [
+              vaRelH,
+              vaRPosLbl,
+              vaRPosWrap,
+              vaRSynLbl,
+              vaRSynWrap,
+              vaRShpLbl,
+              vaRShpWrap
+            ],
+
+            vaRelH = text {
+              fill: c.colors.ink-primary,
+              contents: "其他詞性與關聯字",
+              font-size: 13,
+              font-style: "Bold"
+            }
+
+            vaRPosLbl = text {
+              fill: c.colors.ink-secondary,
+              contents: "其他詞性",
+              font-size: 11.5
+            }
+
+            vaRPosWrap = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {item-gap: 6px, wrap: .true, line-gap: 6px}},
+              children: [vaRP1, vaRP2],
+
+              vaRP1 = frame {
+                width: .auto,
+                height: .auto,
+                layout: {stack: {align-items: .center, item-gap: 5px}},
+                fill: c.colors.bg-surface-soft,
+                border: c.colors.border-hairline,
+                corner-radius: 7px,
+                padding: [5px, 9px],
+                children: [vaRP1W, vaRP1Z, vaRP1P],
+
+                vaRP1W = text {
+                  fill: c.colors.ink-primary,
+                  contents: "aesthetics",
+                  font-size: 12,
+                  font-style: "Bold"
+                }
+
+                vaRP1Z = text {
+                  fill: c.colors.ink-secondary,
+                  contents: "美學；審美學",
+                  font-size: 12
+                }
+
+                vaRP1P = text {
+                  fill: c.colors.accent,
+                  contents: "名",
+                  font-size: 11.5
+                }
+              }
+
+              vaRP2 = frame {
+                width: .auto,
+                height: .auto,
+                layout: {stack: {align-items: .center, item-gap: 5px}},
+                fill: c.colors.bg-surface-soft,
+                border: c.colors.border-hairline,
+                corner-radius: 7px,
+                padding: [5px, 9px],
+                children: [vaRP2W, vaRP2Z, vaRP2P],
+
+                vaRP2W = text {
+                  fill: c.colors.ink-primary,
+                  contents: "aesthetically",
+                  font-size: 12,
+                  font-style: "Bold"
+                }
+
+                vaRP2Z = text {
+                  fill: c.colors.ink-secondary,
+                  contents: "美學上",
+                  font-size: 12
+                }
+
+                vaRP2P = text {
+                  fill: c.colors.accent,
+                  contents: "副",
+                  font-size: 11.5
+                }
+              }
+            }
+
+            vaRSynLbl = text {
+              fill: c.colors.ink-secondary,
+              contents: "關聯字 · 語意相近",
+              font-size: 11.5
+            }
+
+            vaRSynWrap = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {item-gap: 6px, wrap: .true, line-gap: 6px}},
+              children: vaRS1,
+
+              vaRS1 = frame {
+                width: .auto,
+                height: .auto,
+                layout: {stack: {align-items: .center, item-gap: 5px}},
+                fill: c.colors.bg-surface-soft,
+                border: c.colors.border-hairline,
+                corner-radius: 7px,
+                padding: [5px, 9px],
+                children: [vaRS1W, vaRS1Z, vaRS1P],
+
+                vaRS1W = text {
+                  fill: c.colors.ink-primary,
+                  contents: "artistic",
+                  font-size: 12,
+                  font-style: "Bold"
+                }
+
+                vaRS1Z = text {
+                  fill: c.colors.ink-secondary,
+                  contents: "藝術的",
+                  font-size: 12
+                }
+
+                vaRS1P = text {
+                  fill: c.colors.accent,
+                  contents: "形",
+                  font-size: 11.5
+                }
+              }
+            }
+
+            vaRShpLbl = text {
+              fill: c.colors.ink-secondary,
+              contents: "關聯字 · 形似字",
+              font-size: 11.5
+            }
+
+            vaRShpWrap = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {item-gap: 6px, wrap: .true, line-gap: 6px}},
+              children: vaRSH1,
+
+              vaRSH1 = frame {
+                width: .auto,
+                height: .auto,
+                layout: {stack: {align-items: .center, item-gap: 5px}},
+                fill: c.colors.bg-surface-soft,
+                border: c.colors.border-hairline,
+                corner-radius: 7px,
+                padding: [5px, 9px],
+                children: [vaRSH1W, vaRSH1Z, vaRSH1P],
+
+                vaRSH1W = text {
+                  fill: c.colors.ink-primary,
+                  contents: "anesthetic",
+                  font-size: 12,
+                  font-style: "Bold"
+                }
+
+                vaRSH1Z = text {
+                  fill: c.colors.ink-secondary,
+                  contents: "感覺缺失的；無知覺的",
+                  font-size: 12
+                }
+
+                vaRSH1P = text {
+                  fill: c.colors.accent,
+                  contents: "形",
+                  font-size: 11.5
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

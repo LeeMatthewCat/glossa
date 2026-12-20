@@ -1,0 +1,2394 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="paper">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Glossa — Phase 5-1 設定頁面與文章即時調整字級原型</title>
+  <!--
+    PROTOTYPE PLAN:
+    Settings page (approved top 5-pill-tabs layout) + In-Article Live Font Size Adjustment Flow.
+    Clicking「在文章中即時調整」beside 閱讀文字大小 jumps directly into the real Glossa article reader
+    (reusing Phase 3-2 FocusedReaderView + LookupTrayView).
+    Finalized In-Article Live Font Size Adjustment Card anchored at bottom-right corner.
+    Clicking 確定 confirms and stays right in the article without returning to Settings.
+  -->
+  <style>
+    /* =====================================================================
+       Glossa Design Tokens — Exact 1:1 Match from ThemePalette.swift
+       ===================================================================== */
+    :root,
+    [data-theme="paper"] {
+      color-scheme: light;
+      --titlebar-bg: #F2ECE0;
+      --bg-canvas: #FAF7F0;
+      --bg-sidebar: #F2ECE0;
+      --bg-surface: #FFFFFF;
+      --bg-surface-soft: #F5EFE4;
+      --bg-glass: rgba(255, 255, 255, 0.88);
+      --bg-hover: rgba(36, 31, 27, 0.055);
+      --bg-active: rgba(140, 74, 39, 0.10);
+      --border-hairline: rgba(36, 31, 27, 0.10);
+      --border-strong: rgba(36, 31, 27, 0.18);
+      --ink-primary: #231E1A;
+      --ink-secondary: #5B534B;
+      --ink-muted: #766D64;
+      --accent: #8C4A27;
+      --accent-hover: #733B1D;
+      --accent-soft: rgba(140, 74, 39, 0.11);
+      --accent-ink: #FFFFFF;
+      --hl-unknown-bg: rgba(220, 68, 68, 0.16);
+      --hl-unknown-dot: #D64545;
+      --hl-unknown-ink: #A62828;
+      --hl-learning-bg: rgba(217, 155, 16, 0.22);
+      --hl-learning-dot: #C98A0C;
+      --hl-learning-ink: #8C5B00;
+      --hl-mastered-bg: rgba(46, 139, 87, 0.16);
+      --hl-mastered-dot: #2E8B57;
+      --hl-mastered-ink: #1F6B41;
+      --hl-pos-line: rgba(124, 58, 237, 0.62);
+      --hl-pos-dot: #7C3AED;
+      --hl-rel-line: rgba(219, 39, 119, 0.58);
+      --hl-rel-dot: #DB2777;
+      --hl-proper-bg: rgba(37, 99, 235, 0.13);
+      --hl-proper-line: rgba(37, 99, 235, 0.62);
+      --hl-proper-dot: #2563EB;
+      --card-shadow: 0 4px 14px rgba(35, 30, 26, 0.06);
+      --float-shadow: 0 14px 36px rgba(35, 30, 26, 0.16), 0 2px 6px rgba(35, 30, 26, 0.08);
+      --sheet-shadow: 0 24px 64px rgba(35, 30, 26, 0.22);
+      --focus-ring: rgba(140, 74, 39, 0.35);
+    }
+
+    [data-theme="light"] {
+      color-scheme: light;
+      --titlebar-bg: #F5F5F7;
+      --bg-canvas: #FFFFFF;
+      --bg-sidebar: #F5F5F7;
+      --bg-surface: #FFFFFF;
+      --bg-surface-soft: #F7F7F9;
+      --bg-glass: rgba(255, 255, 255, 0.90);
+      --bg-hover: rgba(29, 29, 31, 0.05);
+      --bg-active: rgba(37, 99, 235, 0.09);
+      --border-hairline: rgba(29, 29, 31, 0.09);
+      --border-strong: rgba(29, 29, 31, 0.17);
+      --ink-primary: #1D1D1F;
+      --ink-secondary: #515156;
+      --ink-muted: #6E6E73;
+      --accent: #2563EB;
+      --accent-hover: #1D4ED8;
+      --accent-soft: rgba(37, 99, 235, 0.10);
+      --accent-ink: #FFFFFF;
+      --hl-unknown-bg: rgba(239, 68, 68, 0.14);
+      --hl-unknown-dot: #DC2626;
+      --hl-unknown-ink: #B91C1C;
+      --hl-learning-bg: rgba(234, 179, 8, 0.20);
+      --hl-learning-dot: #CA8A04;
+      --hl-learning-ink: #92400E;
+      --hl-mastered-bg: rgba(22, 163, 74, 0.14);
+      --hl-mastered-dot: #16A34A;
+      --hl-mastered-ink: #15803D;
+      --hl-pos-line: rgba(124, 58, 237, 0.62);
+      --hl-pos-dot: #7C3AED;
+      --hl-rel-line: rgba(219, 39, 119, 0.58);
+      --hl-rel-dot: #DB2777;
+      --hl-proper-bg: rgba(59, 130, 246, 0.13);
+      --hl-proper-line: rgba(59, 130, 246, 0.62);
+      --hl-proper-dot: #2563EB;
+      --card-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+      --float-shadow: 0 14px 36px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+      --sheet-shadow: 0 24px 64px rgba(15, 23, 42, 0.18);
+      --focus-ring: rgba(37, 99, 235, 0.32);
+    }
+
+    [data-theme="dark"] {
+      color-scheme: dark;
+      --titlebar-bg: #1C1F25;
+      --bg-canvas: #15171B;
+      --bg-sidebar: #1C1F25;
+      --bg-surface: #1F2229;
+      --bg-surface-soft: #252932;
+      --bg-glass: rgba(31, 34, 41, 0.90);
+      --bg-hover: rgba(255, 255, 255, 0.06);
+      --bg-active: rgba(96, 165, 250, 0.14);
+      --border-hairline: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --ink-primary: #ECEEF2;
+      --ink-secondary: #B7BDC9;
+      --ink-muted: #8E95A4;
+      --accent: #60A5FA;
+      --accent-hover: #93C5FD;
+      --accent-soft: rgba(96, 165, 250, 0.15);
+      --accent-ink: #0F172A;
+      --hl-unknown-bg: rgba(248, 113, 113, 0.22);
+      --hl-unknown-dot: #F87171;
+      --hl-unknown-ink: #FCA5A5;
+      --hl-learning-bg: rgba(250, 204, 21, 0.20);
+      --hl-learning-dot: #FACC15;
+      --hl-learning-ink: #FDE047;
+      --hl-mastered-bg: rgba(74, 222, 128, 0.18);
+      --hl-mastered-dot: #4ADE80;
+      --hl-mastered-ink: #86EFAC;
+      --hl-pos-line: rgba(167, 139, 250, 0.72);
+      --hl-pos-dot: #A78BFA;
+      --hl-rel-line: rgba(244, 114, 182, 0.72);
+      --hl-rel-dot: #F472B6;
+      --hl-proper-bg: rgba(96, 165, 250, 0.21);
+      --hl-proper-line: rgba(96, 165, 250, 0.72);
+      --hl-proper-dot: #60A5FA;
+      --card-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+      --float-shadow: 0 18px 44px rgba(0, 0, 0, 0.50), 0 2px 8px rgba(0, 0, 0, 0.28);
+      --sheet-shadow: 0 28px 72px rgba(0, 0, 0, 0.55);
+      --focus-ring: rgba(96, 165, 250, 0.40);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Noto Sans TC", sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      color: var(--ink-primary);
+      background: var(--bg-canvas);
+      -webkit-font-smoothing: antialiased;
+      font-variant-numeric: tabular-nums;
+      overflow: hidden;
+    }
+
+    .t-title { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; color: var(--ink-primary); }
+    .t-heading { font-size: 15px; font-weight: 600; color: var(--ink-primary); }
+    .t-body { font-size: 14px; font-weight: 500; color: var(--ink-primary); }
+    .t-sm { font-size: 12.5px; font-weight: 400; color: var(--ink-muted); line-height: 1.48; }
+
+    button, input, select { font-family: inherit; color: inherit; }
+    button { cursor: pointer; border: none; background: transparent; }
+    button:focus-visible, input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+    /* =====================================================================
+       App Shell (Exact Glossa macOS RootShellView)
+       ===================================================================== */
+    .app-shell {
+      display: flex;
+      width: 100vw;
+      height: 100vh;
+      background: var(--bg-canvas);
+      transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1), color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .sidebar {
+      width: 216px;
+      flex-shrink: 0;
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      padding: 14px 12px 14px;
+      transition: width 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease, background-color 180ms ease;
+      overflow: hidden;
+    }
+
+    .sidebar.collapsed {
+      width: 0;
+      padding-left: 0;
+      padding-right: 0;
+      border-right-color: transparent;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .sidebar-brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 0 8px 18px;
+      min-width: 192px;
+    }
+
+    .brand-mark {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-family: Georgia, serif;
+      font-weight: 700;
+      font-size: 14px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .brand-name { font-size: 15px; font-weight: 600; color: var(--ink-primary); letter-spacing: -0.01em; }
+
+    .icon-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      display: grid;
+      place-items: center;
+      color: var(--ink-muted);
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .icon-btn:hover { background: var(--bg-hover); color: var(--ink-primary); }
+
+    .sidebar-nav { display: flex; flex-direction: column; gap: 3px; min-width: 192px; }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      text-align: left;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .nav-item:hover { background: var(--bg-hover); color: var(--ink-primary); }
+    .nav-item.active { background: var(--bg-active); color: var(--accent); font-weight: 600; }
+    .nav-item .nav-count { margin-left: auto; font-size: 12.5px; font-weight: 500; color: var(--ink-muted); }
+    .nav-item .nav-due {
+      margin-left: auto;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #FFFFFF;
+      background: var(--hl-unknown-dot);
+      padding: 1px 7px;
+      border-radius: 999px;
+      line-height: 1.4;
+    }
+
+    .sidebar-spacer { flex: 1; }
+    .sidebar-divider { height: 1px; background: var(--border-hairline); margin-bottom: 10px; }
+
+    .main-workspace {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-canvas);
+      overflow: hidden;
+    }
+
+    .sidebar-restore-btn {
+      position: absolute;
+      top: 14px;
+      left: 14px;
+      z-index: 20;
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      color: var(--ink-secondary);
+      display: grid;
+      place-items: center;
+      box-shadow: var(--card-shadow);
+    }
+    .sidebar-restore-btn:hover { background: var(--bg-surface-soft); color: var(--ink-primary); }
+
+    /* =====================================================================
+       Shared Settings Primitives (Approved Variant A Top Pill Tabs)
+       ===================================================================== */
+    .settings-scroll { flex: 1; overflow-y: auto; overflow-x: hidden; padding-bottom: 96px; }
+
+    .settings-wrap {
+      max-width: 820px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 32px 36px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    .settings-tabs {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 10px;
+      background: var(--bg-surface-soft);
+      border: 1px solid var(--border-hairline);
+      align-self: flex-start;
+      flex-wrap: wrap;
+    }
+
+    .settings-tab {
+      padding: 7px 14px;
+      border-radius: 7px;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+    }
+    .settings-tab:hover { color: var(--ink-primary); }
+    .settings-tab.active {
+      background: var(--bg-surface);
+      color: var(--ink-primary);
+      font-weight: 600;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+    }
+
+    .section-group { display: flex; flex-direction: column; gap: 10px; }
+
+    .section-label {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .surface-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: 11px;
+      overflow: hidden;
+      transition: background-color 180ms ease, border-color 180ms ease;
+    }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      padding: 14px 18px;
+    }
+    .setting-row + .setting-row { border-top: 1px solid var(--border-hairline); }
+    .setting-row.locked { opacity: 0.62; }
+
+    .setting-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .setting-title { font-size: 14.5px; font-weight: 500; color: var(--ink-primary); }
+    .setting-sub { font-size: 12.5px; color: var(--ink-muted); line-height: 1.45; }
+    .setting-lock-note { font-size: 12px; color: var(--hl-learning-ink); margin-top: 2px; }
+
+    .row-control-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      flex-shrink: 0;
+    }
+
+    /* Segmented Controls */
+    .segmented {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 3px;
+      border-radius: 8px;
+      background: var(--bg-surface-soft);
+      border: 1px solid var(--border-hairline);
+      flex-shrink: 0;
+    }
+
+    .seg-btn {
+      padding: 5px 11px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+      white-space: nowrap;
+    }
+    .seg-btn:hover { color: var(--ink-primary); }
+    .seg-btn.active {
+      background: var(--bg-surface);
+      color: var(--ink-primary);
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    }
+
+    .theme-swatch {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      border: 1px solid rgba(0,0,0,0.18);
+      display: inline-grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .theme-swatch::after {
+      content: "";
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--swatch-accent);
+    }
+
+    /* Native macOS Switch */
+    .switch {
+      position: relative;
+      width: 38px;
+      height: 22px;
+      border-radius: 999px;
+      background: var(--border-strong);
+      flex-shrink: 0;
+      transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.22);
+      transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .switch[aria-checked="true"] { background: var(--accent); }
+    .switch[aria-checked="true"]::after { transform: translateX(16px); }
+    .switch:disabled { cursor: not-allowed; opacity: 0.55; }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-primary);
+      background: var(--bg-surface-soft);
+      border: 1px solid var(--border-strong);
+      transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+      white-space: nowrap;
+    }
+    .btn:hover:not(:disabled) { background: var(--bg-hover); }
+    .btn:disabled { opacity: 0.42; cursor: not-allowed; }
+
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-color: transparent;
+      font-weight: 600;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+
+    .btn-active-soft {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+    .btn-active-soft:hover:not(:disabled) {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .btn-sm { padding: 4px 9px; font-size: 12px; border-radius: 6px; }
+    .btn-danger {
+      color: var(--hl-unknown-ink);
+      border-color: rgba(214, 69, 69, 0.35);
+      background: var(--hl-unknown-bg);
+    }
+
+    /* =====================================================================
+       FSRS 3-Tier Direct-Click Cards (No redundant top segmented pill)
+       ===================================================================== */
+    .fsrs-guide { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 0 18px 18px; }
+    .fsrs-tier {
+      padding: 13px 14px;
+      border-radius: 9px;
+      background: var(--bg-surface-soft);
+      border: 1.5px solid var(--border-hairline);
+      text-align: left;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+    }
+    .fsrs-tier:hover { border-color: var(--border-strong); background: var(--bg-hover); }
+    .fsrs-tier.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+    }
+    .fsrs-tier-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .fsrs-tier-title { font-size: 13.5px; font-weight: 600; color: var(--ink-primary); }
+    .fsrs-tier.active .fsrs-tier-title { color: var(--accent); }
+    .fsrs-radio-dot {
+      width: 14px; height: 14px; border-radius: 50%;
+      border: 1.5px solid var(--border-strong);
+      display: grid; place-items: center; flex-shrink: 0;
+    }
+    .fsrs-tier.active .fsrs-radio-dot { border-color: var(--accent); }
+    .fsrs-tier.active .fsrs-radio-dot::after {
+      content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
+    }
+    .fsrs-tier-desc { font-size: 12px; color: var(--ink-muted); line-height: 1.48; }
+
+    /* =====================================================================
+       AI Providers, Unified Dual Queues & Progressive Quota Drawer
+       ===================================================================== */
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .dot-ok { background: var(--hl-mastered-dot); }
+    .dot-off { background: var(--border-strong); }
+    .dot-err { background: var(--hl-unknown-dot); }
+
+    .provider-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 16px; }
+    .provider-row + .provider-row { border-top: 1px solid var(--border-hairline); }
+    .provider-info { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .provider-name { font-size: 14px; font-weight: 500; color: var(--ink-primary); }
+    .provider-status-text { font-size: 12px; color: var(--ink-muted); }
+    .provider-status-text.ok { color: var(--hl-mastered-ink); }
+    .provider-status-text.err { color: var(--hl-unknown-ink); font-weight: 500; }
+
+    .queue-subsection + .queue-subsection { border-top: 1px solid var(--border-strong); }
+    .queue-subhead {
+      padding: 10px 16px;
+      background: var(--bg-surface-soft);
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+    }
+    .queue-subhead-title { font-size: 13px; font-weight: 600; color: var(--ink-primary); }
+    .queue-subhead-desc { font-size: 12px; color: var(--ink-muted); }
+
+    .queue-item { padding: 12px 16px; }
+    .queue-item + .queue-item { border-top: 1px solid var(--border-hairline); }
+    .queue-item-head { display: flex; align-items: center; gap: 10px; }
+    .rank-num {
+      width: 22px; height: 22px; border-radius: 50%;
+      background: var(--bg-surface-soft); border: 1px solid var(--border-hairline);
+      font-size: 12px; font-weight: 700; color: var(--ink-secondary);
+      display: grid; place-items: center; flex-shrink: 0;
+    }
+    .queue-model-meta { min-width: 0; flex: 1; }
+    .queue-model-id { font-size: 13.5px; font-weight: 600; color: var(--ink-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .queue-model-sub { font-size: 12px; color: var(--ink-muted); }
+    .queue-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+
+    .quota-drawer {
+      margin-top: 10px; padding-top: 10px;
+      border-top: 1px dashed var(--border-hairline);
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+    }
+    .quota-field { display: flex; flex-direction: column; gap: 4px; }
+    .quota-field label { font-size: 11.5px; font-weight: 600; color: var(--ink-muted); }
+
+    .text-input {
+      width: 100%; padding: 6px 10px; border-radius: 7px; font-size: 13px;
+      background: var(--bg-surface-soft); border: 1px solid var(--border-hairline);
+      color: var(--ink-primary); transition: border-color 140ms ease;
+    }
+    .text-input:focus { outline: none; border-color: var(--accent); }
+
+    .empty-queue-box {
+      padding: 16px; text-align: center; color: var(--ink-muted); font-size: 13px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    }
+
+    /* Shortcuts & Licenses */
+    .shortcuts-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px 24px; padding: 16px 18px; }
+    .shortcut-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--ink-secondary); }
+    .keycaps { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    .keycap {
+      padding: 2px 7px; border-radius: 5px; font-size: 11.5px; font-weight: 600;
+      background: var(--bg-surface-soft); border: 1px solid var(--border-strong); color: var(--ink-primary);
+    }
+    .license-list { padding: 0 18px 16px; display: flex; flex-direction: column; gap: 12px; }
+    .license-item { padding-top: 10px; border-top: 1px solid var(--border-hairline); }
+
+    /* =====================================================================
+       REAL ARTICLE READER VIEW (Reused from Phase 3-2 FocusedReaderView)
+       ===================================================================== */
+    .reader-view {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      width: 100%;
+      position: relative;
+      background: var(--bg-canvas);
+      overflow: hidden;
+    }
+
+    .reader-topbar {
+      height: 52px;
+      flex-shrink: 0;
+      padding: 0 24px;
+      background: var(--bg-canvas);
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      z-index: 15;
+    }
+
+    .reader-topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .topbar-icon-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      display: grid;
+      place-items: center;
+      color: var(--ink-secondary);
+      background: var(--bg-hover);
+      transition: background-color 140ms ease, color 140ms ease;
+      flex-shrink: 0;
+    }
+    .topbar-icon-btn:hover { background: var(--border-hairline); color: var(--ink-primary); }
+
+    .reader-topbar-title {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      padding-left: 4px;
+    }
+
+    .reader-topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-shrink: 0;
+    }
+
+    .topbar-link-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 7px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+    }
+    .topbar-link-btn:hover { background: var(--bg-hover); color: var(--ink-primary); }
+
+    .reader-progress-wrap { display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; }
+    .reader-progress-track { width: 76px; height: 4px; border-radius: 99px; background: var(--border-hairline); overflow: hidden; }
+    .reader-progress-fill { height: 100%; border-radius: 99px; background: var(--accent); transition: width 220ms ease; }
+    .reader-progress-pct { font-size: 12.5px; font-weight: 500; color: var(--ink-muted); min-width: 34px; text-align: right; }
+
+    .reader-stage {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .reader-scroll {
+      position: relative;
+      flex: 1;
+      overflow-y: auto;
+      background: var(--bg-canvas);
+      scroll-behavior: smooth;
+    }
+
+    .reader-column {
+      position: relative;
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 36px 76px 176px;
+    }
+
+    .reader-unit {
+      border-radius: 14px;
+      padding: 10px 20px;
+      margin-bottom: 10px;
+      cursor: pointer;
+      transition: background-color 180ms ease, opacity 180ms ease, border-color 180ms ease, box-shadow 180ms ease, padding 180ms ease;
+      border: 1px solid transparent;
+    }
+
+    .reader-unit.unfocused {
+      opacity: 0.44;
+    }
+    .reader-unit.unfocused:hover {
+      opacity: 0.72;
+      background: var(--bg-hover);
+    }
+
+    .reader-unit.is-title {
+      font-family: Georgia, serif;
+      font-weight: 700;
+      line-height: 1.32;
+      color: var(--ink-primary);
+      margin-bottom: 18px;
+    }
+
+    .reader-unit.focused {
+      opacity: 1;
+      cursor: default;
+      padding: 20px 24px;
+      margin: 14px 0 18px;
+      background: var(--bg-surface);
+      border-color: var(--border-hairline);
+      box-shadow: var(--card-shadow);
+    }
+
+    .focus-head {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+    }
+
+    .focus-sentence {
+      flex: 1;
+      font-family: Georgia, serif;
+      line-height: 1.68;
+      color: var(--ink-primary);
+      transition: font-size 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .focus-actions {
+      display: flex;
+      gap: 5px;
+      padding-top: 3px;
+      flex-shrink: 0;
+    }
+
+    .action-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 6px 9px;
+      border-radius: 7px;
+      background: var(--bg-hover);
+      color: var(--ink-muted);
+      font-size: 12.5px;
+      font-weight: 500;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .action-chip:hover { background: var(--border-hairline); color: var(--ink-primary); }
+    .action-chip.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+    .focus-translation {
+      margin-top: 12px;
+      padding: 10px 14px;
+      border-radius: 9px;
+      background: var(--bg-surface-soft);
+      border-left: 3px solid var(--accent);
+      font-size: 14.5px;
+      line-height: 1.6;
+      color: var(--ink-secondary);
+    }
+
+    .word-token {
+      padding: 1px 3px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: background-color 120ms ease, box-shadow 120ms ease;
+    }
+    .reader-unit.focused .word-token:hover {
+      background: var(--bg-hover);
+    }
+    .hl-unknown { background: var(--hl-unknown-bg); color: var(--hl-unknown-ink); }
+    .hl-learning { background: var(--hl-learning-bg); color: var(--hl-learning-ink); }
+    .hl-mastered { background: var(--hl-mastered-bg); color: var(--hl-mastered-ink); }
+    .hl-proper { background: var(--hl-proper-bg); border-bottom: 1.5px solid var(--hl-proper-line); }
+    .hl-pos { border-bottom: 2px dashed var(--hl-pos-line); padding-bottom: 1px; }
+    .hl-rel { border-bottom: 2px dashed var(--hl-rel-line); padding-bottom: 1px; }
+    .hl-selected { box-shadow: 0 0 0 2px var(--accent); border-radius: 4px; }
+
+    /* Authentic LookupTrayView */
+    .lookup-tray {
+      margin-top: 16px;
+      padding: 18px 22px;
+      background: var(--bg-surface-soft);
+      border: 1px solid var(--border-hairline);
+      border-radius: 12px;
+    }
+
+    .lookup-phrasebar {
+      display: flex; align-items: center; justify-content: flex-end; gap: 6px;
+      padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--border-hairline);
+    }
+    .expand-chip {
+      font-size: 12px; font-weight: 500; color: var(--ink-secondary);
+      padding: 4px 8px; border-radius: 6px; background: var(--bg-hover);
+    }
+    .lookup-header {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 14px;
+      padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--border-hairline);
+    }
+    .lookup-headword-row { display: flex; align-items: center; gap: 8px; }
+    .lookup-word { font-size: 22px; font-weight: 700; color: var(--ink-primary); }
+    .lookup-ipa { font-size: 13.5px; color: var(--ink-muted); }
+    .lookup-iconbtn {
+      width: 28px; height: 28px; border-radius: 7px;
+      background: var(--bg-hover); color: var(--ink-secondary);
+      display: grid; place-items: center; font-size: 13px;
+    }
+    .lookup-iconbtn:hover { background: var(--border-hairline); color: var(--ink-primary); }
+    .fam-seg {
+      display: inline-flex; align-items: center; padding: 3px; border-radius: 8px;
+      background: var(--bg-surface); border: 1px solid var(--border-hairline); gap: 2px;
+    }
+    .fam-item { padding: 4px 12px; border-radius: 6px; font-size: 12.5px; font-weight: 500; color: var(--ink-secondary); }
+    .fam-item.active-learning { background: var(--hl-learning-bg); color: var(--hl-learning-ink); font-weight: 600; }
+    .fam-item.active-unknown { background: var(--hl-unknown-bg); color: var(--hl-unknown-ink); font-weight: 600; }
+    .fam-item.active-mastered { background: var(--hl-mastered-bg); color: var(--hl-mastered-ink); font-weight: 600; }
+
+    .lookup-columns {
+      display: grid; grid-template-columns: minmax(0, 1fr) 1px 270px; gap: 20px; align-items: start;
+    }
+    .lookup-vdiv { width: 1px; align-self: stretch; background: var(--border-hairline); }
+    .context-card {
+      padding: 9px 12px; background: var(--bg-surface); border: 1px solid var(--border-hairline);
+      border-radius: 8px; margin-bottom: 12px;
+    }
+    .context-label {
+      font-size: 11.5px; font-weight: 600; color: var(--ink-muted);
+      margin-bottom: 5px; display: flex; justify-content: space-between;
+    }
+    .def-row { display: flex; align-items: baseline; gap: 8px; margin-bottom: 7px; }
+    .pos-tag { font-size: 12.5px; font-weight: 600; color: var(--accent); min-width: 24px; }
+    .def-zh { font-size: 14.5px; font-weight: 500; color: var(--ink-primary); }
+    .def-en { font-size: 13px; color: var(--ink-muted); margin-top: 2px; font-family: Georgia, serif; }
+    .example-block {
+      margin-top: 10px; padding-left: 11px; border-left: 2px solid var(--border-strong);
+      font-size: 14px; color: var(--ink-secondary); line-height: 1.5;
+    }
+    .right-heading { font-size: 13px; font-weight: 600; color: var(--ink-secondary); margin-bottom: 7px; }
+    .chip-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+    .infl-chip {
+      padding: 4px 8px; border-radius: 6px; background: var(--bg-surface);
+      border: 1px solid var(--border-hairline); font-size: 12px; color: var(--ink-muted);
+    }
+    .infl-chip strong { color: var(--ink-primary); font-weight: 600; margin-left: 4px; }
+    .rel-chip {
+      padding: 5px 9px; border-radius: 7px; background: var(--bg-surface);
+      border: 1px solid var(--border-hairline); font-size: 12.5px; color: var(--ink-secondary);
+    }
+    .rel-chip strong { color: var(--ink-primary); font-weight: 600; margin-right: 4px; }
+    .rel-chip em { font-style: normal; color: var(--accent); font-weight: 500; margin-left: 4px; }
+
+    /* =====================================================================
+       IN-ARTICLE LIVE FONT-SIZE ADJUSTMENT CARD (Bottom-Right Corner)
+       ===================================================================== */
+    @keyframes floatInUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .adjust-pill {
+      position: absolute;
+      right: 20px;
+      bottom: 20px;
+      z-index: 30;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 6px 5px 14px;
+      border-radius: 999px;
+      background: var(--bg-glass);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--float-shadow);
+      animation: floatInUp 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .adjust-glyph {
+      font-family: Georgia, serif;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--ink-muted);
+      letter-spacing: -0.02em;
+      margin-right: 4px;
+      user-select: none;
+    }
+
+    .adjust-options {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .adjust-opt {
+      padding: 6px 11px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+      white-space: nowrap;
+    }
+
+    .adjust-opt:hover {
+      background: var(--bg-hover);
+      color: var(--ink-primary);
+    }
+
+    .adjust-opt.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .adjust-sep {
+      width: 1px;
+      height: 18px;
+      background: var(--border-hairline);
+      margin: 0 5px;
+      flex-shrink: 0;
+    }
+
+    .adjust-confirm {
+      padding: 6px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      background: var(--accent);
+      color: var(--accent-ink);
+      transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+      white-space: nowrap;
+    }
+
+    .adjust-confirm:hover {
+      background: var(--accent-hover);
+    }
+
+    /* =====================================================================
+       Modal Sheet (Unified "搜尋模型" Input)
+       ===================================================================== */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15, 17, 21, 0.48);
+      backdrop-filter: blur(4px); display: grid; place-items: center; z-index: 60; padding: 24px;
+    }
+    .modal-sheet {
+      width: 100%; max-width: 560px; max-height: 84vh; background: var(--bg-surface);
+      border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: var(--sheet-shadow);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .modal-head { padding: 16px 20px; border-bottom: 1px solid var(--border-hairline); display: flex; align-items: center; justify-content: space-between; }
+    .modal-body { padding: 18px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+    .modal-foot { padding: 13px 20px; border-top: 1px solid var(--border-hairline); display: flex; justify-content: flex-end; gap: 8px; background: var(--bg-surface-soft); }
+    .model-pick-list { max-height: 240px; overflow-y: auto; border: 1px solid var(--border-hairline); border-radius: 9px; background: var(--bg-surface-soft); }
+    .model-pick-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; }
+    .model-pick-row + .model-pick-row { border-top: 1px solid var(--border-hairline); }
+
+    /* =====================================================================
+       Toast & Prototype Bottom Switcher
+       ===================================================================== */
+    .toast {
+      position: fixed;
+      top: 66px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--ink-primary);
+      color: var(--bg-canvas);
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      box-shadow: 0 10px 28px rgba(0,0,0,0.22);
+      z-index: 75;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms ease, transform 180ms ease;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(4px); }
+
+
+
+    @media (max-width: 960px) {
+      .shortcuts-grid, .fsrs-guide, .lookup-columns { grid-template-columns: 1fr; }
+      .lookup-vdiv { display: none; }
+      .reader-column { padding: 28px 28px 176px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app" class="app-shell"></div>
+  <div id="modal-root"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const TABS = [
+      { id: 'appearance', label: '外觀與閱讀' },
+      { id: 'speech_quiz', label: '朗讀與測驗' },
+      { id: 'ai', label: 'AI 模型' },
+      { id: 'data', label: '資料與備份' },
+      { id: 'help', label: '說明與教學' }
+    ];
+
+    const FONT_SIZES = [
+      { id: 'small', label: '小', pt: 17 },
+      { id: 'standard', label: '標準', pt: 20 },
+      { id: 'large', label: '大', pt: 23 },
+      { id: 'xlarge', label: '特大', pt: 26 }
+    ];
+
+    const SPEECH_RATES = [
+      { id: 'slow', label: '慢速', mult: 0.72 },
+      { id: 'slightly_slow', label: '稍慢', mult: 0.84 },
+      { id: 'standard', label: '標準', mult: 0.96 },
+      { id: 'slightly_fast', label: '稍快', mult: 1.08 },
+      { id: 'fast', label: '快速', mult: 1.22 }
+    ];
+
+    const RETENTION_OPTIONS = [
+      { val: 0.80, title: '80% 輕鬆', desc: '複習間隔拉很長、每天題量最少，適合輕鬆維持印象，但偶爾會忘記。' },
+      { val: 0.85, title: '85% 標準（推薦）', desc: '記憶率與每日題量最平衡，適合多數人長期累積單字。' },
+      { val: 0.90, title: '90% 嚴格', desc: '複習間隔明顯縮短、題量比 85% 多出許多，適合考前衝刺或要求極低遺忘率。' }
+    ];
+
+    const PROVIDER_CATALOG = {
+      google: {
+        name: 'Google AI Studio',
+        supportsCustomUrl: false,
+        models: [
+          { id: 'gemini-2.5-flash', ctx: '1M', suggested: 'text' },
+          { id: 'gemini-2.5-flash-lite', ctx: '1M', suggested: 'text' },
+          { id: 'gemma-3-27b-it', ctx: '128K', suggested: 'text' },
+          { id: 'gemini-decision-1', ctx: '128K', suggested: 'decision' }
+        ]
+      },
+      openai: {
+        name: 'OpenAI',
+        supportsCustomUrl: false,
+        models: [
+          { id: 'gpt-4o-mini', ctx: '128K', suggested: 'text' },
+          { id: 'gpt-4.1-mini', ctx: '1M', suggested: 'text' },
+          { id: 'gpt-4.1-nano', ctx: '1M', suggested: 'decision' }
+        ]
+      },
+      anthropic: {
+        name: 'Anthropic Claude',
+        supportsCustomUrl: false,
+        models: [
+          { id: 'claude-3-5-haiku-latest', ctx: '200K', suggested: 'text' },
+          { id: 'claude-3-7-sonnet-latest', ctx: '200K', suggested: 'text' }
+        ]
+      },
+      openrouter: {
+        name: 'OpenRouter',
+        supportsCustomUrl: false,
+        models: [
+          { id: 'google/gemini-2.5-flash', ctx: '1M', suggested: 'text' },
+          { id: 'meta-llama/llama-3.3-70b-instruct', ctx: '128K', suggested: 'text' },
+          { id: 'qwen/qwen-2.5-7b-instruct', ctx: '32K', suggested: 'decision' }
+        ]
+      },
+      openai_compatible: {
+        name: '相容 OpenAI 自訂端點',
+        supportsCustomUrl: true,
+        models: [
+          { id: 'llama3.2:latest', ctx: '128K', suggested: 'text' },
+          { id: 'qwen2.5:7b', ctx: '32K', suggested: 'decision' }
+        ]
+      }
+    };
+
+    const SHORTCUTS = [
+      ['上一句聚焦句（未選字時亦可用 ←）', ['↑', '←']],
+      ['下一句聚焦句（未選字時亦可用 →）', ['↓', '→']],
+      ['選字查詞時，向左／向右多包一字', ['←', '→']],
+      ['展開／收合目前聚焦句的整句中文翻譯', ['T']],
+      ['展開／收合查詞區與單字庫例句的中文翻譯', ['⌘ + T']],
+      ['朗讀／停止目前聚焦句（或標題）', ['R']],
+      ['朗讀／停止目前查詞區所選單字或片語', ['⌘ + R']],
+      ['開關目前聚焦句的句下查詞區', ['Space']],
+      ['查詞區設定不會／不熟／已掌握', ['1', '2', '3']],
+      ['查詞區將目前詞條從單字庫移除', ['0']],
+      ['字卡測驗：翻面／例句／翻譯／回溯／不會・會', ['Space', 'E', 'T', '←', '1', '2']],
+      ['一次關閉查詞區、收合翻譯、停止朗讀與彈窗', ['Esc']]
+    ];
+
+    const LICENSES = [
+      { name: 'Kaikki.org (English Wiktionary)', license: 'CC BY-SA 4.0', note: '核心英文詞條、IPA 音標、英文／繁體中文釋義、例句與片語。' },
+      { name: 'Kaikki.org (Chinese Wiktionary)', license: 'CC BY-SA 4.0', note: '英文詞條之台灣繁體中文釋義補齊來源。' },
+      { name: 'Open English Wordnet (OEWN)', license: 'CC BY 4.0', note: '衍生詞性詞族與精選同義字關聯。' },
+      { name: 'Chinese Open Wordnet (omw-cmn)', license: 'Princeton WordNet License', note: '開源中文詞網（透過 OEWN 跨語言同義詞集補齊台灣繁體中文釋義）。' },
+      { name: 'lemminflect', license: 'MIT', note: '英文詞形變化表與原型反查索引。' },
+      { name: 'wordfreq', license: 'Apache-2.0 / CC BY-SA 4.0', note: '英文詞頻分級與核心常用詞篩選。' },
+      { name: 'OpenCC', license: 'Apache-2.0', note: '繁體中文與台灣常用詞彙轉換。' }
+    ];
+
+    // Authentic Glossa Article Data (Adapted from Phase 3-2 Reader Prototype)
+    const SAMPLE_ARTICLE = {
+      title: 'Engineering Culture and Resilient Migrations',
+      units: [
+        {
+          id: 0,
+          isTitle: true,
+          plain: 'Engineering Culture and Resilient Migrations',
+          translation: '工程文化與具韌性的系統遷移',
+          tokens: [
+            { text: 'Engineering Culture and ' },
+            { text: 'Resilient', key: 'resilient', hl: 'learning' },
+            { text: ' Migrations' }
+          ]
+        },
+        {
+          id: 1,
+          isTitle: false,
+          plain: 'When teams migrate legacy services under tight deadlines, small assumptions quietly compound into production outages.',
+          translation: '當團隊在緊迫的期限內遷移舊有服務時，微小的假設往往會悄然累積成線上事故。',
+          tokens: [
+            { text: 'When teams migrate ' },
+            { text: 'legacy', key: 'legacy', hl: 'mastered' },
+            { text: ' services under tight deadlines, small assumptions quietly ' },
+            { text: 'compound', key: 'compound', hl: 'rel' },
+            { text: ' into production outages.' }
+          ]
+        },
+        {
+          id: 2,
+          isTitle: false,
+          plain: 'Patience allows engineers to internalize unfamiliar failure modes while Transformer tools summarize logs without distilling real operational intuition.',
+          translation: '耐心能讓工程師內化陌生的故障模式，而 Transformer 工具雖然能摘要日誌，卻無法提煉出真正的維運直覺。',
+          tokens: [
+            { text: 'Patience', key: 'patience', hl: 'mastered' },
+            { text: ' allows engineers to ' },
+            { text: 'internalize', key: 'internalize', hl: 'learning' },
+            { text: ' unfamiliar failure modes while ' },
+            { text: 'Transformer', key: 'transformer', hl: 'proper' },
+            { text: ' tools summarize logs without ' },
+            { text: 'distilling', key: 'distilling', hl: 'unknown' },
+            { text: ' real operational ' },
+            { text: 'intuition', key: 'intuition', hl: 'pos' },
+            { text: '.' }
+          ]
+        },
+        {
+          id: 3,
+          isTitle: false,
+          plain: 'Instead of rewriting every module at once, resilient teams carve out narrow seams and verify each boundary against real traffic.',
+          translation: '具韌性的團隊不會一次重寫所有模組，而是切出明確的小介面，並用真實流量驗證每一道邊界。',
+          tokens: [
+            { text: 'Instead of rewriting every module at once, ' },
+            { text: 'resilient', key: 'resilient', hl: 'learning' },
+            { text: ' teams carve out narrow seams and verify each boundary against real traffic.' }
+          ]
+        },
+        {
+          id: 4,
+          isTitle: false,
+          plain: 'Over time, this disciplined rhythm turns risky cutovers into calm, repeatable habits across the organization.',
+          translation: '久而久之，這種有紀律的節奏會將高風險的切換作業，轉化為整個組織沉著且可重複的習慣。',
+          tokens: [
+            { text: 'Over time, this disciplined rhythm turns risky ' },
+            { text: 'cutovers', key: 'cutovers', hl: 'unknown' },
+            { text: ' into calm, repeatable habits across the organization.' }
+          ]
+        }
+      ]
+    };
+
+    const LOOKUP_DICT = {
+      internalize: {
+        word: 'internalize', ipa: '/ɪnˈtɜːr.nəl.aɪz/', fam: 'learning',
+        pos: '動', contextZh: '將不熟悉的故障模式內化吸收',
+        zh: '內化；使觀念或經驗成為自身判斷的一部分',
+        en: "To make attitudes, beliefs, or knowledge part of one's own nature through repeated practice.",
+        example: 'She needed months of incident reviews to internalize the system’s subtle failure modes.',
+        inflections: [['過去式', 'internalized'], ['現在分詞', 'internalizing']],
+        related: [['internalization', '內化', '名'], ['assimilate', '吸收', '動']]
+      },
+      resilient: {
+        word: 'resilient', ipa: '/rɪˈzɪl.jənt/', fam: 'learning',
+        pos: '形', contextZh: '面對故障仍具恢復力與韌性的',
+        zh: '有彈性的；具韌性的；能迅速恢復的',
+        en: 'Able to withstand or recover quickly from difficult conditions or unexpected failures.',
+        example: 'Resilient systems degrade gracefully instead of collapsing all at once.',
+        inflections: [['名詞', 'resilience'], ['副詞', 'resiliently']],
+        related: [['robust', '強健的', '形'], ['durable', '耐用的', '形']]
+      },
+      distilling: {
+        word: 'distill', ipa: '/dɪˈstɪl/', fam: 'unknown',
+        pos: '動', contextZh: '提煉出核心維運直覺',
+        zh: '提煉；蒸餾；萃取精華',
+        en: 'To extract the essential meaning or most important aspects of something complex.',
+        example: 'Good postmortems distill chaotic timelines into clear preventive lessons.',
+        inflections: [['現在分詞', 'distilling'], ['過去式', 'distilled']],
+        related: [['extract', '萃取', '動'], ['condense', '濃縮', '動']]
+      },
+      transformer: {
+        word: 'Transformer', ipa: '/trænsˈfɔːr.mər/', fam: 'proper',
+        pos: '專名', contextZh: '現代大型語言模型所採用的神經網路架構',
+        zh: 'Transformer 架構（以自注意力機制為核心的深度學習模型架構）',
+        en: 'A deep learning architecture built on self-attention mechanisms, foundational to modern LLMs.',
+        example: 'Transformer models excel at summarizing long sequences of text and logs.',
+        inflections: [],
+        related: [['attention', '注意力機制', '名']]
+      },
+      legacy: {
+        word: 'legacy', ipa: '/ˈleɡ.ə.si/', fam: 'mastered',
+        pos: '形', contextZh: '長期沿用的舊有系統',
+        zh: '遺留的；舊版的（系統或程式碼）',
+        en: 'Denoting software or hardware that has been superseded but is difficult to replace.',
+        example: 'Migrating away from a legacy database requires careful dual-writing.',
+        inflections: [['複數', 'legacies']],
+        related: [['deprecated', '已棄用', '形']]
+      },
+      compound: {
+        word: 'compound', ipa: '/kəmˈpaʊnd/', fam: 'learning',
+        pos: '動', contextZh: '使小問題不斷疊加惡化',
+        zh: '使惡化；疊加；複合',
+        en: 'To make something bad worse by adding more problems over time.',
+        example: 'Skipping documentation compounds onboarding friction for every new engineer.',
+        inflections: [['過去式', 'compounded']],
+        related: [['escalate', '升級惡化', '動']]
+      },
+      patience: {
+        word: 'patience', ipa: '/ˈpeɪ.ʃəns/', fam: 'mastered',
+        pos: '名', contextZh: '沉著等待與細讀的耐心',
+        zh: '耐心；忍耐力',
+        en: 'The capacity to accept or tolerate delay, trouble, or slow progress without frustration.',
+        example: 'Deep reading rewards patience, one clear sentence at a time.',
+        inflections: [['形容詞', 'patient']],
+        related: [['persistence', '毅力', '名']]
+      },
+      intuition: {
+        word: 'intuition', ipa: '/ˌɪn.tuˈɪʃ.ən/', fam: 'learning',
+        pos: '名', contextZh: '長期實戰累積的維運直覺',
+        zh: '直覺；直覺力',
+        en: 'The ability to understand something instinctively without needing conscious reasoning.',
+        example: 'Operational intuition comes from reading real production traces over years.',
+        inflections: [['形容詞', 'intuitive']],
+        related: [['instinct', '本能', '名']]
+      },
+      cutovers: {
+        word: 'cutover', ipa: '/ˈkʌt.oʊ.vər/', fam: 'unknown',
+        pos: '名', contextZh: '正式從舊系統切換到新系統的作業',
+        zh: '系統切換；割接',
+        en: 'The process of transitioning from an old system to a new one in production.',
+        example: 'They rehearsed the database cutover twice before the weekend window.',
+        inflections: [['複數', 'cutovers']],
+        related: [['migration', '遷移', '名'], ['rollout', '上線部署', '名']]
+      }
+    };
+
+    const state = {
+      currentView: 'settings', // 'settings' | 'reader'
+      sidebarCollapsed: false,
+      activeTab: 'appearance',
+
+      // Settings Preferences
+      theme: 'paper',
+      fontSize: 'standard',
+      showExtendedHighlights: true,
+      showEnglishDefinitions: true,
+
+      // Reader State
+      readerAdjustOpen: false,
+      focusedUnitId: 2,
+      selectedWordKey: 'internalize',
+      translatedUnitIds: new Set(),
+
+      // Speech & Quiz
+      speechRate: 'standard',
+      isSpeaking: false,
+      autoSpeakOnLookup: false,
+      autoSpeakOnQuiz: false,
+      desiredRetention: 0.85,
+
+      // AI Providers & Queues
+      providers: {
+        google: { configured: true, status: 'ok', apiKey: 'AIzaSy••••••••••••••7kQ', baseUrl: '' },
+        openai: { configured: false, status: 'off', apiKey: '', baseUrl: '' },
+        anthropic: { configured: false, status: 'off', apiKey: '', baseUrl: '' },
+        openrouter: { configured: false, status: 'off', apiKey: '', baseUrl: '' },
+        openai_compatible: { configured: false, status: 'off', apiKey: '', baseUrl: 'http://localhost:11434/v1' }
+      },
+      textQueue: [
+        { id: 'google::gemini-2.5-flash', provider: 'google', modelId: 'gemini-2.5-flash', ctx: '1M', rpm: 15, tpm: null, rpd: 500, usedToday: 24 },
+        { id: 'google::gemma-3-27b-it', provider: 'google', modelId: 'gemma-3-27b-it', ctx: '128K', rpm: 30, tpm: null, rpd: 1000, usedToday: 0 }
+      ],
+      decisionQueue: [
+        { id: 'google::gemini-decision-1', provider: 'google', modelId: 'gemini-decision-1', ctx: '128K', rpm: 60, tpm: null, rpd: 1500, usedToday: 12 }
+      ],
+      expandedQuotaId: null,
+      aiFeatures: {
+        translation: true,
+        lookupAndBackfill: true,
+        phraseDetection: true,
+        coreference: true,
+        properNounDetection: true
+      },
+
+      showLicenses: false,
+      providerModal: null,
+      importModal: false
+    };
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2500);
+    }
+
+    function speakText(text, forcePlay = false) {
+      if (!('speechSynthesis' in window)) {
+        showToast('此瀏覽器不支援語音朗讀');
+        return;
+      }
+      if (state.isSpeaking && !forcePlay) {
+        window.speechSynthesis.cancel();
+        state.isSpeaking = false;
+        render();
+        return;
+      }
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'en-US';
+      const rateObj = SPEECH_RATES.find(r => r.id === state.speechRate) || SPEECH_RATES[2];
+      u.rate = rateObj.mult;
+      u.onend = () => { state.isSpeaking = false; render(); };
+      u.onerror = () => { state.isSpeaking = false; render(); };
+      state.isSpeaking = true;
+      window.speechSynthesis.speak(u);
+      render();
+    }
+
+    // =========================================================================
+    // Sidebar
+    // =========================================================================
+    function renderSidebar() {
+      return `
+        <aside class="sidebar ${state.sidebarCollapsed ? 'collapsed' : ''}" aria-label="主導覽">
+          <div class="sidebar-brand">
+            <div class="brand-mark">G</div>
+            <span class="brand-name">Glossa</span>
+            <button class="icon-btn" style="margin-left:auto" data-action="toggle-sidebar" title="收合側邊欄" aria-label="收合側邊欄">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+            </button>
+          </div>
+
+          <nav class="sidebar-nav">
+            <button class="nav-item ${state.currentView === 'reader' ? 'active' : ''}" data-action="go-reader">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+              <span>文章庫</span>
+              <span class="nav-count">12</span>
+            </button>
+            <button class="nav-item" data-action="out-of-scope" data-label="單字庫">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+              <span>單字庫</span>
+              <span class="nav-count">148</span>
+            </button>
+            <button class="nav-item" data-action="out-of-scope" data-label="測驗">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="14" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-2"/></svg>
+              <span>測驗</span>
+              <span class="nav-due">14</span>
+            </button>
+          </nav>
+
+          <div class="sidebar-spacer"></div>
+          <div class="sidebar-divider"></div>
+
+          <button class="nav-item ${state.currentView === 'settings' ? 'active' : ''}" data-action="go-settings">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>設定</span>
+          </button>
+        </aside>
+      `;
+    }
+
+    // =========================================================================
+    // Settings View (Approved Top 5 Pill Tabs — Zero Scaled Preview Box)
+    // =========================================================================
+    function renderThemeControl() {
+      const themes = [
+        { id: 'light', label: '淺色', bg: '#FFFFFF', accent: '#2563EB' },
+        { id: 'paper', label: '暖紙', bg: '#FAF7F0', accent: '#8C4A27' },
+        { id: 'dark', label: '深色', bg: '#15171B', accent: '#60A5FA' }
+      ];
+      return `
+        <div class="segmented" role="radiogroup" aria-label="外觀主題">
+          ${themes.map(t => `
+            <button class="seg-btn ${state.theme === t.id ? 'active' : ''}" data-action="set-theme" data-value="${t.id}" role="radio" aria-checked="${state.theme === t.id}">
+              <span class="theme-swatch" style="background:${t.bg}; --swatch-accent:${t.accent}"></span>
+              <span>${t.label}</span>
+            </button>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function renderFontSizeControl() {
+      return `
+        <div class="segmented" role="radiogroup" aria-label="閱讀文字大小">
+          ${FONT_SIZES.map(f => `
+            <button class="seg-btn ${state.fontSize === f.id ? 'active' : ''}" data-action="set-fontsize" data-value="${f.id}" role="radio" aria-checked="${state.fontSize === f.id}">
+              ${f.label}
+            </button>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function renderAppearanceTab() {
+      const fs = FONT_SIZES.find(f => f.id === state.fontSize) || FONT_SIZES[1];
+      return `
+        <div class="section-group">
+          <div class="section-label"><span>外觀與閱讀選項</span></div>
+          <div class="surface-card">
+            <div class="setting-row">
+              <div class="setting-meta">
+                <div class="setting-title">外觀主題</div>
+                <div class="setting-sub">切換淺色、暖紙與深色底色，自動適配螢光筆對比</div>
+              </div>
+              ${renderThemeControl()}
+            </div>
+            <div class="setting-row">
+              <div class="setting-meta">
+                <div class="setting-title">閱讀文字大小</div>
+                <div class="setting-sub">目前為「${fs.label}」（${fs.pt} pt）；可跳轉至真實文章中邊看邊調</div>
+              </div>
+              <div class="row-control-group">
+                ${renderFontSizeControl()}
+                <button class="btn btn-active-soft" data-action="open-in-article-adjust">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+                  <span>在文章中調整</span>
+                </button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-meta">
+                <div class="setting-title">文章中顯示其他詞性與關聯字標記</div>
+                <div class="setting-sub">以淡紫虛線標示其他詞性、以淡粉虛線標示關聯字</div>
+              </div>
+              <button class="switch" role="switch" aria-checked="${state.showExtendedHighlights}" data-action="toggle-pref" data-key="showExtendedHighlights" aria-label="文章中顯示其他詞性與關聯字標記"></button>
+            </div>
+            <div class="setting-row">
+              <div class="setting-meta">
+                <div class="setting-title">顯示單字英文釋義</div>
+                <div class="setting-sub">在查詞區與單字庫的中文釋義下方顯示英文釋義</div>
+              </div>
+              <button class="switch" role="switch" aria-checked="${state.showEnglishDefinitions}" data-action="toggle-pref" data-key="showEnglishDefinitions" aria-label="顯示單字英文釋義"></button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderSpeechCard() {
+      const curRate = SPEECH_RATES.find(r => r.id === state.speechRate) || SPEECH_RATES[2];
+      return `
+        <div class="section-group">
+          <div class="section-label"><span>朗讀設定</span></div>
+          <div class="surface-card">
+            <div class="setting-row">
+              <div class="setting-meta">
+                <div class="setting-title">朗讀速度</div>
+                <div class="setting-sub">套用於整句、查詞與例句朗讀（目前為「${curRate.label}」）</div>
+              </div>
+              <div class="row-control-group">
+                <div class="segmented" role="radiogroup" aria-label="朗讀速度">
+                  ${SPEECH_RATES.map(r => `
+                    <button class="seg-btn ${state.speechRate === r.id ? 'active' : ''}" data-action="set-speechrate" data-value="${r.id}" style="padding:5px 9px; font-size:12.5px;">
+                      ${r.label}
+                    </button>
+                  `).join('')}
+                </div>
+                <button class="btn ${state.isSpeaking ? 'btn-active-soft' : ''}" data-action="toggle-speak-preview">
+                  ${state.isSpeaking ? '停止' : '試聽'}
+                </button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-meta">
+                <div class="setting-title">查詞時自動發音</div>
+                <div class="setting-sub">在閱讀區點擊單字展開句下查詞區時，自動朗讀該單字</div>
+              </div>
+              <button class="switch" role="switch" aria-checked="${state.autoSpeakOnLookup}" data-action="toggle-pref" data-key="autoSpeakOnLookup"></button>
+            </div>
+            <div class="setting-row">
+              <div class="setting-meta">
+                <div class="setting-title">測驗時自動朗讀單字</div>
+                <div class="setting-sub">字卡測驗出題時自動朗讀英文詞條，強化聽讀連結</div>
+              </div>
+              <button class="switch" role="switch" aria-checked="${state.autoSpeakOnQuiz}" data-action="toggle-pref" data-key="autoSpeakOnQuiz"></button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderQuizCard() {
+      return `
+        <div class="section-group">
+          <div class="section-label"><span>字卡測驗（FSRS 間隔重複）</span></div>
+          <div class="surface-card">
+            <div class="setting-row" style="padding-bottom:12px;">
+              <div class="setting-meta">
+                <div class="setting-title">FSRS 測驗目標保留率</div>
+                <div class="setting-sub">設定下次測驗見到字卡時，你希望自己還記得的比例；數值越高越不容易忘，但每日待複習題數會明顯增加。</div>
+              </div>
+            </div>
+            <div class="fsrs-guide" role="radiogroup" aria-label="FSRS 測驗目標保留率">
+              ${RETENTION_OPTIONS.map(o => {
+                const active = Math.abs(state.desiredRetention - o.val) < 0.005;
+                return `
+                  <button class="fsrs-tier ${active ? 'active' : ''}" role="radio" aria-checked="${active}" data-action="set-retention" data-value="${o.val}">
+                    <div class="fsrs-tier-head">
+                      <span class="fsrs-tier-title">${o.title}</span>
+                      <span class="fsrs-radio-dot"></span>
+                    </div>
+                    <div class="fsrs-tier-desc">${o.desc}</div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderProvidersCard() {
+      const keys = Object.keys(PROVIDER_CATALOG);
+      return `
+        <div class="section-group">
+          <div class="section-label">
+            <span>API 與模型選擇</span>
+            <span class="t-sm">金鑰僅存於 macOS Keychain，不隨備份匯出</span>
+          </div>
+          <div class="surface-card">
+            ${keys.map(k => {
+              const cat = PROVIDER_CATALOG[k];
+              const st = state.providers[k];
+              const dotCls = st.status === 'ok' ? 'dot-ok' : (st.status === 'err' ? 'dot-err' : 'dot-off');
+              const statusLabel = st.status === 'ok' ? '已連線' : (st.status === 'err' ? '金鑰無效（已暫停）' : '未設定');
+              return `
+                <div class="provider-row">
+                  <div class="provider-info">
+                    <span class="status-dot ${dotCls}"></span>
+                    <div>
+                      <div class="provider-name">${cat.name}</div>
+                      <div class="provider-status-text ${st.status}">${statusLabel}</div>
+                    </div>
+                  </div>
+                  <button class="btn btn-sm ${st.configured ? '' : 'btn-primary'}" data-action="open-provider" data-provider="${k}">
+                    ${st.configured ? '管理金鑰與模型' : '設定'}
+                  </button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderQueueSubsection(queueKey, title, subtitle) {
+      const list = state[queueKey];
+      return `
+        <div class="queue-subsection">
+          <div class="queue-subhead">
+            <div>
+              <span class="queue-subhead-title">${title}</span>
+              <span class="queue-subhead-desc" style="margin-left:8px;">${subtitle}</span>
+            </div>
+            <span class="t-sm" style="flex-shrink:0;">${list.length} 個模型</span>
+          </div>
+          ${list.length === 0 ? `
+            <div class="empty-queue-box">
+              <span>尚未加入任何${title}</span>
+              <button class="btn btn-sm" data-action="open-provider" data-provider="google" data-target-queue="${queueKey}">加入模型</button>
+            </div>
+          ` : list.map((m, idx) => {
+            const expanded = state.expandedQuotaId === `${queueKey}::${m.id}`;
+            const quotaSummary = [
+              m.rpm ? `${m.rpm} RPM` : null,
+              m.rpd ? `今日 ${m.usedToday}/${m.rpd}` : `今日 ${m.usedToday}`
+            ].filter(Boolean).join(' · ');
+            return `
+              <div class="queue-item">
+                <div class="queue-item-head">
+                  <span class="rank-num">${idx + 1}</span>
+                  <div class="queue-model-meta">
+                    <div class="queue-model-id">${m.modelId}</div>
+                    <div class="queue-model-sub">${PROVIDER_CATALOG[m.provider].name} · ${m.ctx} · ${quotaSummary}</div>
+                  </div>
+                  <div class="queue-actions">
+                    <button class="btn btn-sm ${expanded ? 'btn-active-soft' : ''}" data-action="toggle-quota" data-qid="${queueKey}::${m.id}">額度</button>
+                    <button class="btn btn-sm" data-action="move-model" data-queue="${queueKey}" data-idx="${idx}" data-dir="-1" ${idx === 0 ? 'disabled' : ''} title="上移">↑</button>
+                    <button class="btn btn-sm" data-action="move-model" data-queue="${queueKey}" data-idx="${idx}" data-dir="1" ${idx === list.length - 1 ? 'disabled' : ''} title="下移">↓</button>
+                    <button class="btn btn-sm" data-action="remove-model" data-queue="${queueKey}" data-idx="${idx}">移除</button>
+                  </div>
+                </div>
+                ${expanded ? `
+                  <div class="quota-drawer">
+                    <div class="quota-field">
+                      <label>RPM（每分鐘次數）</label>
+                      <input class="text-input" type="number" min="1" placeholder="不限" value="${m.rpm ?? ''}" data-action="edit-quota" data-queue="${queueKey}" data-idx="${idx}" data-field="rpm" />
+                    </div>
+                    <div class="quota-field">
+                      <label>TPM（每分鐘 Token）</label>
+                      <input class="text-input" type="number" min="1" placeholder="不限" value="${m.tpm ?? ''}" data-action="edit-quota" data-queue="${queueKey}" data-idx="${idx}" data-field="tpm" />
+                    </div>
+                    <div class="quota-field">
+                      <label>RPD（每日上限，PT 重置）</label>
+                      <input class="text-input" type="number" min="1" placeholder="不限" value="${m.rpd ?? ''}" data-action="edit-quota" data-queue="${queueKey}" data-idx="${idx}" data-field="rpd" />
+                    </div>
+                  </div>
+                ` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    function renderUnifiedPriorityQueuesCard() {
+      return `
+        <div class="section-group">
+          <div class="section-label"><span>模型優先順序</span></div>
+          <div class="surface-card">
+            ${renderQueueSubsection('textQueue', '文字模型', '整句翻譯、查詞補全、片語偵測與指代釐清')}
+            ${renderQueueSubsection('decisionQueue', '決策模型', '專有名詞批次掃描，不跨清單退回文字模型')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAIFeaturesCard() {
+      const hasText = state.textQueue.length > 0;
+      const hasDecision = state.decisionQueue.length > 0;
+      const rows = [
+        { key: 'translation', title: 'AI 整句翻譯', sub: '關閉時自動改用 macOS 內建離線機翻（Apple Translation）', requires: 'text', available: hasText },
+        { key: 'lookupAndBackfill', title: 'AI 查詞與詞典補全', sub: '關閉時僅使用離線詞典與系統字典／翻譯，不跑 AI 語境釋義', requires: 'text', available: hasText },
+        { key: 'phraseDetection', title: '自動偵測片語', sub: '關閉時不自動掃描文章片語，僅保留離線字典匹配與手動擴選', requires: 'text', available: hasText },
+        { key: 'coreference', title: '指代釐清', sub: '關閉時停用代名詞先行詞解析與閱讀區連線提示', requires: 'text', available: hasText },
+        { key: 'properNounDetection', title: '自動偵測專有名詞', sub: '由決策模型批次掃描文章；關閉時仍可手動標記，不動既有詞條', requires: 'decision', available: hasDecision }
+      ];
+
+      return `
+        <div class="section-group">
+          <div class="section-label"><span>AI 閱讀輔助功能</span></div>
+          <div class="surface-card">
+            ${rows.map(r => {
+              const checked = r.available && state.aiFeatures[r.key];
+              const lockHint = r.requires === 'decision' ? '需先加入至少一個決策模型' : '需先加入至少一個文字模型';
+              return `
+                <div class="setting-row ${r.available ? '' : 'locked'}">
+                  <div class="setting-meta">
+                    <div class="setting-title">${r.title}</div>
+                    <div class="setting-sub">${r.sub}</div>
+                    ${!r.available ? `<div class="setting-lock-note">${lockHint}</div>` : ''}
+                  </div>
+                  <button class="switch" role="switch" aria-checked="${checked}" ${r.available ? '' : 'disabled'} data-action="toggle-ai-feature" data-key="${r.key}"></button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDataTab() {
+      return `
+        <div class="section-group">
+          <div class="section-label"><span>個人資料庫備份</span></div>
+          <div class="surface-card">
+            <div class="setting-row">
+              <div class="setting-meta">
+                <div class="setting-title">本機 SQLite 資料庫</div>
+                <div class="setting-sub">所有文章、整句翻譯快取、單字庫、專有名詞筆記、詞條標籤與偏好設定皆完整存於本機（不含 API Key）</div>
+              </div>
+              <div class="row-control-group">
+                <button class="btn" data-action="export-backup">匯出備份</button>
+                <button class="btn" data-action="open-import">匯入還原</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderHelpTab() {
+      return `
+        <div class="section-group">
+          <div class="section-label"><span>互動導覽</span></div>
+          <div class="surface-card">
+            <div class="setting-row">
+              <div class="setting-meta">
+                <div class="setting-title">重新觀看導覽</div>
+                <div class="setting-sub">重播外觀主題、閱讀字級、朗讀語速與 AI 閱讀輔助的互動式介紹</div>
+              </div>
+              <button class="btn" data-action="replay-onboarding">重播導覽</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-group">
+          <div class="section-label"><span>鍵盤快捷鍵參考</span></div>
+          <div class="surface-card">
+            <div class="shortcuts-grid">
+              ${SHORTCUTS.map(([desc, keys]) => `
+                <div class="shortcut-row">
+                  <span>${desc}</span>
+                  <span class="keycaps">${keys.map(k => `<kbd class="keycap">${k}</kbd>`).join('')}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+
+        <div class="section-group">
+          <div class="section-label"><span>開源詞典資料與授權鳴謝</span></div>
+          <div class="surface-card">
+            <div class="setting-row" style="cursor:pointer;" data-action="toggle-licenses">
+              <div class="setting-meta">
+                <div class="setting-title">查看詞典資料來源與授權條款（${LICENSES.length} 項）</div>
+                <div class="setting-sub">Glossa 離線詞典完全採用開源語料與授權資料建置</div>
+              </div>
+              <span class="t-sm" style="font-weight:600; color:var(--accent);">${state.showLicenses ? '收合' : '展開'}</span>
+            </div>
+            ${state.showLicenses ? `
+              <div class="license-list">
+                ${LICENSES.map(l => `
+                  <div class="license-item">
+                    <div style="display:flex; justify-content:space-between; gap:8px; align-items:baseline;">
+                      <strong style="font-size:13.5px; color:var(--ink-primary);">${l.name}</strong>
+                      <span style="font-size:12px; color:var(--accent); font-weight:500;">${l.license}</span>
+                    </div>
+                    <div class="t-sm" style="margin-top:2px;">${l.note}</div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderSettingsView() {
+      let content = '';
+      if (state.activeTab === 'appearance') content = renderAppearanceTab();
+      else if (state.activeTab === 'speech_quiz') content = `${renderSpeechCard()}${renderQuizCard()}`;
+      else if (state.activeTab === 'ai') content = `${renderProvidersCard()}${renderUnifiedPriorityQueuesCard()}${renderAIFeaturesCard()}`;
+      else if (state.activeTab === 'data') content = renderDataTab();
+      else content = renderHelpTab();
+
+      return `
+        <div class="settings-scroll">
+          <div class="settings-wrap">
+            <h1 class="t-title" style="${state.sidebarCollapsed ? 'padding-left:28px;' : ''}">設定</h1>
+            <div class="settings-tabs" role="tablist">
+              ${TABS.map(t => `
+                <button class="settings-tab ${state.activeTab === t.id ? 'active' : ''}" role="tab" aria-selected="${state.activeTab === t.id}" data-action="set-tab" data-tab="${t.id}">
+                  ${t.label}
+                </button>
+              `).join('')}
+            </div>
+            ${content}
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // Real Glossa Article Reader + In-Article Font Size Adjustment (A / B / C)
+    // =========================================================================
+    function renderLookupTray(wordKey) {
+      const entry = LOOKUP_DICT[wordKey];
+      if (!entry) return '';
+      const fam = entry.fam;
+      return `
+        <div class="lookup-tray" data-stop-focus>
+          <div class="lookup-phrasebar">
+            <span class="expand-chip">← 多包一字</span>
+            <span class="expand-chip">多包一字 →</span>
+          </div>
+
+          <div class="lookup-header">
+            <div class="lookup-headword-row">
+              <span class="lookup-word">${entry.word}</span>
+              <span class="lookup-ipa">${entry.ipa}</span>
+              <button class="lookup-iconbtn" data-action="speak-word" data-word="${entry.word}" title="朗讀單字">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+              </button>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <div class="fam-seg">
+                <span class="fam-item ${fam === 'unknown' ? 'active-unknown' : ''}">不會</span>
+                <span class="fam-item ${fam === 'learning' ? 'active-learning' : ''}">不熟</span>
+                <span class="fam-item ${fam === 'mastered' ? 'active-mastered' : ''}">已掌握</span>
+              </div>
+              <button class="lookup-iconbtn" data-action="close-lookup" title="關閉查詞區">✕</button>
+            </div>
+          </div>
+
+          <div class="lookup-columns">
+            <div>
+              <div class="context-card">
+                <div class="context-label">
+                  <span>當句語境 · gemini-2.5-flash</span>
+                  <span style="color:var(--accent); font-weight:500;">換個模型重翻</span>
+                </div>
+                <div style="display:flex; align-items:baseline; gap:8px;">
+                  <span class="pos-tag">${entry.pos}</span>
+                  <span style="font-size:15px; font-weight:600; color:var(--ink-primary);">${entry.contextZh}</span>
+                </div>
+              </div>
+
+              <div class="def-row">
+                <span class="pos-tag">${entry.pos}</span>
+                <div>
+                  <div class="def-zh">${entry.zh}</div>
+                  ${state.showEnglishDefinitions ? `<div class="def-en">${entry.en}</div>` : ''}
+                </div>
+              </div>
+
+              <div class="example-block">${entry.example}</div>
+            </div>
+
+            <div class="lookup-vdiv"></div>
+
+            <div>
+              ${entry.inflections.length ? `
+                <div class="right-heading">詞形變化 (${entry.inflections.length})</div>
+                <div class="chip-wrap">
+                  ${entry.inflections.map(([k, v]) => `<span class="infl-chip">${k}<strong>${v}</strong></span>`).join('')}
+                </div>
+              ` : ''}
+              ${entry.related.length ? `
+                <div class="right-heading">關聯字 (${entry.related.length})</div>
+                <div class="chip-wrap" style="margin-bottom:0;">
+                  ${entry.related.map(([w, zh, p]) => `<span class="rel-chip"><strong>${w}</strong>${zh}<em>${p}</em></span>`).join('')}
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderInArticleAdjustControl() {
+      if (!state.readerAdjustOpen) return '';
+      return `
+        <div class="adjust-pill" role="region" aria-label="文章內即時調整閱讀文字大小">
+          <span class="adjust-glyph" aria-hidden="true">Aa</span>
+          <div class="adjust-options" role="radiogroup" aria-label="閱讀文字大小">
+            ${FONT_SIZES.map(f => `
+              <button class="adjust-opt ${state.fontSize === f.id ? 'active' : ''}" data-action="set-fontsize" data-value="${f.id}" role="radio" aria-checked="${state.fontSize === f.id}">
+                ${f.label}
+              </button>
+            `).join('')}
+          </div>
+          <span class="adjust-sep" aria-hidden="true"></span>
+          <button class="adjust-confirm" data-action="confirm-reader-adjust">確定</button>
+        </div>
+      `;
+    }
+
+    function renderReaderView() {
+      const fs = FONT_SIZES.find(f => f.id === state.fontSize) || FONT_SIZES[1];
+      const titlePt = Math.round(fs.pt * 1.45);
+      const progressPct = Math.round(((state.focusedUnitId + 1) / SAMPLE_ARTICLE.units.length) * 100);
+
+      const unitsHTML = SAMPLE_ARTICLE.units.map(u => {
+        const isFocused = u.id === state.focusedUnitId;
+        const isTranslated = state.translatedUnitIds.has(u.id);
+        const fontPx = u.isTitle ? titlePt : fs.pt;
+
+        const tokensHTML = u.tokens.map(tok => {
+          if (!tok.key) return tok.text;
+          let hlCls = '';
+          if (tok.hl === 'unknown') hlCls = 'hl-unknown';
+          else if (tok.hl === 'learning') hlCls = 'hl-learning';
+          else if (tok.hl === 'mastered') hlCls = 'hl-mastered';
+          else if (tok.hl === 'proper') hlCls = 'hl-proper';
+          else if (tok.hl === 'pos' && state.showExtendedHighlights) hlCls = 'hl-pos';
+          else if (tok.hl === 'rel' && state.showExtendedHighlights) hlCls = 'hl-rel';
+          const selectedCls = (isFocused && state.selectedWordKey === tok.key) ? 'hl-selected' : '';
+          return `<span class="word-token ${hlCls} ${selectedCls}" data-action="select-word" data-unit-id="${u.id}" data-word-key="${tok.key}">${tok.text}</span>`;
+        }).join('');
+
+        if (!isFocused) {
+          return `
+            <div class="reader-unit unfocused ${u.isTitle ? 'is-title' : ''}" style="font-size:${fontPx}px" data-action="focus-unit" data-unit-id="${u.id}">
+              ${tokensHTML}
+            </div>
+          `;
+        }
+
+        const hasLookup = state.selectedWordKey && u.tokens.some(t => t.key === state.selectedWordKey);
+
+        return `
+          <div class="reader-unit focused ${u.isTitle ? 'is-title' : ''}">
+            <div class="focus-head">
+              <div class="focus-sentence" style="font-size:${fontPx}px; ${u.isTitle ? 'font-weight:700; line-height:1.32;' : ''}">
+                ${tokensHTML}
+              </div>
+              <div class="focus-actions">
+                <button class="action-chip ${isTranslated ? 'active' : ''}" data-action="toggle-unit-translate" data-unit-id="${u.id}">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                  翻譯
+                </button>
+                <button class="action-chip" data-action="speak-unit" data-unit-id="${u.id}">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+                  朗讀
+                </button>
+              </div>
+            </div>
+            ${isTranslated ? `<div class="focus-translation">${u.translation}</div>` : ''}
+            ${hasLookup ? renderLookupTray(state.selectedWordKey) : ''}
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <section class="reader-view" aria-label="文章閱讀區">
+          <header class="reader-topbar">
+            <div class="reader-topbar-left">
+              <button class="topbar-icon-btn" data-action="out-of-scope" data-label="返回文章庫列表" title="返回文章庫">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M10.5 3.5L6 8l4.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+              <button class="topbar-icon-btn" data-action="toggle-sidebar" title="收合／展開側邊欄">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="2.5" width="13" height="11" rx="2" stroke="currentColor" stroke-width="1.3"/><line x1="5.5" y1="2.5" x2="5.5" y2="13.5" stroke="currentColor" stroke-width="1.3"/></svg>
+              </button>
+              <span class="reader-topbar-title">${SAMPLE_ARTICLE.title}</span>
+            </div>
+            <div class="reader-topbar-right">
+              <button class="topbar-link-btn" data-action="out-of-scope" data-label="開啟原網頁">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M9.5 2.5h4v4M13.5 2.5L7 9M12.5 9v3.5a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1H7" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span>開啟原網頁</span>
+              </button>
+              <div class="reader-progress-wrap" aria-label="閱讀進度">
+                <div class="reader-progress-track">
+                  <div class="reader-progress-fill" style="width:${progressPct}%;"></div>
+                </div>
+                <span class="reader-progress-pct">${progressPct}%</span>
+              </div>
+            </div>
+          </header>
+
+          <div class="reader-stage">
+            <div class="reader-scroll">
+              <div class="reader-column">
+                ${unitsHTML}
+              </div>
+            </div>
+            ${renderInArticleAdjustControl()}
+          </div>
+        </section>
+      `;
+    }
+
+    // =========================================================================
+    // Modals (Unified "搜尋模型" Input)
+    // =========================================================================
+    function renderModals() {
+      const root = document.getElementById('modal-root');
+      if (state.providerModal) {
+        const m = state.providerModal;
+        const cat = PROVIDER_CATALOG[m.providerKey];
+        const rawQuery = m.search.trim();
+        const lowerQuery = rawQuery.toLowerCase();
+        const filtered = cat.models.filter(item => item.id.toLowerCase().includes(lowerQuery));
+        const targetList = state[m.targetQueue];
+        const exactInCatalog = cat.models.some(item => item.id.toLowerCase() === lowerQuery);
+        const exactInQueue = targetList.some(q => q.provider === m.providerKey && q.modelId.toLowerCase() === lowerQuery);
+        const showDirectAddRow = rawQuery.length > 0 && !exactInCatalog;
+
+        root.innerHTML = `
+          <div class="modal-backdrop" data-action="close-modal-backdrop">
+            <div class="modal-sheet" role="dialog" aria-modal="true" aria-label="${cat.name} 設定">
+              <div class="modal-head">
+                <div>
+                  <div class="t-heading">${cat.name}</div>
+                  <div class="t-sm">金鑰儲存於 macOS Keychain，不會寫入資料庫備份</div>
+                </div>
+                <button class="icon-btn" data-action="close-modal" aria-label="關閉">✕</button>
+              </div>
+              <div class="modal-body">
+                <div class="section-group" style="gap:6px;">
+                  <label class="t-body" for="modal-apikey">API Key</label>
+                  <div style="display:flex; gap:8px;">
+                    <input id="modal-apikey" class="text-input" type="password" placeholder="貼上 ${cat.name} API Key" value="${m.keyDraft}" data-modal-field="keyDraft" />
+                    <button class="btn btn-primary" data-action="modal-fetch-models">驗證並讀取模型</button>
+                  </div>
+                </div>
+
+                ${cat.supportsCustomUrl ? `
+                  <div class="section-group" style="gap:6px;">
+                    <label class="t-body" for="modal-baseurl">自訂端點網址</label>
+                    <input id="modal-baseurl" class="text-input" type="text" placeholder="http://localhost:11434/v1" value="${m.urlDraft}" data-modal-field="urlDraft" />
+                  </div>
+                ` : ''}
+
+                <div class="section-group" style="gap:8px;">
+                  <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                    <span class="t-body">加入至清單</span>
+                    <div class="segmented">
+                      <button class="seg-btn ${m.targetQueue === 'textQueue' ? 'active' : ''}" data-action="modal-target-queue" data-value="textQueue">文字模型</button>
+                      <button class="seg-btn ${m.targetQueue === 'decisionQueue' ? 'active' : ''}" data-action="modal-target-queue" data-value="decisionQueue">決策模型</button>
+                    </div>
+                  </div>
+
+                  <input class="text-input" type="text" placeholder="搜尋模型" value="${m.search}" data-modal-field="search" />
+
+                  <div class="model-pick-list">
+                    ${showDirectAddRow ? `
+                      <div class="model-pick-row">
+                        <div>
+                          <div style="font-size:13px; font-weight:600; color:var(--ink-primary);">${rawQuery}</div>
+                          <div class="t-sm">直接以輸入的名稱加入清單</div>
+                        </div>
+                        <button class="btn btn-sm ${exactInQueue ? '' : 'btn-primary'}" ${exactInQueue ? 'disabled' : ''} data-action="modal-add-model" data-model-id="${rawQuery}" data-ctx="自動">
+                          ${exactInQueue ? '已加入' : '加入'}
+                        </button>
+                      </div>
+                    ` : ''}
+                    ${filtered.map(item => {
+                      const exists = targetList.some(q => q.provider === m.providerKey && q.modelId === item.id);
+                      return `
+                        <div class="model-pick-row">
+                          <div>
+                            <div style="font-size:13px; font-weight:600; color:var(--ink-primary);">${item.id}</div>
+                            <div class="t-sm">Context ${item.ctx} · 建議用於${item.suggested === 'decision' ? '決策模型' : '文字模型'}</div>
+                          </div>
+                          <button class="btn btn-sm ${exists ? '' : 'btn-primary'}" ${exists ? 'disabled' : ''} data-action="modal-add-model" data-model-id="${item.id}" data-ctx="${item.ctx}">
+                            ${exists ? '已加入' : '加入'}
+                          </button>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+              </div>
+              <div class="modal-foot">
+                <button class="btn" data-action="close-modal">取消</button>
+                <button class="btn btn-primary" data-action="modal-save-provider">儲存金鑰</button>
+              </div>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      if (state.importModal) {
+        root.innerHTML = `
+          <div class="modal-backdrop" data-action="close-modal-backdrop">
+            <div class="modal-sheet" style="max-width:440px;" role="dialog" aria-modal="true">
+              <div class="modal-head">
+                <div class="t-heading">確定要匯入並覆蓋目前資料？</div>
+                <button class="icon-btn" data-action="close-modal" aria-label="關閉">✕</button>
+              </div>
+              <div class="modal-body">
+                <p class="t-sm" style="font-size:13.5px; color:var(--ink-secondary);">
+                  匯入備份檔「glossa-backup-20261215.sqlite」將會取代本機現有的所有文章、翻譯快取、單字庫與偏好設定。建議先匯出目前資料作為備份。
+                </p>
+              </div>
+              <div class="modal-foot">
+                <button class="btn" data-action="close-modal">取消</button>
+                <button class="btn btn-danger" data-action="confirm-import">確認還原</button>
+              </div>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      root.innerHTML = '';
+    }
+
+    function render() {
+      document.documentElement.setAttribute('data-theme', state.theme);
+      const app = document.getElementById('app');
+      const mainHTML = state.currentView === 'reader' ? renderReaderView() : renderSettingsView();
+
+      app.innerHTML = `
+        ${renderSidebar()}
+        <main class="main-workspace">
+          ${state.sidebarCollapsed && state.currentView === 'settings' ? `
+            <button class="sidebar-restore-btn" data-action="toggle-sidebar" title="展開側邊欄" aria-label="展開側邊欄">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+            </button>
+          ` : ''}
+          ${mainHTML}
+        </main>
+      `;
+
+      renderModals();
+    }
+
+    document.addEventListener('click', (e) => {
+      const target = e.target.closest('[data-action]');
+      if (!target) return;
+      const action = target.dataset.action;
+
+      if (action === 'close-modal-backdrop' && e.target !== target) return;
+
+      switch (action) {
+        case 'toggle-sidebar':
+          state.sidebarCollapsed = !state.sidebarCollapsed;
+          render();
+          break;
+        case 'go-settings':
+          state.currentView = 'settings';
+          render();
+          break;
+        case 'go-reader':
+          state.currentView = 'reader';
+          render();
+          break;
+        case 'open-in-article-adjust':
+          state.currentView = 'reader';
+          state.readerAdjustOpen = true;
+          render();
+          break;
+        case 'reopen-reader-adjust':
+          state.readerAdjustOpen = true;
+          render();
+          break;
+        case 'confirm-reader-adjust': {
+          const fs = FONT_SIZES.find(f => f.id === state.fontSize) || FONT_SIZES[1];
+          state.readerAdjustOpen = false;
+          render();
+          showToast(`已套用「${fs.label}（${fs.pt} pt）」文字大小，可直接繼續閱讀`);
+          break;
+        }
+        case 'focus-unit':
+          state.focusedUnitId = parseInt(target.dataset.unitId, 10);
+          state.selectedWordKey = null;
+          render();
+          break;
+        case 'select-word': {
+          const uid = parseInt(target.dataset.unitId, 10);
+          const wk = target.dataset.wordKey;
+          if (state.focusedUnitId !== uid) {
+            state.focusedUnitId = uid;
+            state.selectedWordKey = wk;
+          } else {
+            state.selectedWordKey = state.selectedWordKey === wk ? null : wk;
+          }
+          if (state.selectedWordKey && state.autoSpeakOnLookup && LOOKUP_DICT[wk]) {
+            speakText(LOOKUP_DICT[wk].word, true);
+          }
+          render();
+          break;
+        }
+        case 'close-lookup':
+          state.selectedWordKey = null;
+          render();
+          break;
+        case 'toggle-unit-translate': {
+          const uid = parseInt(target.dataset.unitId, 10);
+          if (state.translatedUnitIds.has(uid)) state.translatedUnitIds.delete(uid);
+          else state.translatedUnitIds.add(uid);
+          render();
+          break;
+        }
+        case 'speak-unit': {
+          const uid = parseInt(target.dataset.unitId, 10);
+          const u = SAMPLE_ARTICLE.units.find(x => x.id === uid);
+          if (u) speakText(u.plain, false);
+          break;
+        }
+        case 'speak-word':
+          speakText(target.dataset.word, true);
+          break;
+        case 'out-of-scope':
+          showToast(`「${target.dataset.label}」非本次 Phase 5-1 原型範圍`);
+          break;
+        case 'set-tab':
+          state.activeTab = target.dataset.tab;
+          render();
+          break;
+        case 'set-theme':
+          state.theme = target.dataset.value;
+          render();
+          break;
+        case 'set-fontsize':
+          state.fontSize = target.dataset.value;
+          render();
+          break;
+        case 'toggle-pref':
+          state[target.dataset.key] = !state[target.dataset.key];
+          render();
+          break;
+        case 'set-speechrate':
+          state.speechRate = target.dataset.value;
+          speakText('Deep reading rewards patience, one clear sentence at a time.', true);
+          break;
+        case 'toggle-speak-preview':
+          speakText('Deep reading rewards patience, one clear sentence at a time.', false);
+          break;
+        case 'set-retention':
+          state.desiredRetention = parseFloat(target.dataset.value);
+          render();
+          break;
+        case 'toggle-ai-feature':
+          state.aiFeatures[target.dataset.key] = !state.aiFeatures[target.dataset.key];
+          render();
+          break;
+        case 'toggle-quota':
+          state.expandedQuotaId = state.expandedQuotaId === target.dataset.qid ? null : target.dataset.qid;
+          render();
+          break;
+        case 'move-model': {
+          const q = target.dataset.queue;
+          const idx = parseInt(target.dataset.idx, 10);
+          const next = idx + parseInt(target.dataset.dir, 10);
+          if (next >= 0 && next < state[q].length) {
+            [state[q][idx], state[q][next]] = [state[q][next], state[q][idx]];
+            render();
+          }
+          break;
+        }
+        case 'remove-model': {
+          const q = target.dataset.queue;
+          const removed = state[q].splice(parseInt(target.dataset.idx, 10), 1)[0];
+          if (removed) showToast(`已從清單移除 ${removed.modelId}`);
+          render();
+          break;
+        }
+        case 'open-provider': {
+          const pk = target.dataset.provider;
+          const cur = state.providers[pk];
+          state.providerModal = {
+            providerKey: pk,
+            keyDraft: cur.apiKey,
+            urlDraft: cur.baseUrl || 'http://localhost:11434/v1',
+            search: '',
+            targetQueue: target.dataset.targetQueue || 'textQueue'
+          };
+          renderModals();
+          break;
+        }
+        case 'modal-target-queue':
+          if (state.providerModal) {
+            state.providerModal.targetQueue = target.dataset.value;
+            renderModals();
+          }
+          break;
+        case 'modal-fetch-models':
+          if (state.providerModal) {
+            const pk = state.providerModal.providerKey;
+            const hasKey = state.providerModal.keyDraft.trim().length > 0 || PROVIDER_CATALOG[pk].supportsCustomUrl;
+            if (!hasKey) { showToast('請先輸入 API Key'); return; }
+            state.providers[pk].configured = true;
+            state.providers[pk].status = 'ok';
+            state.providers[pk].apiKey = state.providerModal.keyDraft.trim();
+            showToast(`已連線並讀取 ${PROVIDER_CATALOG[pk].name} 可用模型`);
+            render();
+          }
+          break;
+        case 'modal-add-model':
+          if (state.providerModal) {
+            const m = state.providerModal;
+            const modelId = target.dataset.modelId;
+            state.providers[m.providerKey].configured = true;
+            state.providers[m.providerKey].status = 'ok';
+            state[m.targetQueue].push({
+              id: `${m.providerKey}::${modelId}`,
+              provider: m.providerKey,
+              modelId,
+              ctx: target.dataset.ctx,
+              rpm: null, tpm: null, rpd: null, usedToday: 0
+            });
+            m.search = '';
+            showToast(`已加入「${m.targetQueue === 'decisionQueue' ? '決策模型' : '文字模型'}」：${modelId}`);
+            render();
+          }
+          break;
+        case 'modal-save-provider':
+          if (state.providerModal) {
+            const m = state.providerModal;
+            const cleaned = m.keyDraft.trim();
+            const isCustom = PROVIDER_CATALOG[m.providerKey].supportsCustomUrl;
+            state.providers[m.providerKey].apiKey = cleaned;
+            state.providers[m.providerKey].baseUrl = m.urlDraft.trim();
+            state.providers[m.providerKey].configured = cleaned.length > 0 || (isCustom && m.urlDraft.trim().length > 0);
+            state.providers[m.providerKey].status = state.providers[m.providerKey].configured ? 'ok' : 'off';
+            state.providerModal = null;
+            showToast(`已更新 ${PROVIDER_CATALOG[m.providerKey].name} 設定`);
+            render();
+          }
+          break;
+        case 'export-backup':
+          showToast('已匯出資料庫備份：glossa-backup-20261215.sqlite');
+          break;
+        case 'open-import':
+          state.importModal = true;
+          renderModals();
+          break;
+        case 'confirm-import':
+          state.importModal = false;
+          showToast('已成功還原資料庫備份（模擬）');
+          renderModals();
+          break;
+        case 'replay-onboarding':
+          showToast('已觸發重播互動導覽（原型示意）');
+          break;
+        case 'toggle-licenses':
+          state.showLicenses = !state.showLicenses;
+          render();
+          break;
+        case 'close-modal':
+        case 'close-modal-backdrop':
+          state.providerModal = null;
+          state.importModal = false;
+          renderModals();
+          break;
+      }
+    });
+
+    document.addEventListener('input', (e) => {
+      const el = e.target;
+      if (el.dataset.action === 'edit-quota') {
+        const val = parseInt(el.value, 10);
+        state[el.dataset.queue][parseInt(el.dataset.idx, 10)][el.dataset.field] = Number.isFinite(val) && val > 0 ? val : null;
+      } else if (el.dataset.modalField && state.providerModal) {
+        const field = el.dataset.modalField;
+        state.providerModal[field] = el.value;
+        if (field === 'search') {
+          const selStart = el.selectionStart;
+          renderModals();
+          const refreshed = document.querySelector('[data-modal-field="search"]');
+          if (refreshed) {
+            refreshed.focus();
+            refreshed.setSelectionRange(selStart, selStart);
+          }
+        }
+      }
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (state.providerModal || state.importModal) {
+          state.providerModal = null;
+          state.importModal = false;
+          renderModals();
+          return;
+        }
+        if (state.currentView === 'reader' && state.selectedWordKey) {
+          state.selectedWordKey = null;
+          render();
+          return;
+        }
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>

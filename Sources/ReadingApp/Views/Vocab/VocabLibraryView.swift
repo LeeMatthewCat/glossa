@@ -236,6 +236,7 @@ struct VocabLibraryView: View {
         .onDisappear {
             flushPendingProperNoteSave()
             removeKeyboardMonitor()
+            appState.resetWordRootDrawer(in: .vocabDetail)
         }
         .offlineBatchTranslationTask(request: $fallbackTranslationRequest) { req, result in
             handleFallbackRefreshCompletion(request: req, result: result)
@@ -301,11 +302,12 @@ struct VocabLibraryView: View {
             QuickPreviewSheetView(
                 appState: appState,
                 onFinish: { tagName in
+                    let hasTagSwitch = (tagName?.isEmpty == false)
                     if let tagName, !tagName.isEmpty {
                         tagFilter = .tag(name: tagName)
                         selectedFilter = .all
                     }
-                    refreshList(resetSelectionIfMissing: true)
+                    refreshList(resetSelectionIfMissing: hasTagSwitch)
                     refreshDetail()
                 },
                 onStartTagCram: { tagName in
@@ -357,10 +359,12 @@ struct VocabLibraryView: View {
             noteSaveState = .idle
             isRefreshingFallback = false
             fallbackNotice = nil
+            appState.resetWordRootDrawer(in: .vocabDetail)
             return
         }
 
-        if loadedNoteTarget != target {
+        let targetChanged = (loadedNoteTarget != target)
+        if targetChanged {
             if let inFlight = inFlightFallbackLemma, inFlight != target.lemma {
                 // Allow retry if navigating away interrupts an in-flight offline translation
                 attemptedRefreshLemmas.remove(inFlight)
@@ -377,6 +381,16 @@ struct VocabLibraryView: View {
             loaded = triggerFallbackRefresh(for: target, current: current)
         }
         detail = loaded
+
+        if targetChanged || (!target.isProperNoun && appState.vocabWordRootDrawer.lemma != target.lemma) {
+            appState.loadWordRootDrawer(
+                forLemma: target.lemma,
+                in: .vocabDetail,
+                isProperNoun: target.isProperNoun
+            )
+        } else {
+            appState.refreshWordRootDrawer(in: .vocabDetail)
+        }
 
         let incomingNote = loaded?.entry?.properNote ?? ""
         if loadedNoteTarget != target {
@@ -625,14 +639,22 @@ struct VocabLibraryView: View {
     }
 
     func jumpToRelatedWord(_ item: RelatedWordItem) {
+        let targetLemma = item.lemma.isEmpty ? item.english.lowercased() : item.lemma
+        navigateToVocabTarget(lemma: targetLemma, isProperNoun: item.isProperNoun)
+    }
+
+    func jumpToSavedCognate(_ item: SavedRootCognateItem) {
+        navigateToVocabTarget(lemma: item.lemma, isProperNoun: item.isProperNoun)
+    }
+
+    private func navigateToVocabTarget(lemma: String, isProperNoun: Bool) {
         if let current = selectedTarget {
-            if current.lemma == item.lemma && current.isProperNoun == item.isProperNoun {
+            if current.lemma == lemma && current.isProperNoun == isProperNoun {
                 return
             }
             navStack.append(current)
         }
-        let targetLemma = item.lemma.isEmpty ? item.english.lowercased() : item.lemma
-        selectedTarget = VocabTarget(lemma: targetLemma, isProperNoun: item.isProperNoun)
+        selectedTarget = VocabTarget(lemma: lemma, isProperNoun: isProperNoun)
     }
 
     func popNavigation() {

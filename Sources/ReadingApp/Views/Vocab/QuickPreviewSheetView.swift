@@ -47,10 +47,12 @@ struct QuickPreviewSheetView: View {
 
             Spacer()
 
-            Text("\(session.currentIndex + 1) / \(session.items.count)")
-                .font(.system(size: 13, weight: .semibold))
-                .monospacedDigit()
-                .foregroundStyle(palette.inkSecondary)
+            if !session.isSingleWordPreview {
+                Text("\(session.currentIndex + 1) / \(session.items.count)")
+                    .font(.system(size: 13, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(palette.inkSecondary)
+            }
 
             CloseIconButton(palette: palette) {
                 let tag = session.tagName
@@ -189,62 +191,15 @@ struct QuickPreviewSheetView: View {
 
     private func bottomControls(session: QuickPreviewSession, card: QuickPreviewCardItem) -> some View {
         VStack(spacing: 12) {
-            VStack(spacing: 6) {
-                FourWayVocabStatusControl(
-                    selection: card.stage,
-                    palette: palette,
-                    height: 36
-                ) { newStage in
-                    appState.setQuickPreviewStage(newStage)
-                }
+            if session.isSingleWordPreview && !card.isCollectedInVocab {
+                HStack(spacing: 10) {
+                    Text("尚未收錄於單字庫")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(palette.inkMuted)
 
-                Text(stageFootnote(for: card.stage))
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(palette.inkMuted)
-            }
+                    Spacer()
 
-            HStack(spacing: 10) {
-                Button {
-                    appState.quickPreviewPrevious()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text("上一詞")
-                            .font(.system(size: 13, weight: .medium))
-                    }
-                    .foregroundStyle(session.canGoPrevious ? palette.inkPrimary : palette.inkMuted.opacity(0.5))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(palette.borderHairline, lineWidth: 1)
-                    )
-                }
-                .buttonStyle(.plain)
-                .disabled(!session.canGoPrevious)
-
-                Spacer()
-
-                if session.canGoNext {
-                    Button {
-                        appState.quickPreviewNext()
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text("下一詞")
-                                .font(.system(size: 13, weight: .semibold))
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 11, weight: .semibold))
-                        }
-                        .foregroundStyle(palette.accentInk)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 7)
-                        .background(palette.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    Button("完成") {
+                    Button("關閉") {
                         let tag = session.tagName
                         appState.finishQuickPreview()
                         onFinish(tag)
@@ -260,17 +215,104 @@ struct QuickPreviewSheetView: View {
                             .stroke(palette.borderStrong, lineWidth: 1)
                     )
 
-                    if let tag = session.tagName, !tag.isEmpty {
-                        Button("開始刷題") {
-                            appState.finishQuickPreview()
-                            onStartTagCram(tag)
+                    Button {
+                        _ = appState.collectQuickPreviewSingleWord()
+                    } label: {
+                        Label("加入單字庫", systemImage: "plus")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(palette.accentInk)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 7)
+                            .background(palette.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+            } else {
+                VStack(spacing: 6) {
+                    FourWayVocabStatusControl(
+                        selection: card.stage,
+                        palette: palette,
+                        height: 36
+                    ) { newStage in
+                        appState.setQuickPreviewStage(newStage)
+                    }
+
+                    Text(stageFootnote(for: card.stage))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(palette.inkMuted)
+                }
+
+                HStack(spacing: 10) {
+                    if !session.isSingleWordPreview {
+                        Button {
+                            appState.quickPreviewPrevious()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 11, weight: .semibold))
+                                Text("上一詞")
+                                    .font(.system(size: 13, weight: .medium))
+                            }
+                            .foregroundStyle(session.canGoPrevious ? palette.inkPrimary : palette.inkMuted.opacity(0.5))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .stroke(palette.borderHairline, lineWidth: 1)
+                            )
                         }
                         .buttonStyle(.plain)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(palette.accentInk)
-                        .padding(.horizontal, 16)
+                        .disabled(!session.canGoPrevious)
+                    }
+
+                    Spacer()
+
+                    if session.canGoNext {
+                        Button {
+                            appState.quickPreviewNext()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text("下一詞")
+                                    .font(.system(size: 13, weight: .semibold))
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 11, weight: .semibold))
+                            }
+                            .foregroundStyle(palette.accentInk)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 7)
+                            .background(palette.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Button("完成") {
+                            let tag = session.tagName
+                            appState.finishQuickPreview()
+                            onFinish(tag)
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(palette.inkPrimary)
+                        .padding(.horizontal, 14)
                         .padding(.vertical, 7)
-                        .background(palette.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .stroke(palette.borderStrong, lineWidth: 1)
+                        )
+
+                        if let tag = session.tagName, !tag.isEmpty {
+                            Button("開始刷題") {
+                                appState.finishQuickPreview()
+                                onStartTagCram(tag)
+                            }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(palette.accentInk)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 7)
+                            .background(palette.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
                     }
                 }
             }

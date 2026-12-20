@@ -1,0 +1,1737 @@
+import ".scratch/tokens/colors.elyx" as c
+
+file {
+  draw-connections: .true
+}
+
+// 設計問題：單字庫 ↔ 字根庫、文章閱讀頁（含未收錄單字）↔ 字根庫的三頁雙向跳轉與「頂部脈絡返回條」完整動線，以及「保留首次收錄出處（不覆蓋）」的單字庫詳情呈現。
+vocabToRootSource = frame {
+  doc: "1. 單字庫詳情頁（reject）：保留首次收錄出處「字根庫 · ject ↗」，下方「出現於」仍列出文章原句（不覆蓋原出處）；點出處膠囊或字根抽屜內的「前往字根庫 →」皆可跳至字根庫。",
+  left: 40px,
+  top: 40px,
+  width: 1600px,
+  height: 900px,
+  layout: {stack: {direction: .column}},
+  fill: c.colors.bg-canvas,
+  border: c.colors.border-strong,
+  corner-radius: 12px,
+  children: [v1Chrome, v1Body],
+
+  v1Chrome = frame {
+    width: 100%,
+    height: 34px,
+    layout: {stack: {align-items: .center, item-gap: 12px}},
+    fill: c.colors.bg-sidebar,
+    border: {color: c.colors.border-hairline, sides: .bottom},
+    padding: [0px, 14px],
+    children: [v1Lights, v1Title],
+
+    v1Lights = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 7px}},
+      children: [v1LR, v1LY, v1LG],
+
+      v1LR = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-red,
+        type: .ellipse
+      }
+
+      v1LY = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-yellow,
+        type: .ellipse
+      }
+
+      v1LG = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-green,
+        type: .ellipse
+      }
+    }
+
+    v1Title = text {
+      fill: c.colors.ink-secondary,
+      contents: "Glossa — 1. 單字庫詳情頁（reject）：從出處膠囊或字根抽屜跳往字根庫",
+      font-size: 12,
+      font-style: "Bold"
+    }
+  }
+
+  v1Body = frame {
+    width: 100%,
+    height: 866px,
+    layout: {stack: {}},
+    children: [v1Side, v1List, v1Detail],
+
+    v1Side = frame {
+      width: 212px,
+      height: 100%,
+      layout: {stack: {direction: .column, justify-content: .space-between}},
+      fill: c.colors.bg-sidebar,
+      border: {color: c.colors.border-hairline, sides: .right},
+      padding: [14px, 10px, 12px],
+      children: [v1ST, v1SF],
+
+      v1ST = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 14px}},
+        children: [v1Brand, v1Nav],
+
+        v1Brand = text {
+          fill: c.colors.ink-primary,
+          contents: "Glossa",
+          font-size: 14,
+          font-style: "Bold"
+        }
+
+        v1Nav = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 4px}},
+          children: [v1N1, v1N2, v1N3, v1N4],
+
+          v1N1 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            padding: [7px, 10px],
+            children: v1N1T,
+
+            v1N1T = text {
+              fill: c.colors.ink-secondary,
+              contents: "文章庫  2",
+              font-size: 13
+            }
+          }
+
+          v1N2 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            fill: c.colors.bg-active,
+            corner-radius: 8px,
+            padding: [7px, 10px],
+            children: v1N2T,
+
+            v1N2T = text {
+              fill: c.colors.accent,
+              contents: "單字庫  137",
+              font-size: 13,
+              font-style: "Bold"
+            }
+          }
+
+          v1N3 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            padding: [7px, 10px],
+            children: v1N3T,
+
+            v1N3T = text {
+              fill: c.colors.ink-secondary,
+              contents: "字根庫  2,798",
+              font-size: 13
+            }
+          }
+
+          v1N4 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            padding: [7px, 10px],
+            children: v1N4T,
+
+            v1N4T = text {
+              fill: c.colors.ink-secondary,
+              contents: "測驗  17",
+              font-size: 13
+            }
+          }
+        }
+      }
+
+      v1SF = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        border: {color: c.colors.border-hairline, sides: .top},
+        padding: [10px, 8px, 2px],
+        children: v1Set,
+
+        v1Set = text {
+          fill: c.colors.ink-secondary,
+          contents: "設定",
+          font-size: 13
+        }
+      }
+    }
+
+    v1List = frame {
+      width: 324px,
+      height: 100%,
+      layout: {stack: {direction: .column, item-gap: 8px}},
+      fill: c.colors.bg-canvas,
+      border: {color: c.colors.border-hairline, sides: .right},
+      padding: [16px, 14px, 12px],
+      children: [v1LH, v1W1, v1W2, v1W3],
+
+      v1LH = text {
+        fill: c.colors.ink-primary,
+        contents: "單字庫（137）",
+        font-size: 18,
+        font-style: "Bold"
+      }
+
+      v1W1 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        fill: c.colors.bg-active,
+        corner-radius: 9px,
+        padding: [9px, 11px],
+        children: v1W1T,
+
+        v1W1T = text {
+          fill: c.colors.accent,
+          contents: "● reject   動  拒絕、駁回",
+          font-size: 13.5,
+          font-style: "Bold"
+        }
+      }
+
+      v1W2 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        corner-radius: 9px,
+        padding: [9px, 11px],
+        children: v1W2T,
+
+        v1W2T = text {
+          fill: c.colors.ink-primary,
+          contents: "● project  名/動  計畫、投射",
+          font-size: 13
+        }
+      }
+
+      v1W3 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        corner-radius: 9px,
+        padding: [9px, 11px],
+        children: v1W3T,
+
+        v1W3T = text {
+          fill: c.colors.ink-primary,
+          contents: "● aesthetic  形  審美的",
+          font-size: 13
+        }
+      }
+    }
+
+    v1Detail = frame {
+      width: 1064px,
+      height: 100%,
+      layout: {stack: {direction: .column, item-gap: 12px}},
+      fill: c.colors.bg-canvas,
+      padding: [22px, 32px, 20px],
+      children: [v1WordHdr, v1StatusRow, v1RootDrawer, v1DefBlock, v1AppearCard],
+
+      v1WordHdr = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 12px}},
+        children: [v1W, v1Ipa],
+
+        v1W = text {
+          fill: c.colors.ink-primary,
+          contents: "reject",
+          font-size: 32,
+          font-family: "Georgia",
+          font-style: "Bold"
+        }
+
+        v1Ipa = text {
+          fill: c.colors.ink-muted,
+          contents: "/rɪˈdʒɛkt/",
+          font-size: 14,
+          font-family: "Menlo"
+        }
+      }
+
+      v1StatusRow = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 12px, wrap: .true}},
+        children: [v1Seg, v1OriginPill],
+
+        v1Seg = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 2px}},
+          fill: c.colors.bg-surface-soft,
+          border: c.colors.border-hairline,
+          corner-radius: 8px,
+          padding: [3px, 4px],
+          children: [v1S1, v1S2, v1S3],
+
+          v1S1 = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            corner-radius: 6px,
+            padding: [4px, 12px],
+            children: v1S1T,
+
+            v1S1T = text {
+              fill: c.colors.ink-secondary,
+              contents: "不會",
+              font-size: 12
+            }
+          }
+
+          v1S2 = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            fill: c.colors.learning-bg,
+            corner-radius: 6px,
+            padding: [4px, 12px],
+            children: v1S2T,
+
+            v1S2T = text {
+              fill: c.colors.learning-ink,
+              contents: "不熟",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+
+          v1S3 = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            corner-radius: 6px,
+            padding: [4px, 12px],
+            children: v1S3T,
+
+            v1S3T = text {
+              fill: c.colors.ink-secondary,
+              contents: "已掌握",
+              font-size: 12
+            }
+          }
+        }
+
+        v1OriginPill = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 6px}},
+          fill: c.colors.root-bg,
+          border: c.colors.root-border,
+          corner-radius: 8px,
+          padding: [6px, 12px],
+          connections: {
+            target: rootFromVocab,
+            label: "點出處膠囊跳轉字根庫"
+          },
+          children: [v1OrigL, v1OrigV],
+
+          v1OrigL = text {
+            fill: c.colors.ink-muted,
+            contents: "首次出處",
+            font-size: 11.5
+          }
+
+          v1OrigV = text {
+            fill: c.colors.accent,
+            contents: "字根庫 · ject ↗",
+            font-size: 12,
+            font-style: "Bold"
+          }
+        }
+      }
+
+      v1RootDrawer = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 10px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.root-border,
+        corner-radius: 10px,
+        padding: [13px, 16px],
+        children: [v1RDTop, v1RDBot],
+
+        v1RDTop = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: [v1RDM, v1JumpRootBtn],
+
+          v1RDM = text {
+            fill: c.colors.ink-primary,
+            contents: "字根拆解：re- 向後 + ject 投擲   →   往後丟出去 → 拒絕、駁回",
+            font-size: 13,
+            font-style: "Bold"
+          }
+
+          v1JumpRootBtn = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            fill: c.colors.accent,
+            corner-radius: 7px,
+            padding: [6px, 12px],
+            connections: {target: rootFromVocab, label: "前往字根庫 ject"},
+            children: v1JRBT,
+
+            v1JRBT = text {
+              fill: c.colors.accent-ink,
+              contents: "在字根庫中查看 ject →",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        v1RDBot = text {
+          fill: c.colors.ink-secondary,
+          contents: "同字根詞：project（已掌握） · inject（不熟） · eject（不會） · 同源變體：jac · jet",
+          font-size: 12
+        }
+      }
+
+      v1DefBlock = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 10px,
+        padding: [14px, 16px],
+        children: [v1DH, v1DT, v1DEx],
+
+        v1DH = text {
+          fill: c.colors.ink-secondary,
+          contents: "釋義與例句",
+          font-size: 12.5,
+          font-style: "Bold"
+        }
+
+        v1DT = text {
+          fill: c.colors.ink-primary,
+          contents: "動   拒絕、駁回、不予採納",
+          font-size: 15,
+          font-style: "Bold"
+        }
+
+        v1DEx = text {
+          fill: c.colors.ink-secondary,
+          contents: "The committee decided to reject the initial proposal due to budget limits.",
+          font-size: 13.5,
+          font-family: "Georgia"
+        }
+      }
+
+      v1AppearCard = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface-soft,
+        border: c.colors.border-hairline,
+        corner-radius: 10px,
+        padding: [14px, 16px],
+        children: [v1ApH, v1ApSub, v1ApQuote],
+
+        v1ApH = text {
+          fill: c.colors.ink-secondary,
+          contents: "出現於（文章原句自動彙整，不覆蓋首次字根庫出處）",
+          font-size: 12.5,
+          font-style: "Bold"
+        }
+
+        v1ApSub = text {
+          fill: c.colors.accent,
+          contents: "文章：Critical thinking when agents do the work   ·   回到該句 ↗",
+          font-size: 12
+        }
+
+        v1ApQuote = text {
+          fill: c.colors.ink-primary,
+          contents: "Engineers should not blindly reject automated suggestions without verifying the assumptions.",
+          font-size: 13.5,
+          font-family: "Georgia"
+        }
+      }
+    }
+  }
+}
+
+rootFromVocab = frame {
+  doc: "2. 字根庫（ject · 從單字庫跳入）：頂部出現脈絡返回條「← 返回單字庫：reject」可一鍵跳回原位；在清單中點 project「單字庫詳情 ↗」亦可往單字庫跳轉。",
+  left: 2040px,
+  top: 40px,
+  width: 1600px,
+  height: 900px,
+  layout: {stack: {direction: .column}},
+  fill: c.colors.bg-canvas,
+  border: c.colors.border-strong,
+  corner-radius: 12px,
+  children: [rvChrome, rvBody],
+
+  rvChrome = frame {
+    width: 100%,
+    height: 34px,
+    layout: {stack: {align-items: .center, item-gap: 12px}},
+    fill: c.colors.bg-sidebar,
+    border: {color: c.colors.border-hairline, sides: .bottom},
+    padding: [0px, 14px],
+    children: [rvLights, rvTitle],
+
+    rvLights = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 7px}},
+      children: [rvLR, rvLY, rvLG],
+
+      rvLR = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-red,
+        type: .ellipse
+      }
+
+      rvLY = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-yellow,
+        type: .ellipse
+      }
+
+      rvLG = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-green,
+        type: .ellipse
+      }
+    }
+
+    rvTitle = text {
+      fill: c.colors.ink-secondary,
+      contents: "Glossa — 2. 字根庫（ject）：附「← 返回單字庫：reject」頂部脈絡返回條",
+      font-size: 12,
+      font-style: "Bold"
+    }
+  }
+
+  rvBody = frame {
+    width: 100%,
+    height: 866px,
+    layout: {stack: {}},
+    children: [rvSide, rvList, rvDetail],
+
+    rvSide = frame {
+      width: 212px,
+      height: 100%,
+      layout: {stack: {direction: .column, justify-content: .space-between}},
+      fill: c.colors.bg-sidebar,
+      border: {color: c.colors.border-hairline, sides: .right},
+      padding: [14px, 10px, 12px],
+      children: [rvST, rvSF],
+
+      rvST = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 14px}},
+        children: [rvBrand, rvNav],
+
+        rvBrand = text {
+          fill: c.colors.ink-primary,
+          contents: "Glossa",
+          font-size: 14,
+          font-style: "Bold"
+        }
+
+        rvNav = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 4px}},
+          children: [rvN1, rvN2, rvN3, rvN4],
+
+          rvN1 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            padding: [7px, 10px],
+            children: rvN1T,
+
+            rvN1T = text {
+              fill: c.colors.ink-secondary,
+              contents: "文章庫  2",
+              font-size: 13
+            }
+          }
+
+          rvN2 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            padding: [7px, 10px],
+            children: rvN2T,
+
+            rvN2T = text {
+              fill: c.colors.ink-secondary,
+              contents: "單字庫  137",
+              font-size: 13
+            }
+          }
+
+          rvN3 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            fill: c.colors.bg-active,
+            corner-radius: 8px,
+            padding: [7px, 10px],
+            children: rvN3T,
+
+            rvN3T = text {
+              fill: c.colors.accent,
+              contents: "字根庫  2,798",
+              font-size: 13,
+              font-style: "Bold"
+            }
+          }
+
+          rvN4 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            padding: [7px, 10px],
+            children: rvN4T,
+
+            rvN4T = text {
+              fill: c.colors.ink-secondary,
+              contents: "測驗  17",
+              font-size: 13
+            }
+          }
+        }
+      }
+
+      rvSF = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        border: {color: c.colors.border-hairline, sides: .top},
+        padding: [10px, 8px, 2px],
+        children: rvSet,
+
+        rvSet = text {
+          fill: c.colors.ink-secondary,
+          contents: "設定",
+          font-size: 13
+        }
+      }
+    }
+
+    rvList = frame {
+      width: 324px,
+      height: 100%,
+      layout: {stack: {direction: .column, item-gap: 8px}},
+      fill: c.colors.bg-canvas,
+      border: {color: c.colors.border-hairline, sides: .right},
+      padding: [16px, 14px, 12px],
+      children: [rvLH, rvI1, rvI2],
+
+      rvLH = text {
+        fill: c.colors.ink-primary,
+        contents: "字根庫（2,798）",
+        font-size: 18,
+        font-style: "Bold"
+      }
+
+      rvI1 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        fill: c.colors.bg-active,
+        border: c.colors.root-border,
+        corner-radius: 9px,
+        padding: [9px, 11px],
+        children: rvI1T,
+
+        rvI1T = text {
+          fill: c.colors.accent,
+          contents: "ject · 投、擲（目前查看）",
+          font-size: 13.5,
+          font-style: "Bold"
+        }
+      }
+
+      rvI2 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        corner-radius: 9px,
+        padding: [9px, 11px],
+        children: rvI2T,
+
+        rvI2T = text {
+          fill: c.colors.ink-primary,
+          contents: "port · 攜帶、運送",
+          font-size: 13
+        }
+      }
+    }
+
+    rvDetail = frame {
+      width: 1064px,
+      height: 100%,
+      layout: {stack: {direction: .column, item-gap: 14px}},
+      fill: c.colors.bg-canvas,
+      padding: [16px, 28px, 18px],
+      children: [rvBackBar, rvStats, rvRow1, rvRow2],
+
+      rvBackBar = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        fill: c.colors.accent-soft,
+        border: c.colors.root-border,
+        corner-radius: 9px,
+        padding: [9px, 14px],
+        children: [rvBackBtn, rvBackNote],
+
+        rvBackBtn = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.bg-surface,
+          border: c.colors.root-border,
+          corner-radius: 7px,
+          padding: [5px, 12px],
+          connections: {
+            target: vocabToRootSource,
+            label: "一鍵返回單字庫原位"
+          },
+          children: rvBackBtnT,
+
+          rvBackBtnT = text {
+            fill: c.colors.accent,
+            contents: "← 返回單字庫：reject",
+            font-size: 12.5,
+            font-style: "Bold"
+          }
+        }
+
+        rvBackNote = text {
+          fill: c.colors.ink-secondary,
+          contents: "保留原本單字庫的捲動位置與篩選條件",
+          font-size: 11.5
+        }
+      }
+
+      rvStats = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 12px,
+        padding: [16px, 20px],
+        children: [rvSH, rvSS],
+
+        rvSH = text {
+          fill: c.colors.ink-primary,
+          contents: "ject · 投、擲、拋   （同源變體：jac · jet）",
+          font-size: 24,
+          font-family: "Georgia",
+          font-style: "Bold"
+        }
+
+        rvSS = text {
+          fill: c.colors.ink-secondary,
+          contents: "總收錄 24 字（常用 15 字） · 單字庫 12 字 · 已掌握 4 字",
+          font-size: 13
+        }
+      }
+
+      rvRow1 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        fill: c.colors.bg-surface,
+        border: c.colors.root-border,
+        corner-radius: 10px,
+        padding: [12px, 16px],
+        children: [rvR1L, rvR1Btn],
+
+        rvR1L = text {
+          fill: c.colors.ink-primary,
+          contents: "#1  reject  （剛從此字跳入） · re- 向後 + ject 投擲 → 拒絕",
+          font-size: 14,
+          font-style: "Bold"
+        }
+
+        rvR1Btn = text {
+          fill: c.colors.learning-ink,
+          contents: "不熟",
+          font-size: 12,
+          font-style: "Bold"
+        }
+      }
+
+      rvRow2 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 10px,
+        padding: [12px, 16px],
+        children: [rvR2L, rvR2Jump],
+
+        rvR2L = text {
+          fill: c.colors.ink-primary,
+          contents: "#2  project  · pro- 向前 + ject 投擲 → 計畫、投射",
+          font-size: 14,
+          font-style: "Bold"
+        }
+
+        rvR2Jump = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.accent,
+          corner-radius: 7px,
+          padding: [6px, 12px],
+          connections: {
+            target: vocabFromRoot,
+            label: "從字根庫跳往單字庫查看詳情"
+          },
+          children: rvR2JumpT,
+
+          rvR2JumpT = text {
+            fill: c.colors.accent-ink,
+            contents: "查看單字庫詳情 ↗",
+            font-size: 12,
+            font-style: "Bold"
+          }
+        }
+      }
+    }
+  }
+}
+
+vocabFromRoot = frame {
+  doc: "3. 單字庫詳情頁（project · 從字根庫反向跳入）：頂部出現脈絡返回條「← 返回字根庫：ject」，點一下即可回到剛剛字根庫的捲動位置。",
+  left: 4040px,
+  top: 40px,
+  width: 1600px,
+  height: 900px,
+  layout: {stack: {direction: .column}},
+  fill: c.colors.bg-canvas,
+  border: c.colors.border-strong,
+  corner-radius: 12px,
+  children: [vrChrome, vrBody],
+
+  vrChrome = frame {
+    width: 100%,
+    height: 34px,
+    layout: {stack: {align-items: .center, item-gap: 12px}},
+    fill: c.colors.bg-sidebar,
+    border: {color: c.colors.border-hairline, sides: .bottom},
+    padding: [0px, 14px],
+    children: [vrLights, vrTitle],
+
+    vrLights = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 7px}},
+      children: [vrLR, vrLY, vrLG],
+
+      vrLR = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-red,
+        type: .ellipse
+      }
+
+      vrLY = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-yellow,
+        type: .ellipse
+      }
+
+      vrLG = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-green,
+        type: .ellipse
+      }
+    }
+
+    vrTitle = text {
+      fill: c.colors.ink-secondary,
+      contents: "Glossa — 3. 單字庫詳情頁（project）：附「← 返回字根庫：ject」反向返回條",
+      font-size: 12,
+      font-style: "Bold"
+    }
+  }
+
+  vrBody = frame {
+    width: 100%,
+    height: 866px,
+    layout: {stack: {}},
+    children: [vrSide, vrList, vrDetail],
+
+    vrSide = frame {
+      width: 212px,
+      height: 100%,
+      layout: {stack: {direction: .column, justify-content: .space-between}},
+      fill: c.colors.bg-sidebar,
+      border: {color: c.colors.border-hairline, sides: .right},
+      padding: [14px, 10px, 12px],
+      children: [vrST, vrSF],
+
+      vrST = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 14px}},
+        children: [vrBrand, vrNav],
+
+        vrBrand = text {
+          fill: c.colors.ink-primary,
+          contents: "Glossa",
+          font-size: 14,
+          font-style: "Bold"
+        }
+
+        vrNav = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 4px}},
+          children: [vrN1, vrN2, vrN3, vrN4],
+
+          vrN1 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            padding: [7px, 10px],
+            children: vrN1T,
+
+            vrN1T = text {
+              fill: c.colors.ink-secondary,
+              contents: "文章庫  2",
+              font-size: 13
+            }
+          }
+
+          vrN2 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            fill: c.colors.bg-active,
+            corner-radius: 8px,
+            padding: [7px, 10px],
+            children: vrN2T,
+
+            vrN2T = text {
+              fill: c.colors.accent,
+              contents: "單字庫  137",
+              font-size: 13,
+              font-style: "Bold"
+            }
+          }
+
+          vrN3 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            padding: [7px, 10px],
+            children: vrN3T,
+
+            vrN3T = text {
+              fill: c.colors.ink-secondary,
+              contents: "字根庫  2,798",
+              font-size: 13
+            }
+          }
+
+          vrN4 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            padding: [7px, 10px],
+            children: vrN4T,
+
+            vrN4T = text {
+              fill: c.colors.ink-secondary,
+              contents: "測驗  17",
+              font-size: 13
+            }
+          }
+        }
+      }
+
+      vrSF = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        border: {color: c.colors.border-hairline, sides: .top},
+        padding: [10px, 8px, 2px],
+        children: vrSet,
+
+        vrSet = text {
+          fill: c.colors.ink-secondary,
+          contents: "設定",
+          font-size: 13
+        }
+      }
+    }
+
+    vrList = frame {
+      width: 324px,
+      height: 100%,
+      layout: {stack: {direction: .column, item-gap: 8px}},
+      fill: c.colors.bg-canvas,
+      border: {color: c.colors.border-hairline, sides: .right},
+      padding: [16px, 14px, 12px],
+      children: [vrLH, vrW1, vrW2],
+
+      vrLH = text {
+        fill: c.colors.ink-primary,
+        contents: "單字庫（137）",
+        font-size: 18,
+        font-style: "Bold"
+      }
+
+      vrW1 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        corner-radius: 9px,
+        padding: [9px, 11px],
+        children: vrW1T,
+
+        vrW1T = text {
+          fill: c.colors.ink-primary,
+          contents: "● reject   動  拒絕、駁回",
+          font-size: 13
+        }
+      }
+
+      vrW2 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        fill: c.colors.bg-active,
+        corner-radius: 9px,
+        padding: [9px, 11px],
+        children: vrW2T,
+
+        vrW2T = text {
+          fill: c.colors.accent,
+          contents: "● project  名/動  計畫、投射",
+          font-size: 13.5,
+          font-style: "Bold"
+        }
+      }
+    }
+
+    vrDetail = frame {
+      width: 1064px,
+      height: 100%,
+      layout: {stack: {direction: .column, item-gap: 14px}},
+      fill: c.colors.bg-canvas,
+      padding: [16px, 32px, 20px],
+      children: [vrBackBar, vrW, vrDef],
+
+      vrBackBar = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        fill: c.colors.accent-soft,
+        border: c.colors.root-border,
+        corner-radius: 9px,
+        padding: [9px, 14px],
+        children: [vrBackBtn, vrBackNote],
+
+        vrBackBtn = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.bg-surface,
+          border: c.colors.root-border,
+          corner-radius: 7px,
+          padding: [5px, 12px],
+          connections: {target: rootFromVocab, label: "返回字根庫 ject"},
+          children: vrBackBtnT,
+
+          vrBackBtnT = text {
+            fill: c.colors.accent,
+            contents: "← 返回字根庫：ject",
+            font-size: 12.5,
+            font-style: "Bold"
+          }
+        }
+
+        vrBackNote = text {
+          fill: c.colors.ink-secondary,
+          contents: "返回後維持剛剛在字根庫 ject 的瀏覽位置",
+          font-size: 11.5
+        }
+      }
+
+      vrW = text {
+        fill: c.colors.ink-primary,
+        contents: "project   /ˈprɒdʒ.ɛkt/   ·   出處：文章加入 · Designing with AI",
+        font-size: 24,
+        font-family: "Georgia",
+        font-style: "Bold"
+      }
+
+      vrDef = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 8px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 10px,
+        padding: [16px, 18px],
+        children: [vrD1, vrD2],
+
+        vrD1 = text {
+          fill: c.colors.root-ink,
+          contents: "字根拆解：pro- 向前 + ject 投擲 → 往前丟出藍圖 → 計畫、投射",
+          font-size: 13.5,
+          font-style: "Bold"
+        }
+
+        vrD2 = text {
+          fill: c.colors.ink-primary,
+          contents: "名  計畫、專案、專題   ｜   動  投射、預測、規劃",
+          font-size: 14.5
+        }
+      }
+    }
+  }
+}
+
+articleUncollectedSource = frame {
+  doc: "4. 文章閱讀頁（未收錄單字 trajectory）：使用者認識此字所以沒加入單字庫，但想探索不熟悉的字根 ject，可直接從查詞面板點「前往字根庫 ject →」跳轉。",
+  left: 40px,
+  top: 1260px,
+  width: 1600px,
+  height: 900px,
+  layout: {stack: {direction: .column}},
+  fill: c.colors.bg-canvas,
+  border: c.colors.border-strong,
+  corner-radius: 12px,
+  children: [arChrome, arBody],
+
+  arChrome = frame {
+    width: 100%,
+    height: 34px,
+    layout: {stack: {align-items: .center, item-gap: 12px}},
+    fill: c.colors.bg-sidebar,
+    border: {color: c.colors.border-hairline, sides: .bottom},
+    padding: [0px, 14px],
+    children: [arLights, arTitle],
+
+    arLights = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 7px}},
+      children: [arLR, arLY, arLG],
+
+      arLR = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-red,
+        type: .ellipse
+      }
+
+      arLY = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-yellow,
+        type: .ellipse
+      }
+
+      arLG = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-green,
+        type: .ellipse
+      }
+    }
+
+    arTitle = text {
+      fill: c.colors.ink-secondary,
+      contents: "Glossa — 4. 文章閱讀頁：未加入單字庫的單字仍可直接跳往字根庫",
+      font-size: 12,
+      font-style: "Bold"
+    }
+  }
+
+  arBody = frame {
+    width: 100%,
+    height: 866px,
+    layout: {stack: {}},
+    children: [arSide, arMain],
+
+    arSide = frame {
+      width: 212px,
+      height: 100%,
+      layout: {stack: {direction: .column, justify-content: .space-between}},
+      fill: c.colors.bg-sidebar,
+      border: {color: c.colors.border-hairline, sides: .right},
+      padding: [14px, 10px, 12px],
+      children: [arST, arSF],
+
+      arST = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 14px}},
+        children: [arBrand, arNav],
+
+        arBrand = text {
+          fill: c.colors.ink-primary,
+          contents: "Glossa",
+          font-size: 14,
+          font-style: "Bold"
+        }
+
+        arNav = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 4px}},
+          children: [arN1, arN2, arN3, arN4],
+
+          arN1 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            fill: c.colors.bg-active,
+            corner-radius: 8px,
+            padding: [7px, 10px],
+            children: arN1T,
+
+            arN1T = text {
+              fill: c.colors.accent,
+              contents: "文章庫  2",
+              font-size: 13,
+              font-style: "Bold"
+            }
+          }
+
+          arN2 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            padding: [7px, 10px],
+            children: arN2T,
+
+            arN2T = text {
+              fill: c.colors.ink-secondary,
+              contents: "單字庫  137",
+              font-size: 13
+            }
+          }
+
+          arN3 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            padding: [7px, 10px],
+            children: arN3T,
+
+            arN3T = text {
+              fill: c.colors.ink-secondary,
+              contents: "字根庫  2,798",
+              font-size: 13
+            }
+          }
+
+          arN4 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            padding: [7px, 10px],
+            children: arN4T,
+
+            arN4T = text {
+              fill: c.colors.ink-secondary,
+              contents: "測驗  17",
+              font-size: 13
+            }
+          }
+        }
+      }
+
+      arSF = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        border: {color: c.colors.border-hairline, sides: .top},
+        padding: [10px, 8px, 2px],
+        children: arSet,
+
+        arSet = text {
+          fill: c.colors.ink-secondary,
+          contents: "設定",
+          font-size: 13
+        }
+      }
+    }
+
+    arMain = frame {
+      width: 1388px,
+      height: 100%,
+      layout: {stack: {direction: .column, item-gap: 18px}},
+      fill: c.colors.bg-canvas,
+      padding: [24px, 56px, 20px],
+      children: [arArtHdr, arFocusSent, arLookupTray],
+
+      arArtHdr = text {
+        fill: c.colors.ink-secondary,
+        contents: "Critical thinking when agents do the work   ·   第 14 句（進度 34%）",
+        font-size: 13,
+        font-style: "Bold"
+      }
+
+      arFocusSent = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 10px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-strong,
+        corner-radius: 14px,
+        padding: [22px, 26px],
+        children: [arFS1, arFS2],
+
+        arFS1 = text {
+          width: 100%,
+          fill: c.colors.ink-primary,
+          contents: "Understanding the long-term [trajectory] of a system matters more than any single output.",
+          font-size: 20,
+          font-family: "Georgia",
+          font-style: "Bold"
+        }
+
+        arFS2 = text {
+          fill: c.colors.ink-muted,
+          contents: "點擊文章中認識的單字 trajectory（無須先加入單字庫），即可在下方查詞卡片探索它的字根",
+          font-size: 12
+        }
+      }
+
+      arLookupTray = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 12px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-strong,
+        corner-radius: 14px,
+        padding: [18px, 22px],
+        children: [arLTTop, arLTRootBar, arLTDef],
+
+        arLTTop = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: [arLTW, arLTStatus],
+
+          arLTW = text {
+            fill: c.colors.ink-primary,
+            contents: "trajectory   /trəˈdʒɛk.tə.ri/",
+            font-size: 24,
+            font-family: "Georgia",
+            font-style: "Bold"
+          }
+
+          arLTStatus = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            fill: c.colors.bg-surface-soft,
+            border: c.colors.border-hairline,
+            corner-radius: 7px,
+            padding: [5px, 12px],
+            children: arLTStT,
+
+            arLTStT = text {
+              fill: c.colors.ink-muted,
+              contents: "未加入單字庫（不會 ｜ 不熟 ｜ 已掌握 均未選）",
+              font-size: 12
+            }
+          }
+        }
+
+        arLTRootBar = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          fill: c.colors.root-bg,
+          border: c.colors.root-border,
+          corner-radius: 10px,
+          padding: [11px, 16px],
+          children: [arLTRL, arJumpBtn],
+
+          arLTRL = text {
+            fill: c.colors.root-ink,
+            contents: "字根拆解：tra- 跨越 + ject 投擲 + -ory 名詞  →  投擲跨越的路線 → 軌跡",
+            font-size: 13,
+            font-style: "Bold"
+          }
+
+          arJumpBtn = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            fill: c.colors.accent,
+            corner-radius: 7px,
+            padding: [7px, 14px],
+            connections: {
+              target: rootFromArticle,
+              label: "免收錄直接跳字根庫 ject"
+            },
+            children: arJumpBtnT,
+
+            arJumpBtnT = text {
+              fill: c.colors.accent-ink,
+              contents: "前往字根庫查看 ject →",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        arLTDef = text {
+          fill: c.colors.ink-secondary,
+          contents: "名  軌跡、彈道、發展路徑（離線詞典）",
+          font-size: 13.5
+        }
+      }
+    }
+  }
+}
+
+rootFromArticle = frame {
+  doc: "5. 字根庫（ject · 從文章閱讀頁跳入）：頂部脈絡返回條顯示「← 返回文章：Critical thinking...（第 14 句）」，點一下直接回到原本閱讀的聚焦句。",
+  left: 2040px,
+  top: 1260px,
+  width: 1600px,
+  height: 900px,
+  layout: {stack: {direction: .column}},
+  fill: c.colors.bg-canvas,
+  border: c.colors.border-strong,
+  corner-radius: 12px,
+  children: [raChrome, raBody],
+
+  raChrome = frame {
+    width: 100%,
+    height: 34px,
+    layout: {stack: {align-items: .center, item-gap: 12px}},
+    fill: c.colors.bg-sidebar,
+    border: {color: c.colors.border-hairline, sides: .bottom},
+    padding: [0px, 14px],
+    children: [raLights, raTitle],
+
+    raLights = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 7px}},
+      children: [raLR, raLY, raLG],
+
+      raLR = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-red,
+        type: .ellipse
+      }
+
+      raLY = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-yellow,
+        type: .ellipse
+      }
+
+      raLG = shape {
+        width: 11px,
+        height: 11px,
+        fill: c.colors.traffic-green,
+        type: .ellipse
+      }
+    }
+
+    raTitle = text {
+      fill: c.colors.ink-secondary,
+      contents: "Glossa — 5. 字根庫（ject）：附「← 返回文章」脈絡返回條",
+      font-size: 12,
+      font-style: "Bold"
+    }
+  }
+
+  raBody = frame {
+    width: 100%,
+    height: 866px,
+    layout: {stack: {}},
+    children: [raSide, raList, raDetail],
+
+    raSide = frame {
+      width: 212px,
+      height: 100%,
+      layout: {stack: {direction: .column, justify-content: .space-between}},
+      fill: c.colors.bg-sidebar,
+      border: {color: c.colors.border-hairline, sides: .right},
+      padding: [14px, 10px, 12px],
+      children: [raST, raSF],
+
+      raST = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 14px}},
+        children: [raBrand, raNav],
+
+        raBrand = text {
+          fill: c.colors.ink-primary,
+          contents: "Glossa",
+          font-size: 14,
+          font-style: "Bold"
+        }
+
+        raNav = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 4px}},
+          children: [raN1, raN2, raN3, raN4],
+
+          raN1 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            padding: [7px, 10px],
+            children: raN1T,
+
+            raN1T = text {
+              fill: c.colors.ink-secondary,
+              contents: "文章庫  2",
+              font-size: 13
+            }
+          }
+
+          raN2 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            padding: [7px, 10px],
+            children: raN2T,
+
+            raN2T = text {
+              fill: c.colors.ink-secondary,
+              contents: "單字庫  137",
+              font-size: 13
+            }
+          }
+
+          raN3 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            fill: c.colors.bg-active,
+            corner-radius: 8px,
+            padding: [7px, 10px],
+            children: raN3T,
+
+            raN3T = text {
+              fill: c.colors.accent,
+              contents: "字根庫  2,798",
+              font-size: 13,
+              font-style: "Bold"
+            }
+          }
+
+          raN4 = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center}},
+            padding: [7px, 10px],
+            children: raN4T,
+
+            raN4T = text {
+              fill: c.colors.ink-secondary,
+              contents: "測驗  17",
+              font-size: 13
+            }
+          }
+        }
+      }
+
+      raSF = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        border: {color: c.colors.border-hairline, sides: .top},
+        padding: [10px, 8px, 2px],
+        children: raSet,
+
+        raSet = text {
+          fill: c.colors.ink-secondary,
+          contents: "設定",
+          font-size: 13
+        }
+      }
+    }
+
+    raList = frame {
+      width: 324px,
+      height: 100%,
+      layout: {stack: {direction: .column, item-gap: 8px}},
+      fill: c.colors.bg-canvas,
+      border: {color: c.colors.border-hairline, sides: .right},
+      padding: [16px, 14px, 12px],
+      children: [raLH, raI1],
+
+      raLH = text {
+        fill: c.colors.ink-primary,
+        contents: "字根庫（2,798）",
+        font-size: 18,
+        font-style: "Bold"
+      }
+
+      raI1 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        fill: c.colors.bg-active,
+        border: c.colors.root-border,
+        corner-radius: 9px,
+        padding: [9px, 11px],
+        children: raI1T,
+
+        raI1T = text {
+          fill: c.colors.accent,
+          contents: "ject · 投、擲（目前查看）",
+          font-size: 13.5,
+          font-style: "Bold"
+        }
+      }
+    }
+
+    raDetail = frame {
+      width: 1064px,
+      height: 100%,
+      layout: {stack: {direction: .column, item-gap: 14px}},
+      fill: c.colors.bg-canvas,
+      padding: [16px, 28px, 18px],
+      children: [raBackBar, raStats, raHighlightRow],
+
+      raBackBar = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        fill: c.colors.accent-soft,
+        border: c.colors.root-border,
+        corner-radius: 9px,
+        padding: [9px, 14px],
+        children: [raBackBtn, raBackNote],
+
+        raBackBtn = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.bg-surface,
+          border: c.colors.root-border,
+          corner-radius: 7px,
+          padding: [5px, 12px],
+          connections: {
+            target: articleUncollectedSource,
+            label: "返回閱讀頁第 14 句"
+          },
+          children: raBackBtnT,
+
+          raBackBtnT = text {
+            fill: c.colors.accent,
+            contents: "← 返回文章：Critical thinking when agents do the work（第 14 句）",
+            font-size: 12.5,
+            font-style: "Bold"
+          }
+        }
+
+        raBackNote = text {
+          fill: c.colors.ink-secondary,
+          contents: "trajectory 維持未收錄狀態",
+          font-size: 11.5
+        }
+      }
+
+      raStats = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 12px,
+        padding: [16px, 20px],
+        children: [raSH, raSS],
+
+        raSH = text {
+          fill: c.colors.ink-primary,
+          contents: "ject · 投、擲、拋   （同源變體：jac · jet）",
+          font-size: 24,
+          font-family: "Georgia",
+          font-style: "Bold"
+        }
+
+        raSS = text {
+          fill: c.colors.ink-secondary,
+          contents: "總收錄 24 字（常用 15 字） · 單字庫 12 字 · 已掌握 4 字",
+          font-size: 13
+        }
+      }
+
+      raHighlightRow = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        fill: c.colors.root-bg,
+        border: c.colors.root-border,
+        corner-radius: 10px,
+        padding: [13px, 16px],
+        children: [raHRL, raHRR],
+
+        raHRL = text {
+          fill: c.colors.ink-primary,
+          contents: "#14  trajectory  （來自文章查詞定位） · tra- + ject + -ory → 軌跡",
+          font-size: 14,
+          font-style: "Bold"
+        }
+
+        raHRR = text {
+          fill: c.colors.ink-muted,
+          contents: "未加入單字庫",
+          font-size: 12
+        }
+      }
+    }
+  }
+}

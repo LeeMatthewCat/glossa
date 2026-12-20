@@ -85,6 +85,8 @@ public final class AppState {
     public var pendingVocabTagFilter: VocabTagFilter? = nil
     public var pendingStartTagCramName: String? = nil
     public var quickPreviewSession: QuickPreviewSession? = nil
+    public var readerWordRootDrawer: WordRootDrawerState = .init()
+    public var vocabWordRootDrawer: WordRootDrawerState = .init()
     public var dataRevision: Int = 0
     public var toastMessage: String? = nil
     public var pendingReaderFocusIndex: Int? = nil

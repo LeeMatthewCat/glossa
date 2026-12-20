@@ -89,6 +89,33 @@ struct LookupTrayView: View {
                 .overlay(palette.borderHairline)
                 .padding(.vertical, 14)
 
+            if shouldShowWordRootDrawer {
+                WordRootDrawerView(
+                    appState: appState,
+                    slot: .readerLookup,
+                    hostStyle: .lookupTray,
+                    onSelectSavedCognate: { item in
+                        onLookupChained(
+                            LookupItem(
+                                surfaceForm: item.displayForm,
+                                lemma: item.lemma,
+                                preferProperNoun: item.isProperNoun
+                            )
+                        )
+                    },
+                    onSelectDictCognate: { record in
+                        onLookupChained(
+                            LookupItem(
+                                surfaceForm: record.lemma,
+                                lemma: record.lemma,
+                                preferProperNoun: false
+                            )
+                        )
+                    }
+                )
+                .padding(.bottom, 14)
+            }
+
             if isTwoColumn && hasRightColumnContent {
                 HStack(alignment: .top, spacing: 22) {
                     leftColumn
@@ -121,18 +148,45 @@ struct LookupTrayView: View {
         )
         .onAppear {
             syncLocalState(resetDisclosures: true)
+            appState.loadWordRootDrawer(
+                forLemma: result.lemma,
+                in: .readerLookup,
+                isProperNoun: result.showingProperNoun
+            )
         }
-        .onChange(of: result.lemma) { _, _ in
+        .onChange(of: result.lemma) { _, newLemma in
             syncLocalState(resetDisclosures: true)
+            appState.loadWordRootDrawer(
+                forLemma: newLemma,
+                in: .readerLookup,
+                isProperNoun: result.showingProperNoun
+            )
         }
-        .onChange(of: result.showingProperNoun) { _, _ in
+        .onChange(of: result.showingProperNoun) { _, isProper in
             syncLocalState(resetDisclosures: true)
+            appState.loadWordRootDrawer(
+                forLemma: result.lemma,
+                in: .readerLookup,
+                isProperNoun: isProper
+            )
+        }
+        .onChange(of: appState.dataRevision) { _, _ in
+            appState.refreshWordRootDrawer(in: .readerLookup)
+        }
+        .onDisappear {
+            appState.resetWordRootDrawer(in: .readerLookup)
         }
         .onChange(of: result.properNounEntry?.properNote) { _, newValue in
             if let newValue, newValue != properNoteDraft {
                 properNoteDraft = newValue
             }
         }
+    }
+
+    private var shouldShowWordRootDrawer: Bool {
+        !result.showingProperNoun
+            && selectionMode != .coreference
+            && appState.readerWordRootDrawer.isVisible
     }
 
     private func syncLocalState(resetDisclosures: Bool) {

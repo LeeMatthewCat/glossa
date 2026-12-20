@@ -1,0 +1,1195 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Prototype — 專有名詞對照區塊樣式比較</title>
+  <!--
+    UI Prototype (throwaway):
+    Question: "How should the proper-noun counterpart block inside the Vocab Detail Pane look
+    so it feels native to the warm editorial dictionary aesthetic instead of a jarring bright blue box?"
+    Four structurally different variants (A, B, C, D) mounted inside a faithful replica of
+    VocabLibraryView+DetailPane using exact ThemePalette.swift tokens, switchable via ?variant=
+    and the floating bottom bar (← / → keys).
+  -->
+  <style>
+    :root {
+      /* Paper theme — exact tokens from ThemePalette.swift */
+      --bg-canvas: #FAF7F0;
+      --bg-sidebar: #F2ECE0;
+      --bg-surface: #FFFFFF;
+      --bg-surface-soft: #F5EFE4;
+      --bg-hover: rgba(36, 31, 27, 0.055);
+      --border-hairline: rgba(36, 31, 27, 0.10);
+      --border-strong: rgba(36, 31, 27, 0.18);
+      --ink-primary: #231E1A;
+      --ink-secondary: #5B534B;
+      --ink-muted: #766D64;
+      --accent: #8C4A27;
+      --accent-soft: rgba(140, 74, 39, 0.11);
+
+      --hl-unknown-bg: rgba(220, 68, 68, 0.16);
+      --hl-unknown-ink: #A62828;
+      --hl-related-dot: #DB2777;
+
+      /* Original jarring blue vs refined muted slate-indigo for paper */
+      --hl-proper-old: #2563EB;
+      --proper-ink: #385880;
+      --proper-dot: #466996;
+      --proper-tint: rgba(56, 88, 128, 0.065);
+      --proper-border: rgba(56, 88, 128, 0.20);
+      --proper-rule: rgba(56, 88, 128, 0.55);
+
+      --font-serif: "New York", "Iowan Old Style", Georgia, "Songti TC", serif;
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Hiragino Sans", sans-serif;
+      --font-mono: "SF Mono", ui-monospace, Menlo, monospace;
+    }
+
+    [data-theme="light"] {
+      --bg-canvas: #FFFFFF;
+      --bg-sidebar: #F5F5F7;
+      --bg-surface: #FFFFFF;
+      --bg-surface-soft: #F7F7F9;
+      --bg-hover: rgba(29, 29, 31, 0.05);
+      --border-hairline: rgba(29, 29, 31, 0.09);
+      --border-strong: rgba(29, 29, 31, 0.17);
+      --ink-primary: #1D1D1F;
+      --ink-secondary: #515156;
+      --ink-muted: #6E6E73;
+      --accent: #2563EB;
+      --accent-soft: rgba(37, 99, 235, 0.10);
+      --hl-unknown-bg: rgba(239, 68, 68, 0.14);
+      --hl-unknown-ink: #B91C1C;
+      --proper-ink: #2C5282;
+      --proper-dot: #3B6CB7;
+      --proper-tint: rgba(59, 108, 183, 0.06);
+      --proper-border: rgba(59, 108, 183, 0.18);
+      --proper-rule: rgba(59, 108, 183, 0.50);
+    }
+
+    [data-theme="dark"] {
+      --bg-canvas: #15171B;
+      --bg-sidebar: #1C1F25;
+      --bg-surface: #1F2229;
+      --bg-surface-soft: #252932;
+      --bg-hover: rgba(255, 255, 255, 0.06);
+      --border-hairline: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --ink-primary: #ECEEF2;
+      --ink-secondary: #B7BDC9;
+      --ink-muted: #8E95A4;
+      --accent: #60A5FA;
+      --accent-soft: rgba(96, 165, 250, 0.15);
+      --hl-unknown-bg: rgba(248, 113, 113, 0.22);
+      --hl-unknown-ink: #FCA5A5;
+      --hl-related-dot: #F472B6;
+      --proper-ink: #8FB4E8;
+      --proper-dot: #7BA6E0;
+      --proper-tint: rgba(123, 166, 224, 0.08);
+      --proper-border: rgba(123, 166, 224, 0.22);
+      --proper-rule: rgba(123, 166, 224, 0.55);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg-canvas);
+      color: var(--ink-primary);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+      padding-bottom: 110px;
+      transition: background-color 180ms ease-out, color 180ms ease-out;
+    }
+
+    /* Simulated macOS app frame */
+    .app-shell {
+      display: grid;
+      grid-template-columns: 220px 1fr;
+      min-height: 100vh;
+    }
+
+    /* Left master list (context only, matching screenshot) */
+    .master-sidebar {
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border-hairline);
+      padding: 20px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .sidebar-btn {
+      align-self: flex-start;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid var(--border-hairline);
+      border-radius: 7px;
+      padding: 5px 10px;
+    }
+
+    .sidebar-filter-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .sidebar-pill {
+      font-size: 12px;
+      color: var(--ink-secondary);
+      background: var(--bg-surface-soft);
+      border: 1px solid var(--border-hairline);
+      border-radius: 7px;
+      padding: 4px 9px;
+    }
+
+    .sidebar-divider {
+      height: 1px;
+      background: var(--border-hairline);
+      margin: 4px 0;
+    }
+
+    .sidebar-item {
+      padding: 10px 11px;
+      border-radius: 8px;
+      background: var(--accent-soft);
+    }
+
+    .sidebar-item-word {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .sidebar-item-zh {
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Main Detail Pane */
+    .detail-pane {
+      max-width: 1040px;
+      padding: 32px 44px 80px;
+    }
+
+    /* Header */
+    .detail-header {
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .word-title-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .word-title {
+      font-family: var(--font-serif);
+      font-size: 32px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink-primary);
+      line-height: 1.15;
+    }
+
+    .icon-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      background: var(--bg-surface-soft);
+      border: 1px solid var(--border-hairline);
+      color: var(--ink-secondary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .word-ipa {
+      font-family: var(--font-mono);
+      font-size: 14px;
+      color: var(--ink-muted);
+      margin-top: 4px;
+    }
+
+    .header-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      margin-top: 12px;
+    }
+
+    .segmented {
+      display: inline-grid;
+      grid-template-columns: repeat(3, 1fr);
+      width: 216px;
+      height: 36px;
+      padding: 3px;
+      background: var(--bg-surface-soft);
+      border: 1px solid var(--border-hairline);
+      border-radius: 9px;
+    }
+
+    .segmented span {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      color: var(--ink-secondary);
+      border-radius: 6px;
+    }
+
+    .segmented span.active {
+      background: var(--hl-unknown-bg);
+      color: var(--hl-unknown-ink);
+      font-weight: 600;
+    }
+
+    .origin-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 8px;
+      background: var(--bg-surface-soft);
+      border: 1px solid var(--border-hairline);
+      font-size: 13px;
+      color: var(--ink-secondary);
+    }
+
+    .origin-badge .muted {
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .origin-badge strong {
+      color: var(--ink-primary);
+      font-weight: 600;
+    }
+
+    /* Two-column detail body */
+    .detail-body {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 290px;
+      gap: 36px;
+      margin-top: 22px;
+      align-items: start;
+    }
+
+    .section-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      margin-bottom: 12px;
+    }
+
+    .def-list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .def-row {
+      display: grid;
+      grid-template-columns: 32px 1fr;
+      align-items: baseline;
+      font-size: 15px;
+    }
+
+    .def-pos {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+
+    .def-text {
+      color: var(--ink-primary);
+    }
+
+    /* Inflections */
+    .inflections-block {
+      margin-top: 18px;
+    }
+
+    .sub-label {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink-muted);
+      margin-bottom: 8px;
+    }
+
+    .inflection-chip {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      font-size: 13px;
+    }
+
+    .inflection-chip .label {
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .inflection-chip .form {
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    /* Right Panel: Related Words */
+    .related-panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: 11px;
+      padding: 16px;
+    }
+
+    .related-group {
+      margin-top: 14px;
+    }
+
+    .related-group:first-of-type {
+      margin-top: 0;
+    }
+
+    .related-group-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink-muted);
+      margin-bottom: 8px;
+    }
+
+    .dashed-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      border: 1.5px dashed var(--proper-dot);
+    }
+
+    .dashed-dot.related {
+      border-color: var(--hl-related-dot);
+    }
+
+    .related-chip {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 7px;
+      background: var(--bg-surface-soft);
+      border: 1px solid var(--border-hairline);
+      font-size: 13px;
+      color: var(--ink-primary);
+      cursor: pointer;
+      transition: background-color 150ms ease-out, border-color 150ms ease-out;
+    }
+
+    .related-chip:hover {
+      background: var(--bg-hover);
+      border-color: var(--border-strong);
+    }
+
+    .related-chip .en {
+      font-weight: 600;
+    }
+
+    .related-chip .zh {
+      color: var(--ink-secondary);
+    }
+
+    .related-chip .tag-proper {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--proper-ink);
+    }
+
+    .related-chip.proper-subtle {
+      background: var(--bg-surface-soft);
+      border-color: var(--border-hairline);
+    }
+
+    .related-chip.proper-subtle .dot-inline {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--proper-dot);
+      align-self: center;
+    }
+
+    /* =================================================================
+       PROPER NOUN COUNTERPART VARIANTS (A, B, C, D)
+       ================================================================= */
+
+    .variant-slot {
+      margin-top: 16px;
+    }
+
+    /* --- VARIANT A: Editorial Inline Sense (No Box at All) --- */
+    .variant-a {
+      margin-top: 14px;
+      padding-top: 13px;
+      border-top: 1px dashed var(--border-strong);
+    }
+
+    .variant-a-row {
+      display: grid;
+      grid-template-columns: 32px 1fr;
+      align-items: baseline;
+      row-gap: 4px;
+    }
+
+    .variant-a-pos {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--proper-ink);
+      letter-spacing: 0.02em;
+    }
+
+    .variant-a-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .variant-a-term {
+      font-family: var(--font-serif);
+      font-size: 15.5px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .variant-a-term span {
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 400;
+      color: var(--ink-muted);
+      margin-left: 6px;
+    }
+
+    .variant-a-link {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink-muted);
+      text-decoration: none;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: color 150ms ease-out;
+    }
+
+    .variant-a-link:hover {
+      color: var(--accent);
+    }
+
+    .variant-a-desc {
+      grid-column: 2;
+      font-size: 14.5px;
+      color: var(--ink-secondary);
+      line-height: 1.6;
+    }
+
+    /* --- VARIANT B: Warm Margin Note (Left Accent Rule, No Border Box) --- */
+    .variant-b {
+      position: relative;
+      display: block;
+      width: 100%;
+      text-align: left;
+      background: var(--bg-surface-soft);
+      border: none;
+      border-left: 2.5px solid var(--proper-rule);
+      border-radius: 0 8px 8px 0;
+      padding: 12px 16px;
+      cursor: pointer;
+      transition: background-color 160ms ease-out, border-color 160ms ease-out;
+    }
+
+    .variant-b:hover {
+      background: var(--bg-hover);
+      border-left-color: var(--proper-ink);
+    }
+
+    .variant-b-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 5px;
+    }
+
+    .variant-b-label {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 7px;
+    }
+
+    .variant-b-kicker {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--proper-ink);
+    }
+
+    .variant-b-word {
+      font-family: var(--font-serif);
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .variant-b-action {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink-muted);
+      transition: color 160ms ease-out, transform 160ms ease-out;
+    }
+
+    .variant-b:hover .variant-b-action {
+      color: var(--ink-primary);
+      transform: translateX(2px);
+    }
+
+    .variant-b-desc {
+      font-size: 14px;
+      color: var(--ink-secondary);
+      line-height: 1.6;
+    }
+
+    /* --- VARIANT C: Unified Meaning Switcher (Tab between General & Proper Noun) --- */
+    .variant-c-tabs {
+      display: inline-flex;
+      align-items: center;
+      gap: 18px;
+      border-bottom: 1px solid var(--border-hairline);
+      width: 100%;
+      margin-bottom: 14px;
+    }
+
+    .variant-c-tab {
+      position: relative;
+      background: none;
+      border: none;
+      padding: 0 0 9px;
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--ink-muted);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: color 150ms ease-out;
+    }
+
+    .variant-c-tab:hover {
+      color: var(--ink-primary);
+    }
+
+    .variant-c-tab.active {
+      color: var(--ink-primary);
+      font-weight: 600;
+    }
+
+    .variant-c-tab.active::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 2px;
+      background: var(--accent);
+      border-radius: 2px;
+    }
+
+    .variant-c-tab.proper-tab.active::after {
+      background: var(--proper-ink);
+    }
+
+    .variant-c-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--proper-dot);
+    }
+
+    .variant-c-proper-pane {
+      padding: 2px 0 4px;
+    }
+
+    .variant-c-proper-desc {
+      font-size: 15px;
+      color: var(--ink-primary);
+      line-height: 1.65;
+    }
+
+    .variant-c-proper-footer {
+      margin-top: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      color: var(--ink-muted);
+    }
+
+    .variant-c-jump {
+      color: var(--proper-ink);
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+    }
+
+    .variant-c-jump:hover {
+      text-decoration: underline;
+    }
+
+    /* --- VARIANT D: Paper Reference Card (Matches Right Panel Material, Neutral Surface) --- */
+    .variant-d {
+      display: block;
+      width: 100%;
+      text-align: left;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: 10px;
+      padding: 13px 15px;
+      cursor: pointer;
+      transition: border-color 160ms ease-out, background-color 160ms ease-out;
+    }
+
+    .variant-d:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-surface-soft);
+    }
+
+    .variant-d-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+
+    .variant-d-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .variant-d-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--proper-dot);
+      flex-shrink: 0;
+    }
+
+    .variant-d-meta {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-muted);
+    }
+
+    .variant-d-action {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink-muted);
+    }
+
+    .variant-d:hover .variant-d-action {
+      color: var(--accent);
+    }
+
+    .variant-d-desc {
+      font-size: 14px;
+      color: var(--ink-secondary);
+      line-height: 1.6;
+    }
+
+    /* Simulated toast for interactive click feedback */
+    .toast {
+      position: fixed;
+      top: 20px;
+      right: 24px;
+      background: #231E1A;
+      color: #FAF7F0;
+      font-size: 13px;
+      padding: 9px 14px;
+      border-radius: 8px;
+      opacity: 0;
+      transform: translateY(-6px);
+      pointer-events: none;
+      transition: opacity 180ms ease-out, transform 180ms ease-out;
+      z-index: 200;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* =================================================================
+       FLOATING PROTOTYPE SWITCHER BAR (per prototype/UI.md)
+       ================================================================= */
+    .prototype-bar {
+      position: fixed;
+      left: 50%;
+      bottom: 20px;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      background: #1C1917;
+      color: #F5F5F4;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+      z-index: 100;
+      font-size: 13px;
+      user-select: none;
+    }
+
+    .proto-arrow {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.08);
+      color: #FAFAF9;
+      font-size: 14px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 140ms ease-out;
+    }
+
+    .proto-arrow:hover {
+      background: rgba(255, 255, 255, 0.2);
+    }
+
+    .proto-label {
+      min-width: 220px;
+      text-align: center;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    .proto-label strong {
+      color: #FCD34D;
+      font-weight: 700;
+      margin-right: 6px;
+    }
+
+    .proto-divider {
+      width: 1px;
+      height: 18px;
+      background: rgba(255, 255, 255, 0.18);
+    }
+
+    .proto-themes {
+      display: inline-flex;
+      gap: 4px;
+    }
+
+    .proto-theme-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: #A8A29E;
+      font-size: 12px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background-color 140ms ease-out, color 140ms ease-out;
+    }
+
+    .proto-theme-btn.active {
+      background: rgba(255, 255, 255, 0.16);
+      color: #FFFFFF;
+    }
+
+    /* Variant rationale strip (small, non-intrusive, bottom-left) */
+    .proto-note {
+      position: fixed;
+      left: 20px;
+      bottom: 80px;
+      max-width: 340px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 10px 13px;
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
+      line-height: 1.5;
+    }
+
+    .proto-note strong {
+      color: var(--ink-primary);
+      display: block;
+      margin-bottom: 2px;
+    }
+
+    @media (max-width: 860px) {
+      .app-shell {
+        grid-template-columns: 1fr;
+      }
+      .master-sidebar {
+        display: none;
+      }
+      .detail-body {
+        grid-template-columns: 1fr;
+      }
+      .proto-note {
+        display: none;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Sidebar (Faithful Context) -->
+    <aside class="master-sidebar">
+      <div class="sidebar-btn">+ 批次加入</div>
+      <div class="sidebar-filter-row">
+        <span class="sidebar-pill">已掌握 1</span>
+        <span class="sidebar-pill">專有名詞 1</span>
+      </div>
+      <div class="sidebar-divider"></div>
+      <div class="sidebar-item">
+        <div class="sidebar-item-word">transformer</div>
+        <div class="sidebar-item-zh">n. 變壓器；轉換器</div>
+      </div>
+    </aside>
+
+    <!-- Main Detail Pane -->
+    <main class="detail-pane">
+      <header class="detail-header">
+        <div class="word-title-row">
+          <h1 class="word-title">transformer</h1>
+          <button class="icon-btn" type="button" aria-label="發音朗讀" onclick="showToast('播放發音：transformer')">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+          </button>
+        </div>
+        <div class="word-ipa">/trænsˈfɔːr.mər/</div>
+
+        <div class="header-controls">
+          <div class="segmented" role="group" aria-label="熟悉度">
+            <span class="active">不會</span>
+            <span>不熟</span>
+            <span>已掌握</span>
+          </div>
+          <div class="origin-badge">
+            <span class="muted">出處</span>
+            <strong>文章</strong>
+            <span class="muted">·</span>
+            <span>How Transformer Models Run at Scale</span>
+          </div>
+        </div>
+      </header>
+
+      <div class="detail-body">
+        <!-- Left Detail Column -->
+        <section>
+          <div id="definitions-mount"></div>
+
+          <div class="inflections-block">
+            <div class="sub-label">詞形變化</div>
+            <span class="inflection-chip">
+              <span class="label">複數</span>
+              <span class="form">transformers</span>
+            </span>
+          </div>
+        </section>
+
+        <!-- Right Detail Column -->
+        <aside class="related-panel">
+          <div class="section-title" style="margin-bottom: 14px;">其他詞性與關聯字</div>
+
+          <div class="related-group">
+            <div class="related-group-title">
+              <span class="dashed-dot"></span>
+              <span>專有名詞／一般詞條對照</span>
+            </div>
+            <button class="related-chip proper-subtle" type="button" onclick="showToast('跳轉至專有名詞：Transformer')">
+              <span class="dot-inline"></span>
+              <span class="en">Transformer</span>
+              <span class="tag-proper">專有名詞</span>
+            </button>
+          </div>
+
+          <div class="related-group">
+            <div class="related-group-title">
+              <span class="dashed-dot related"></span>
+              <span>關聯字</span>
+            </div>
+            <button class="related-chip" type="button" onclick="showToast('跳轉至關聯字：scale')">
+              <span class="en">scale</span>
+              <span class="zh">擴展規模</span>
+            </button>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <!-- Variant Explanation Card -->
+  <div class="proto-note" id="proto-note"></div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast"></div>
+
+  <!-- Floating Prototype Switcher Bar -->
+  <div class="prototype-bar" role="toolbar" aria-label="Prototype Variant Switcher">
+    <button class="proto-arrow" type="button" id="prev-btn" title="上一個版本 (←)">←</button>
+    <div class="proto-label" id="proto-label"></div>
+    <button class="proto-arrow" type="button" id="next-btn" title="下一個版本 (→)">→</button>
+    <div class="proto-divider"></div>
+    <div class="proto-themes" role="group" aria-label="切換主題">
+      <button class="proto-theme-btn active" type="button" data-theme-btn="paper">暖紙</button>
+      <button class="proto-theme-btn" type="button" data-theme-btn="light">淺色</button>
+      <button class="proto-theme-btn" type="button" data-theme-btn="dark">深色</button>
+    </div>
+  </div>
+
+  <script>
+    const VARIANTS = [
+      {
+        key: "A",
+        name: "字典內嵌條目（無方框）",
+        note: "完全拿掉方框和藍底，把專有名詞當成詞典自然延伸的補充義項，用細虛線隔開、左欄對齊詞性位置。視覺最乾淨、最像紙本詞典。"
+      },
+      {
+        key: "B",
+        name: "暖紙頁邊註解（左側細線）",
+        note: "保留「跟一般釋義有區隔」的視覺提示，但改用暖紙底色 + 左側 2.5px 復古石板藍細線，去掉四周藍框，hover 時整塊輕微提示可點擊。"
+      },
+      {
+        key: "C",
+        name: "同層頁籤切換（一般／專名）",
+        note: "把一般釋義和專有名詞做成同一層的輕量頁籤，避免兩套釋義堆在一起搶焦點。點擊「專有名詞 · Transformer」即可原地切換閱讀。"
+      },
+      {
+        key: "D",
+        name: "純白紙卡參見（與右欄同材質）",
+        note: "保留獨立卡片與清楚的點擊範圍，但改用跟右側「其他詞性與關聯字」相同的純白紙卡 + 暖灰細框，只留一顆低飽和藍點做語意標示。"
+      }
+    ];
+
+    let state = {
+      variant: "A",
+      theme: "paper",
+      variantCTab: "general" // "general" | "proper"
+    };
+
+    const defsHTML = `
+      <div class="def-list">
+        <div class="def-row">
+          <span class="def-pos">n.</span>
+          <span class="def-text">變壓器（改變交流電電壓的電力裝置）</span>
+        </div>
+        <div class="def-row">
+          <span class="def-pos">n.</span>
+          <span class="def-text">轉換器；變形裝置</span>
+        </div>
+      </div>
+    `;
+
+    const properDesc = "由 Google 研究團隊於 2017 年提出、以自注意力機制為核心的深度學習模型架構，是現代大型語言模型的基礎。";
+
+    function renderVariantA() {
+      return `
+        <div class="section-title">釋義與詞形變化</div>
+        ${defsHTML}
+        <div class="variant-a">
+          <div class="variant-a-row">
+            <span class="variant-a-pos">專名</span>
+            <div class="variant-a-head">
+              <div class="variant-a-term">Transformer <span>專有名詞詞條</span></div>
+              <a class="variant-a-link" href="#jump" onclick="event.preventDefault(); showToast('前往專有名詞詞條：Transformer')">查看 →</a>
+            </div>
+            <p class="variant-a-desc">${properDesc}</p>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderVariantB() {
+      return `
+        <div class="section-title">釋義與詞形變化</div>
+        ${defsHTML}
+        <div class="variant-slot">
+          <button class="variant-b" type="button" onclick="showToast('前往專有名詞詞條：Transformer')">
+            <div class="variant-b-top">
+              <div class="variant-b-label">
+                <span class="variant-b-kicker">專有名詞</span>
+                <span class="variant-b-word">Transformer</span>
+              </div>
+              <span class="variant-b-action">查看詞條 →</span>
+            </div>
+            <p class="variant-b-desc">${properDesc}</p>
+          </button>
+        </div>
+      `;
+    }
+
+    function renderVariantC() {
+      const isGeneral = state.variantCTab === "general";
+      return `
+        <div class="variant-c-tabs" role="tablist">
+          <button
+            class="variant-c-tab ${isGeneral ? "active" : ""}"
+            type="button"
+            role="tab"
+            aria-selected="${isGeneral}"
+            onclick="setVariantCTab('general')"
+          >
+            釋義與詞形變化
+          </button>
+          <button
+            class="variant-c-tab proper-tab ${!isGeneral ? "active" : ""}"
+            type="button"
+            role="tab"
+            aria-selected="${!isGeneral}"
+            onclick="setVariantCTab('proper')"
+          >
+            <span class="variant-c-dot"></span>
+            專有名詞 · Transformer
+          </button>
+        </div>
+        ${
+          isGeneral
+            ? defsHTML
+            : `
+              <div class="variant-c-proper-pane">
+                <p class="variant-c-proper-desc">${properDesc}</p>
+                <div class="variant-c-proper-footer">
+                  <span>此詞在單字庫中有獨立的專有名詞條目</span>
+                  <a class="variant-c-jump" href="#jump" onclick="event.preventDefault(); showToast('前往專有名詞詞條：Transformer')">開啟完整詞條 →</a>
+                </div>
+              </div>
+            `
+        }
+      `;
+    }
+
+    function renderVariantD() {
+      return `
+        <div class="section-title">釋義與詞形變化</div>
+        ${defsHTML}
+        <div class="variant-slot">
+          <button class="variant-d" type="button" onclick="showToast('前往專有名詞詞條：Transformer')">
+            <div class="variant-d-header">
+              <div class="variant-d-title">
+                <span class="variant-d-dot"></span>
+                <span>Transformer</span>
+                <span class="variant-d-meta">· 專有名詞</span>
+              </div>
+              <span class="variant-d-action">查看 →</span>
+            </div>
+            <p class="variant-d-desc">${properDesc}</p>
+          </button>
+        </div>
+      `;
+    }
+
+    function setVariantCTab(tab) {
+      state.variantCTab = tab;
+      render();
+    }
+
+    function render() {
+      const mount = document.getElementById("definitions-mount");
+      const meta = VARIANTS.find(v => v.key === state.variant) || VARIANTS[0];
+
+      if (state.variant === "A") mount.innerHTML = renderVariantA();
+      else if (state.variant === "B") mount.innerHTML = renderVariantB();
+      else if (state.variant === "C") mount.innerHTML = renderVariantC();
+      else mount.innerHTML = renderVariantD();
+
+      document.getElementById("proto-label").innerHTML = `<strong>${meta.key}</strong> ${meta.name}`;
+      document.getElementById("proto-note").innerHTML = `<strong>版本 ${meta.key}：${meta.name}</strong>${meta.note}`;
+
+      document.documentElement.setAttribute("data-theme", state.theme === "paper" ? "" : state.theme);
+      document.querySelectorAll("[data-theme-btn]").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.themeBtn === state.theme);
+      });
+
+      const url = new URL(window.location.href);
+      url.searchParams.set("variant", state.variant);
+      window.history.replaceState({}, "", url);
+    }
+
+    function cycleVariant(delta) {
+      const idx = VARIANTS.findIndex(v => v.key === state.variant);
+      const next = (idx + delta + VARIANTS.length) % VARIANTS.length;
+      state.variant = VARIANTS[next].key;
+      render();
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove("show"), 2000);
+    }
+
+    // Init from ?variant=
+    const params = new URLSearchParams(window.location.search);
+    const initial = (params.get("variant") || "A").toUpperCase();
+    if (VARIANTS.some(v => v.key === initial)) {
+      state.variant = initial;
+    }
+
+    document.getElementById("prev-btn").addEventListener("click", () => cycleVariant(-1));
+    document.getElementById("next-btn").addEventListener("click", () => cycleVariant(1));
+    document.querySelectorAll("[data-theme-btn]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.theme = btn.dataset.themeBtn;
+        render();
+      });
+    });
+
+    window.addEventListener("keydown", (e) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || document.activeElement?.isContentEditable) return;
+      if (e.key === "ArrowLeft") cycleVariant(-1);
+      if (e.key === "ArrowRight") cycleVariant(1);
+    });
+
+    render();
+  </script>
+</body>
+</html>

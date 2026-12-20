@@ -933,6 +933,7 @@ public struct VocabSummaryItem: Identifiable, Hashable, Sendable {
     public let originFocusIndex: Int?
     public let originSourceLemma: String?
     public let tags: [String]
+    public let isFreeRoot: Bool
 
     public init(
         id: String,
@@ -952,7 +953,8 @@ public struct VocabSummaryItem: Identifiable, Hashable, Sendable {
         originArticleId: String? = nil,
         originFocusIndex: Int? = nil,
         originSourceLemma: String? = nil,
-        tags: [String] = []
+        tags: [String] = [],
+        isFreeRoot: Bool = false
     ) {
         self.id = id
         self.lemma = lemma
@@ -972,6 +974,7 @@ public struct VocabSummaryItem: Identifiable, Hashable, Sendable {
         self.originFocusIndex = originFocusIndex
         self.originSourceLemma = originSourceLemma
         self.tags = tags
+        self.isFreeRoot = isFreeRoot
     }
 }
 

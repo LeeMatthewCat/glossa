@@ -1,0 +1,2376 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>單字庫左側篩選 UI 原型 — 方案 A 精修版</title>
+  <!--
+    PROTOTYPE (Throwaway UI Exploration — Variant A Refined)
+    Validates:
+    1. Sliding pill indicators + smooth color transitions for A (4-way category bar),
+       B (4-way origin bar), and C (3-way familiarity bar without status dots).
+    2. Icon-only filter trigger button with animated active-count badge expansion.
+    3. Inline downward-expanding drawer with "取消" (clear all filters + close drawer) next to "完成".
+    4. Themed 2-click custom range mini calendar (Paper / Light / Dark).
+  -->
+  <style>
+    /* =====================================================================
+       Theme Tokens — mirrored 1:1 from Sources/ReadingApp/Theme/ThemePalette.swift
+       ===================================================================== */
+    :root,
+    [data-theme="paper"] {
+      --bg-canvas: #FAF7F0;
+      --bg-sidebar: #F2ECE0;
+      --bg-surface: #FFFFFF;
+      --bg-surface-soft: #F5EFE4;
+      --bg-hover: rgba(36, 31, 27, 0.055);
+      --bg-active: rgba(140, 74, 39, 0.10);
+      --border-hairline: rgba(36, 31, 27, 0.10);
+      --border-strong: rgba(36, 31, 27, 0.18);
+      --ink-primary: #231E1A;
+      --ink-secondary: #5B534B;
+      --ink-muted: #766D64;
+      --accent: #8C4A27;
+      --accent-hover: #733B1D;
+      --accent-soft: rgba(140, 74, 39, 0.11);
+      --accent-range: rgba(140, 74, 39, 0.13);
+      --accent-ink: #FFFFFF;
+      --hl-unknown-dot: #D64545;
+      --hl-unknown-pill: rgba(220, 68, 68, 0.16);
+      --hl-unknown-ring: rgba(220, 68, 68, 0.24);
+      --hl-unknown-ink: #A62828;
+      --hl-learning-dot: #C98A0C;
+      --hl-learning-pill: rgba(217, 155, 16, 0.22);
+      --hl-learning-ring: rgba(201, 138, 12, 0.28);
+      --hl-learning-ink: #8C5B00;
+      --hl-mastered-dot: #2E8B57;
+      --hl-mastered-pill: rgba(46, 139, 87, 0.16);
+      --hl-mastered-ring: rgba(46, 139, 87, 0.24);
+      --hl-mastered-ink: #1F6B41;
+      --hl-pos-dot: #7C3AED;
+      --hl-related-dot: #DB2777;
+      --hl-proper-dot: #2563EB;
+      --hl-proper-surface: rgba(37, 99, 235, 0.065);
+      --hl-proper-border: rgba(37, 99, 235, 0.22);
+      --card-shadow: 0 1px 3px rgba(35, 30, 26, 0.08);
+      --proto-bar-bg: #231E1A;
+      --proto-bar-ink: #FAF7F0;
+      --proto-bar-muted: rgba(250, 247, 240, 0.62);
+    }
+
+    [data-theme="light"] {
+      --bg-canvas: #FFFFFF;
+      --bg-sidebar: #F5F5F7;
+      --bg-surface: #FFFFFF;
+      --bg-surface-soft: #F7F7F9;
+      --bg-hover: rgba(29, 29, 31, 0.05);
+      --bg-active: rgba(37, 99, 235, 0.09);
+      --border-hairline: rgba(29, 29, 31, 0.09);
+      --border-strong: rgba(29, 29, 31, 0.17);
+      --ink-primary: #1D1D1F;
+      --ink-secondary: #515156;
+      --ink-muted: #6E6E73;
+      --accent: #2563EB;
+      --accent-hover: #1D4ED8;
+      --accent-soft: rgba(37, 99, 235, 0.10);
+      --accent-range: rgba(37, 99, 235, 0.12);
+      --accent-ink: #FFFFFF;
+      --hl-unknown-dot: #DC2626;
+      --hl-unknown-pill: rgba(239, 68, 68, 0.14);
+      --hl-unknown-ring: rgba(220, 38, 38, 0.22);
+      --hl-unknown-ink: #B91C1C;
+      --hl-learning-dot: #CA8A04;
+      --hl-learning-pill: rgba(234, 179, 8, 0.20);
+      --hl-learning-ring: rgba(202, 138, 4, 0.26);
+      --hl-learning-ink: #92400E;
+      --hl-mastered-dot: #16A34A;
+      --hl-mastered-pill: rgba(22, 163, 74, 0.14);
+      --hl-mastered-ring: rgba(22, 163, 74, 0.22);
+      --hl-mastered-ink: #15803D;
+      --hl-pos-dot: #7C3AED;
+      --hl-related-dot: #DB2777;
+      --hl-proper-dot: #2563EB;
+      --hl-proper-surface: rgba(59, 130, 246, 0.06);
+      --hl-proper-border: rgba(59, 130, 246, 0.22);
+      --card-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+      --proto-bar-bg: #1D1D1F;
+      --proto-bar-ink: #FFFFFF;
+      --proto-bar-muted: rgba(255, 255, 255, 0.62);
+    }
+
+    [data-theme="dark"] {
+      --bg-canvas: #15171B;
+      --bg-sidebar: #1C1F25;
+      --bg-surface: #1F2229;
+      --bg-surface-soft: #252932;
+      --bg-hover: rgba(255, 255, 255, 0.06);
+      --bg-active: rgba(96, 165, 250, 0.14);
+      --border-hairline: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --ink-primary: #ECEEF2;
+      --ink-secondary: #B7BDC9;
+      --ink-muted: #8E95A4;
+      --accent: #60A5FA;
+      --accent-hover: #93C5FD;
+      --accent-soft: rgba(96, 165, 250, 0.15);
+      --accent-range: rgba(96, 165, 250, 0.18);
+      --accent-ink: #0F172A;
+      --hl-unknown-dot: #F87171;
+      --hl-unknown-pill: rgba(248, 113, 113, 0.22);
+      --hl-unknown-ring: rgba(248, 113, 113, 0.30);
+      --hl-unknown-ink: #FCA5A5;
+      --hl-learning-dot: #FACC15;
+      --hl-learning-pill: rgba(250, 204, 21, 0.20);
+      --hl-learning-ring: rgba(250, 204, 21, 0.28);
+      --hl-learning-ink: #FDE047;
+      --hl-mastered-dot: #4ADE80;
+      --hl-mastered-pill: rgba(74, 222, 128, 0.18);
+      --hl-mastered-ring: rgba(74, 222, 128, 0.28);
+      --hl-mastered-ink: #86EFAC;
+      --hl-pos-dot: #A78BFA;
+      --hl-related-dot: #F472B6;
+      --hl-proper-dot: #60A5FA;
+      --hl-proper-surface: rgba(96, 165, 250, 0.09);
+      --hl-proper-border: rgba(96, 165, 250, 0.28);
+      --card-shadow: 0 2px 6px rgba(0, 0, 0, 0.32);
+      --proto-bar-bg: #ECEEF2;
+      --proto-bar-ink: #15171B;
+      --proto-bar-muted: rgba(21, 23, 27, 0.62);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Noto Sans TC", sans-serif;
+      background: var(--bg-canvas);
+      color: var(--ink-primary);
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+
+    button {
+      font: inherit;
+      color: inherit;
+      background: none;
+      border: none;
+      cursor: pointer;
+    }
+
+    input {
+      font: inherit;
+      color: inherit;
+      background: none;
+      border: none;
+      outline: none;
+    }
+
+    .tabular {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* =====================================================================
+       App Shell
+       ===================================================================== */
+    .app-shell {
+      display: flex;
+      height: 100vh;
+      width: 100vw;
+      background: var(--bg-canvas);
+    }
+
+    /* Left App Nav Sidebar */
+    .app-sidebar {
+      width: 216px;
+      flex-shrink: 0;
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      padding: 14px 12px;
+      user-select: none;
+    }
+
+    .sidebar-brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 0 10px 18px;
+    }
+
+    .brand-mark {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-family: Georgia, "New York", serif;
+      font-size: 14px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+    }
+
+    .brand-name {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .nav-list {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+    }
+
+    .nav-item.active {
+      background: var(--bg-active);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .nav-item .nav-count {
+      margin-left: auto;
+      font-size: 12.5px;
+      color: var(--ink-muted);
+    }
+
+    .nav-item.active .nav-count {
+      color: var(--accent);
+    }
+
+    .nav-due-pill {
+      margin-left: auto;
+      background: var(--hl-unknown-dot);
+      color: #FFFFFF;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+
+    .sidebar-footer {
+      margin-top: auto;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-hairline);
+    }
+
+    /* =====================================================================
+       Master Column (324px — Persistent DOM for smooth 60fps transitions)
+       ===================================================================== */
+    .vocab-master {
+      width: 324px;
+      flex-shrink: 0;
+      background: var(--bg-canvas);
+      border-right: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    .va-header {
+      padding: 18px 16px 12px;
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      flex-shrink: 0;
+    }
+
+    .va-title {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    /* Search Row + Icon-Only Animated Filter Button */
+    .va-search-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .search-box {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      height: 34px;
+      padding: 0 10px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      min-width: 0;
+      transition: border-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .search-box:focus-within {
+      border-color: var(--accent);
+    }
+
+    .search-box input {
+      width: 100%;
+      font-size: 13px;
+      color: var(--ink-primary);
+    }
+
+    .search-box input::placeholder {
+      color: var(--ink-muted);
+    }
+
+    .search-clear {
+      color: var(--ink-muted);
+      font-size: 12px;
+      line-height: 1;
+      opacity: 0;
+      pointer-events: none;
+      transform: scale(0.8);
+      transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1),
+                  transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .search-clear.visible {
+      opacity: 1;
+      pointer-events: auto;
+      transform: scale(1);
+    }
+
+    /* Requirement #2: Icon-only filter button + animated count badge */
+    .va-filter-btn {
+      height: 34px;
+      min-width: 34px;
+      padding: 0 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--ink-secondary);
+      flex-shrink: 0;
+      transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+                  border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+                  color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .va-filter-btn:hover {
+      background: var(--bg-hover);
+      color: var(--ink-primary);
+    }
+
+    .va-filter-btn.open,
+    .va-filter-btn.has-active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .filter-badge-wrap {
+      display: inline-flex;
+      align-items: center;
+      overflow: hidden;
+      max-width: 0;
+      margin-left: 0;
+      opacity: 0;
+      transform: scale(0.55);
+      transition: max-width 220ms cubic-bezier(0.22, 1, 0.36, 1),
+                  margin-left 220ms cubic-bezier(0.22, 1, 0.36, 1),
+                  opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
+                  transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .filter-badge-wrap.visible {
+      max-width: 24px;
+      margin-left: 5px;
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    .filter-count-dot {
+      min-width: 17px;
+      height: 17px;
+      padding: 0 4px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-size: 10.5px;
+      font-weight: 700;
+      display: inline-grid;
+      place-items: center;
+      transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .filter-count-dot.bump {
+      transform: scale(1.22);
+    }
+
+    /* =====================================================================
+       Requirement #1: Sliding Segmented Controls (A, B, C)
+       True persistent sliding pill element + smooth semantic color morph
+       ===================================================================== */
+    .va-cat-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .seg-track {
+      position: relative;
+      display: grid;
+      padding: 3px;
+      border-radius: 8px;
+      background: var(--bg-surface-soft);
+      border: 1px solid var(--border-hairline);
+      user-select: none;
+    }
+
+    .seg-track.cols-4 {
+      grid-template-columns: repeat(4, 1fr);
+    }
+
+    .seg-track.cols-3 {
+      grid-template-columns: repeat(3, 1fr);
+    }
+
+    .seg-track.in-drawer {
+      background: var(--bg-canvas);
+    }
+
+    /* The sliding pill that travels smoothly across slots */
+    .seg-thumb {
+      position: absolute;
+      top: 3px;
+      bottom: 3px;
+      left: 3px;
+      border-radius: 6px;
+      background: var(--bg-surface);
+      box-shadow: var(--card-shadow);
+      pointer-events: none;
+      z-index: 0;
+      transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+                  background-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+                  box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+                  opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .seg-track.cols-4 .seg-thumb {
+      width: calc((100% - 6px) / 4);
+    }
+
+    .seg-track.cols-3 .seg-thumb {
+      width: calc((100% - 6px) / 3);
+    }
+
+    .seg-thumb.hidden {
+      opacity: 0;
+    }
+
+    /* Soft highlighter tints for A & C */
+    .seg-thumb.tone-default {
+      background: var(--bg-surface);
+      box-shadow: var(--card-shadow);
+    }
+
+    .seg-thumb.tone-unknown {
+      background: var(--hl-unknown-pill);
+      box-shadow: inset 0 0 0 1px var(--hl-unknown-ring);
+    }
+
+    .seg-thumb.tone-learning {
+      background: var(--hl-learning-pill);
+      box-shadow: inset 0 0 0 1px var(--hl-learning-ring);
+    }
+
+    .seg-thumb.tone-mastered {
+      background: var(--hl-mastered-pill);
+      box-shadow: inset 0 0 0 1px var(--hl-mastered-ring);
+    }
+
+    .seg-btn {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      padding: 5px 2px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      white-space: nowrap;
+      transition: color 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .seg-btn:hover:not(.active) {
+      color: var(--ink-primary);
+    }
+
+    .seg-btn.active {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .seg-btn.active.tone-unknown {
+      color: var(--hl-unknown-ink);
+    }
+
+    .seg-btn.active.tone-learning {
+      color: var(--hl-learning-ink);
+    }
+
+    .seg-btn.active.tone-mastered {
+      color: var(--hl-mastered-ink);
+    }
+
+    .seg-btn .cnt {
+      font-size: 11px;
+      color: var(--ink-muted);
+      transition: color 200ms cubic-bezier(0.22, 1, 0.36, 1),
+                  opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .seg-btn.active .cnt {
+      color: currentColor;
+      opacity: 0.88;
+    }
+
+    /* Secondary Category Row */
+    .va-cat-secondary {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+    }
+
+    .va-cat-sub-tab {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      padding: 5px 4px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+                  color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .va-cat-sub-tab:hover {
+      background: var(--bg-hover);
+      color: var(--ink-primary);
+    }
+
+    .va-cat-sub-tab.active {
+      background: var(--bg-active);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .va-cat-sub-tab .cnt {
+      font-size: 11px;
+      opacity: 0.72;
+    }
+
+    /* =====================================================================
+       Inline Downward-Expanding Filter Drawer
+       ===================================================================== */
+    .drawer-collapse-wrap {
+      display: grid;
+      grid-template-rows: 0fr;
+      opacity: 0;
+      flex-shrink: 0;
+      transition: grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1),
+                  opacity 190ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .drawer-collapse-wrap.open {
+      grid-template-rows: 1fr;
+      opacity: 1;
+    }
+
+    .drawer-collapse-inner {
+      overflow: hidden;
+    }
+
+    .va-drawer {
+      background: var(--bg-surface-soft);
+      border-bottom: 1px solid var(--border-hairline);
+      padding: 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .filter-section-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ink-muted);
+      margin-bottom: 6px;
+    }
+
+    .filter-section-val {
+      font-weight: 500;
+      color: var(--accent);
+    }
+
+    /* 3x2 Date Preset Grid */
+    .date-preset-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+    }
+
+    .date-preset-btn {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      padding: 5px 6px;
+      border-radius: 6px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      text-align: center;
+      transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+                  border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+                  color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .date-preset-btn:hover {
+      background: var(--bg-hover);
+      color: var(--ink-primary);
+    }
+
+    .date-preset-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    /* Custom Calendar Collapse Container */
+    .cal-collapse-wrap {
+      display: grid;
+      grid-template-rows: 0fr;
+      opacity: 0;
+      transition: grid-template-rows 220ms cubic-bezier(0.22, 1, 0.36, 1),
+                  opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .cal-collapse-wrap.open {
+      grid-template-rows: 1fr;
+      opacity: 1;
+    }
+
+    .cal-collapse-inner {
+      overflow: hidden;
+    }
+
+    .mini-cal-wrap {
+      margin-top: 8px;
+      padding: 10px;
+      border-radius: 9px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+    }
+
+    .mini-cal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+
+    .mini-cal-month {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .mini-cal-nav {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .mini-cal-nav-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      display: grid;
+      place-items: center;
+      color: var(--ink-secondary);
+      font-size: 11px;
+    }
+
+    .mini-cal-nav-btn:hover {
+      background: var(--bg-hover);
+      color: var(--ink-primary);
+    }
+
+    .mini-cal-today-btn {
+      font-size: 11px;
+      color: var(--ink-muted);
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+
+    .mini-cal-today-btn:hover {
+      background: var(--bg-hover);
+      color: var(--ink-primary);
+    }
+
+    .mini-cal-range-hint {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      margin-bottom: 7px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .mini-cal-range-text {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .mini-cal-weekdays,
+    .mini-cal-days {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      row-gap: 2px;
+    }
+
+    .mini-cal-weekday {
+      text-align: center;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--ink-muted);
+      padding-bottom: 4px;
+    }
+
+    .mini-cal-cell {
+      position: relative;
+      height: 28px;
+      display: grid;
+      place-items: center;
+      font-size: 12px;
+      color: var(--ink-primary);
+      border-radius: 6px;
+      transition: background-color 120ms cubic-bezier(0.22, 1, 0.36, 1),
+                  color 120ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .mini-cal-cell.outside {
+      color: var(--ink-muted);
+      opacity: 0.42;
+    }
+
+    .mini-cal-cell:hover:not(.endpoint) {
+      background: var(--bg-hover);
+    }
+
+    .mini-cal-cell.in-range {
+      background: var(--accent-range);
+      border-radius: 0;
+    }
+
+    .mini-cal-cell.endpoint {
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-weight: 600;
+      border-radius: 7px;
+    }
+
+    .mini-cal-cell.is-today:not(.endpoint)::after {
+      content: "";
+      position: absolute;
+      bottom: 3px;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--accent);
+    }
+
+    /* Inline Scrollable Article List */
+    .article-inline-list {
+      max-height: 132px;
+      overflow-y: auto;
+      border-radius: 8px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      padding: 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .article-option {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      color: var(--ink-secondary);
+      text-align: left;
+      transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+                  color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .article-option:hover {
+      background: var(--bg-hover);
+      color: var(--ink-primary);
+    }
+
+    .article-option.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .article-option-title {
+      flex: 1;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .article-option-check {
+      width: 14px;
+      text-align: center;
+      font-size: 11px;
+      flex-shrink: 0;
+      opacity: 0;
+    }
+
+    .article-option.active .article-option-check {
+      opacity: 1;
+    }
+
+    .article-divider {
+      height: 1px;
+      background: var(--border-hairline);
+      margin: 3px 6px;
+    }
+
+    /* Drawer Footer (Requirement #3: 取消 resets all filters & closes drawer) */
+    .drawer-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 10px;
+      margin-top: 2px;
+      border-top: 1px solid var(--border-hairline);
+      font-size: 12px;
+    }
+
+    .drawer-footer-count {
+      color: var(--ink-secondary);
+      font-weight: 500;
+    }
+
+    .drawer-footer-count strong {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .drawer-footer-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .drawer-cancel-btn {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      padding: 4px 10px;
+      border-radius: 6px;
+      transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+                  color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .drawer-cancel-btn:hover {
+      background: var(--bg-hover);
+      color: var(--ink-primary);
+    }
+
+    .drawer-done-btn {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent-ink);
+      background: var(--accent);
+      padding: 4px 12px;
+      border-radius: 6px;
+      transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .drawer-done-btn:hover {
+      background: var(--accent-hover);
+    }
+
+    /* Collapsed Active Filter Strip */
+    .strip-collapse-wrap {
+      display: grid;
+      grid-template-rows: 0fr;
+      opacity: 0;
+      flex-shrink: 0;
+      transition: grid-template-rows 200ms cubic-bezier(0.22, 1, 0.36, 1),
+                  opacity 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .strip-collapse-wrap.visible {
+      grid-template-rows: 1fr;
+      opacity: 1;
+    }
+
+    .strip-collapse-inner {
+      overflow: hidden;
+    }
+
+    .va-active-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 7px 14px;
+      background: var(--bg-surface-soft);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .active-chips-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .active-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--accent);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      padding: 2px 7px;
+      border-radius: 6px;
+      max-width: 170px;
+    }
+
+    .active-chip span {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .active-chip-x {
+      font-size: 11px;
+      color: var(--ink-muted);
+      line-height: 1;
+      padding-left: 2px;
+    }
+
+    .active-chip-x:hover {
+      color: var(--ink-primary);
+    }
+
+    .strip-count {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    /* Word List */
+    .master-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 10px 88px;
+    }
+
+    .master-scroll::-webkit-scrollbar,
+    .article-inline-list::-webkit-scrollbar,
+    .vocab-detail::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .master-scroll::-webkit-scrollbar-thumb,
+    .article-inline-list::-webkit-scrollbar-thumb,
+    .vocab-detail::-webkit-scrollbar-thumb {
+      background: var(--border-strong);
+      border-radius: 999px;
+    }
+
+    .vocab-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 11px;
+      border-radius: 7px;
+      text-align: left;
+      transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .vocab-row:hover {
+      background: var(--bg-hover);
+    }
+
+    .vocab-row.selected {
+      background: var(--bg-active);
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .status-dot.unknown { background: var(--hl-unknown-dot); }
+    .status-dot.learning { background: var(--hl-learning-dot); }
+    .status-dot.mastered { background: var(--hl-mastered-dot); }
+    .status-dot.proper { background: var(--hl-proper-dot); }
+    .status-dot.pos {
+      border: 1.5px dashed var(--hl-pos-dot);
+      background: transparent;
+    }
+    .status-dot.related {
+      border: 1.5px dashed var(--hl-related-dot);
+      background: transparent;
+    }
+
+    .vocab-row-body {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .vocab-row-top {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+
+    .vocab-row-word {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .vocab-pos-tag {
+      font-size: 11px;
+      font-weight: 500;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .vocab-pos-tag.proper {
+      background: var(--hl-proper-surface);
+      color: var(--hl-proper-dot);
+    }
+
+    .vocab-row-sub {
+      margin-top: 2px;
+      font-size: 12.5px;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .empty-list-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 48px 24px;
+      text-align: center;
+      color: var(--ink-muted);
+      font-size: 13.5px;
+    }
+
+    .empty-reset-btn {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 6px 12px;
+      border-radius: 7px;
+    }
+
+    /* =====================================================================
+       Right Column — Vocab Detail (with Persistent Sliding C Control)
+       ===================================================================== */
+    .vocab-detail {
+      flex: 1;
+      height: 100%;
+      overflow-y: auto;
+      background: var(--bg-canvas);
+    }
+
+    .detail-scroll {
+      max-width: 960px;
+      padding: 28px 40px 96px;
+    }
+
+    .detail-head {
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .detail-word-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .detail-word {
+      font-family: Georgia, "New York", serif;
+      font-size: 30px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .detail-ipa {
+      margin-top: 4px;
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+
+    .detail-controls-row {
+      margin-top: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+    }
+
+    /* C: Familiarity 3-way Sliding Segmented Control (no dots, semantic fill) */
+    .fam-seg-track {
+      width: 216px;
+    }
+
+    .fam-seg-track .seg-btn {
+      font-size: 13px;
+      padding: 5.5px 0;
+    }
+
+    .origin-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5.5px 10px;
+      border-radius: 7px;
+      background: var(--bg-surface-soft);
+      border: 1px solid var(--border-hairline);
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+    }
+
+    .origin-inline strong {
+      color: var(--ink-primary);
+      font-weight: 600;
+    }
+
+    .detail-body {
+      margin-top: 22px;
+      display: grid;
+      grid-template-columns: 1fr 270px;
+      gap: 32px;
+      align-items: start;
+    }
+
+    .detail-section {
+      padding-bottom: 20px;
+      margin-bottom: 20px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .detail-section:last-child {
+      border-bottom: none;
+    }
+
+    .detail-section-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      margin-bottom: 10px;
+    }
+
+    .def-row {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      font-size: 15px;
+      line-height: 1.6;
+      color: var(--ink-primary);
+      margin-bottom: 6px;
+    }
+
+    .example-quote {
+      border-left: 2px solid var(--border-strong);
+      padding-left: 12px;
+      margin-bottom: 10px;
+    }
+
+    .example-en {
+      font-family: Georgia, "New York", serif;
+      font-size: 15px;
+      line-height: 1.55;
+      color: var(--ink-primary);
+    }
+
+    .example-zh {
+      font-size: 13px;
+      color: var(--ink-muted);
+      margin-top: 3px;
+    }
+
+    .source-card {
+      padding: 12px 14px;
+      border-radius: 9px;
+      background: var(--bg-surface-soft);
+      border: 1px solid var(--border-hairline);
+    }
+
+    .source-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-bottom: 6px;
+    }
+
+    .source-card-text {
+      font-family: Georgia, "New York", serif;
+      font-size: 15px;
+      line-height: 1.55;
+      color: var(--ink-primary);
+    }
+
+    .related-panel {
+      padding: 16px;
+      border-radius: 11px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+    }
+
+    .related-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 8px;
+    }
+
+    .related-chip {
+      font-size: 13px;
+      padding: 5px 9px;
+      border-radius: 7px;
+      background: var(--bg-surface-soft);
+      border: 1px solid var(--border-hairline);
+      color: var(--ink-primary);
+    }
+
+    /* =====================================================================
+       Floating Prototype Theme Bar
+       ===================================================================== */
+    .proto-bar {
+      position: fixed;
+      left: 50%;
+      bottom: 16px;
+      transform: translateX(-50%);
+      z-index: 999;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: var(--proto-bar-bg);
+      color: var(--proto-bar-ink);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+      font-size: 12.5px;
+      user-select: none;
+    }
+
+    .proto-label {
+      font-weight: 600;
+    }
+
+    .proto-sep {
+      width: 1px;
+      height: 15px;
+      background: rgba(128, 128, 128, 0.35);
+    }
+
+    .proto-theme-group {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .proto-theme-btn {
+      font-size: 11.5px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      color: var(--proto-bar-muted);
+    }
+
+    .proto-theme-btn.active {
+      background: rgba(128, 128, 128, 0.28);
+      color: var(--proto-bar-ink);
+      font-weight: 600;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body data-theme="paper">
+  <div class="app-shell">
+    <!-- Left App Sidebar -->
+    <aside class="app-sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-mark">R</div>
+        <div class="brand-name">英文閱讀</div>
+      </div>
+
+      <nav class="nav-list">
+        <div class="nav-item">
+          <span>文章庫</span>
+          <span class="nav-count tabular">5</span>
+        </div>
+        <div class="nav-item active">
+          <span>單字庫</span>
+          <span class="nav-count tabular" id="sidebar-vocab-count">18</span>
+        </div>
+        <div class="nav-item">
+          <span>測驗</span>
+          <span class="nav-due-pill tabular">3</span>
+        </div>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="nav-item"><span>設定</span></div>
+      </div>
+    </aside>
+
+    <!-- Vocab Master Column (Persistent DOM Structure) -->
+    <section class="vocab-master">
+      <div class="va-header">
+        <h1 class="va-title">單字庫</h1>
+
+        <!-- Search + Icon-only Filter Trigger -->
+        <div class="va-search-row">
+          <div class="search-box">
+            <span style="color: var(--ink-muted); display: flex;">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.8"/><path d="M10.8 10.8L14 14"/></svg>
+            </span>
+            <input id="vocab-search-input" type="text" placeholder="搜尋單字庫或查新單字…" />
+            <button class="search-clear" id="search-clear-btn" title="清除搜尋">✕</button>
+          </div>
+
+          <button class="va-filter-btn" id="filter-toggle-btn" title="篩選條件" aria-label="篩選條件">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 4.5h11M4.5 8h7M6.5 11.5h3"/></svg>
+            <span class="filter-badge-wrap" id="filter-badge-wrap">
+              <span class="filter-count-dot tabular" id="filter-count-dot">0</span>
+            </span>
+          </button>
+        </div>
+
+        <!-- A: Primary 4-way Sliding Segmented Control + Secondary 3-way Row -->
+        <div class="va-cat-group">
+          <div class="seg-track cols-4" id="cat-primary-track">
+            <div class="seg-thumb tone-default" id="cat-primary-thumb"></div>
+            <button class="seg-btn active" data-cat="all"><span>全部</span><span class="cnt tabular" id="cnt-all">18</span></button>
+            <button class="seg-btn" data-cat="unknown"><span>不會</span><span class="cnt tabular" id="cnt-unknown">3</span></button>
+            <button class="seg-btn" data-cat="learning"><span>不熟</span><span class="cnt tabular" id="cnt-learning">5</span></button>
+            <button class="seg-btn" data-cat="mastered"><span>已掌握</span><span class="cnt tabular" id="cnt-mastered">2</span></button>
+          </div>
+
+          <div class="va-cat-secondary" id="cat-secondary-row">
+            <button class="va-cat-sub-tab" data-cat="posFamily"><span>其他詞性</span><span class="cnt tabular" id="cnt-posFamily">3</span></button>
+            <button class="va-cat-sub-tab" data-cat="related"><span>關聯字</span><span class="cnt tabular" id="cnt-related">3</span></button>
+            <button class="va-cat-sub-tab" data-cat="properNoun"><span>專有名詞</span><span class="cnt tabular" id="cnt-properNoun">2</span></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Inline Downward-Expanding Filter Drawer -->
+      <div class="drawer-collapse-wrap open" id="filter-drawer-wrap">
+        <div class="drawer-collapse-inner">
+          <div class="va-drawer">
+            <!-- Date -->
+            <div>
+              <div class="filter-section-label">
+                <span>加入日期</span>
+                <span class="filter-section-val tabular" id="date-summary-val"></span>
+              </div>
+              <div class="date-preset-grid" id="date-preset-grid">
+                <button class="date-preset-btn active" data-date-preset="all">全部</button>
+                <button class="date-preset-btn" data-date-preset="today">今天</button>
+                <button class="date-preset-btn" data-date-preset="yesterday">昨天</button>
+                <button class="date-preset-btn" data-date-preset="last7">7 天</button>
+                <button class="date-preset-btn" data-date-preset="older7">7 天前</button>
+                <button class="date-preset-btn" data-date-preset="custom">自訂</button>
+              </div>
+              <div class="cal-collapse-wrap" id="cal-collapse-wrap">
+                <div class="cal-collapse-inner" id="mini-cal-mount"></div>
+              </div>
+            </div>
+
+            <!-- B: Origin 4-way Sliding Segmented Control -->
+            <div>
+              <div class="filter-section-label"><span>出處</span></div>
+              <div class="seg-track cols-4 in-drawer" id="origin-track">
+                <div class="seg-thumb tone-default" id="origin-thumb"></div>
+                <button class="seg-btn active" data-origin="all">全部</button>
+                <button class="seg-btn" data-origin="article">文章</button>
+                <button class="seg-btn" data-origin="extended">延伸</button>
+                <button class="seg-btn" data-origin="manual">手動</button>
+              </div>
+            </div>
+
+            <!-- Article Inline Scrollable List -->
+            <div>
+              <div class="filter-section-label"><span>出現文章</span></div>
+              <div class="article-inline-list" id="article-inline-list"></div>
+            </div>
+
+            <!-- Drawer Footer: 取消 (reset + close) & 完成 (close) -->
+            <div class="drawer-footer">
+              <div class="drawer-footer-count tabular">符合 <strong id="drawer-match-count">18</strong> 詞</div>
+              <div class="drawer-footer-actions">
+                <button class="drawer-cancel-btn" id="drawer-cancel-btn">取消</button>
+                <button class="drawer-done-btn" id="drawer-done-btn">完成</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Collapsed Active Filter Chips Strip -->
+      <div class="strip-collapse-wrap" id="active-strip-wrap">
+        <div class="strip-collapse-inner">
+          <div class="va-active-strip">
+            <div class="active-chips-wrap" id="active-chips-wrap"></div>
+            <span class="strip-count tabular" id="strip-match-count">18 詞</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Word List -->
+      <div class="master-scroll" id="word-list-scroll"></div>
+    </section>
+
+    <!-- Right Vocab Detail Column (Persistent C Sliding Control) -->
+    <main class="vocab-detail">
+      <div class="detail-scroll" id="detail-scroll">
+        <div class="detail-head" id="detail-head">
+          <div class="detail-word-row">
+            <div class="detail-word" id="detail-word">refresh</div>
+            <span class="vocab-pos-tag proper" id="detail-proper-pill" style="display:none;padding:3px 9px;border-radius:999px;">專有名詞</span>
+          </div>
+          <div class="detail-ipa" id="detail-ipa">/rɪˈfrɛʃ/</div>
+
+          <div class="detail-controls-row">
+            <!-- C: 3-way Familiarity Sliding Control (no colored dots, smooth semantic fill) -->
+            <div class="seg-track cols-3 fam-seg-track" id="fam-track">
+              <div class="seg-thumb tone-learning" id="fam-thumb"></div>
+              <button class="seg-btn" data-set-fam="unknown">不會</button>
+              <button class="seg-btn active tone-learning" data-set-fam="learning">不熟</button>
+              <button class="seg-btn" data-set-fam="mastered">已掌握</button>
+            </div>
+
+            <div class="origin-inline" id="detail-origin-inline"></div>
+          </div>
+        </div>
+
+        <div class="detail-body" id="detail-body"></div>
+      </div>
+
+      <div class="empty-list-state" id="detail-empty" style="display:none;height:100%;">
+        點選左側任一詞條以檢視完整釋義、關聯字與出處句子。
+      </div>
+    </main>
+  </div>
+
+  <!-- Floating Prototype Theme Bar -->
+  <div class="proto-bar" role="region" aria-label="原型主題切換列">
+    <span class="proto-label">方案 A 精修原型</span>
+    <div class="proto-sep"></div>
+    <div class="proto-theme-group">
+      <button class="proto-theme-btn active" data-set-theme="paper">暖紙</button>
+      <button class="proto-theme-btn" data-set-theme="light">淺色</button>
+      <button class="proto-theme-btn" data-set-theme="dark">深色</button>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // Mock Domain Data (anchored to 2026-12-06)
+    // =========================================================================
+    const TODAY = new Date(2026, 11, 6);
+
+    const ARTICLES = [
+      { id: 'art-1', title: 'How to fix your entire life in 1 day' },
+      { id: 'art-2', title: 'Critical thinking when agents do the work' },
+      { id: 'art-3', title: 'Why small software teams move faster' },
+      { id: 'art-4', title: 'Spaced repetition and long-term memory curves' },
+      { id: 'art-5', title: 'Designing calm reading tools for macOS' }
+    ];
+
+    const VOCAB_DATA = [
+      {
+        id: '1', lemma: 'refresh', pos: '動', zh: '提神；重新整理', ipa: '/rɪˈfrɛʃ/',
+        kind: 'active', familiarity: 'learning', origin: 'article', articleIds: ['art-2', 'art-4'], originArticleId: 'art-2',
+        addedDate: '2026-12-06',
+        exampleEn: 'Taking a short break can refresh your judgment before the next review.',
+        exampleZh: '短暫休息能為你的判斷力提神，再進入下一輪複習。',
+        sourceSentence: 'Taking a short break can refresh your judgment.',
+        related: ['refreshing 令人耳目一新的 形', 'refreshment 茶點 名']
+      },
+      {
+        id: '2', lemma: 'defer', pos: '動', zh: '延緩；推遲', ipa: '/dɪˈfɜːr/',
+        kind: 'active', familiarity: 'learning', origin: 'article', articleIds: ['art-2'], originArticleId: 'art-2',
+        addedDate: '2026-12-06',
+        exampleEn: 'Do not defer critical thinking when agents draft the first pass.',
+        exampleZh: '當代理人撰寫初稿時，別把批判思考往後延緩。',
+        sourceSentence: 'Teams often defer verification until production.',
+        related: ['deferral 延期 名', 'postpone 延後 動']
+      },
+      {
+        id: '3', lemma: 'advocate', pos: '名', zh: '倡導者；提倡', ipa: '/ˈædvəkət/',
+        kind: 'active', familiarity: 'unknown', origin: 'article', articleIds: ['art-1', 'art-3'], originArticleId: 'art-1',
+        addedDate: '2026-12-06',
+        exampleEn: 'She became a vocal advocate for calm, focused reading interfaces.',
+        exampleZh: '她成為沉靜專注閱讀介面的積極倡導者。',
+        sourceSentence: 'Many engineers advocate for simpler tools.',
+        related: ['advocacy 倡議 名', 'champion 擁護 動']
+      },
+      {
+        id: '4', lemma: 'cognitive', pos: '形', zh: '認知的；思考過程的', ipa: '/ˈkɒɡnətɪv/',
+        kind: 'active', familiarity: 'unknown', origin: 'article', articleIds: ['art-2', 'art-4'], originArticleId: 'art-4',
+        addedDate: '2026-12-05',
+        exampleEn: 'Short review sessions keep cognitive load manageable.',
+        exampleZh: '簡短的複習節奏能讓認知負擔維持在可控範圍。',
+        sourceSentence: 'Visual clutter increases cognitive load during study.',
+        related: ['cognition 認知 名', 'recognize 辨識 動']
+      },
+      {
+        id: '5', lemma: 'nuance', pos: '名', zh: '細微差別；微妙之處', ipa: '/ˈnjuːɑːns/',
+        kind: 'active', familiarity: 'unknown', origin: 'manual', articleIds: [], originArticleId: null,
+        addedDate: '2026-12-05',
+        exampleEn: 'Reading full sentences helps you catch the nuance of a word.',
+        exampleZh: '閱讀完整句子能幫助你掌握字詞的細微差別。',
+        sourceSentence: '',
+        related: ['nuanced 細緻的 形', 'subtlety 微妙 名']
+      },
+      {
+        id: '6', lemma: 'pragmatic', pos: '形', zh: '務實的；講求實效的', ipa: '/præɡˈmætɪk/',
+        kind: 'active', familiarity: 'mastered', origin: 'manual', articleIds: [], originArticleId: null,
+        addedDate: '2026-11-26',
+        exampleEn: 'A pragmatic prototype answers one design question quickly.',
+        exampleZh: '務實的原型能快速回答一個設計問題。',
+        sourceSentence: '',
+        related: ['pragmatism 實用主義 名', 'practical 實際的 形']
+      },
+      {
+        id: '7', lemma: 'deliberate', pos: '形', zh: '深思熟慮的；刻意的', ipa: '/dɪˈlɪbərət/',
+        kind: 'active', familiarity: 'mastered', origin: 'article', articleIds: ['art-1', 'art-4'], originArticleId: 'art-1',
+        addedDate: '2026-11-22',
+        exampleEn: 'Deliberate practice beats passive rereading every time.',
+        exampleZh: '刻意練習每一次都勝過被動重讀。',
+        sourceSentence: 'Build a deliberate habit rather than relying on willpower.',
+        related: ['deliberately 刻意地 副', 'intentional 有意的 形']
+      },
+      {
+        id: '8', lemma: 'friction', pos: '名', zh: '阻力；摩擦', ipa: '/ˈfrɪkʃən/',
+        kind: 'active', familiarity: 'learning', origin: 'article', articleIds: ['art-3', 'art-5'], originArticleId: 'art-5',
+        addedDate: '2026-12-03',
+        exampleEn: 'Removing pop-up menus reduces visual friction on macOS.',
+        exampleZh: '移除彈出選單能降低 macOS 上的視覺阻力。',
+        sourceSentence: 'Good tools remove friction without hiding control.',
+        related: ['abrasion 磨損 名', 'resistance 阻力 名']
+      },
+      {
+        id: '9', lemma: 'coherent', pos: '形', zh: '連貫的；一致的', ipa: '/koʊˈhɪrənt/',
+        kind: 'active', familiarity: 'learning', origin: 'article', articleIds: ['art-5'], originArticleId: 'art-5',
+        addedDate: '2026-12-02',
+        exampleEn: 'Every surface shares one coherent paper palette.',
+        exampleZh: '每個介面區塊都共用同一套連貫的暖紙色票。',
+        sourceSentence: 'A coherent palette makes long reading sessions restful.',
+        related: ['coherence 一致性 名', 'cohesive 有凝聚力的 形']
+      },
+      {
+        id: '10', lemma: 'adaptation', pos: '名', zh: '適應；改編', ipa: '/ˌædæpˈteɪʃən/',
+        kind: 'posFamily', familiarity: null, origin: 'extended', sourceLemma: 'adapt', articleIds: ['art-2'], originArticleId: null,
+        addedDate: '2026-12-05',
+        exampleEn: 'Rapid adaptation requires clear feedback loops.',
+        exampleZh: '快速適應需要清晰的回饋迴路。',
+        sourceSentence: 'Adaptation happens fastest when constraints are explicit.',
+        related: ['adapt 適應 動', 'adaptive 適應性的 形']
+      },
+      {
+        id: '11', lemma: 'adaptive', pos: '形', zh: '具適應性的', ipa: '/əˈdæptɪv/',
+        kind: 'posFamily', familiarity: null, origin: 'extended', sourceLemma: 'adapt', articleIds: ['art-4'], originArticleId: null,
+        addedDate: '2026-12-04',
+        exampleEn: 'FSRS uses an adaptive interval schedule.',
+        exampleZh: 'FSRS 採用具適應性的間隔排程。',
+        sourceSentence: 'Adaptive review intervals cut daily workload.',
+        related: ['adapt 適應 動', 'adaptation 適應 名']
+      },
+      {
+        id: '12', lemma: 'deliberately', pos: '副', zh: '刻意地；從容地', ipa: '/dɪˈlɪbərətli/',
+        kind: 'posFamily', familiarity: null, origin: 'extended', sourceLemma: 'deliberate', articleIds: ['art-1'], originArticleId: null,
+        addedDate: '2026-11-22',
+        exampleEn: 'She paced her reading deliberately.',
+        exampleZh: '她從容地控制自己的閱讀節奏。',
+        sourceSentence: 'Move deliberately when restructuring a workspace.',
+        related: ['deliberate 深思熟慮的 形']
+      },
+      {
+        id: '13', lemma: 'postpone', pos: '動', zh: '延期；擱置', ipa: '/poʊstˈpoʊn/',
+        kind: 'related', familiarity: null, origin: 'extended', sourceLemma: 'defer', articleIds: [], originArticleId: null,
+        addedDate: '2026-12-06',
+        exampleEn: 'We decided to postpone the redesign until testing finished.',
+        exampleZh: '我們決定把改版延期到測試完成之後。',
+        sourceSentence: '',
+        related: ['defer 延緩 動']
+      },
+      {
+        id: '14', lemma: 'adopt', pos: '動', zh: '採用；收養', ipa: '/əˈdɒpt/',
+        kind: 'related', familiarity: null, origin: 'extended', sourceLemma: 'adapt', articleIds: ['art-3'], originArticleId: null,
+        addedDate: '2026-12-01',
+        exampleEn: 'Small teams adopt new workflows quickly.',
+        exampleZh: '小型團隊能快速採用新的工作流程。',
+        sourceSentence: 'Teams adopt conventions that stay out of their way.',
+        related: ['adapt 適應 動']
+      },
+      {
+        id: '15', lemma: 'cohesive', pos: '形', zh: '有凝聚力的；緊密結合的', ipa: '/koʊˈhiːsɪv/',
+        kind: 'related', familiarity: null, origin: 'extended', sourceLemma: 'coherent', articleIds: ['art-5'], originArticleId: null,
+        addedDate: '2026-12-02',
+        exampleEn: 'Inline drawers create a cohesive desktop layout.',
+        exampleZh: '內嵌抽屜能打造緊密結合的桌面版面。',
+        sourceSentence: 'A cohesive interface avoids jarring system popups.',
+        related: ['coherent 連貫的 形']
+      },
+      {
+        id: '16', lemma: 'FSRS', pos: '專', zh: '自由間隔重複記憶排程演算法', ipa: '',
+        kind: 'properNoun', familiarity: null, origin: 'article', articleIds: ['art-4'], originArticleId: 'art-4',
+        addedDate: '2026-11-28',
+        exampleEn: 'FSRS estimates memory stability from past reviews.',
+        exampleZh: 'FSRS 會根據過往複習紀錄估算記憶穩定度。',
+        sourceSentence: 'FSRS adapts review spacing to each learner.',
+        related: []
+      },
+      {
+        id: '17', lemma: 'Transformer', pos: '專', zh: '以自注意力為核心的深度學習架構', ipa: '',
+        kind: 'properNoun', familiarity: null, origin: 'manual', articleIds: ['art-2'], originArticleId: null,
+        addedDate: '2026-11-18',
+        exampleEn: 'Modern language agents are built on the Transformer architecture.',
+        exampleZh: '現代語言代理皆建立在 Transformer 架構之上。',
+        sourceSentence: 'Transformer models process context in parallel.',
+        related: ['transformer 變壓器 名']
+      },
+      {
+        id: '18', lemma: 'resilient', pos: '形', zh: '有韌性的；能迅速恢復的', ipa: '/rɪˈzɪliənt/',
+        kind: 'active', familiarity: 'learning', origin: 'article', articleIds: ['art-1', 'art-3'], originArticleId: 'art-3',
+        addedDate: '2026-11-29',
+        exampleEn: 'Resilient systems degrade gracefully when offline.',
+        exampleZh: '有韌性的系統在離線時也能優雅降級。',
+        sourceSentence: 'Resilient reading apps work without a network connection.',
+        related: ['resilience 韌性 名']
+      }
+    ];
+
+    const DATE_LABELS = {
+      all: '全部',
+      today: '今天',
+      yesterday: '昨天',
+      last7: '7 天',
+      older7: '7 天前',
+      custom: '自訂'
+    };
+
+    const ORIGIN_LABELS = {
+      all: '全部',
+      article: '文章加入',
+      extended: '延伸帶入',
+      manual: '手動加入'
+    };
+
+    const PRIMARY_CAT_ORDER = ['all', 'unknown', 'learning', 'mastered'];
+    const ORIGIN_ORDER = ['all', 'article', 'extended', 'manual'];
+    const FAM_ORDER = ['unknown', 'learning', 'mastered'];
+
+    const state = {
+      theme: 'paper',
+      search: '',
+      category: 'all',
+      drawerOpen: true,
+      datePreset: 'all',
+      customStart: '2026-11-29',
+      customEnd: '2026-12-06',
+      pickingStart: null,
+      calYear: 2026,
+      calMonth: 11,
+      origin: 'all',
+      article: 'all',
+      selectedId: '1',
+      lastBadgeCount: 0
+    };
+
+    // =========================================================================
+    // Helpers
+    // =========================================================================
+    function parseYMD(str) {
+      const [y, m, d] = str.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+
+    function fmtYMD(date) {
+      const y = date.getFullYear();
+      const m = String(date.getMonth() + 1).padStart(2, '0');
+      const d = String(date.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function fmtShortMD(str) {
+      const [, m, d] = str.split('-');
+      return `${m}/${d}`;
+    }
+
+    function dayDiffFromToday(dateStr) {
+      return Math.round((TODAY - parseYMD(dateStr)) / 86400000);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function matchesDate(item) {
+      const diff = dayDiffFromToday(item.addedDate);
+      switch (state.datePreset) {
+        case 'all': return true;
+        case 'today': return diff === 0;
+        case 'yesterday': return diff === 1;
+        case 'last7': return diff >= 0 && diff <= 6;
+        case 'older7': return diff >= 7;
+        case 'custom': {
+          const a = state.customStart <= state.customEnd ? state.customStart : state.customEnd;
+          const b = state.customStart <= state.customEnd ? state.customEnd : state.customStart;
+          return item.addedDate >= a && item.addedDate <= b;
+        }
+        default: return true;
+      }
+    }
+
+    function matchesCategory(item, cat) {
+      switch (cat) {
+        case 'all': return true;
+        case 'unknown': return item.kind === 'active' && item.familiarity === 'unknown';
+        case 'learning': return item.kind === 'active' && item.familiarity === 'learning';
+        case 'mastered': return item.kind === 'active' && item.familiarity === 'mastered';
+        case 'posFamily': return item.kind === 'posFamily';
+        case 'related': return item.kind === 'related';
+        case 'properNoun': return item.kind === 'properNoun';
+        default: return true;
+      }
+    }
+
+    function queryVocab() {
+      const q = state.search.trim().toLowerCase();
+      const basePool = VOCAB_DATA.filter(item => {
+        if (!matchesDate(item)) return false;
+        if (state.origin !== 'all' && item.origin !== state.origin) return false;
+        if (state.article === 'none' && item.articleIds.length > 0) return false;
+        if (state.article !== 'all' && state.article !== 'none' && !item.articleIds.includes(state.article)) return false;
+        if (q && !(item.lemma.toLowerCase().includes(q) || item.zh.toLowerCase().includes(q))) return false;
+        return true;
+      });
+
+      const counts = {
+        all: basePool.length,
+        unknown: basePool.filter(i => matchesCategory(i, 'unknown')).length,
+        learning: basePool.filter(i => matchesCategory(i, 'learning')).length,
+        mastered: basePool.filter(i => matchesCategory(i, 'mastered')).length,
+        posFamily: basePool.filter(i => matchesCategory(i, 'posFamily')).length,
+        related: basePool.filter(i => matchesCategory(i, 'related')).length,
+        properNoun: basePool.filter(i => matchesCategory(i, 'properNoun')).length
+      };
+
+      const items = basePool.filter(item => matchesCategory(item, state.category));
+      return { items, counts };
+    }
+
+    function activeFilterEntries() {
+      const list = [];
+      if (state.datePreset !== 'all') {
+        const label = state.datePreset === 'custom'
+          ? `${fmtShortMD(state.customStart)}–${fmtShortMD(state.customEnd)}`
+          : DATE_LABELS[state.datePreset];
+        list.push({ key: 'date', label });
+      }
+      if (state.origin !== 'all') {
+        list.push({ key: 'origin', label: ORIGIN_LABELS[state.origin] });
+      }
+      if (state.article !== 'all') {
+        const label = state.article === 'none'
+          ? '未出現於任何文章'
+          : (ARTICLES.find(a => a.id === state.article)?.title || '指定文章');
+        list.push({ key: 'article', label });
+      }
+      return list;
+    }
+
+    function dotClassFor(item) {
+      if (item.kind === 'active') return item.familiarity;
+      if (item.kind === 'posFamily') return 'pos';
+      if (item.kind === 'related') return 'related';
+      return 'proper';
+    }
+
+    // =========================================================================
+    // Targeted DOM Updates (Preserves all sliding thumbs & CSS transitions!)
+    // =========================================================================
+    function syncPrimaryCategoryControl(counts) {
+      ['all', 'unknown', 'learning', 'mastered', 'posFamily', 'related', 'properNoun'].forEach(k => {
+        document.getElementById(`cnt-${k}`).textContent = counts[k];
+      });
+
+      const thumb = document.getElementById('cat-primary-thumb');
+      const idx = PRIMARY_CAT_ORDER.indexOf(state.category);
+      if (idx >= 0) {
+        thumb.classList.remove('hidden', 'tone-default', 'tone-unknown', 'tone-learning', 'tone-mastered');
+        const tone = idx === 0 ? 'tone-default' : `tone-${state.category}`;
+        thumb.classList.add(tone);
+        thumb.style.transform = `translateX(${idx * 100}%)`;
+      } else {
+        thumb.classList.add('hidden');
+      }
+
+      document.querySelectorAll('#cat-primary-track .seg-btn').forEach(btn => {
+        const cat = btn.dataset.cat;
+        const isActive = cat === state.category;
+        btn.classList.remove('active', 'tone-unknown', 'tone-learning', 'tone-mastered');
+        if (isActive) {
+          btn.classList.add('active');
+          if (cat !== 'all') btn.classList.add(`tone-${cat}`);
+        }
+      });
+
+      document.querySelectorAll('#cat-secondary-row .va-cat-sub-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.cat === state.category);
+      });
+    }
+
+    function syncOriginControl() {
+      const idx = ORIGIN_ORDER.indexOf(state.origin);
+      const thumb = document.getElementById('origin-thumb');
+      thumb.style.transform = `translateX(${idx * 100}%)`;
+      document.querySelectorAll('#origin-track .seg-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.origin === state.origin);
+      });
+    }
+
+    function syncFamiliarityControl(item) {
+      const track = document.getElementById('fam-track');
+      if (!item || item.kind !== 'active') {
+        track.style.display = 'none';
+        return;
+      }
+      track.style.display = 'grid';
+
+      const fam = item.familiarity || 'unknown';
+      const idx = FAM_ORDER.indexOf(fam);
+      const thumb = document.getElementById('fam-thumb');
+      thumb.classList.remove('tone-default', 'tone-unknown', 'tone-learning', 'tone-mastered');
+      thumb.classList.add(`tone-${fam}`);
+      thumb.style.transform = `translateX(${idx * 100}%)`;
+
+      document.querySelectorAll('#fam-track .seg-btn').forEach(btn => {
+        const level = btn.dataset.setFam;
+        const isActive = level === fam;
+        btn.classList.remove('active', 'tone-unknown', 'tone-learning', 'tone-mastered');
+        if (isActive) {
+          btn.classList.add('active', `tone-${level}`);
+        }
+      });
+    }
+
+    function syncFilterButtonAndDrawer(items, activeFilters) {
+      const count = activeFilters.length;
+      const hasActive = count > 0;
+
+      const toggleBtn = document.getElementById('filter-toggle-btn');
+      toggleBtn.classList.toggle('open', state.drawerOpen);
+      toggleBtn.classList.toggle('has-active', hasActive);
+
+      const badgeWrap = document.getElementById('filter-badge-wrap');
+      const badgeDot = document.getElementById('filter-count-dot');
+      badgeWrap.classList.toggle('visible', hasActive);
+      if (hasActive) {
+        badgeDot.textContent = count;
+        if (count !== state.lastBadgeCount) {
+          badgeDot.classList.remove('bump');
+          void badgeDot.offsetWidth;
+          badgeDot.classList.add('bump');
+          setTimeout(() => badgeDot.classList.remove('bump'), 180);
+        }
+      }
+      state.lastBadgeCount = count;
+
+      document.getElementById('filter-drawer-wrap').classList.toggle('open', state.drawerOpen);
+
+      // Date presets & summary
+      const dateValEl = document.getElementById('date-summary-val');
+      dateValEl.textContent = state.datePreset === 'all'
+        ? ''
+        : (state.datePreset === 'custom'
+            ? `${fmtShortMD(state.customStart)}–${fmtShortMD(state.customEnd)}`
+            : DATE_LABELS[state.datePreset]);
+
+      document.querySelectorAll('#date-preset-grid .date-preset-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.datePreset === state.datePreset);
+      });
+
+      // Custom calendar collapse
+      const calWrap = document.getElementById('cal-collapse-wrap');
+      calWrap.classList.toggle('open', state.datePreset === 'custom');
+      renderMiniCalendarIntoMount();
+
+      // Origin sliding bar (B)
+      syncOriginControl();
+
+      // Article list
+      const artListEl = document.getElementById('article-inline-list');
+      artListEl.innerHTML = `
+        <button class="article-option ${state.article === 'all' ? 'active' : ''}" data-article="all">
+          <span class="article-option-check">✓</span>
+          <span class="article-option-title">全部文章</span>
+        </button>
+        <button class="article-option ${state.article === 'none' ? 'active' : ''}" data-article="none">
+          <span class="article-option-check">✓</span>
+          <span class="article-option-title">未出現於任何文章</span>
+        </button>
+        <div class="article-divider"></div>
+        ${ARTICLES.map(art => `
+          <button class="article-option ${state.article === art.id ? 'active' : ''}" data-article="${art.id}" title="${escapeHtml(art.title)}">
+            <span class="article-option-check">✓</span>
+            <span class="article-option-title">${escapeHtml(art.title)}</span>
+          </button>
+        `).join('')}
+      `;
+
+      // Drawer footer match count
+      document.getElementById('drawer-match-count').textContent = items.length;
+
+      // Collapsed active strip
+      const stripWrap = document.getElementById('active-strip-wrap');
+      const showStrip = !state.drawerOpen && hasActive;
+      stripWrap.classList.toggle('visible', showStrip);
+      if (hasActive) {
+        document.getElementById('active-chips-wrap').innerHTML = activeFilters.map(f => `
+          <span class="active-chip">
+            <span>${escapeHtml(f.label)}</span>
+            <button class="active-chip-x" data-remove-filter="${f.key}" title="移除此條件">✕</button>
+          </span>
+        `).join('');
+        document.getElementById('strip-match-count').textContent = `${items.length} 詞`;
+      }
+    }
+
+    function renderMiniCalendarIntoMount() {
+      const mount = document.getElementById('mini-cal-mount');
+      const year = state.calYear;
+      const month = state.calMonth;
+      const startDow = new Date(year, month, 1).getDay();
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+      const prevMonthDays = new Date(year, month, 0).getDate();
+
+      const startStr = state.pickingStart || (state.customStart <= state.customEnd ? state.customStart : state.customEnd);
+      const endStr = state.pickingStart ? state.pickingStart : (state.customStart <= state.customEnd ? state.customEnd : state.customStart);
+
+      const cells = [];
+      for (let i = startDow - 1; i >= 0; i--) {
+        const d = new Date(year, month - 1, prevMonthDays - i);
+        cells.push({ ymd: fmtYMD(d), day: d.getDate(), outside: true });
+      }
+      for (let d = 1; d <= daysInMonth; d++) {
+        cells.push({ ymd: fmtYMD(new Date(year, month, d)), day: d, outside: false });
+      }
+      const totalCells = cells.length <= 35 ? 35 : 42;
+      while (cells.length < totalCells) {
+        const nextDay = cells.length - (startDow + daysInMonth) + 1;
+        cells.push({ ymd: fmtYMD(new Date(year, month + 1, nextDay)), day: new Date(year, month + 1, nextDay).getDate(), outside: true });
+      }
+
+      const rangeText = state.pickingStart
+        ? `起點 ${fmtShortMD(state.pickingStart)}，請點結束日`
+        : `${fmtShortMD(startStr)} – ${fmtShortMD(endStr)}`;
+
+      mount.innerHTML = `
+        <div class="mini-cal-wrap">
+          <div class="mini-cal-head">
+            <div class="mini-cal-month tabular">${year} 年 ${month + 1} 月</div>
+            <div class="mini-cal-nav">
+              <button class="mini-cal-nav-btn" data-cal-nav="-1" title="上個月">◀</button>
+              <button class="mini-cal-today-btn" data-cal-today="1">今天</button>
+              <button class="mini-cal-nav-btn" data-cal-nav="1" title="下個月">▶</button>
+            </div>
+          </div>
+          <div class="mini-cal-range-hint">
+            <span class="mini-cal-range-text tabular">${rangeText}</span>
+            <span>點兩下選區間</span>
+          </div>
+          <div class="mini-cal-weekdays">
+            ${['日','一','二','三','四','五','六'].map(w => `<div class="mini-cal-weekday">${w}</div>`).join('')}
+          </div>
+          <div class="mini-cal-days">
+            ${cells.map(c => {
+              const isStart = c.ymd === startStr;
+              const isEnd = c.ymd === endStr;
+              const isIn = c.ymd > startStr && c.ymd < endStr;
+              const isToday = c.ymd === '2026-12-06';
+              const cls = [
+                'mini-cal-cell', 'tabular',
+                c.outside ? 'outside' : '',
+                isToday ? 'is-today' : '',
+                (isStart || isEnd) ? 'endpoint' : '',
+                isIn ? 'in-range' : ''
+              ].filter(Boolean).join(' ');
+              return `<button class="${cls}" data-cal-date="${c.ymd}">${c.day}</button>`;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function syncWordList(items) {
+      const scrollEl = document.getElementById('word-list-scroll');
+      if (items.length === 0) {
+        scrollEl.innerHTML = `
+          <div class="empty-list-state">
+            <div>目前篩選條件下沒有符合的單字</div>
+            <button class="empty-reset-btn" id="empty-reset-btn">清除篩選條件</button>
+          </div>
+        `;
+        return;
+      }
+
+      scrollEl.innerHTML = items.map(item => `
+        <button class="vocab-row ${state.selectedId === item.id ? 'selected' : ''}" data-select-word="${item.id}">
+          <span class="status-dot ${dotClassFor(item)}"></span>
+          <div class="vocab-row-body">
+            <div class="vocab-row-top">
+              <span class="vocab-row-word">${escapeHtml(item.lemma)}</span>
+              <span class="vocab-pos-tag ${item.kind === 'properNoun' ? 'proper' : ''}">${item.pos}</span>
+            </div>
+            <div class="vocab-row-sub">${escapeHtml(item.zh)}</div>
+          </div>
+        </button>
+      `).join('');
+    }
+
+    function syncDetailPane(item) {
+      const detailScroll = document.getElementById('detail-scroll');
+      const detailEmpty = document.getElementById('detail-empty');
+
+      if (!item) {
+        detailScroll.style.display = 'none';
+        detailEmpty.style.display = 'flex';
+        return;
+      }
+
+      detailScroll.style.display = 'block';
+      detailEmpty.style.display = 'none';
+
+      document.getElementById('detail-word').textContent = item.lemma;
+      document.getElementById('detail-proper-pill').style.display = item.kind === 'properNoun' ? 'inline-block' : 'none';
+      const ipaEl = document.getElementById('detail-ipa');
+      ipaEl.textContent = item.ipa || '';
+      ipaEl.style.display = item.ipa ? 'block' : 'none';
+
+      syncFamiliarityControl(item);
+
+      const originLabel = ORIGIN_LABELS[item.origin] || '手動加入';
+      const originSub = item.origin === 'article' && item.originArticleId
+        ? ARTICLES.find(a => a.id === item.originArticleId)?.title
+        : (item.origin === 'extended' && item.sourceLemma ? `來自 ${item.sourceLemma}` : '');
+
+      document.getElementById('detail-origin-inline').innerHTML = `
+        <span>出處</span>
+        <strong>${originLabel}</strong>
+        ${originSub ? `<span>· ${escapeHtml(originSub)}</span>` : ''}
+        <span class="tabular" style="opacity:0.75;">· ${item.addedDate}</span>
+      `;
+
+      const originArticle = item.articleIds.length > 0
+        ? ARTICLES.find(a => a.id === (item.originArticleId || item.articleIds[0]))
+        : null;
+
+      document.getElementById('detail-body').innerHTML = `
+        <div>
+          <div class="detail-section">
+            <div class="detail-section-title">釋義與詞形變化</div>
+            <div class="def-row">
+              <span class="vocab-pos-tag">${item.pos}</span>
+              <span>${escapeHtml(item.zh)}</span>
+            </div>
+          </div>
+
+          <div class="detail-section">
+            <div class="detail-section-title">例句</div>
+            <div class="example-quote">
+              <div class="example-en">${escapeHtml(item.exampleEn)}</div>
+              <div class="example-zh">${escapeHtml(item.exampleZh)}</div>
+            </div>
+          </div>
+
+          <div class="detail-section">
+            <div class="detail-section-title">出現於</div>
+            ${originArticle && item.sourceSentence ? `
+              <div class="source-card">
+                <div class="source-card-head">
+                  <span>${escapeHtml(originArticle.title)}</span>
+                  <span style="color:var(--accent);font-weight:500;">回到該句 ↗</span>
+                </div>
+                <div class="source-card-text">${escapeHtml(item.sourceSentence)}</div>
+              </div>
+            ` : `<div style="font-size:13.5px;color:var(--ink-muted);">目前文章庫中尚未出現包含此詞條的句子。</div>`}
+          </div>
+        </div>
+
+        <aside class="related-panel">
+          <div class="detail-section-title" style="margin-bottom:4px;">其他詞性與關聯字</div>
+          ${item.related.length ? `
+            <div class="related-chips">
+              ${item.related.map(r => `<span class="related-chip">${escapeHtml(r)}</span>`).join('')}
+            </div>
+          ` : `<div style="font-size:13px;color:var(--ink-muted);margin-top:8px;">此詞條目前無額外關聯字。</div>`}
+        </aside>
+      `;
+    }
+
+    function updateUI() {
+      const { items, counts } = queryVocab();
+      if (!items.some(i => i.id === state.selectedId)) {
+        state.selectedId = items[0]?.id || null;
+      }
+      const activeFilters = activeFilterEntries();
+
+      document.getElementById('search-clear-btn').classList.toggle('visible', state.search.length > 0);
+      syncPrimaryCategoryControl(counts);
+      syncFilterButtonAndDrawer(items, activeFilters);
+      syncWordList(items);
+
+      const selectedItem = items.find(i => i.id === state.selectedId) || null;
+      syncDetailPane(selectedItem);
+
+      document.body.setAttribute('data-theme', state.theme);
+      document.querySelectorAll('[data-set-theme]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.setTheme === state.theme);
+      });
+    }
+
+    // =========================================================================
+    // Event Listeners
+    // =========================================================================
+    document.getElementById('vocab-search-input').addEventListener('input', (e) => {
+      state.search = e.target.value;
+      updateUI();
+    });
+
+    document.getElementById('search-clear-btn').addEventListener('click', () => {
+      state.search = '';
+      const input = document.getElementById('vocab-search-input');
+      input.value = '';
+      input.focus();
+      updateUI();
+    });
+
+    document.getElementById('filter-toggle-btn').addEventListener('click', () => {
+      state.drawerOpen = !state.drawerOpen;
+      updateUI();
+    });
+
+    // A: Category clicks
+    document.getElementById('cat-primary-track').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-cat]');
+      if (!btn) return;
+      state.category = btn.dataset.cat;
+      updateUI();
+    });
+
+    document.getElementById('cat-secondary-row').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-cat]');
+      if (!btn) return;
+      state.category = btn.dataset.cat;
+      updateUI();
+    });
+
+    // Date presets
+    document.getElementById('date-preset-grid').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-date-preset]');
+      if (!btn) return;
+      state.datePreset = btn.dataset.datePreset;
+      state.pickingStart = null;
+      updateUI();
+    });
+
+    // Mini Calendar clicks
+    document.getElementById('mini-cal-mount').addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      if (btn.dataset.calNav) {
+        const dt = new Date(state.calYear, state.calMonth + Number(btn.dataset.calNav), 1);
+        state.calYear = dt.getFullYear();
+        state.calMonth = dt.getMonth();
+        updateUI();
+      } else if (btn.dataset.calToday) {
+        state.calYear = 2026;
+        state.calMonth = 11;
+        state.customStart = '2026-12-06';
+        state.customEnd = '2026-12-06';
+        state.pickingStart = null;
+        updateUI();
+      } else if (btn.dataset.calDate) {
+        const clicked = btn.dataset.calDate;
+        if (!state.pickingStart) {
+          state.pickingStart = clicked;
+        } else {
+          if (clicked < state.pickingStart) {
+            state.customStart = clicked;
+            state.customEnd = state.pickingStart;
+          } else {
+            state.customStart = state.pickingStart;
+            state.customEnd = clicked;
+          }
+          state.pickingStart = null;
+        }
+        updateUI();
+      }
+    });
+
+    // B: Origin clicks
+    document.getElementById('origin-track').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-origin]');
+      if (!btn) return;
+      state.origin = btn.dataset.origin;
+      updateUI();
+    });
+
+    // Article inline list clicks
+    document.getElementById('article-inline-list').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-article]');
+      if (!btn) return;
+      state.article = btn.dataset.article;
+      updateUI();
+    });
+
+    // Requirement #3: 取消 clears all filters & closes drawer
+    document.getElementById('drawer-cancel-btn').addEventListener('click', () => {
+      state.datePreset = 'all';
+      state.origin = 'all';
+      state.article = 'all';
+      state.pickingStart = null;
+      state.drawerOpen = false;
+      updateUI();
+    });
+
+    document.getElementById('drawer-done-btn').addEventListener('click', () => {
+      state.drawerOpen = false;
+      updateUI();
+    });
+
+    // Collapsed active chips removal
+    document.getElementById('active-chips-wrap').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-remove-filter]');
+      if (!btn) return;
+      const k = btn.dataset.removeFilter;
+      if (k === 'date') state.datePreset = 'all';
+      if (k === 'origin') state.origin = 'all';
+      if (k === 'article') state.article = 'all';
+      updateUI();
+    });
+
+    // Word list selection & empty reset
+    document.getElementById('word-list-scroll').addEventListener('click', (e) => {
+      if (e.target.closest('#empty-reset-btn')) {
+        state.datePreset = 'all';
+        state.origin = 'all';
+        state.article = 'all';
+        state.pickingStart = null;
+        updateUI();
+        return;
+      }
+      const row = e.target.closest('[data-select-word]');
+      if (!row) return;
+      state.selectedId = row.dataset.selectWord;
+      updateUI();
+    });
+
+    // C: Right detail familiarity interactive switch (live sliding + color morph!)
+    document.getElementById('fam-track').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-set-fam]');
+      if (!btn) return;
+      const item = VOCAB_DATA.find(i => i.id === state.selectedId);
+      if (!item || item.kind !== 'active') return;
+      item.familiarity = btn.dataset.setFam;
+      updateUI();
+    });
+
+    // Theme switcher
+    document.querySelectorAll('[data-set-theme]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.theme = btn.dataset.setTheme;
+        updateUI();
+      });
+    });
+
+    updateUI();
+  </script>
+</body>
+</html>

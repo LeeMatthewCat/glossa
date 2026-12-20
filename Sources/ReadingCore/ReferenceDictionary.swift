@@ -11,9 +11,9 @@ public final class ReferenceDictionary: @unchecked Sendable {
         public let definitions: [DictionaryDefinition]
     }
 
-    private let db: SQLiteDatabase
-    private let decoder = JSONDecoder()
-    private let cacheLock = NSLock()
+    let db: SQLiteDatabase
+    let decoder = JSONDecoder()
+    let cacheLock = NSLock()
     private var resolveCache: [String: (lemma: String, inflectionLabel: String?)] = [:]
     private var entryCache: [String: DictionaryEntry?] = [:]
     private var briefCache: [String: BriefRecord?] = [:]
@@ -21,6 +21,13 @@ public final class ReferenceDictionary: @unchecked Sendable {
     private var relatedCache: [String: RelatedWordGroups] = [:]
     private var knownEntryCache: [String: Bool] = [:]
     private var cachedPhraseSet: Set<String>? = nil
+    var cachedHasWordRootTables: Bool? = nil
+    var wordRootBreakdownCache: [String: WordRootBreakdown?] = [:]
+    var rootInfoCache: [String: WordRootInfo?] = [:]
+    var allomorphCognatesCache: [String: [WordRootCognateRecord]] = [:]
+    var familyAllomorphsCache: [String: [WordRootAllomorph]] = [:]
+    var allomorphMetaCache: [String: WordRootAllomorph?] = [:]
+    var freeRootCache: [String: Bool] = [:]
     var maxCacheEntries = 2_048
     private static let entryCacheCap = 256
     private static let briefCacheCap = 2_048
@@ -657,18 +664,24 @@ public final class ReferenceDictionary: @unchecked Sendable {
             relatedCache.removeAll(keepingCapacity: false)
             knownEntryCache.removeAll(keepingCapacity: false)
             cachedPhraseSet = nil
+            wordRootBreakdownCache.removeAll(keepingCapacity: false)
+            rootInfoCache.removeAll(keepingCapacity: false)
+            allomorphCognatesCache.removeAll(keepingCapacity: false)
+            familyAllomorphsCache.removeAll(keepingCapacity: false)
+            allomorphMetaCache.removeAll(keepingCapacity: false)
+            freeRootCache.removeAll(keepingCapacity: false)
         }
         db.shrinkMemory()
     }
 
-    private func evictIfNeeded<V>(_ cache: inout [String: V], incoming: Int = 1, cap: Int? = nil) {
+    func evictIfNeeded<V>(_ cache: inout [String: V], incoming: Int = 1, cap: Int? = nil) {
         let limit = min(maxCacheEntries, cap ?? maxCacheEntries)
         if cache.count + incoming > limit {
             cache.removeAll(keepingCapacity: false)
         }
     }
 
-    private func decodeJSON<T: Decodable>(_ type: T.Type, from raw: String) -> T? {
+    func decodeJSON<T: Decodable>(_ type: T.Type, from raw: String) -> T? {
         guard !raw.isEmpty, let data = raw.data(using: .utf8) else { return nil }
         return try? decoder.decode(type, from: data)
     }

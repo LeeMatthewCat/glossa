@@ -104,6 +104,12 @@ struct SettingsView: View {
             license: "Apache-2.0",
             url: "https://github.com/BYVoid/OpenCC",
             note: "繁體中文與台灣常用詞彙轉換。"
+        ),
+        LicenseAttribution(
+            name: "colingoldberg/morphemes",
+            license: "MIT",
+            url: "https://github.com/colingoldberg/morphemes",
+            note: "開源英文字根、同源變體與字綴標準母表。"
         )
     ]
 

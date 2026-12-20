@@ -12,6 +12,7 @@ public struct QuickPreviewCardItem: Identifiable, Equatable, Sendable {
     public let examples: [DictionaryExample]
     public let inflections: [DictionaryInflection]
     public var stage: VocabStatusStage
+    public var isCollectedInVocab: Bool
 
     public init(
         lemma: String,
@@ -22,7 +23,8 @@ public struct QuickPreviewCardItem: Identifiable, Equatable, Sendable {
         definitions: [DictionaryDefinition] = [],
         examples: [DictionaryExample] = [],
         inflections: [DictionaryInflection] = [],
-        stage: VocabStatusStage = .cramStaged
+        stage: VocabStatusStage = .cramStaged,
+        isCollectedInVocab: Bool = true
     ) {
         self.lemma = lemma
         self.displayForm = displayForm
@@ -33,6 +35,7 @@ public struct QuickPreviewCardItem: Identifiable, Equatable, Sendable {
         self.examples = examples
         self.inflections = inflections
         self.stage = stage
+        self.isCollectedInVocab = isCollectedInVocab
     }
 }
 
@@ -40,6 +43,7 @@ public struct QuickPreviewSession: Equatable, Sendable {
     public let tagName: String?
     public var items: [QuickPreviewCardItem]
     public var currentIndex: Int
+    public let isSingleWordPreview: Bool
 
     public var currentItem: QuickPreviewCardItem? {
         guard items.indices.contains(currentIndex) else { return nil }
@@ -50,10 +54,16 @@ public struct QuickPreviewSession: Equatable, Sendable {
     public var canGoNext: Bool { currentIndex + 1 < items.count }
     public var isLastCard: Bool { !items.isEmpty && currentIndex == items.count - 1 }
 
-    public init(tagName: String?, items: [QuickPreviewCardItem], currentIndex: Int = 0) {
+    public init(
+        tagName: String?,
+        items: [QuickPreviewCardItem],
+        currentIndex: Int = 0,
+        isSingleWordPreview: Bool = false
+    ) {
         self.tagName = tagName
         self.items = items
         self.currentIndex = currentIndex
+        self.isSingleWordPreview = isSingleWordPreview
     }
 }
 
@@ -195,12 +205,73 @@ extension AppState {
         quickPreviewSession = QuickPreviewSession(tagName: result.tagName, items: cards, currentIndex: 0)
     }
 
+    /// Opens the Quick Preview sheet for a single dictionary word (e.g. clicking a high-frequency cognate body in Vocab Detail, #130).
+    public func startSingleWordQuickPreview(lemma: String) {
+        let normalized = lemma.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty else { return }
+        let detail = try? service.vocabDetail(lemma: normalized, isProperNoun: false)
+        let dict = detail?.dictionaryEntry
+        let existingEntry = detail?.entry
+        let isCollected = existingEntry != nil && existingEntry?.entryKind != .ignored
+        let stage: VocabStatusStage = {
+            guard let entry = existingEntry else { return .unknown }
+            if entry.entryKind == .cramStaged { return .cramStaged }
+            return VocabStatusStage(familiarity: entry.familiarity ?? .unknown)
+        }()
+
+        let card = QuickPreviewCardItem(
+            lemma: normalized,
+            displayForm: detail?.displayForm ?? dict?.lemma ?? normalized,
+            ipa: dict?.ipa ?? "",
+            primaryPos: dict?.primaryPos ?? "",
+            zhBrief: dict?.zhBrief ?? "",
+            definitions: dict?.definitions ?? [],
+            examples: dict?.examples ?? [],
+            inflections: dict?.inflections ?? [],
+            stage: stage,
+            isCollectedInVocab: isCollected
+        )
+        quickPreviewSession = QuickPreviewSession(
+            tagName: nil,
+            items: [card],
+            currentIndex: 0,
+            isSingleWordPreview: true
+        )
+    }
+
+    /// Collects the currently previewed single dictionary word into the user's vocab library and refreshes word-root drawers.
+    @discardableResult
+    public func collectQuickPreviewSingleWord(now: Date = Date()) -> VocabEntry? {
+        guard var session = quickPreviewSession,
+              let item = session.currentItem else { return nil }
+        do {
+            let saved = try service.collectActiveWord(
+                lemma: item.lemma,
+                displayForm: item.displayForm,
+                origin: .manual,
+                now: now
+            )
+            reloadVocabState(now: now)
+            refreshVisibleWordRootDrawers()
+            session.items[session.currentIndex].isCollectedInVocab = true
+            session.items[session.currentIndex].stage = VocabStatusStage(familiarity: saved.familiarity ?? .unknown)
+            quickPreviewSession = session
+            showToast("已將「\(saved.displayForm)」加入單字庫")
+            return saved
+        } catch {
+            showToast("加入單字庫失敗")
+            return nil
+        }
+    }
+
     public func setQuickPreviewStage(_ stage: VocabStatusStage, now: Date = Date()) {
         guard var session = quickPreviewSession,
               let item = session.currentItem else { return }
         if setVocabStatusStage(lemma: item.lemma, stage: stage, displayForm: item.displayForm, origin: .manual, now: now) != nil {
             session.items[session.currentIndex].stage = stage
+            session.items[session.currentIndex].isCollectedInVocab = true
             quickPreviewSession = session
+            refreshVisibleWordRootDrawers()
         }
     }
 

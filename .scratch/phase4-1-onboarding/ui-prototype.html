@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Glossa · 4-1 導覽高質感原型（v2）</title>
+  <link rel="stylesheet" href="./prototype.css" />
+</head>
+<body data-theme="paper" data-fontsize="standard" data-step="4">
+  <!--
+    Glossa Phase 4-1 導覽關鍵畫面原型 v2
+    結構：開場 1~3 全寬沉浸舞台（無側邊欄）；設定 4~6 左側 280px 側邊欄動畫滑出（對齊主 App 左側選單）
+    文章順序：標題 → 正文第 1 句（Deep reading...）→ 作者的話（4 句）
+  -->
+
+  <main class="desktop-stage">
+    <section class="mac-window" aria-label="Glossa 導覽視窗預覽">
+      <header class="mac-titlebar">
+        <div class="traffic-lights" aria-hidden="true">
+          <span class="tl tl-close"></span>
+          <span class="tl tl-min"></span>
+          <span class="tl tl-max"></span>
+        </div>
+        <div class="window-title">Glossa</div>
+        <div class="titlebar-right">
+          <button type="button" class="skip-link" id="skipBtn">略過</button>
+        </div>
+      </header>
+
+      <div class="window-body">
+        <!-- =======================================================
+             關鍵畫面 1：平面圖標居中 → 左移 → Glossa 從底下向右浮現 → 快速收回圖標底下
+             ======================================================= -->
+        <div class="frame frame-1" data-frame="1">
+          <div class="intro-logo-stage">
+            <div class="logo-lockup" id="logoLockup">
+              <div class="flat-app-icon" aria-label="Glossa 平面圖標">
+                <div class="icon-bg-squircle"></div>
+                <img class="icon-layer" src="./icons/book-cover.svg" alt="" />
+                <img class="icon-layer icon-light-only" src="./icons/book-pages-light.svg" alt="" />
+                <img class="icon-layer icon-dark-only" src="./icons/book-pages-dark.svg" alt="" />
+                <img class="icon-layer icon-light-only" src="./icons/marks-aa-light.svg" alt="" />
+                <img class="icon-layer icon-dark-only" src="./icons/marks-aa-bright.svg" alt="" />
+                <img class="icon-layer" src="./icons/marks-lines.svg" alt="" />
+                <img class="icon-layer" src="./icons/marks-highlights-color.svg" alt="" />
+              </div>
+
+              <!-- 字標裁切遮罩：緊貼圖標右側，讓 Glossa 真正從圖標底下向右滑出再向左收回 -->
+              <div class="wordmark-mask" aria-label="Glossa">
+                <span class="wordmark-text">Glossa</span>
+              </div>
+            </div>
+
+            <button type="button" class="replay-micro-btn" id="replayLogoBtn">
+              <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4.5 10a5.5 5.5 0 1 1 1.4 3.7"/>
+                <path d="M4.5 6.5V10H8"/>
+              </svg>
+              <span>重播圖標滑出動效</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- =======================================================
+             關鍵畫面 2：圖標優雅放大並過渡為真實 App 閱讀頁（無厚重書框）
+             ======================================================= -->
+        <div class="frame frame-2" data-frame="2">
+          <div class="morph-canvas">
+            <!-- 正在柔和放大的透明圖標層（代表優雅過渡定格） -->
+            <div class="morph-icon-ghost" aria-hidden="true">
+              <img class="icon-layer" src="./icons/book-cover.svg" alt="" />
+              <img class="icon-layer icon-light-only" src="./icons/book-pages-light.svg" alt="" />
+              <img class="icon-layer icon-dark-only" src="./icons/book-pages-dark.svg" alt="" />
+              <img class="icon-layer icon-light-only" src="./icons/marks-aa-light.svg" alt="" />
+              <img class="icon-layer icon-dark-only" src="./icons/marks-aa-bright.svg" alt="" />
+              <img class="icon-layer" src="./icons/marks-lines.svg" alt="" />
+            </div>
+
+            <!-- 浮現中的真實閱讀頁面 -->
+            <div class="morph-article-sheet">
+              <h1 class="reader-h1">Welcome to Glossa. Learn English naturally through reading.</h1>
+              <p class="reader-sentence morph-lead">
+                Deep reading rewards patience, one clear sentence at a time.
+              </p>
+              <p class="reader-sentence morph-muted">
+                Hi! I'm LeeMatthewCat, a college freshman from Taiwan. English has never been my strongest subject, yet I kept coming across great English posts and articles on X, which sparked the idea for an app that helps you learn English simply by reading.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- =======================================================
+             關鍵畫面 3～6：真實 App 閱讀舞台 ＋ 左側設定欄（僅步驟 4～6 滑出）
+             ======================================================= -->
+        <div class="frame frame-workspace" data-frame="workspace">
+          <!-- 左側設定欄（僅步驟 4 / 5 / 6 動畫滑出，對齊主 App 左側導覽欄） -->
+          <aside class="left-sidebar" id="leftSidebar" aria-label="導覽設定欄">
+            <div class="sidebar-inner">
+              <!-- 極簡三步進度點 -->
+              <div class="step-dots" aria-label="設定進度">
+                <button type="button" class="step-dot-btn" data-step-jump="4" title="外觀主題">
+                  <span class="dot"></span>
+                  <span>主題</span>
+                </button>
+                <span class="dot-connector" aria-hidden="true"></span>
+                <button type="button" class="step-dot-btn" data-step-jump="5" title="閱讀字級">
+                  <span class="dot"></span>
+                  <span>字級</span>
+                </button>
+                <span class="dot-connector" aria-hidden="true"></span>
+                <button type="button" class="step-dot-btn" data-step-jump="6" title="朗讀語速">
+                  <span class="dot"></span>
+                  <span>語速</span>
+                </button>
+              </div>
+
+              <!-- 步驟 4：外觀主題（迷你書頁縮圖卡） -->
+              <div class="sidebar-pane" data-pane="4">
+                <h2 class="pane-title">挑選紙張底色</h2>
+                <p class="pane-desc">每種主題皆為長時間閱讀與螢光筆對比調校，點選即刻預覽整頁效果。</p>
+
+                <div class="specimen-list" id="themeSpecimens"></div>
+
+                <div class="pane-footer">
+                  <button type="button" class="primary-cta full-width" data-step-jump="5">下一步：調整字級</button>
+                </div>
+              </div>
+
+              <!-- 步驟 5：閱讀字級（4 階實尺 Aa 排版卡） -->
+              <div class="sidebar-pane" data-pane="5">
+                <h2 class="pane-title">調整文字大小</h2>
+                <p class="pane-desc">點選下方實尺字級，右側閱讀文章會同步縮放行距與字體比例。</p>
+
+                <div class="scale-list" id="fontScaleList"></div>
+
+                <div class="pane-footer pane-footer-split">
+                  <button type="button" class="ghost-btn" data-step-jump="4">上一步</button>
+                  <button type="button" class="primary-cta" data-step-jump="6">下一步：朗讀語速</button>
+                </div>
+              </div>
+
+              <!-- 步驟 6：朗讀語速（即時動態聲波視窗 ＋ 五段節拍語速表） -->
+              <div class="sidebar-pane" data-pane="6">
+                <h2 class="pane-title">設定朗讀語速</h2>
+                <p class="pane-desc">點選任一節拍立即朗讀右側聚焦句，挑一個聽起來最舒服的速度。</p>
+
+                <div class="acoustic-card" id="acousticCard">
+                  <div class="acoustic-wave" id="acousticWave" aria-hidden="true">
+                    <span></span><span></span><span></span><span></span><span></span>
+                    <span></span><span></span><span></span><span></span><span></span>
+                    <span></span><span></span><span></span><span></span><span></span>
+                    <span></span><span></span><span></span>
+                  </div>
+                  <div class="acoustic-bar">
+                    <span class="acoustic-current" id="acousticCurrentLabel">標準 · 0.96×</span>
+                    <button type="button" class="acoustic-play-btn" id="acousticPlayBtn">
+                      <svg class="icon-speaker" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M3.5 8v4h3l4 3.2V4.8l-4 3.2h-3z"/>
+                        <path d="M13.5 7.2a4 4 0 010 5.6"/>
+                      </svg>
+                      <span id="acousticPlayLabel">試聽</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="tempo-list" id="tempoList"></div>
+
+                <div class="pane-footer pane-footer-split">
+                  <button type="button" class="ghost-btn" data-step-jump="5">上一步</button>
+                  <button type="button" class="primary-cta" id="finishBtn">完成設定</button>
+                </div>
+              </div>
+            </div>
+          </aside>
+
+          <!-- 右側真實 Glossa 閱讀畫布 -->
+          <div class="reader-stage" id="readerStage">
+            <div class="reader-camera" id="readerCamera">
+              <article class="reader-article">
+                <!-- 標題（Focus Unit 0） -->
+                <div class="focus-unit unit-title" data-unit="0">
+                  <div class="unit-row">
+                    <div class="unit-content">
+                      <h1 class="reader-h1">Welcome to Glossa. Learn English naturally through reading.</h1>
+                    </div>
+                    <div class="unit-actions">
+                      <button type="button" class="action-btn is-active" id="titleTranslateBtn" aria-label="翻譯">
+                        <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M3 5h9M7.5 3v2M5 5c.6 3.2 2.4 5.8 5.2 7.5M10 5c-.8 3-2.8 5.8-6 7.5"/>
+                          <path d="M11.5 16l3-8 3 8M12.5 13.5h4"/>
+                        </svg>
+                        <span>翻譯</span>
+                      </button>
+                      <button type="button" class="action-btn" aria-label="朗讀">
+                        <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M3.5 8v4h3l4 3.2V4.8l-4 3.2h-3z"/>
+                          <path d="M13.5 7.2a4 4 0 010 5.6M15.8 5a7 7 0 010 10"/>
+                        </svg>
+                      </button>
+
+                      <!-- 步驟 3 模擬鼠標特寫點擊翻譯鈕 -->
+                      <div class="sim-cursor" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="22" height="22">
+                          <path d="M4 2.5L4 19.5L8.6 15.2L11.7 21.3L14.2 20L11.1 14L17.4 14L4 2.5Z" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="1.6" stroke-linejoin="round"/>
+                        </svg>
+                        <span class="click-ripple"></span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="translation-drawer">
+                    <p class="translation-zh">歡迎使用 Glossa，從閱讀中輕鬆學英文！</p>
+                  </div>
+                </div>
+
+                <!-- 正文第 1 句（算上標題為第 2 句）：朗讀語速聚焦句 -->
+                <div class="article-paragraph">
+                  <div class="focus-unit unit-first-sentence" data-unit="1" id="unitSpeed">
+                    <div class="unit-row">
+                      <div class="unit-content">
+                        <p class="reader-sentence">
+                          Deep reading rewards <span class="hl-learning">patience</span>, one clear sentence at a time.
+                        </p>
+                      </div>
+                      <div class="unit-actions speed-unit-actions">
+                        <button type="button" class="action-btn" aria-label="翻譯">
+                          <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M3 5h9M7.5 3v2M5 5c.6 3.2 2.4 5.8 5.2 7.5M10 5c-.8 3-2.8 5.8-6 7.5"/>
+                            <path d="M11.5 16l3-8 3 8M12.5 13.5h4"/>
+                          </svg>
+                        </button>
+                        <button type="button" class="action-btn speaker-spotlight" id="readerSpeakBtn" aria-label="朗讀試聽">
+                          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M3.5 8v4h3l4 3.2V4.8l-4 3.2h-3z"/>
+                            <path d="M13.5 7.2a4 4 0 010 5.6M15.8 5a7 7 0 010 10"/>
+                          </svg>
+                          <span class="mini-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+                        </button>
+                      </div>
+                    </div>
+                    <!-- 步驟 6 朗讀節奏微光底線 -->
+                    <div class="reading-pulse-track" aria-hidden="true">
+                      <div class="reading-pulse-fill"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 作者的話（接在 Deep reading... 之後） -->
+                <div class="article-paragraph author-paragraph">
+                  <div class="focus-unit unit-author" data-unit="2">
+                    <p class="reader-sentence">
+                      Hi! I'm <span class="hl-proper">LeeMatthewCat</span>, a college freshman from Taiwan.
+                    </p>
+                  </div>
+
+                  <div class="focus-unit unit-author" data-unit="3">
+                    <p class="reader-sentence">
+                      English has never been my strongest subject, yet I kept coming across great English posts and articles on X, which <span class="hl-unknown">sparked</span> the idea for an app that helps you learn English simply by reading.
+                    </p>
+                  </div>
+
+                  <div class="focus-unit unit-author" data-unit="4">
+                    <p class="reader-sentence">
+                      This is the most <span class="hl-learning">complete</span> software project I have ever built, created through <span class="hl-proper">vibecoding</span> since my own coding skills alone wouldn't have carried it this far.
+                    </p>
+                  </div>
+
+                  <div class="focus-unit unit-author" data-unit="5">
+                    <p class="reader-sentence">
+                      I hope you enjoy using <span class="hl-proper">Glossa</span>, and don't forget to leave a star on GitHub!
+                    </p>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="proto-toast" id="protoToast" role="status" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <!-- 原型專用：底部關鍵畫面切換列（1~6 鍵或 ←/→ 步進） -->
+  <nav class="prototype-switcher" aria-label="關鍵畫面切換">
+    <button type="button" class="nav-arrow" id="prevStep" aria-label="上一個關鍵畫面">←</button>
+    <div class="switcher-steps" role="tablist">
+      <button type="button" class="step-pill" data-step-btn="1">1 圖標滑出</button>
+      <button type="button" class="step-pill" data-step-btn="2">2 過渡進頁</button>
+      <button type="button" class="step-pill" data-step-btn="3">3 聚焦翻譯</button>
+      <button type="button" class="step-pill" data-step-btn="4">4 外觀主題</button>
+      <button type="button" class="step-pill" data-step-btn="5">5 閱讀字級</button>
+      <button type="button" class="step-pill" data-step-btn="6">6 朗讀語速</button>
+    </div>
+    <button type="button" class="nav-arrow" id="nextStep" aria-label="下一個關鍵畫面">→</button>
+  </nav>
+
+  <script src="./prototype.js"></script>
+</body>
+</html>

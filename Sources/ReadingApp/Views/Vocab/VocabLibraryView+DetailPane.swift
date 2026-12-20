@@ -13,6 +13,21 @@ extension VocabLibraryView {
                     VStack(alignment: .leading, spacing: 0) {
                         detailHeader(detail)
 
+                        if !detail.isProperNoun && appState.vocabWordRootDrawer.isVisible {
+                            WordRootDrawerView(
+                                appState: appState,
+                                slot: .vocabDetail,
+                                hostStyle: .vocabDetail,
+                                onSelectSavedCognate: { item in
+                                    jumpToSavedCognate(item)
+                                },
+                                onSelectDictCognate: { record in
+                                    appState.startSingleWordQuickPreview(lemma: record.lemma)
+                                }
+                            )
+                            .padding(.top, 12)
+                        }
+
                         if isWide {
                             HStack(alignment: .top, spacing: 34) {
                                 leftDetailColumn(detail)

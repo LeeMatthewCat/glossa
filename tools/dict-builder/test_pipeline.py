@@ -16,11 +16,176 @@ if str(TOOL_DIR) not in sys.path:
     sys.path.insert(0, str(TOOL_DIR))
 
 from build_dict import (
+    SCHEMA_SQL,
     build_full_dictionary,
     build_sample_dictionary,
     damerau_levenshtein,
 )
-from verify_dict import verify_database
+from morpheme_contract import (
+    MORPHEMES_LICENSE_ENTRY,
+    MORPHEME_SCHEMA_SQL,
+    MORPHEME_SCHEMA_VERSION,
+    find_simplified_chars,
+    make_s2twp_converter,
+    master_lookup_indexes,
+    validate_master_data,
+    validate_traditional_chinese,
+    validate_word_morpheme_record,
+)
+from root_master import (
+    build_master_from_morphemes,
+    enrich_master_zh,
+)
+from root_scanner import (
+    clean_etymology_text,
+    extract_etymology_clues,
+    generate_qa_report,
+    run_scan,
+    select_pilot_words,
+)
+from sample_data import (
+    CORE_ENTRIES,
+    GLOSSARY_ENTRIES,
+    SAMPLE_ROOT_MASTER,
+    SAMPLE_WORD_MORPHEMES,
+)
+from verify_dict import REQUIRED_INFLECTION_LOOKUPS, VALID_POS_TAGS, verify_database
+
+
+def _build_minimal_valid_v2_db(db_path: Path) -> None:
+    """Create a minimal, contract-valid schema v2 SQLite DB for isolated verifier tests."""
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute("PRAGMA foreign_keys = ON;")
+        conn.executescript(SCHEMA_SQL)
+
+        needed_lemmas = sorted(
+            set(SAMPLE_WORD_MORPHEMES.keys())
+            | {lemma for _, lemma in REQUIRED_INFLECTION_LOOKUPS}
+        )
+        for lemma in needed_lemmas:
+            conn.execute(
+                """
+                INSERT INTO entries (
+                    lemma, ipa, primary_pos, zh_brief,
+                    definitions_json, examples_json, inflections_json, word_freq
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    lemma,
+                    f"/{lemma}/",
+                    "名",
+                    "測試詞條",
+                    json.dumps([{"pos": "名", "zh": "測試詞條", "en": "test entry"}], ensure_ascii=False),
+                    json.dumps([{"en": f"Example for {lemma}.", "zh": "測試例句。"}], ensure_ascii=False),
+                    "[]",
+                    4.5,
+                ),
+            )
+
+        for form, lemma in REQUIRED_INFLECTION_LOOKUPS:
+            conn.execute(
+                "INSERT INTO inflections (form, lemma, form_label) VALUES (?, ?, ?)",
+                (form, lemma, "詞形變化"),
+            )
+
+        for root in SAMPLE_ROOT_MASTER["roots"]:
+            conn.execute(
+                """
+                INSERT INTO roots (
+                    root_id, family_id, canonical_form, origin,
+                    core_meaning_zh, all_meanings_zh_json, explanation_zh,
+                    meaning_en, etymology_note
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    root["root_id"],
+                    root["family_id"],
+                    root["canonical_form"],
+                    root.get("origin", ""),
+                    root["core_meaning_zh"],
+                    json.dumps(root["all_meanings_zh"], ensure_ascii=False),
+                    root["explanation_zh"],
+                    root.get("meaning_en", ""),
+                    root.get("etymology_note", ""),
+                ),
+            )
+
+        for allo in SAMPLE_ROOT_MASTER["root_allomorphs"]:
+            conn.execute(
+                """
+                INSERT INTO root_allomorphs (
+                    allomorph_id, root_id, family_id, surface_form, is_canonical, note_zh
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    allo["allomorph_id"],
+                    allo["root_id"],
+                    allo["family_id"],
+                    allo["surface_form"],
+                    1 if allo.get("is_canonical") else 0,
+                    allo.get("note_zh", ""),
+                ),
+            )
+
+        for affix in SAMPLE_ROOT_MASTER["affixes"]:
+            conn.execute(
+                """
+                INSERT INTO affixes (
+                    affix_id, kind, canonical_form, surface_forms_json, origin,
+                    core_meaning_zh, all_meanings_zh_json, explanation_zh, meaning_en
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    affix["affix_id"],
+                    affix["kind"],
+                    affix["canonical_form"],
+                    json.dumps(affix["surface_forms"], ensure_ascii=False),
+                    affix.get("origin", ""),
+                    affix["core_meaning_zh"],
+                    json.dumps(affix["all_meanings_zh"], ensure_ascii=False),
+                    affix["explanation_zh"],
+                    affix.get("meaning_en", ""),
+                ),
+            )
+
+        for lemma, rec in sorted(SAMPLE_WORD_MORPHEMES.items()):
+            conn.execute(
+                """
+                INSERT INTO word_morphemes (
+                    lemma, classification, segments_json, primary_root_id,
+                    primary_allomorph_id, root_ids_json, allomorph_ids_json, bridge_zh
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    lemma,
+                    rec["classification"],
+                    json.dumps(rec["segments"], ensure_ascii=False),
+                    rec["primary_root_id"],
+                    rec["primary_allomorph_id"],
+                    json.dumps(rec["root_ids"], ensure_ascii=False),
+                    json.dumps(rec["allomorph_ids"], ensure_ascii=False),
+                    rec["bridge_zh"],
+                ),
+            )
+
+        licenses = [
+            {"name": "Curated Sample", "license": "CC BY-SA 4.0"},
+            MORPHEMES_LICENSE_ENTRY,
+        ]
+        conn.executemany(
+            "INSERT INTO metadata (key, value) VALUES (?, ?)",
+            [
+                ("schema_version", MORPHEME_SCHEMA_VERSION),
+                ("build_mode", "sample"),
+                ("built_at", "2026-01-01T00:00:00+00:00"),
+                ("entry_count", str(len(needed_lemmas))),
+                ("licenses", json.dumps(licenses, ensure_ascii=False)),
+            ],
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def _make_synthetic_kaikki_records() -> list[dict]:
@@ -359,6 +524,8 @@ class TestDictBuilderPipeline(unittest.TestCase):
             ok, errors, summary = verify_database(db_path)
             self.assertTrue(ok, f"Verification failed: {errors}")
             self.assertEqual(summary["build_mode"], "sample")
+            self.assertEqual(summary["schema_version"], MORPHEME_SCHEMA_VERSION)
+            self.assertGreater(summary["morphemes"]["word_morphemes"], 0)
 
             conn = sqlite3.connect(str(db_path))
             try:
@@ -998,6 +1165,602 @@ class TestDictBuilderPipeline(unittest.TestCase):
                 )
             finally:
                 conn.close()
+
+    # -----------------------------------------------------------------------
+    # Phase 6-1 offline word-root & morpheme unit tests
+    # -----------------------------------------------------------------------
+
+    def test_morpheme_contract_traditional_chinese_validation(self) -> None:
+        """Taiwan zh-TW checker accepts clean Traditional and rejects empty, English-only, and Simplified text."""
+        for valid_text in (
+            "投、擲",
+            "向後、回到",
+            "把對方遞來的東西「向後丟回去」，引申為「拒絕、駁回」。",
+            "軟體與網路",
+        ):
+            self.assertEqual(
+                validate_traditional_chinese(valid_text, field_name="ok"),
+                [],
+                f"Expected valid zh-TW: {valid_text!r}",
+            )
+
+        # Empty / whitespace / non-string
+        self.assertTrue(validate_traditional_chinese("", field_name="empty"))
+        self.assertTrue(validate_traditional_chinese("   ", field_name="blank"))
+        self.assertEqual(validate_traditional_chinese("", field_name="opt", allow_empty=True), [])
+        self.assertTrue(validate_traditional_chinese(123, field_name="non_str"))
+
+        # English-only
+        eng_errs = validate_traditional_chinese("throw, cast", field_name="eng")
+        self.assertTrue(eng_errs)
+        self.assertIn("lacks Traditional Chinese", eng_errs[0])
+
+        # Residual Simplified Chinese (both fallback table and OpenCC mode)
+        for simp_text in ("投掷", "向后退回", "重复书写", "软件开发", "简体中文"):
+            self.assertTrue(
+                find_simplified_chars(simp_text, use_opencc=False),
+                f"Fallback detector missed Simplified text: {simp_text!r}",
+            )
+            errs = validate_traditional_chinese(simp_text, field_name="simp", use_opencc=False)
+            self.assertTrue(errs, f"Expected Simplified rejection for {simp_text!r}")
+            self.assertIn("Simplified Chinese", errs[0])
+
+        # Converter turns Simplified into Taiwan Traditional
+        convert = make_s2twp_converter()
+        self.assertEqual(convert("软件"), "軟體")
+        self.assertEqual(convert("向后"), "向後")
+        self.assertEqual(convert("重复"), "重複")
+
+    def test_sample_morpheme_data_passes_contract_and_zh_tw(self) -> None:
+        """SAMPLE_ROOT_MASTER and SAMPLE_WORD_MORPHEMES pass all schema, FK, and zh-TW checks."""
+        # Validate POS tags in sample_data entries
+        for lemma, spec in CORE_ENTRIES.items():
+            self.assertIn(spec["pos"], VALID_POS_TAGS, f"Invalid POS in CORE_ENTRIES[{lemma}]")
+        for lemma, row in GLOSSARY_ENTRIES.items():
+            self.assertIn(row[1], VALID_POS_TAGS, f"Invalid POS in GLOSSARY_ENTRIES[{lemma}]")
+
+        # Validate master table (both deterministic fallback and OpenCC if installed)
+        master_errs = validate_master_data(SAMPLE_ROOT_MASTER, check_zh=True, use_opencc=True)
+        self.assertEqual(master_errs, [], f"SAMPLE_ROOT_MASTER invalid: {master_errs}")
+
+        root_ids, allomorph_to_root, affix_kinds = master_lookup_indexes(SAMPLE_ROOT_MASTER)
+        all_sample_lemmas = set(CORE_ENTRIES.keys()) | set(GLOSSARY_ENTRIES.keys())
+
+        for lemma, rec in SAMPLE_WORD_MORPHEMES.items():
+            self.assertEqual(rec["lemma"], lemma)
+            self.assertIn(lemma, all_sample_lemmas, f"Morpheme lemma {lemma!r} missing from sample entries")
+            rec_errs = validate_word_morpheme_record(
+                rec,
+                root_ids=root_ids,
+                allomorph_to_root=allomorph_to_root,
+                affix_kinds=affix_kinds,
+                check_zh=True,
+                use_opencc=True,
+            )
+            self.assertEqual(rec_errs, [], f"SAMPLE_WORD_MORPHEMES[{lemma!r}] invalid: {rec_errs}")
+
+    def test_sample_mode_morpheme_queries_and_semantics(self) -> None:
+        """Compiled sample SQLite supports same-spelling grouping, cognate jumps, polysemy, free roots, multi-root, homograph isolation, and opaque filtering."""
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "sample_morphemes.sqlite"
+            build_sample_dictionary(db_path)
+
+            ok, errors, summary = verify_database(db_path)
+            self.assertTrue(ok, f"verify_database failed: {errors}")
+            self.assertEqual(summary["schema_version"], MORPHEME_SCHEMA_VERSION)
+            self.assertGreater(summary["morphemes"]["roots"], 0)
+            self.assertGreater(summary["morphemes"]["root_allomorphs"], 0)
+            self.assertGreater(summary["morphemes"]["affixes"], 0)
+            self.assertGreater(summary["morphemes"]["decomposable"], 0)
+            self.assertGreater(summary["morphemes"]["free_root"], 0)
+            self.assertGreater(summary["morphemes"]["opaque_or_atomic"], 0)
+
+            conn = sqlite3.connect(str(db_path))
+            try:
+                # 1. Same-spelling grouping (`primary_allomorph_id = 'ject'`) excludes `adjacent` & `jet`
+                ject_same_spelling = {
+                    r[0]
+                    for r in conn.execute(
+                        "SELECT lemma FROM word_morphemes WHERE primary_allomorph_id = 'ject'"
+                    ).fetchall()
+                }
+                self.assertEqual(ject_same_spelling, {"reject", "project", "inject", "eject"})
+
+                # Cognate allomorph cross-link via `family_id = 'fam_ject'`
+                fam_ject_allomorphs = {
+                    r[0]
+                    for r in conn.execute(
+                        "SELECT allomorph_id FROM root_allomorphs WHERE family_id = 'fam_ject'"
+                    ).fetchall()
+                }
+                self.assertTrue({"ject", "jac", "jet"}.issubset(fam_ject_allomorphs))
+                jac_words = {
+                    r[0]
+                    for r in conn.execute(
+                        "SELECT lemma FROM word_morphemes WHERE primary_allomorph_id = 'jac'"
+                    ).fetchall()
+                }
+                self.assertIn("adjacent", jac_words)
+                jet_words = {
+                    r[0]
+                    for r in conn.execute(
+                        "SELECT lemma FROM word_morphemes WHERE primary_allomorph_id = 'jet'"
+                    ).fetchall()
+                }
+                self.assertIn("jet", jet_words)
+
+                # 2. Polysemous prefix `re-` ("回到" / "向後" / "再次") and `in-` ("向內" / "否定")
+                def _first_prefix_meaning(word: str, affix_id: str) -> str:
+                    raw = conn.execute(
+                        "SELECT segments_json FROM word_morphemes WHERE lemma = ?", (word,)
+                    ).fetchone()[0]
+                    segs = json.loads(raw)
+                    for seg in segs:
+                        if seg["kind"] == "prefix" and seg["morpheme_id"] == affix_id:
+                            return seg["meaning_zh"]
+                    self.fail(f"{word} missing prefix {affix_id}")
+
+                self.assertIn("回到", _first_prefix_meaning("return", "pre_re"))
+                self.assertIn("向後", _first_prefix_meaning("reject", "pre_re"))
+                self.assertIn("再次", _first_prefix_meaning("rewrite", "pre_re"))
+                self.assertIn("向內", _first_prefix_meaning("inject", "pre_in"))
+                self.assertIn("否定", _first_prefix_meaning("invisible", "pre_in"))
+                self.assertIn("否定", _first_prefix_meaning("incomplete", "pre_in"))
+
+                # 3. Free roots (`port`, `act`, `press`, `form`) are unsplit and link to same-root words
+                expected_free_families = {
+                    "port": {"transport", "export", "import"},
+                    "act": {"action", "active"},
+                    "press": {"express", "compress"},
+                    "form": {"transform", "transformation", "transformer"},
+                }
+                for free_word, expected_members in expected_free_families.items():
+                    row = conn.execute(
+                        """
+                        SELECT classification, segments_json, primary_root_id, bridge_zh
+                        FROM word_morphemes WHERE lemma = ?
+                        """,
+                        (free_word,),
+                    ).fetchone()
+                    self.assertIsNotNone(row, f"Missing free_root record for {free_word}")
+                    self.assertEqual(row[0], "free_root")
+                    segs = json.loads(row[1])
+                    self.assertEqual(len(segs), 1)
+                    self.assertEqual(segs[0]["kind"], "root")
+                    self.assertTrue(row[3].strip())
+
+                    same_root = {
+                        r[0]
+                        for r in conn.execute(
+                            "SELECT lemma FROM word_morphemes WHERE primary_root_id = ?",
+                            (row[2],),
+                        ).fetchall()
+                    }
+                    self.assertTrue(
+                        expected_members.issubset(same_root),
+                        f"Root {row[2]} missing expected family words: {expected_members - same_root}",
+                    )
+
+                # 4. Multi-root compound (`autobiography`)
+                auto_row = conn.execute(
+                    "SELECT classification, root_ids_json FROM word_morphemes WHERE lemma = 'autobiography'"
+                ).fetchone()
+                self.assertEqual(auto_row[0], "decomposable")
+                self.assertEqual(json.loads(auto_row[1]), ["auto", "bio", "graph"])
+
+                # 5. Homograph etymology isolation (`pedal` -> `ped_foot` vs `pediatric` -> `ped_child`)
+                pedal_root = conn.execute(
+                    "SELECT primary_root_id FROM word_morphemes WHERE lemma = 'pedal'"
+                ).fetchone()[0]
+                pediatric_root = conn.execute(
+                    "SELECT primary_root_id FROM word_morphemes WHERE lemma = 'pediatric'"
+                ).fetchone()[0]
+                self.assertEqual(pedal_root, "ped_foot")
+                self.assertEqual(pediatric_root, "ped_child")
+                foot_fam = conn.execute(
+                    "SELECT family_id FROM roots WHERE root_id = 'ped_foot'"
+                ).fetchone()[0]
+                child_fam = conn.execute(
+                    "SELECT family_id FROM roots WHERE root_id = 'ped_child'"
+                ).fetchone()[0]
+                self.assertNotEqual(foot_fam, child_fam)
+
+                # 6. Opaque / atomic words (`understand`, `carpet`, `cat`) have empty segments & bridge
+                for opaque_word in ("understand", "carpet", "cat"):
+                    row = conn.execute(
+                        """
+                        SELECT classification, segments_json, primary_root_id,
+                               primary_allomorph_id, root_ids_json, allomorph_ids_json, bridge_zh
+                        FROM word_morphemes WHERE lemma = ?
+                        """,
+                        (opaque_word,),
+                    ).fetchone()
+                    self.assertEqual(
+                        row,
+                        ("opaque_or_atomic", "[]", None, None, "[]", "[]", ""),
+                    )
+
+                # 7. License attribution includes colingoldberg/morphemes (MIT)
+                licenses = json.loads(
+                    conn.execute("SELECT value FROM metadata WHERE key = 'licenses'").fetchone()[0]
+                )
+                self.assertTrue(
+                    any(
+                        "colingoldberg/morphemes" in str(lic.get("name", ""))
+                        and str(lic.get("license", "")).strip().upper() == "MIT"
+                        for lic in licenses
+                    ),
+                    f"Missing colingoldberg/morphemes MIT license in: {licenses}",
+                )
+            finally:
+                conn.close()
+
+    def test_verify_dict_rejects_morpheme_contract_violations(self) -> None:
+        """verify_dict.py rejects orphan morpheme IDs, bad zh-TW fields, missing MIT license, and classification violations."""
+        with tempfile.TemporaryDirectory() as tmp:
+            base_db = Path(tmp) / "valid_v2.sqlite"
+            _build_minimal_valid_v2_db(base_db)
+            ok, errors, _ = verify_database(base_db)
+            self.assertTrue(ok, f"Baseline v2 DB failed verify_database: {errors}")
+
+            cases: list[tuple[str, str, str]] = [
+                (
+                    "orphan_morpheme_id",
+                    """
+                    UPDATE word_morphemes
+                    SET segments_json = '[{"kind":"prefix","morpheme_id":"pre_ghost","allomorph_id":null,"surface":"re-","meaning_zh":"向後"},{"kind":"root","morpheme_id":"ject","allomorph_id":"ject","surface":"ject","meaning_zh":"投、擲"}]'
+                    WHERE lemma = 'reject'
+                    """,
+                    "unknown affix morpheme_id",
+                ),
+                (
+                    "orphan_allomorph_id",
+                    """
+                    UPDATE word_morphemes
+                    SET segments_json = '[{"kind":"prefix","morpheme_id":"pre_re","allomorph_id":null,"surface":"re-","meaning_zh":"向後"},{"kind":"root","morpheme_id":"ject","allomorph_id":"ghost_allo","surface":"ject","meaning_zh":"投、擲"}]',
+                        allomorph_ids_json = '["ghost_allo"]'
+                    WHERE lemma = 'reject'
+                    """,
+                    "unknown allomorph_id",
+                ),
+                (
+                    "empty_meaning_zh",
+                    """
+                    UPDATE word_morphemes
+                    SET segments_json = '[{"kind":"prefix","morpheme_id":"pre_re","allomorph_id":null,"surface":"re-","meaning_zh":""},{"kind":"root","morpheme_id":"ject","allomorph_id":"ject","surface":"ject","meaning_zh":"投、擲"}]'
+                    WHERE lemma = 'reject'
+                    """,
+                    "must not be empty",
+                ),
+                (
+                    "english_only_bridge_zh",
+                    "UPDATE word_morphemes SET bridge_zh = 'throw back to refuse' WHERE lemma = 'reject'",
+                    "lacks Traditional Chinese",
+                ),
+                (
+                    "simplified_core_meaning_zh",
+                    "UPDATE roots SET core_meaning_zh = '投掷' WHERE root_id = 'ject'",
+                    "Simplified Chinese",
+                ),
+                (
+                    "missing_morphemes_mit_license",
+                    """
+                    UPDATE metadata
+                    SET value = '[{"name":"Kaikki.org","license":"CC BY-SA 4.0"}]'
+                    WHERE key = 'licenses'
+                    """,
+                    "colingoldberg/morphemes",
+                ),
+                (
+                    "free_root_split_into_multiple_segments",
+                    """
+                    UPDATE word_morphemes
+                    SET segments_json = '[{"kind":"prefix","morpheme_id":"pre_re","allomorph_id":null,"surface":"p","meaning_zh":"向後"},{"kind":"root","morpheme_id":"port","allomorph_id":"port","surface":"port","meaning_zh":"運送"}]'
+                    WHERE lemma = 'port'
+                    """,
+                    "free_root must have exactly 1 root segment",
+                ),
+                (
+                    "opaque_with_residual_bridge_zh",
+                    "UPDATE word_morphemes SET bridge_zh = '不可殘留橋接說明' WHERE lemma = 'carpet'",
+                    "opaque_or_atomic must have empty bridge_zh",
+                ),
+                (
+                    "allomorph_family_mismatch",
+                    "UPDATE root_allomorphs SET family_id = 'fam_wrong' WHERE allomorph_id = 'jac'",
+                    "family_id",
+                ),
+            ]
+
+            for case_name, sql, expected_substr in cases:
+                with self.subTest(case=case_name):
+                    mutated = Path(tmp) / f"{case_name}.sqlite"
+                    mutated.write_bytes(base_db.read_bytes())
+                    conn = sqlite3.connect(str(mutated))
+                    try:
+                        conn.execute("PRAGMA foreign_keys = OFF;")
+                        conn.execute(sql)
+                        conn.commit()
+                    finally:
+                        conn.close()
+
+                    case_ok, case_errors, _ = verify_database(mutated)
+                    self.assertFalse(case_ok, f"Expected verify_database to fail for {case_name}")
+                    joined = "\n".join(case_errors)
+                    self.assertIn(
+                        expected_substr,
+                        joined,
+                        f"Case {case_name} expected {expected_substr!r} in errors:\n{joined}",
+                    )
+
+    def test_root_master_pipeline_offline(self) -> None:
+        """root_master.py parses morphemes.json, isolates homographs, merges cognates, and resumes zh-TW enrichment offline."""
+        synthetic_raw = {
+            "jac-, -ject-": {
+                "forms": [
+                    {"root": "-jac-", "form": "jac", "loc": "embedded"},
+                    {"root": "-ject-", "form": "ject", "loc": "embedded"},
+                ],
+                "meaning": ["cast", "throw"],
+                "origin": "Latin",
+                "etymology": "iacere",
+            },
+            "ped-": {
+                "forms": [{"root": "ped-", "form": "ped", "loc": "prefix"}],
+                "meaning": ["foot"],
+                "origin": "Latin",
+                "etymology": "pes, pedis",
+            },
+            "paed-, ped-": {
+                "forms": [
+                    {"root": "paed-", "form": "paed", "loc": "prefix"},
+                    {"root": "ped-", "form": "ped", "loc": "prefix"},
+                ],
+                "meaning": ["child", "teach"],
+                "origin": "Greek",
+                "etymology": "pais",
+            },
+            "xeno-": {
+                "forms": [{"root": "xeno-", "form": "xeno", "loc": "prefix"}],
+                "meaning": ["foreign", "stranger"],
+                "origin": "Greek",
+                "etymology": "xenos",
+            },
+            "-phobia": {
+                "forms": [{"root": "-phobia", "form": "phobia", "loc": "suffix", "pos": "noun"}],
+                "meaning": ["fear of"],
+                "origin": "Greek",
+                "etymology": "phobos",
+            },
+            "Afro": {
+                "forms": [{"root": "Afro-", "form": "Afro", "loc": "prefix"}],
+                "meaning": ["African"],
+                "origin": "",
+            },
+        }
+        master = build_master_from_morphemes(synthetic_raw, include_curated=True)
+        roots_by_id = {r["root_id"]: r for r in master["roots"]}
+        self.assertIn("ject", roots_by_id)
+        self.assertIn("ped_foot", roots_by_id)
+        self.assertIn("ped_child", roots_by_id)
+        self.assertNotEqual(roots_by_id["ped_foot"]["family_id"], roots_by_id["ped_child"]["family_id"])
+        self.assertIn("xeno", roots_by_id)
+
+        ject_allos = {a["allomorph_id"] for a in master["root_allomorphs"] if a["family_id"] == roots_by_id["ject"]["family_id"]}
+        self.assertTrue({"ject", "jac", "jet"}.issubset(ject_allos))
+
+        calls: list[int] = []
+
+        def fake_ai_batch(batch_items: list[dict], item_kind: str) -> list[dict]:
+            calls.append(len(batch_items))
+            out = []
+            for item in batch_items:
+                item_id = item["id"]
+                # Deliberately return Simplified Chinese to verify s2twp conversion
+                out.append(
+                    {
+                        "id": item_id,
+                        "core_meaning_zh": "外来的、陌生" if item_kind == "root" else "恐惧、畏惧",
+                        "all_meanings_zh": ["外来的", "陌生"] if item_kind == "root" else ["恐惧、畏惧"],
+                        "explanation_zh": "表示「外来或陌生」的希腊字根。" if item_kind == "root" else "表示「对某事物的强烈恐惧」。",
+                    }
+                )
+            return out
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "root_master.json"
+            stats1 = enrich_master_zh(
+                master,
+                output_path=out_path,
+                batch_size=10,
+                ai_batch_fn=fake_ai_batch,
+            )
+            self.assertGreater(len(calls), 0)
+            self.assertEqual(stats1["failed_ids"], [])
+            self.assertEqual(validate_master_data(master, check_zh=True), [])
+
+            # Re-run on same output_path -> 100% resumed, 0 new AI calls
+            prev_calls = len(calls)
+            stats2 = enrich_master_zh(
+                master,
+                output_path=out_path,
+                batch_size=10,
+                ai_batch_fn=fake_ai_batch,
+            )
+            self.assertEqual(len(calls), prev_calls)
+            self.assertEqual(stats2["pending_roots"] + stats2["pending_affixes"], 0)
+
+    def test_root_scanner_pipeline_and_qa_report_offline(self) -> None:
+        """root_scanner.py extracts Kaikki etymology clues, scans in batches with strict master checks, resumes, and renders QA report."""
+        cleaned = clean_etymology_text(
+            "Etymology tree\nProto-Indo-European *yeh-\nLatin iacio\nEnglish reject\n"
+            "From Latin reiectus, from re- ('back') + iacere ('to throw')."
+        )
+        self.assertNotIn("Etymology tree", cleaned)
+        self.assertIn("re-", cleaned)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            kaikki_path = tmp_dir / "kaikki.jsonl.gz"
+            kaikki_rows = [
+                {
+                    "lang_code": "en",
+                    "word": "reject",
+                    "pos": "verb",
+                    "etymology_text": "From Latin reiectus, from re- ('back') + iacere ('to throw').",
+                    "etymology_templates": [
+                        {"name": "der", "args": {"1": "en", "2": "la", "3": "reiectus"}, "expansion": "Latin reiectus"}
+                    ],
+                },
+                {
+                    "lang_code": "en",
+                    "word": "port",
+                    "pos": "noun",
+                    "etymology_text": "From Latin portare ('to carry').",
+                    "etymology_templates": [],
+                },
+                {
+                    "lang_code": "en",
+                    "word": "carpet",
+                    "pos": "noun",
+                    "etymology_text": "From Old French carpite.",
+                    "etymology_templates": [],
+                },
+            ]
+            with gzip.open(kaikki_path, "wt", encoding="utf-8") as fh:
+                for row in kaikki_rows:
+                    fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+            clues = extract_etymology_clues(kaikki_path, target_lemmas={"reject", "port", "carpet"})
+            self.assertIn("reject", clues)
+            self.assertIn("iacere", clues["reject"]["etymology_text"])
+
+            entries = [
+                {"lemma": "reject", "primary_pos": "動", "zh_brief": "拒絕", "word_freq": 5.1},
+                {"lemma": "port", "primary_pos": "名", "zh_brief": "港口；運送", "word_freq": 5.0},
+                {"lemma": "carpet", "primary_pos": "名", "zh_brief": "地毯", "word_freq": 4.2},
+            ]
+            pilot = select_pilot_words(entries, count=3)
+            self.assertEqual({e["lemma"] for e in pilot}, {"reject", "port", "carpet"})
+
+            attempts = {"reject": 0}
+            scan_calls = 0
+
+            def fake_scan_ai(batch_items: list[dict], context: dict) -> list[dict]:
+                nonlocal scan_calls
+                scan_calls += 1
+                results = []
+                for item in batch_items:
+                    lemma = item["lemma"]
+                    if lemma == "reject":
+                        attempts["reject"] += 1
+                        if attempts["reject"] == 1:
+                            # First attempt intentionally returns an orphan ID -> scanner must retry!
+                            results.append(
+                                {
+                                    "lemma": "reject",
+                                    "classification": "decomposable",
+                                    "segments": [
+                                        {"kind": "prefix", "morpheme_id": "pre_ghost", "allomorph_id": None, "surface": "re-", "meaning_zh": "向後"},
+                                        {"kind": "root", "morpheme_id": "ject", "allomorph_id": "ject", "surface": "ject", "meaning_zh": "投擲"},
+                                    ],
+                                    "primary_root_id": "ject",
+                                    "primary_allomorph_id": "ject",
+                                    "root_ids": ["ject"],
+                                    "allomorph_ids": ["ject"],
+                                    "bridge_zh": "往後丟出去 → 拒絕",
+                                }
+                            )
+                        else:
+                            # Second attempt returns Simplified Chinese -> scanner converts via s2twp
+                            results.append(
+                                {
+                                    "lemma": "reject",
+                                    "classification": "decomposable",
+                                    "segments": [
+                                        {"kind": "prefix", "morpheme_id": "pre_re", "allomorph_id": None, "surface": "re-", "meaning_zh": "向后"},
+                                        {"kind": "root", "morpheme_id": "ject", "allomorph_id": "ject", "surface": "ject", "meaning_zh": "投掷"},
+                                    ],
+                                    "primary_root_id": "ject",
+                                    "primary_allomorph_id": "ject",
+                                    "root_ids": ["ject"],
+                                    "allomorph_ids": ["ject"],
+                                    "bridge_zh": "往后丢出去 → 拒绝",
+                                }
+                            )
+                    elif lemma == "port":
+                        results.append(
+                            {
+                                "lemma": "port",
+                                "classification": "free_root",
+                                "segments": [
+                                    {"kind": "root", "morpheme_id": "port", "allomorph_id": "port", "surface": "port", "meaning_zh": "攜帶、運送"}
+                                ],
+                                "primary_root_id": "port",
+                                "primary_allomorph_id": "port",
+                                "root_ids": ["port"],
+                                "allomorph_ids": ["port"],
+                                "bridge_zh": "本身即為「攜帶、運送」字根，可連結眾多同字根詞。",
+                            }
+                        )
+                    else:
+                        results.append(
+                            {
+                                "lemma": lemma,
+                                "classification": "opaque_or_atomic",
+                                "segments": [],
+                                "primary_root_id": None,
+                                "primary_allomorph_id": None,
+                                "root_ids": [],
+                                "allomorph_ids": [],
+                                "bridge_zh": "",
+                            }
+                        )
+                return results
+
+            out_jsonl = tmp_dir / "word_morphemes.jsonl"
+            scan_stats = run_scan(
+                entries,
+                SAMPLE_ROOT_MASTER,
+                output_path=out_jsonl,
+                etymology_clues=clues,
+                batch_size=20,
+                ai_batch_fn=fake_scan_ai,
+                max_retries=2,
+            )
+            self.assertEqual(scan_stats["failed_count"], 0)
+            self.assertEqual(scan_stats["total_valid"], 3)
+            self.assertEqual(attempts["reject"], 2)
+
+            # Second run should resume cleanly with 0 AI calls
+            prev_calls = scan_calls
+            resumed_stats = run_scan(
+                entries,
+                SAMPLE_ROOT_MASTER,
+                output_path=out_jsonl,
+                etymology_clues=clues,
+                batch_size=20,
+                ai_batch_fn=fake_scan_ai,
+            )
+            self.assertEqual(scan_calls, prev_calls)
+            self.assertEqual(resumed_stats["scanned_now"], 0)
+
+            # Generate Markdown QA report
+            from morpheme_contract import load_word_morphemes_jsonl
+
+            loaded = load_word_morphemes_jsonl(out_jsonl)
+            self.assertIn("向後", loaded["reject"]["segments"][0]["meaning_zh"])
+            report_path = tmp_dir / "qa_report.md"
+            report_md = generate_qa_report(
+                loaded,
+                SAMPLE_ROOT_MASTER,
+                target_entries=entries,
+                report_path=report_path,
+            )
+            self.assertTrue(report_path.exists())
+            self.assertIn("總覽統計", report_md)
+            self.assertIn("reject", report_md)
+            self.assertIn("孤立", report_md)
 
 
 if __name__ == "__main__":

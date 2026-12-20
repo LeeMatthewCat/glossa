@@ -28,7 +28,7 @@ done
 if [[ "$TASK_ID" == "1" ]]; then
   TASK_PROMPT="為 ReadingCore 新增「句級文法提示快取（article_grammar_hint_cache）」：支援依閱讀進度查詢與寫入本機 SQLite、版本化快取升級、假網路測試與無 AI 離線降級（無 AI 時回傳 nil 不報錯），並補上對應測試。"
 elif [[ "$TASK_ID" == "2" ]]; then
-  TASK_PROMPT="在閱讀區查詞面板與單字庫篩選抽屜微調互動與提示文案：新增「依詞條型態篩選（全部／單字／片語）」的空狀態提示與考前暫存詞條轉正提示，確保符合既有產品決策並補上測試。"
+  TASK_PROMPT="在設定頁「AI 模型」與「朗讀與測驗」新增空佇列提示與 Intel 降級說明文案，並在單字庫篩選抽屜微調「依詞條型態篩選（全部／單字／片語）」空狀態與考前暫存轉正提示，確保符合既有產品決策與術語規範並補上測試。"
 else
   echo "Invalid --task '$TASK_ID' (expected 1 or 2)" >&2
   exit 1

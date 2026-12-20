@@ -50,6 +50,19 @@ public struct ThemePalette: Sendable {
     public let corefBorder: Color
     public let corefLine: Color
     public let corefInk: Color
+    public let rootBg: Color
+    public let rootBorder: Color
+    public let rootInk: Color
+    public let rootActiveBg: Color
+    public let rootActiveInk: Color
+    public let affixBg: Color
+    public let affixBorder: Color
+    public let affixInk: Color
+    public let variantBg: Color
+    public let variantBorder: Color
+    public let variantInk: Color
+    public let variantActiveBg: Color
+    public let variantActiveInk: Color
     public let wordHoverBg: Color
     public let wordSelectedRing: Color
     public let cardShadow: Color
@@ -102,6 +115,19 @@ public struct ThemePalette: Sendable {
         corefBorder: Color(r: 29, g: 118, b: 130, a: 0.45),
         corefLine: Color(r: 29, g: 118, b: 130, a: 0.68),
         corefInk: Color(hex: 0x175C66),
+        rootBg: Color(hex: 0xF6E9DC),
+        rootBorder: Color(hex: 0xDFC2A7),
+        rootInk: Color(hex: 0x7A3E1D),
+        rootActiveBg: Color(hex: 0x8C4A27),
+        rootActiveInk: Color(hex: 0xFFFFFF),
+        affixBg: Color(hex: 0xEBF1FA),
+        affixBorder: Color(hex: 0xC9DAEE),
+        affixInk: Color(hex: 0x29528A),
+        variantBg: Color(hex: 0xE9F3F4),
+        variantBorder: Color(hex: 0xBED8DB),
+        variantInk: Color(hex: 0x175C66),
+        variantActiveBg: Color(hex: 0x175C66),
+        variantActiveInk: Color(hex: 0xFFFFFF),
         wordHoverBg: Color(r: 36, g: 31, b: 27, a: 0.08),
         wordSelectedRing: Color(r: 140, g: 74, b: 39, a: 0.45),
         cardShadow: Color(r: 35, g: 30, b: 26, a: 0.06)
@@ -155,6 +181,19 @@ public struct ThemePalette: Sendable {
         corefBorder: Color(r: 13, g: 148, b: 136, a: 0.42),
         corefLine: Color(r: 15, g: 118, b: 110, a: 0.68),
         corefInk: Color(hex: 0x0F766E),
+        rootBg: Color(hex: 0xFEF3E6),
+        rootBorder: Color(hex: 0xE8C29B),
+        rootInk: Color(hex: 0x8A4218),
+        rootActiveBg: Color(hex: 0xB45309),
+        rootActiveInk: Color(hex: 0xFFFFFF),
+        affixBg: Color(hex: 0xEFF6FF),
+        affixBorder: Color(hex: 0xBFDBFE),
+        affixInk: Color(hex: 0x1D4ED8),
+        variantBg: Color(hex: 0xF0FDFA),
+        variantBorder: Color(hex: 0x99F6E4),
+        variantInk: Color(hex: 0x0F766E),
+        variantActiveBg: Color(hex: 0x0F766E),
+        variantActiveInk: Color(hex: 0xFFFFFF),
         wordHoverBg: Color(r: 29, g: 29, b: 31, a: 0.07),
         wordSelectedRing: Color(r: 37, g: 99, b: 235, a: 0.45),
         cardShadow: Color(r: 15, g: 23, b: 42, a: 0.05)
@@ -208,6 +247,19 @@ public struct ThemePalette: Sendable {
         corefBorder: Color(r: 45, g: 212, b: 191, a: 0.50),
         corefLine: Color(r: 45, g: 212, b: 191, a: 0.76),
         corefInk: Color(hex: 0x5EEAD4),
+        rootBg: Color(r: 217, g: 119, b: 6, a: 0.16),
+        rootBorder: Color(r: 245, g: 158, b: 11, a: 0.36),
+        rootInk: Color(hex: 0xFBBF24),
+        rootActiveBg: Color(hex: 0xD97706),
+        rootActiveInk: Color(hex: 0xFFFFFF),
+        affixBg: Color(r: 96, g: 165, b: 250, a: 0.16),
+        affixBorder: Color(r: 96, g: 165, b: 250, a: 0.36),
+        affixInk: Color(hex: 0x93C5FD),
+        variantBg: Color(r: 45, g: 212, b: 191, a: 0.16),
+        variantBorder: Color(r: 45, g: 212, b: 191, a: 0.38),
+        variantInk: Color(hex: 0x5EEAD4),
+        variantActiveBg: Color(hex: 0x0D9488),
+        variantActiveInk: Color(hex: 0xFFFFFF),
         wordHoverBg: Color(r: 255, g: 255, b: 255, a: 0.10),
         wordSelectedRing: Color(r: 96, g: 165, b: 250, a: 0.65),
         cardShadow: Color(r: 0, g: 0, b: 0, a: 0.28)
