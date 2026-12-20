@@ -683,89 +683,20 @@ extension VocabLibraryView {
     }
 
     private func sourceSentenceCard(_ match: SourceSentenceMatch, isOriginSentence: Bool = false) -> some View {
-        let isHovered = hoveredSourceId == match.id
-        let isTitleUnit = match.isTitle || match.focusIndex == 0
-
-        return Button {
-            appState.openArticle(id: match.articleId, focusIndex: match.focusIndex)
-        } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Text(match.articleTitle)
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(palette.inkMuted)
-                        .lineLimit(1)
-
-                    if isOriginSentence {
-                        Text("加入原句")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(palette.accent)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1.5)
-                            .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                    }
-
-                    if isTitleUnit {
-                        Text("標題")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(palette.accent)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1.5)
-                            .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                    }
-
-                    Spacer(minLength: 4)
-
-                    HStack(spacing: 3) {
-                        Text("回到該句")
-                        Image(systemName: "arrow.up.right")
-                            .font(.system(size: 10.5, weight: .semibold))
-                    }
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(isHovered ? palette.accent : palette.inkMuted)
-                }
-
-                Text(highlightedSourceSentence(match))
-                    .font(.system(size: 15.5, design: .serif))
-                    .foregroundStyle(palette.inkPrimary)
-                    .lineSpacing(4)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(isHovered ? palette.bgHover : palette.bgSurfaceSoft)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .stroke(isHovered ? palette.accent : palette.borderHairline, lineWidth: 1)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering in
-            hoveredSourceId = hovering ? match.id : (hoveredSourceId == match.id ? nil : hoveredSourceId)
-        }
+        VocabSourceSentenceCardView(
+            appState: appState,
+            match: match,
+            isOriginSentence: isOriginSentence,
+            palette: palette
+        )
     }
 
     private func highlightedSourceSentence(_ match: SourceSentenceMatch) -> AttributedString {
-        let matchedSet = Set(match.matchedSurfaceForms.map { $0.lowercased() })
-        let tokens = appState.service.tokenize(match.sentenceText)
-        var combined = AttributedString()
-
-        for token in tokens {
-            var part = AttributedString(token.text)
-            if token.isWord && matchedSet.contains(token.text.lowercased()) {
-                part.backgroundColor = palette.accentSoft
-                part.foregroundColor = palette.inkPrimary
-                part.inlinePresentationIntent = .stronglyEmphasized
-            }
-            combined.append(part)
-        }
-        return combined
+        ExampleHighlightRenderer.sourceSentenceAttributedString(
+            match,
+            tokenize: { appState.service.tokenize($0) },
+            palette: palette
+        )
     }
 
     // MARK: - Detail Body: Right Column (Dedicated Related Words Panel)
@@ -895,5 +826,88 @@ extension VocabLibraryView {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(item.formattedDisplay)
+    }
+}
+
+private struct VocabSourceSentenceCardView: View {
+    let appState: AppState
+    let match: SourceSentenceMatch
+    let isOriginSentence: Bool
+    let palette: ThemePalette
+
+    @State private var isHovered: Bool = false
+
+    var body: some View {
+        let isTitleUnit = match.isTitle || match.focusIndex == 0
+
+        Button {
+            appState.openArticle(id: match.articleId, focusIndex: match.focusIndex)
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Text(match.articleTitle)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(palette.inkMuted)
+                        .lineLimit(1)
+
+                    if isOriginSentence {
+                        Text("加入原句")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(palette.accent)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    }
+
+                    if isTitleUnit {
+                        Text("標題")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(palette.accent)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    }
+
+                    Spacer(minLength: 4)
+
+                    HStack(spacing: 3) {
+                        Text("回到該句")
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 10.5, weight: .semibold))
+                    }
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(isHovered ? palette.accent : palette.inkMuted)
+                }
+
+                Text(
+                    ExampleHighlightRenderer.sourceSentenceAttributedString(
+                        match,
+                        tokenize: { appState.service.tokenize($0) },
+                        palette: palette
+                    )
+                )
+                .font(.system(size: 15.5, design: .serif))
+                .foregroundStyle(palette.inkPrimary)
+                .lineSpacing(4)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(isHovered ? palette.bgHover : palette.bgSurfaceSoft)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .stroke(isHovered ? palette.accent : palette.borderHairline, lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            isHovered = hovering
+        }
     }
 }

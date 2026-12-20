@@ -154,8 +154,8 @@ public final class FluidAudioKokoroBackend: NeuralTTSBackend {
     private static let voiceRepo = "FluidInference/kokoro-82m-coreml"
 
     public let modelsDirectory: URL
-    private let manager: KokoroAneManager
-    private let britishLexiconCache = LexiconAssetCache()
+    private var manager: KokoroAneManager? = nil
+    private var britishLexiconCache: LexiconAssetCache? = nil
     private var britishPhonemizer: BritishEnglishPhonemizer? = nil
     private var cachedVocabPunctuation: Set<Character>? = nil
     private var cachedAllowedTokens: Set<String>? = nil
@@ -174,12 +174,18 @@ public final class FluidAudioKokoroBackend: NeuralTTSBackend {
 
     public init(modelsDirectory: URL = FluidAudioKokoroBackend.defaultModelsDirectory()) {
         self.modelsDirectory = modelsDirectory
-        self.manager = KokoroAneManager(
+    }
+
+    private func ensureManager() -> KokoroAneManager {
+        if let manager { return manager }
+        let created = KokoroAneManager(
             variant: .english,
             defaultVoice: NeuralVoiceCatalog.defaultVoiceId,
             directory: modelsDirectory,
             version: .v3
         )
+        self.manager = created
+        return created
     }
 
     private var readyMarkerURL: URL {
@@ -271,6 +277,7 @@ public final class FluidAudioKokoroBackend: NeuralTTSBackend {
         defer { monitorTask.cancel() }
 
         return try await withTaskCancellationHandler {
+            let activeManager = ensureManager()
             do {
                 try Task.checkCancellation()
                 try await KokoroAneResourceDownloader.ensureG2PAssets(directory: modelsDirectory)
@@ -279,7 +286,7 @@ public final class FluidAudioKokoroBackend: NeuralTTSBackend {
                 _ = await KokoroAneResourceDownloader.ensureEnglishLexicon(directory: modelsDirectory, british: true)
                 try Task.checkCancellation()
 
-                try await manager.initialize(prewarm: .stages)
+                try await activeManager.initialize(prewarm: .stages)
                 try Task.checkCancellation()
 
                 monitorTask.cancel()
@@ -293,11 +300,13 @@ public final class FluidAudioKokoroBackend: NeuralTTSBackend {
                 return finalSize
             } catch is CancellationError {
                 monitorTask.cancel()
-                await manager.cleanup()
+                await activeManager.cleanup()
+                manager = nil
                 throw CancellationError()
             } catch {
                 monitorTask.cancel()
-                await manager.cleanup()
+                await activeManager.cleanup()
+                manager = nil
                 throw error
             }
         } onCancel: {
@@ -307,7 +316,11 @@ public final class FluidAudioKokoroBackend: NeuralTTSBackend {
 
     public func deleteAllModelFiles() async throws {
         stopAudioPlayback()
-        await manager.cleanup()
+        if let existing = manager {
+            await existing.cleanup()
+        }
+        manager = nil
+        britishLexiconCache = nil
         britishPhonemizer = nil
         cachedVocabPunctuation = nil
         cachedAllowedTokens = nil
@@ -409,8 +422,9 @@ public final class FluidAudioKokoroBackend: NeuralTTSBackend {
 
     public func synthesizeWAV(text: String, voiceId: String, speed: Float) async throws -> Data {
         try Task.checkCancellation()
-        if !(await manager.isAvailable()) {
-            try await manager.initialize()
+        let activeManager = ensureManager()
+        if !(await activeManager.isAvailable()) {
+            try await activeManager.initialize()
         }
         try Task.checkCancellation()
 
@@ -418,36 +432,45 @@ public final class FluidAudioKokoroBackend: NeuralTTSBackend {
            let phonemizer = await ensureBritishPhonemizer()
         {
             let normalized = NemoTextNormalizer.normalize(text, language: .english)
-            let gbPhonemes = try await phonemizer.phonemize(normalized) { [manager] oovWord in
-                try? await manager.englishPhonemes(for: oovWord)
+            let gbPhonemes = try await phonemizer.phonemize(normalized) { [activeManager] oovWord in
+                try? await activeManager.englishPhonemes(for: oovWord)
             }
             if !gbPhonemes.isEmpty {
                 let chunks = Self.chunkPhonemes(gbPhonemes, maxLength: 480)
                 if chunks.count == 1 {
-                    return try await manager.synthesizeFromPhonemes(chunks[0], voice: voiceId, speed: speed)
+                    return try await activeManager.synthesizeFromPhonemes(chunks[0], voice: voiceId, speed: speed)
                 } else if chunks.count > 1 {
                     var wavChunks: [Data] = []
                     for chunk in chunks {
                         try Task.checkCancellation()
-                        wavChunks.append(try await manager.synthesizeFromPhonemes(chunk, voice: voiceId, speed: speed))
+                        wavChunks.append(try await activeManager.synthesizeFromPhonemes(chunk, voice: voiceId, speed: speed))
                     }
                     return Self.concatenatePCM16WAVs(wavChunks)
                 }
             }
         }
 
-        return try await manager.synthesize(text: text, voice: voiceId, speed: speed)
+        return try await activeManager.synthesize(text: text, voice: voiceId, speed: speed)
     }
 
     public func cleanupLoadedModels() async {
-        await manager.cleanup()
+        if let existing = manager {
+            await existing.cleanup()
+        }
+        manager = nil
+        britishLexiconCache = nil
         britishPhonemizer = nil
+        cachedVocabPunctuation = nil
+        cachedAllowedTokens = nil
     }
 
     public func playWAV(_ data: Data, onFinish: @escaping @Sendable () -> Void) throws {
         stopAudioPlayback()
         let player = try AVAudioPlayer(data: data)
-        audioDelegate.onFinished = {
+        audioDelegate.onFinished = { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.audioPlayer = nil
+            }
             onFinish()
         }
         player.delegate = audioDelegate
@@ -496,13 +519,22 @@ public final class FluidAudioKokoroBackend: NeuralTTSBackend {
             return nil
         }
 
+        let lexiconCache: LexiconAssetCache
+        if let existing = britishLexiconCache {
+            lexiconCache = existing
+        } else {
+            let created = LexiconAssetCache()
+            britishLexiconCache = created
+            lexiconCache = created
+        }
+
         do {
-            try await britishLexiconCache.ensureLoaded(
+            try await lexiconCache.ensureLoaded(
                 kokoroDirectory: kokoroDir,
                 allowedTokens: allowedTokens,
                 fileName: LexiconAssetCache.englishFileName(british: true)
             )
-            let maps = await britishLexiconCache.lexicons()
+            let maps = await lexiconCache.lexicons()
             let phonemizer = BritishEnglishPhonemizer(
                 wordToPhonemes: maps.word,
                 caseSensitiveWordToPhonemes: maps.caseSensitive,

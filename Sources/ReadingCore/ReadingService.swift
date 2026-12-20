@@ -2,20 +2,34 @@ import Foundation
 
 /// Unified pure-Swift facade powering all Phase 1 reading, lookup, vocab, translation, speech, and backup flows.
 public final class ReadingService: @unchecked Sendable {
+    private struct CompactIndexedUnit {
+        let index: Int
+        let isTitle: Bool
+        let text: String
+        let exemptRanges: [Range<Int>]?
+
+        var hasLookupExemptions: Bool { !(exemptRanges?.isEmpty ?? true) }
+    }
+
+    private struct CompactMatchRef {
+        let articleIdx: Int32
+        let unitOffset: Int32
+        let matchedSurfaceForms: [String]
+    }
+
     private struct IndexedArticle {
         let id: String
         let title: String
-        let focusUnits: [FocusUnit]
-        let tokensByUnit: [[TextToken]]
-        let singleWordMatches: [String: [SourceSentenceMatch]]
+        let units: [CompactIndexedUnit]
         let appearingSingleLemmas: Set<String>
     }
 
     private struct CorpusIndex {
         let version: UInt64
         let articles: [IndexedArticle]
-        let articlesById: [String: IndexedArticle]
-        let globalSingleWordMatches: [String: [SourceSentenceMatch]]
+        let articleIndexById: [String: Int]
+        let globalSingleWordRefs: [String: [CompactMatchRef]]
+        let unitLocsByTerm: [String: [UInt64]]
     }
 
     let userDB: UserDatabase
@@ -202,8 +216,38 @@ public final class ReadingService: @unchecked Sendable {
         try userDB.fetchArticles()
     }
 
+    public func listArticleSummaries() throws -> [Article] {
+        try userDB.fetchArticleSummaries()
+    }
+
     public func getArticle(id: String) throws -> Article? {
         try userDB.fetchArticle(id: id)
+    }
+
+    public func updateArticleFocusSummary(
+        articleId: String,
+        focusIndex: Int,
+        now: Date = Date()
+    ) throws -> (lastFocusIndex: Int, farthestFocusIndex: Int, updatedAt: Date) {
+        guard let bounds = try userDB.fetchArticleFocusBounds(id: articleId) else {
+            throw ReadingCoreError.articleNotFound(articleId)
+        }
+        let maxIndex = max(0, bounds.sentenceCount)
+        let clamped = min(max(focusIndex, 0), maxIndex)
+        let newFarthest = max(bounds.farthestFocusIndex, clamped)
+        try userDB.updateArticleFocus(
+            id: articleId,
+            lastFocusIndex: clamped,
+            farthestFocusIndex: newFarthest,
+            updatedAt: now
+        )
+        return (clamped, newFarthest, now)
+    }
+
+    public func releaseIdleMemory() {
+        cacheLock.withLock { _corpusIndex = nil }
+        referenceDictionary?.trimCaches()
+        userDB.shrinkMemory()
     }
 
     @discardableResult
@@ -2018,10 +2062,13 @@ public final class ReadingService: @unchecked Sendable {
             }
 
             if !query.isEmpty {
-                let englishMatches = entry.lemma.contains(query) || entry.displayForm.lowercased().contains(query)
-                let noteMatches = entry.properNote.lowercased().contains(query)
-                let zhMatches = zhBrief.lowercased().contains(query) ||
-                    mergedDefs.contains(where: { $0.zh.lowercased().contains(query) || $0.en.lowercased().contains(query) })
+                let englishMatches = entry.lemma.contains(query) || Self.containsCaseInsensitive(entry.displayForm, lowercasedQuery: query)
+                let noteMatches = !entry.properNote.isEmpty && Self.containsCaseInsensitive(entry.properNote, lowercasedQuery: query)
+                let zhMatches = (!zhBrief.isEmpty && Self.containsCaseInsensitive(zhBrief, lowercasedQuery: query)) ||
+                    mergedDefs.contains(where: {
+                        Self.containsCaseInsensitive($0.zh, lowercasedQuery: query) ||
+                        Self.containsCaseInsensitive($0.en, lowercasedQuery: query)
+                    })
                 guard englishMatches || noteMatches || zhMatches else { continue }
             }
 
@@ -2053,6 +2100,39 @@ public final class ReadingService: @unchecked Sendable {
         }
 
         return VocabListSnapshot(items: items, counts: tallyVocabCounts(matchedEntries))
+    }
+
+    /// Zero-allocation UTF-8 ASCII case-insensitive substring match with safe Unicode fallback.
+    private static func containsCaseInsensitive(_ haystack: String, lowercasedQuery: String) -> Bool {
+        guard !lowercasedQuery.isEmpty else { return true }
+        guard !haystack.isEmpty else { return false }
+        let needleUTF8 = Array(lowercasedQuery.utf8)
+        guard needleUTF8.allSatisfy({ $0 < 128 }) else {
+            return haystack.lowercased().contains(lowercasedQuery)
+        }
+        let hayUTF8 = Array(haystack.utf8)
+        let nLen = needleUTF8.count
+        let hLen = hayUTF8.count
+        guard nLen <= hLen else { return false }
+        let firstNeedle = needleUTF8[0]
+        let limit = hLen - nLen
+        var i = 0
+        while i <= limit {
+            var b = hayUTF8[i]
+            if b >= 65 && b <= 90 { b &+= 32 }
+            if b == firstNeedle {
+                var j = 1
+                while j < nLen {
+                    var hb = hayUTF8[i + j]
+                    if hb >= 65 && hb <= 90 { hb &+= 32 }
+                    if hb != needleUTF8[j] { break }
+                    j += 1
+                }
+                if j == nLen { return true }
+            }
+            i += 1
+        }
+        return false
     }
 
     /// Groups `sourceSentences` by article, pinning the origin article first and selecting its
@@ -2155,18 +2235,26 @@ public final class ReadingService: @unchecked Sendable {
         }
 
         let articles = try userDB.fetchArticles()
-        // Pre-tokenize all units and collect all unique word surfaces across all articles for one batch lookup.
-        var tokenizedArticles: [(article: Article, units: [FocusUnit], tokensByUnit: [[TextToken]])] = []
+        var tokenizedArticles: [(article: Article, units: [CompactIndexedUnit], tokensByUnit: [[TextToken]])] = []
         tokenizedArticles.reserveCapacity(articles.count)
         var uniqueSurfaces: [String] = []
         var seenSurfaces: Set<String> = []
 
         for article in articles {
-            let units = article.focusUnits
+            let fullUnits = article.focusUnits
+            var compactUnits: [CompactIndexedUnit] = []
+            compactUnits.reserveCapacity(fullUnits.count)
             var tokensByUnit: [[TextToken]] = []
-            tokensByUnit.reserveCapacity(units.count)
-            for unit in units {
-                let tokens = tokenize(unit: unit)
+            tokensByUnit.reserveCapacity(fullUnits.count)
+            for unit in fullUnits {
+                let exempt = unit.lookupExemptRanges
+                compactUnits.append(CompactIndexedUnit(
+                    index: unit.index,
+                    isTitle: unit.isTitle,
+                    text: unit.text,
+                    exemptRanges: exempt.isEmpty ? nil : exempt
+                ))
+                let tokens = WordTokenizer.tokenize(unit.text, lookupExempt: exempt)
                 tokensByUnit.append(tokens)
                 for token in tokens where token.isWord {
                     let norm = token.normalizedWord ?? WordTokenizer.normalizeSurfaceWord(token.text)
@@ -2175,7 +2263,7 @@ public final class ReadingService: @unchecked Sendable {
                     }
                 }
             }
-            tokenizedArticles.append((article, units, tokensByUnit))
+            tokenizedArticles.append((article, compactUnits, tokensByUnit))
         }
 
         var lemmaMap: [String: String] = [:]
@@ -2187,69 +2275,121 @@ public final class ReadingService: @unchecked Sendable {
 
         var indexedList: [IndexedArticle] = []
         indexedList.reserveCapacity(tokenizedArticles.count)
-        var byId: [String: IndexedArticle] = [:]
-        byId.reserveCapacity(tokenizedArticles.count)
-        var globalMatches: [String: [SourceSentenceMatch]] = [:]
+        var indexById: [String: Int] = [:]
+        indexById.reserveCapacity(tokenizedArticles.count)
+        var globalRefs: [String: [CompactMatchRef]] = [:]
+        var unitLocsByTerm: [String: [UInt64]] = [:]
 
-        for (article, units, tokensByUnit) in tokenizedArticles {
-            var singleMatches: [String: [SourceSentenceMatch]] = [:]
+        for (artOffset, entry) in tokenizedArticles.enumerated() {
+            let article = entry.article
+            let units = entry.units
+            let tokensByUnit = entry.tokensByUnit
             var appearing: Set<String> = []
-            for (uIdx, unit) in units.enumerated() {
+            let artIdx32 = Int32(artOffset)
+
+            for uIdx in 0..<units.count {
+                let loc = (UInt64(artOffset) << 32) | UInt64(uIdx)
                 let tokens = tokensByUnit[uIdx]
                 var formsByLemma: [String: [String]] = [:]
-                for token in tokens where token.isWord {
+                for token in tokens where token.isWord || token.isNumeric {
                     let norm = token.normalizedWord ?? WordTokenizer.normalizeSurfaceWord(token.text)
+                    if !norm.isEmpty {
+                        if unitLocsByTerm[norm]?.last != loc {
+                            unitLocsByTerm[norm, default: []].append(loc)
+                        }
+                    }
+                    guard token.isWord else { continue }
                     let lemma = lemmaMap[norm] ?? {
                         let r = resolveSingleWordLemma(for: token.text).lemma
                         lemmaMap[norm] = r
                         return r
                     }()
+                    if !lemma.isEmpty && lemma != norm {
+                        if unitLocsByTerm[lemma]?.last != loc {
+                            unitLocsByTerm[lemma, default: []].append(loc)
+                        }
+                    }
                     appearing.insert(lemma)
                     appearing.insert(norm)
                     formsByLemma[lemma, default: []].append(token.text)
                 }
+                let unitOffset32 = Int32(uIdx)
                 for (lemma, forms) in formsByLemma {
-                    let match = SourceSentenceMatch(
-                        articleId: article.id,
-                        articleTitle: article.title,
-                        focusIndex: unit.index,
-                        isTitle: unit.isTitle,
-                        sentenceText: unit.text,
+                    globalRefs[lemma, default: []].append(CompactMatchRef(
+                        articleIdx: artIdx32,
+                        unitOffset: unitOffset32,
                         matchedSurfaceForms: forms
-                    )
-                    singleMatches[lemma, default: []].append(match)
-                    globalMatches[lemma, default: []].append(match)
+                    ))
                 }
             }
             let indexed = IndexedArticle(
                 id: article.id,
                 title: article.title,
-                focusUnits: units,
-                tokensByUnit: tokensByUnit,
-                singleWordMatches: singleMatches,
+                units: units,
                 appearingSingleLemmas: appearing
             )
             indexedList.append(indexed)
-            byId[article.id] = indexed
+            indexById[article.id] = artOffset
         }
 
         let built = CorpusIndex(
             version: version,
             articles: indexedList,
-            articlesById: byId,
-            globalSingleWordMatches: globalMatches
+            articleIndexById: indexById,
+            globalSingleWordRefs: globalRefs,
+            unitLocsByTerm: unitLocsByTerm
         )
         cacheLock.withLock { _corpusIndex = built }
         return built
     }
 
+    private static func intersectSortedLocs(_ lists: [[UInt64]], restrictArticleIndex: Int?) -> [UInt64] {
+        guard !lists.isEmpty else { return [] }
+        let sortedLists = lists.sorted { $0.count < $1.count }
+        var current: [UInt64]
+        if let restrictArticleIndex {
+            let prefix = UInt64(restrictArticleIndex) << 32
+            let mask: UInt64 = 0xFFFFFFFF_00000000
+            current = sortedLists[0].filter { ($0 & mask) == prefix }
+        } else {
+            current = sortedLists[0]
+        }
+        guard !current.isEmpty else { return [] }
+        for next in sortedLists.dropFirst() {
+            guard !next.isEmpty else { return [] }
+            var out: [UInt64] = []
+            out.reserveCapacity(min(current.count, next.count))
+            var i = 0
+            var j = 0
+            while i < current.count && j < next.count {
+                let a = current[i]
+                let b = next[j]
+                if a == b {
+                    out.append(a)
+                    i += 1
+                    j += 1
+                } else if a < b {
+                    i += 1
+                } else {
+                    j += 1
+                }
+            }
+            current = out
+            if current.isEmpty { return [] }
+        }
+        return current
+    }
+
     private func extractAppearingLemmas(articleId: String?, targetPhrases: Set<String>) throws -> Set<String> {
         let index = try corpusIndex()
+        let restrictArtIdx: Int?
         let scopeArticles: [IndexedArticle]
         if let articleId {
-            guard let target = index.articlesById[articleId] else { return [] }
-            scopeArticles = [target]
+            guard let artIdx = index.articleIndexById[articleId] else { return [] }
+            restrictArtIdx = artIdx
+            scopeArticles = [index.articles[artIdx]]
         } else {
+            restrictArtIdx = nil
             scopeArticles = index.articles
         }
 
@@ -2263,31 +2403,60 @@ public final class ReadingService: @unchecked Sendable {
         let continuousPhrases = targetPhrases.subtracting(discontinuousPhrases)
 
         var resolutionCache: [String: String] = [:]
+        var tokenCache: [UInt64: [TextToken]] = [:]
         if !continuousPhrases.isEmpty {
-            let phraseLengths = Set(continuousPhrases.map { $0.split(separator: " ").count }).sorted()
-            for art in scopeArticles {
-                for tokens in art.tokensByUnit {
+            for phrase in continuousPhrases where !found.contains(phrase) {
+                let parts = phrase.split(separator: " ").map { WordTokenizer.normalizeSurfaceWord(String($0)) }.filter { !$0.isEmpty }
+                guard parts.count >= 2 else { continue }
+                var lists: [[UInt64]] = []
+                lists.reserveCapacity(parts.count)
+                var possible = true
+                for part in parts {
+                    guard let locs = index.unitLocsByTerm[part], !locs.isEmpty else {
+                        possible = false
+                        break
+                    }
+                    lists.append(locs)
+                }
+                guard possible else { continue }
+                let candidates = Self.intersectSortedLocs(lists, restrictArticleIndex: restrictArtIdx)
+                let len = parts.count
+                for loc in candidates {
+                    let tokens: [TextToken]
+                    if let cached = tokenCache[loc] {
+                        tokens = cached
+                    } else {
+                        let artIdx = Int(loc >> 32)
+                        let unitIdx = Int(loc & 0xFFFFFFFF)
+                        let unit = index.articles[artIdx].units[unitIdx]
+                        let built = WordTokenizer.tokenize(unit.text, lookupExempt: unit.exemptRanges ?? [])
+                        tokenCache[loc] = built
+                        tokens = built
+                    }
                     let runs = Self.contiguousSpanRuns(in: tokens, includeNumeric: true)
-                    for len in phraseLengths where len >= 2 {
-                        for run in runs where run.count >= len {
-                            for start in 0...(run.count - len) {
-                                let slice = Array(run[start..<(start + len)])
-                                if let matched = resolveMatchedPhraseKey(
-                                    wordSlice: slice,
-                                    lemmaCache: &resolutionCache,
-                                    predicate: { continuousPhrases.contains($0) }
-                                ) {
-                                    found.insert(matched)
-                                }
+                    var matchedHere = false
+                    for run in runs where run.count >= len {
+                        for start in 0...(run.count - len) {
+                            let slice = Array(run[start..<(start + len)])
+                            if let matched = resolveMatchedPhraseKey(
+                                wordSlice: slice,
+                                lemmaCache: &resolutionCache,
+                                predicate: { $0 == phrase }
+                            ) {
+                                found.insert(matched)
+                                matchedHere = true
+                                break
                             }
                         }
+                        if matchedHere { break }
                     }
+                    if matchedHere { break }
                 }
             }
         }
         if !discontinuousPhrases.isEmpty {
             for art in scopeArticles {
-                for unit in art.focusUnits {
+                for unit in art.units {
                     for phrase in discontinuousPhrases where !found.contains(phrase) {
                         let ranges = ExampleHighlightHelper.matchEnglishTargetRanges(
                             in: unit.text,
@@ -2786,7 +2955,7 @@ public final class ReadingService: @unchecked Sendable {
         if PhraseNormalizer.isDiscontinuousPattern(targetLemma) {
             var matches: [SourceSentenceMatch] = []
             for art in index.articles {
-                for unit in art.focusUnits {
+                for unit in art.units {
                     let ranges = ExampleHighlightHelper.matchEnglishTargetRanges(
                         in: unit.text,
                         lemma: targetLemma,
@@ -2804,36 +2973,57 @@ public final class ReadingService: @unchecked Sendable {
             return matches
         }
 
-        let targetWords = targetLemma.split(separator: " ").map(String.init)
+        let targetWords = targetLemma.split(separator: " ").map { WordTokenizer.normalizeSurfaceWord(String($0)) }.filter { !$0.isEmpty }
         guard targetWords.count >= 2 else {
-            return index.globalSingleWordMatches[targetLemma] ?? []
+            guard let refs = index.globalSingleWordRefs[targetLemma] else { return [] }
+            return refs.map { ref in
+                let art = index.articles[Int(ref.articleIdx)]
+                let unit = art.units[Int(ref.unitOffset)]
+                return SourceSentenceMatch(
+                    articleId: art.id,
+                    articleTitle: art.title,
+                    focusIndex: unit.index,
+                    isTitle: unit.isTitle,
+                    sentenceText: unit.text,
+                    matchedSurfaceForms: ref.matchedSurfaceForms
+                )
+            }
         }
+
+        var lists: [[UInt64]] = []
+        lists.reserveCapacity(targetWords.count)
+        for word in targetWords {
+            guard let locs = index.unitLocsByTerm[word], !locs.isEmpty else { return [] }
+            lists.append(locs)
+        }
+        let candidates = Self.intersectSortedLocs(lists, restrictArticleIndex: nil)
+        guard !candidates.isEmpty else { return [] }
 
         var matches: [SourceSentenceMatch] = []
         var resolutionCache: [String: String] = [:]
         let len = targetWords.count
-        for art in index.articles {
-            for (uIdx, unit) in art.focusUnits.enumerated() {
-                let tokens = art.tokensByUnit[uIdx]
-                var matchedForms: [String] = []
-                for run in Self.contiguousWordRuns(in: tokens) where run.count >= len {
-                    for start in 0...(run.count - len) {
-                        let slice = Array(run[start..<(start + len)])
-                        if resolveMatchedPhraseKey(
-                            wordSlice: slice,
-                            lemmaCache: &resolutionCache,
-                            predicate: { $0 == targetLemma }
-                        ) != nil {
-                            matchedForms.append(Self.sliceSurfaceText(tokens: tokens, startId: slice.first!.id, endId: slice.last!.id))
-                        }
+        for loc in candidates {
+            let art = index.articles[Int(loc >> 32)]
+            let unit = art.units[Int(loc & 0xFFFFFFFF)]
+            let tokens = WordTokenizer.tokenize(unit.text, lookupExempt: unit.exemptRanges ?? [])
+            var matchedForms: [String] = []
+            for run in Self.contiguousWordRuns(in: tokens) where run.count >= len {
+                for start in 0...(run.count - len) {
+                    let slice = Array(run[start..<(start + len)])
+                    if resolveMatchedPhraseKey(
+                        wordSlice: slice,
+                        lemmaCache: &resolutionCache,
+                        predicate: { $0 == targetLemma }
+                    ) != nil {
+                        matchedForms.append(Self.sliceSurfaceText(tokens: tokens, startId: slice.first!.id, endId: slice.last!.id))
                     }
                 }
-                if !matchedForms.isEmpty {
-                    matches.append(SourceSentenceMatch(
-                        articleId: art.id, articleTitle: art.title, focusIndex: unit.index,
-                        isTitle: unit.isTitle, sentenceText: unit.text, matchedSurfaceForms: matchedForms
-                    ))
-                }
+            }
+            if !matchedForms.isEmpty {
+                matches.append(SourceSentenceMatch(
+                    articleId: art.id, articleTitle: art.title, focusIndex: unit.index,
+                    isTitle: unit.isTitle, sentenceText: unit.text, matchedSurfaceForms: matchedForms
+                ))
             }
         }
         return matches

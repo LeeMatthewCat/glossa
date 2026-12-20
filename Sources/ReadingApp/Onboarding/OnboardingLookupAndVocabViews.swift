@@ -682,7 +682,7 @@ private struct OnboardingExpandRightButtonLabel: View {
             )
             .shadow(
                 color: isInteractive ? palette.accent.opacity(expandBreathPulse ? 0.30 : 0.08) : Color.clear,
-                radius: expandBreathPulse ? 9 : 3,
+                radius: 6,
                 x: 0,
                 y: 0
             )
@@ -970,7 +970,7 @@ private struct OnboardingPulsingNavRowVisual: View {
         }
         .shadow(
             color: isPromptPulsing ? palette.accent.opacity(promptBreathPulse ? 0.26 : 0.06) : Color.clear,
-            radius: promptBreathPulse ? 9 : 3,
+            radius: 6,
             x: 0,
             y: 0
         )
@@ -1845,7 +1845,7 @@ private struct OnboardingSourceSentenceCard: View {
 }
 
 @MainActor
-private enum OnboardingAttributedStringCache {
+enum OnboardingAttributedStringCache {
     private struct ExampleKey: Hashable {
         let english: String
         let headword: String
@@ -1863,6 +1863,11 @@ private enum OnboardingAttributedStringCache {
 
     private static var exampleCache: [ExampleKey: AttributedString] = [:]
     private static var sourceCache: [SourceKey: AttributedString] = [:]
+
+    static func purgeCache() {
+        exampleCache.removeAll(keepingCapacity: false)
+        sourceCache.removeAll(keepingCapacity: false)
+    }
 
     static func example(
         _ english: String,
@@ -1928,6 +1933,17 @@ private enum OnboardingAttributedStringCache {
         }
         sourceCache[key] = combined
         return combined
+    }
+}
+
+@MainActor
+enum OnboardingTransientCachePurger {
+    static func purge() {
+        OnboardingPrecomputedSentence.purgeCache()
+        OnboardingCTLineCache.purgeCache()
+        OnboardingMeasuredSentence.purgeCache()
+        OnboardingAttributedStringCache.purgeCache()
+        OnboardingFlatIconAssetLoader.purgeLayerCache()
     }
 }
 

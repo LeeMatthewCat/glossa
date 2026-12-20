@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import ReadingCore
@@ -146,11 +147,85 @@ public final class AppState {
     }
 
     private var toastTask: Task<Void, Never>?
+    @ObservationIgnored private let idleHideReleaseDelaySeconds: TimeInterval
+    @ObservationIgnored private var pendingHideReleaseTask: Task<Void, Never>? = nil
+    @ObservationIgnored private nonisolated(unsafe) var didHideObserver: (any NSObjectProtocol)? = nil
+    @ObservationIgnored private nonisolated(unsafe) var didUnhideObserver: (any NSObjectProtocol)? = nil
+    @ObservationIgnored private nonisolated(unsafe) var didBecomeActiveObserver: (any NSObjectProtocol)? = nil
+    @ObservationIgnored private nonisolated(unsafe) var memoryPressureSource: (any DispatchSourceMemoryPressure)? = nil
+
+    deinit {
+        if let observer = didHideObserver { NotificationCenter.default.removeObserver(observer) }
+        if let observer = didUnhideObserver { NotificationCenter.default.removeObserver(observer) }
+        if let observer = didBecomeActiveObserver { NotificationCenter.default.removeObserver(observer) }
+        memoryPressureSource?.cancel()
+    }
+
+    private func installMemoryLifecycleObservers() {
+        didHideObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didHideNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.scheduleIdleMemoryReleaseAfterHide()
+            }
+        }
+        let cancelPendingRelease: @Sendable (Notification) -> Void = { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.pendingHideReleaseTask?.cancel()
+                self?.pendingHideReleaseTask = nil
+            }
+        }
+        didUnhideObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didUnhideNotification,
+            object: nil,
+            queue: .main,
+            using: cancelPendingRelease
+        )
+        didBecomeActiveObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main,
+            using: cancelPendingRelease
+        )
+        let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        pressure.setEventHandler { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.releaseIdleMemory()
+            }
+        }
+        pressure.resume()
+        memoryPressureSource = pressure
+    }
+
+    private func scheduleIdleMemoryReleaseAfterHide() {
+        pendingHideReleaseTask?.cancel()
+        let delay = idleHideReleaseDelaySeconds
+        guard delay > 0 else {
+            releaseIdleMemory()
+            return
+        }
+        pendingHideReleaseTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.releaseIdleMemory()
+        }
+    }
+
+    public func releaseIdleMemory() {
+        service.releaseIdleMemory()
+        ArticleNSImageCache.clear()
+        OfflineRichSnapshotCache.clear()
+        ReaderRenderCache.clear()
+        ExampleHighlightRenderer.clearCache()
+    }
 
     public init(systemDictionarySheetPresenter: (any SystemDictionarySheetPresenting)? = nil) {
         let userDBPath = Self.resolveUserDatabasePath()
         let refDBPath = Self.resolveReferenceDatabasePath()
         self.didUserDatabaseExistBeforeLaunch = FileManager.default.fileExists(atPath: userDBPath)
+        self.idleHideReleaseDelaySeconds = 45.0
         self.speechService = CompositeSpeechService.makeDefault()
         self.systemDictionarySheetPresenter = systemDictionarySheetPresenter
 
@@ -183,22 +258,26 @@ public final class AppState {
         self.aiSettings = (try? service.getAISettingsConfig()) ?? AISettingsConfig()
         self.syncSpeechPreferences()
         self.reloadAll()
+        self.installMemoryLifecycleObservers()
     }
 
     public init(
         service: ReadingService,
         speechService: any SpeechSynthesizing = CompositeSpeechService.makeDefault(),
         systemDictionarySheetPresenter: (any SystemDictionarySheetPresenting)? = nil,
-        didUserDatabaseExistBeforeLaunch: Bool = false
+        didUserDatabaseExistBeforeLaunch: Bool = false,
+        idleHideReleaseDelaySeconds: TimeInterval = 0
     ) {
         self.service = service
         self.speechService = speechService
         self.systemDictionarySheetPresenter = systemDictionarySheetPresenter
         self.didUserDatabaseExistBeforeLaunch = didUserDatabaseExistBeforeLaunch
+        self.idleHideReleaseDelaySeconds = idleHideReleaseDelaySeconds
         self.preferences = (try? service.getPreferences()) ?? AppPreferences()
         self.aiSettings = (try? service.getAISettingsConfig()) ?? AISettingsConfig()
         self.syncSpeechPreferences()
         self.reloadAll()
+        self.installMemoryLifecycleObservers()
     }
 
     public func reloadAll(now: Date = Date()) {
@@ -207,8 +286,34 @@ public final class AppState {
         }
         aiSettings = (try? service.getAISettingsConfig()) ?? AISettingsConfig()
         syncSpeechPreferences()
-        articles = (try? service.listArticles()) ?? []
+        articles = (try? service.listArticleSummaries()) ?? []
         reloadVocabState(includeTags: true, includeQuizSummary: true, now: now)
+    }
+
+    public func updateArticleFocusInPlace(articleId: String, focusIndex: Int, now: Date = Date()) {
+        guard let result = try? service.updateArticleFocusSummary(articleId: articleId, focusIndex: focusIndex, now: now) else {
+            return
+        }
+        guard let idx = articles.firstIndex(where: { $0.id == articleId }) else { return }
+        let old = articles[idx]
+        guard old.lastFocusIndex != result.lastFocusIndex || old.farthestFocusIndex != result.farthestFocusIndex else {
+            return
+        }
+        articles[idx] = Article(
+            id: old.id,
+            title: old.title,
+            rawBody: old.rawBody,
+            paragraphs: old.paragraphs,
+            sentenceCount: old.sentenceCount,
+            farthestFocusIndex: result.farthestFocusIndex,
+            lastFocusIndex: result.lastFocusIndex,
+            createdAt: old.createdAt,
+            updatedAt: result.updatedAt,
+            lang: old.lang,
+            blocks: old.blocks,
+            sourceURL: old.sourceURL,
+            precomputedPreview: old.precomputedPreview
+        )
     }
 
     public func refreshVocabTags() {

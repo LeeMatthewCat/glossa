@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import SwiftUI
 import ReadingCore
 
@@ -812,20 +813,100 @@ struct RichVisualBlockView: View, Equatable {
     }
 }
 
-@MainActor
-private enum ArticleNSImageCache {
-    private static let cache: NSCache<NSURL, NSImage> = {
+enum ArticleNSImageCache {
+    static let maxPixelWidth: CGFloat = 1640
+    static let maxPixelHeight: CGFloat = 1120
+
+    private nonisolated(unsafe) static let cache: NSCache<NSURL, NSImage> = {
         let c = NSCache<NSURL, NSImage>()
-        c.countLimit = 48
+        c.countLimit = 32
+        c.totalCostLimit = 48 * 1024 * 1024
         return c
     }()
 
+    static func clear() {
+        cache.removeAllObjects()
+    }
+
+    private static let inFlightLock = NSLock()
+    private nonisolated(unsafe) static var inFlightURLs: Set<URL> = []
+
+    static func prewarm(urls: [URL]) {
+        let uncached = urls.filter { cache.object(forKey: $0 as NSURL) == nil }
+        guard !uncached.isEmpty else { return }
+        Task.detached(priority: .userInitiated) {
+            await withTaskGroup(of: Void.self) { group in
+                let maxConcurrent = 4
+                var nextIdx = 0
+                while nextIdx < min(maxConcurrent, uncached.count) {
+                    let url = uncached[nextIdx]
+                    nextIdx += 1
+                    group.addTask { _ = decodeAndCache(at: url) }
+                }
+                while await group.next() != nil {
+                    if nextIdx < uncached.count {
+                        let url = uncached[nextIdx]
+                        nextIdx += 1
+                        group.addTask { _ = decodeAndCache(at: url) }
+                    }
+                }
+            }
+        }
+    }
+
     static func image(at url: URL) -> NSImage? {
+        decodeAndCache(at: url)
+    }
+
+    private static func decodeAndCache(at url: URL) -> NSImage? {
         let key = url as NSURL
         if let hit = cache.object(forKey: key) { return hit }
-        guard let loaded = NSImage(contentsOf: url) else { return nil }
-        cache.setObject(loaded, forKey: key)
-        return loaded
+        let shouldProceed: Bool = inFlightLock.withLock {
+            if inFlightURLs.contains(url) { return false }
+            inFlightURLs.insert(url)
+            return true
+        }
+        if !shouldProceed {
+            // Another worker is decoding this exact URL; decode directly only if called synchronously on main thread.
+            if !Thread.isMainThread { return nil }
+        }
+        defer {
+            if shouldProceed {
+                inFlightLock.withLock { _ = inFlightURLs.remove(url) }
+            }
+        }
+        let sourceOpts: CFDictionary = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOpts) else { return nil }
+
+        let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let pixelW = CGFloat((props?[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue ?? 0)
+        let pixelH = CGFloat((props?[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue ?? 0)
+
+        let cgImage: CGImage?
+        if pixelW > maxPixelWidth || pixelH > maxPixelHeight {
+            let scale = min(maxPixelWidth / pixelW, maxPixelHeight / pixelH)
+            let targetMaxPixel = max(1, Int(ceil(max(pixelW, pixelH) * scale)))
+            let thumbOpts: CFDictionary = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: targetMaxPixel
+            ] as CFDictionary
+            cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts)
+        } else {
+            let decodeOpts: CFDictionary = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+            cgImage = CGImageSourceCreateImageAtIndex(source, 0, decodeOpts)
+        }
+
+        guard let finalCG = cgImage else {
+            guard let fallback = NSImage(contentsOf: url) else { return nil }
+            cache.setObject(fallback, forKey: key)
+            return fallback
+        }
+        let image = NSImage(cgImage: finalCG, size: NSSize(width: finalCG.width, height: finalCG.height))
+        let byteCost = max(1, finalCG.bytesPerRow * finalCG.height)
+        cache.setObject(image, forKey: key, cost: byteCost)
+        return image
     }
 }
 

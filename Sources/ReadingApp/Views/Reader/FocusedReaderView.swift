@@ -62,8 +62,8 @@ struct FocusedReaderView: View {
     @State private var exampleTranslationRequest: OfflineBatchTranslationRequest? = nil
 
     @State private var unitTokens: [Int: [TextToken]] = [:]
-    @State private var unitClusters: [Int: [RichTokenCluster]] = [:]
     @State private var unitHighlights: [Int: [Int: HighlightStyle]] = [:]
+    @State private var highlightRevision: Int = 0
     @State private var keyMonitor: Any? = nil
     @State private var persistFocusTask: Task<Void, Never>? = nil
     @State private var pendingPersistIndex: Int? = nil
@@ -91,8 +91,9 @@ struct FocusedReaderView: View {
 
                     ScrollViewReader { scrollProxy in
                         let currentSel = activeReaderSelection
-                        let phraseConnectorPlan = computeDiscontinuousPhrasePlan(for: currentSel, stageHeight: proxy.size.height)
-                        let corefOverlayPlan = computeCoreferenceOverlayPlan(for: currentSel, stageHeight: proxy.size.height)
+                        let needsStageGeometry = (currentSel?.mode == .coreference) || (currentSel?.matchedPhrase?.isDiscontinuous == true)
+                        let phraseConnectorPlan = needsStageGeometry ? computeDiscontinuousPhrasePlan(for: currentSel, stageHeight: proxy.size.height) : nil
+                        let corefOverlayPlan = needsStageGeometry ? computeCoreferenceOverlayPlan(for: currentSel, stageHeight: proxy.size.height) : nil
 
                         ZStack(alignment: .topLeading) {
                             ScrollView {
@@ -103,17 +104,18 @@ struct FocusedReaderView: View {
                                             let isFocused = unit.index == focusedIndex
                                             let isTranslationOpen = expandedTranslations.contains(unit.index)
                                             let isSpeakingUnit = isFocused && appState.isSpeaking && appState.speakingText == unit.text
-                                            let spanSpec = buildSpanHighlightSpec(for: unit.index, selection: currentSel)
+                                            let spanSpec = currentSel == nil ? .empty : buildSpanHighlightSpec(for: unit.index, selection: currentSel)
                                             let isCorefTargetUnit = !spanSpec.corefAntecedentTokenIds.isEmpty
 
                                             FocusUnitRowView(
                                                 appState: appState,
+                                                articleId: articleId,
                                                 unit: unit,
                                                 isFocused: isFocused,
                                                 needsParagraphGap: paragraphGapIndices.contains(unit.index),
                                                 tokens: unitTokens[unit.index] ?? [],
-                                                clusters: unitClusters[unit.index] ?? [],
                                                 highlightStyles: unitHighlights[unit.index] ?? [:],
+                                                highlightRevision: highlightRevision,
                                                 selectedTokenIds: isFocused ? selectedTokenIds : [],
                                                 spanHighlight: spanSpec,
                                                 isCorefTargetUnit: isCorefTargetUnit,
@@ -167,7 +169,7 @@ struct FocusedReaderView: View {
                                             )
                                             .equatable()
                                             .background {
-                                                if isFocused || isCorefTargetUnit {
+                                                if needsStageGeometry && (isFocused || isCorefTargetUnit) {
                                                     GeometryReader { geo in
                                                         Color.clear.preference(
                                                             key: ReaderGeometryPreferenceKey.self,
@@ -195,11 +197,13 @@ struct FocusedReaderView: View {
                                 }
                                 .frame(maxWidth: 960, alignment: .leading)
                                 .background {
-                                    GeometryReader { geo in
-                                        Color.clear.preference(
-                                            key: ReaderGeometryPreferenceKey.self,
-                                            value: [.columnFrame: geo.frame(in: .named("readerStage"))]
-                                        )
+                                    if needsStageGeometry {
+                                        GeometryReader { geo in
+                                            Color.clear.preference(
+                                                key: ReaderGeometryPreferenceKey.self,
+                                                value: [.columnFrame: geo.frame(in: .named("readerStage"))]
+                                            )
+                                        }
                                     }
                                 }
                                 .padding(.horizontal, 68)
@@ -476,14 +480,11 @@ struct FocusedReaderView: View {
             }
         }
 
+        ReaderRenderCache.clear(forArticleId: articleId)
         var tokenMap: [Int: [TextToken]] = [:]
         tokenMap.reserveCapacity(units.count)
-        var clusterMap: [Int: [RichTokenCluster]] = [:]
-        clusterMap.reserveCapacity(units.count)
         for unit in units {
-            let tokens = appState.service.tokenize(unit: unit)
-            tokenMap[unit.index] = tokens
-            clusterMap[unit.index] = RichTokenCluster.build(from: unit.runs, tokens: tokens)
+            tokenMap[unit.index] = appState.service.tokenize(unit: unit)
         }
 
         let initialFocus: Int
@@ -504,10 +505,17 @@ struct FocusedReaderView: View {
         farthestFocusIndex = max(fetched.farthestFocusIndex, initialFocus)
         focusedIndex = initialFocus
         unitTokens = tokenMap
-        unitClusters = clusterMap
 
         if let savedTranslations = try? appState.service.cachedTranslations(articleId: articleId) {
             cachedTranslations = savedTranslations
+        }
+
+        let prewarmImageURLs: [URL] = items.compactMap { item in
+            guard case .visual(_, let block) = item else { return nil }
+            return resolvedImageURL(for: block)
+        }
+        if !prewarmImageURLs.isEmpty {
+            ArticleNSImageCache.prewarm(urls: prewarmImageURLs)
         }
 
         refreshHighlights()
@@ -528,6 +536,7 @@ struct FocusedReaderView: View {
             showExtendedHighlights: showExtended
         ) {
             unitHighlights = map
+            highlightRevision &+= 1
         }
     }
 
@@ -818,11 +827,7 @@ struct FocusedReaderView: View {
         persistFocusTask = nil
         guard let targetIndex = pendingPersistIndex else { return }
         pendingPersistIndex = nil
-        if let updated = try? appState.service.updateFocus(articleId: articleId, focusIndex: targetIndex) {
-            if let listIdx = appState.articles.firstIndex(where: { $0.id == updated.id }) {
-                appState.articles[listIdx] = updated
-            }
-        }
+        appState.updateArticleFocusInPlace(articleId: articleId, focusIndex: targetIndex)
     }
 
     // MARK: - Inline Translation (#4, #61)
@@ -1783,16 +1788,109 @@ enum ReaderKeyboardRouter {
     }
 }
 
+@MainActor
+enum ReaderRenderCache {
+    private struct UnfocusedKey: Hashable {
+        let articleId: String
+        let unitIndex: Int
+        let highlightRevision: Int
+        let sizeHalfPt: Int
+        let isBold: Bool
+        let theme: AppTheme
+    }
+
+    private struct ClusterKey: Hashable {
+        let articleId: String
+        let unitIndex: Int
+    }
+
+    private static var unfocusedCache: [UnfocusedKey: AttributedString] = [:]
+    private static var clusterCache: [ClusterKey: [RichTokenCluster]] = [:]
+    private static var clusterOrder: [ClusterKey] = []
+    private static let maxUnfocusedEntries = 512
+    private static let maxClusterEntries = 32
+
+    static func clear() {
+        unfocusedCache.removeAll(keepingCapacity: false)
+        clusterCache.removeAll(keepingCapacity: false)
+        clusterOrder.removeAll(keepingCapacity: false)
+    }
+
+    static func clear(forArticleId articleId: String) {
+        unfocusedCache = unfocusedCache.filter { $0.key.articleId != articleId }
+        clusterCache = clusterCache.filter { $0.key.articleId != articleId }
+        clusterOrder.removeAll { $0.articleId == articleId }
+    }
+
+    static func clusters(
+        articleId: String,
+        unit: FocusUnit,
+        tokens: [TextToken]
+    ) -> [RichTokenCluster] {
+        let key = ClusterKey(articleId: articleId, unitIndex: unit.index)
+        if let hit = clusterCache[key] {
+            return hit
+        }
+        let built = RichTokenCluster.build(from: unit.runs, tokens: tokens)
+        if clusterCache.count >= maxClusterEntries, let oldest = clusterOrder.first {
+            clusterOrder.removeFirst()
+            clusterCache.removeValue(forKey: oldest)
+        }
+        clusterCache[key] = built
+        clusterOrder.append(key)
+        return built
+    }
+
+    static func unfocusedText(
+        articleId: String,
+        unit: FocusUnit,
+        tokens: [TextToken],
+        highlightStyles: [Int: HighlightStyle],
+        highlightRevision: Int,
+        fontSize: CGFloat,
+        baseWeight: Font.Weight,
+        theme: AppTheme,
+        palette: ThemePalette
+    ) -> AttributedString {
+        let key = UnfocusedKey(
+            articleId: articleId,
+            unitIndex: unit.index,
+            highlightRevision: highlightRevision,
+            sizeHalfPt: Int((fontSize * 2.0).rounded()),
+            isBold: baseWeight == .bold,
+            theme: theme
+        )
+        if let hit = unfocusedCache[key] {
+            return hit
+        }
+        let built = RichUnfocusedTextBuilder.build(
+            unit: unit,
+            tokens: tokens,
+            highlightStyles: highlightStyles,
+            fontSize: fontSize,
+            baseWeight: baseWeight,
+            theme: theme,
+            palette: palette
+        )
+        if unfocusedCache.count >= maxUnfocusedEntries {
+            unfocusedCache.removeAll(keepingCapacity: false)
+        }
+        unfocusedCache[key] = built
+        return built
+    }
+}
+
 // MARK: - Isolated Equatable Focus Unit Row
 
 private struct FocusUnitRowView: View, Equatable {
     let appState: AppState
+    let articleId: String
     let unit: FocusUnit
     let isFocused: Bool
     let needsParagraphGap: Bool
     let tokens: [TextToken]
-    let clusters: [RichTokenCluster]
     let highlightStyles: [Int: HighlightStyle]
+    let highlightRevision: Int
     let selectedTokenIds: Set<Int>
     let spanHighlight: SentenceSpanHighlightSpec
     let isCorefTargetUnit: Bool
@@ -1846,9 +1944,11 @@ private struct FocusUnitRowView: View, Equatable {
     let onCloseLookup: () -> Void
 
     nonisolated static func == (lhs: FocusUnitRowView, rhs: FocusUnitRowView) -> Bool {
+        lhs.articleId == rhs.articleId &&
         lhs.unit == rhs.unit &&
         lhs.isFocused == rhs.isFocused &&
         lhs.needsParagraphGap == rhs.needsParagraphGap &&
+        lhs.highlightRevision == rhs.highlightRevision &&
         lhs.highlightStyles == rhs.highlightStyles &&
         lhs.selectedTokenIds == rhs.selectedTokenIds &&
         lhs.spanHighlight == rhs.spanHighlight &&
@@ -2004,20 +2104,19 @@ private struct FocusUnitRowView: View, Equatable {
         }
         .padding(.horizontal, isFocused ? 24 : 18)
         .padding(.vertical, isFocused ? 20 : 8)
-        .background(
-            RoundedRectangle(cornerRadius: isFocused ? 14 : 10)
-                .fill(isFocused ? palette.bgSurface : Color.clear)
-                .shadow(
-                    color: isFocused ? palette.cardShadow : Color.clear,
-                    radius: isFocused ? 14 : 0,
-                    x: 0,
-                    y: isFocused ? 4 : 0
-                )
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: isFocused ? 14 : 10)
-                .stroke(isFocused ? palette.borderHairline : Color.clear, lineWidth: 1)
-        )
+        .background {
+            if isFocused {
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(palette.bgSurface)
+                    .shadow(color: palette.cardShadow, radius: 14, x: 0, y: 4)
+            }
+        }
+        .overlay {
+            if isFocused {
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(palette.borderHairline, lineWidth: 1)
+            }
+        }
         .padding(.top, topSpacing)
         .contentShape(Rectangle())
         .onTapGesture {
@@ -2061,7 +2160,7 @@ private struct FocusUnitRowView: View, Equatable {
     private var sentenceContentView: some View {
         if isFocused || isCorefTargetUnit {
             RichInlineSentenceView(
-                clusters: clusters,
+                clusters: ReaderRenderCache.clusters(articleId: articleId, unit: unit, tokens: tokens),
                 highlightStyles: highlightStyles,
                 selectedTokenIds: selectedTokenIds,
                 spanHighlight: spanHighlight,
@@ -2086,10 +2185,12 @@ private struct FocusUnitRowView: View, Equatable {
     }
 
     private var unfocusedAttributedText: AttributedString {
-        RichUnfocusedTextBuilder.build(
+        ReaderRenderCache.unfocusedText(
+            articleId: articleId,
             unit: unit,
             tokens: tokens,
             highlightStyles: highlightStyles,
+            highlightRevision: highlightRevision,
             fontSize: fontSize,
             baseWeight: fontWeight,
             theme: theme,
@@ -2246,11 +2347,7 @@ struct InArticleFontSizeCapsuleView: View {
         .padding(.vertical, 5)
         .background {
             Capsule()
-                .fill(.ultraThinMaterial)
-                .overlay(
-                    Capsule()
-                        .fill(palette.bgSurface.opacity(palette.colorScheme == .dark ? 0.78 : 0.84))
-                )
+                .fill(palette.bgSurface.opacity(0.96))
         }
         .overlay(
             Capsule()

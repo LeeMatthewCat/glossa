@@ -127,7 +127,12 @@ public final class AVSpeechSystemBackend: SystemSpeechBackend {
         }
     }
 
+    private static var cachedEnglishVoices: [SystemVoiceDescriptor]? = nil
+
     public func availableEnglishVoices() -> [SystemVoiceDescriptor] {
+        if let cached = Self.cachedEnglishVoices {
+            return cached
+        }
         let voices = AVSpeechSynthesisVoice.speechVoices().compactMap { voice -> SystemVoiceDescriptor? in
             let lang = voice.language.replacingOccurrences(of: "_", with: "-")
             let lowerLang = lang.lowercased()
@@ -148,12 +153,14 @@ public final class AVSpeechSystemBackend: SystemSpeechBackend {
                 qualityRank: rank
             )
         }
-        return voices.sorted { lhs, rhs in
+        let sorted = voices.sorted { lhs, rhs in
             if lhs.qualityRank != rhs.qualityRank {
                 return lhs.qualityRank > rhs.qualityRank
             }
             return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
         }
+        Self.cachedEnglishVoices = sorted
+        return sorted
     }
 
     private func ensureSynthesizer() -> AVSpeechSynthesizer {

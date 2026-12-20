@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import ReadingCore
@@ -59,6 +60,8 @@ public final class CompositeSpeechService: SpeechSynthesizing {
     private var activeVoiceDownloadTask: Task<Void, Never>? = nil
     private var idleUnloadTimer: (any SpeechCancellable)? = nil
     private var activeSynthesisCount: Int = 0
+    @ObservationIgnored private nonisolated(unsafe) var didHideObserver: (any NSObjectProtocol)? = nil
+    @ObservationIgnored private nonisolated(unsafe) var memoryPressureSource: (any DispatchSourceMemoryPressure)? = nil
 
     /// 實際生效的朗讀引擎（Intel 或模型尚未就緒時自動維持系統朗讀）。
     public var effectiveEngine: SpeechEngineKind {
@@ -127,6 +130,46 @@ public final class CompositeSpeechService: SpeechSynthesizing {
             if !speaking, self.isSpeaking, self.activeSpeechTask == nil {
                 self.finishSpeakingState()
             }
+        }
+
+        didHideObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didHideNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                await self?.releaseIdleResources(clearAudioCache: true)
+            }
+        }
+
+        let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        pressure.setEventHandler { [weak self] in
+            Task { @MainActor [weak self] in
+                await self?.releaseIdleResources(clearAudioCache: true)
+            }
+        }
+        pressure.resume()
+        memoryPressureSource = pressure
+    }
+
+    deinit {
+        if let observer = didHideObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        memoryPressureSource?.cancel()
+    }
+
+    public func releaseIdleResources(clearAudioCache: Bool = false) async {
+        cancelIdleUnloadTimer()
+        if clearAudioCache {
+            audioCache.clear()
+        } else {
+            audioCache.trimToRecent(maxEntries: 4, maxBytes: 2 * 1024 * 1024)
+        }
+        guard isNeuralModelLoadedInMemory, !isSynthesizingOrSpeaking else { return }
+        await neuralBackend.cleanupLoadedModels()
+        if !isSynthesizingOrSpeaking {
+            isNeuralModelLoadedInMemory = false
         }
     }
 
@@ -515,10 +558,7 @@ public final class CompositeSpeechService: SpeechSynthesizing {
             guard self.isNeuralModelLoadedInMemory, !self.isSynthesizingOrSpeaking else { return }
             Task { @MainActor [weak self] in
                 guard let self, !self.isSynthesizingOrSpeaking else { return }
-                await self.neuralBackend.cleanupLoadedModels()
-                if !self.isSynthesizingOrSpeaking {
-                    self.isNeuralModelLoadedInMemory = false
-                }
+                await self.releaseIdleResources(clearAudioCache: false)
             }
         }
     }

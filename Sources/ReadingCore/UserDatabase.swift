@@ -13,19 +13,29 @@ public final class UserDatabase: @unchecked Sendable {
     private var _cachedEntryTagMap: (version: UInt64, map: [String: [String]])?
     private var _cachedRelationMap: (version: UInt64, map: [String: Set<String>])?
     private var _cachedMultiWordLemmas: (version: UInt64, set: Set<String>)?
+    private var _cachedFallbackMap: (version: UInt64, map: [String: FallbackDictionaryRecord])?
+    private var _fallbackVersion: UInt64 = 1
 
     var articlesVersion: UInt64 { versionLock.withLock { _articlesVersion } }
     var preferencesVersion: UInt64 { versionLock.withLock { _preferencesVersion } }
 
     private func bumpArticlesVersion() { versionLock.withLock { _articlesVersion &+= 1 } }
     private func bumpPreferencesVersion() { versionLock.withLock { _preferencesVersion &+= 1 } }
+    private func bumpFallbackVersion() {
+        versionLock.withLock {
+            _fallbackVersion &+= 1
+            _cachedFallbackMap = nil
+        }
+    }
     private func bumpVocabVersion() {
         versionLock.withLock {
             _vocabVersion &+= 1
+            _fallbackVersion &+= 1
             _cachedVocabEntries = nil
             _cachedEntryTagMap = nil
             _cachedRelationMap = nil
             _cachedMultiWordLemmas = nil
+            _cachedFallbackMap = nil
         }
     }
 
@@ -377,6 +387,140 @@ public final class UserDatabase: @unchecked Sendable {
         try db.query(
             "SELECT \(Self.articleSelectColumns) FROM articles WHERE deleted_at IS NULL ORDER BY created_at DESC;"
         ).map(mapArticle)
+    }
+
+    /// Lightweight metadata + precomputed preview fetch for Article Library / sidebar (omits `raw_body`, `paragraphs`, and `blocks`).
+    public func fetchArticleSummaries() throws -> [Article] {
+        try db.query(
+            """
+            SELECT id, title, paragraphs_json, sentence_count,
+                   farthest_focus_index, last_focus_index, created_at, updated_at, lang, source_url
+            FROM articles WHERE deleted_at IS NULL ORDER BY created_at DESC;
+            """
+        ).map { row in
+            let id = row.text(0)
+            let paragraphsJSON = row.text(2)
+            let preview: String
+            if let fast = Self.extractPreviewFromParagraphsJSON(paragraphsJSON) {
+                preview = fast
+            } else {
+                let rawBody = (try? db.query(
+                    "SELECT raw_body FROM articles WHERE id = ? LIMIT 1;",
+                    bindings: [.text(id)]
+                ).first?.text(0)) ?? ""
+                let parsed = decodeJSON([[String]].self, from: paragraphsJSON) ?? []
+                preview = ArticleSplitter.makePreview(rawBody: rawBody, paragraphs: parsed)
+            }
+            return Article(
+                id: id,
+                title: row.text(1),
+                rawBody: "",
+                paragraphs: [],
+                sentenceCount: row.int(3),
+                farthestFocusIndex: row.int(4),
+                lastFocusIndex: row.int(5),
+                createdAt: row.date(6),
+                updatedAt: row.date(7),
+                lang: row.text(8),
+                blocks: [],
+                sourceURL: row.optionalText(9),
+                precomputedPreview: preview
+            )
+        }
+    }
+
+    public func fetchArticleFocusBounds(id: String) throws -> (sentenceCount: Int, farthestFocusIndex: Int)? {
+        guard let row = try db.query(
+            "SELECT sentence_count, farthest_focus_index FROM articles WHERE id = ? AND deleted_at IS NULL LIMIT 1;",
+            bindings: [.text(id)]
+        ).first else {
+            return nil
+        }
+        return (row.int(0), row.int(1))
+    }
+
+    public func shrinkMemory() {
+        versionLock.withLock {
+            _cachedVocabEntries = nil
+            _cachedEntryTagMap = nil
+            _cachedRelationMap = nil
+            _cachedMultiWordLemmas = nil
+            _cachedFallbackMap = nil
+        }
+        db.shrinkMemory()
+    }
+
+    private static func extractPreviewFromParagraphsJSON(_ json: String, maxLength: Int = 160) -> String? {
+        let stopThreshold = maxLength + 32
+        var collected = ""
+        collected.reserveCapacity(stopThreshold + 16)
+        let bytes = Array(json.utf8)
+        let count = bytes.count
+        var i = 0
+        while i < count && collected.count <= stopThreshold {
+            guard bytes[i] == 0x22 else {
+                i += 1
+                continue
+            }
+            i += 1
+            var stringBytes: [UInt8] = []
+            while i < count {
+                let b = bytes[i]
+                if b == 0x22 {
+                    i += 1
+                    break
+                } else if b == 0x5C {
+                    i += 1
+                    guard i < count else { return nil }
+                    let esc = bytes[i]
+                    switch esc {
+                    case 0x22, 0x5C, 0x2F: stringBytes.append(esc)
+                    case 0x62: stringBytes.append(0x08)
+                    case 0x66: stringBytes.append(0x0C)
+                    case 0x6E: stringBytes.append(0x0A)
+                    case 0x72: stringBytes.append(0x0D)
+                    case 0x74: stringBytes.append(0x09)
+                    case 0x75:
+                        guard i + 4 < count else { return nil }
+                        let hexStr = String(decoding: bytes[(i + 1)...(i + 4)], as: UTF8.self)
+                        guard let val = UInt32(hexStr, radix: 16) else { return nil }
+                        if val >= 0xD800 && val <= 0xDBFF {
+                            guard i + 10 < count, bytes[i + 5] == 0x5C, bytes[i + 6] == 0x75 else { return nil }
+                            let lowHex = String(decoding: bytes[(i + 7)...(i + 10)], as: UTF8.self)
+                            guard let low = UInt32(lowHex, radix: 16), low >= 0xDC00 && low <= 0xDFFF else { return nil }
+                            let scalarVal = 0x10000 + ((val - 0xD800) << 10) + (low - 0xDC00)
+                            if let sc = UnicodeScalar(scalarVal) {
+                                stringBytes.append(contentsOf: String(sc).utf8)
+                            }
+                            i += 6
+                        } else if let sc = UnicodeScalar(val) {
+                            stringBytes.append(contentsOf: String(sc).utf8)
+                        }
+                        i += 4
+                    default:
+                        return nil
+                    }
+                    i += 1
+                } else {
+                    stringBytes.append(b)
+                    i += 1
+                }
+            }
+            if let decoded = String(bytes: stringBytes, encoding: .utf8) {
+                if !collected.isEmpty { collected.append(" ") }
+                collected.append(decoded)
+            } else {
+                return nil
+            }
+        }
+        let trimmed = collected.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        guard trimmed.count > maxLength else { return trimmed }
+        let prefix = String(trimmed.prefix(maxLength))
+        if let lastSpace = prefix.lastIndex(of: " ") {
+            return String(prefix[..<lastSpace]) + "…"
+        }
+        return prefix + "…"
     }
 
     public func fetchArticle(id: String) throws -> Article? {
@@ -1347,19 +1491,37 @@ public final class UserDatabase: @unchecked Sendable {
     public func fetchFallbackEntries(forLemmas lemmas: [String]) throws -> [String: FallbackDictionaryRecord] {
         let unique = Array(Set(lemmas.map { $0.lowercased() }.filter { !$0.isEmpty }))
         guard !unique.isEmpty else { return [:] }
-        var map: [String: FallbackDictionaryRecord] = [:]
-        try SQLiteDatabase.forEachChunk(unique) { chunk, placeholders in
+        let currentVersion = versionLock.withLock { _fallbackVersion }
+        let allCached: [String: FallbackDictionaryRecord]
+        if let cached = versionLock.withLock({ _cachedFallbackMap }), cached.version == currentVersion {
+            allCached = cached.map
+        } else {
             let rows = try db.query(
                 """
                 SELECT lemma, display_form, primary_pos, zh_brief, definitions_json, examples_json, source, updated_at, format_version
                 FROM fallback_dictionary_cache
-                WHERE lemma IN (\(placeholders)) AND deleted_at IS NULL;
-                """,
-                bindings: chunk.map(SQLiteValue.text)
+                WHERE deleted_at IS NULL;
+                """
             )
+            var loaded: [String: FallbackDictionaryRecord] = [:]
+            loaded.reserveCapacity(rows.count)
             for row in rows {
                 let record = mapFallbackRecord(row)
-                map[record.lemma.lowercased()] = record
+                loaded[record.lemma.lowercased()] = record
+            }
+            versionLock.withLock {
+                if _fallbackVersion == currentVersion {
+                    _cachedFallbackMap = (currentVersion, loaded)
+                }
+            }
+            allCached = loaded
+        }
+        guard !allCached.isEmpty else { return [:] }
+        var map: [String: FallbackDictionaryRecord] = [:]
+        map.reserveCapacity(min(unique.count, allCached.count))
+        for key in unique {
+            if let record = allCached[key] {
+                map[key] = record
             }
         }
         return map
@@ -1391,6 +1553,7 @@ public final class UserDatabase: @unchecked Sendable {
                 .real(record.updatedAt.timeIntervalSince1970)
             ]
         )
+        bumpFallbackVersion()
         return record
     }
 

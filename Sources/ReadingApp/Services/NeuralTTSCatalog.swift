@@ -199,6 +199,21 @@ public struct NeuralTTSAudioCache: Sendable {
         totalBytes = 0
     }
 
+    public mutating func trimToRecent(maxEntries keptEntries: Int, maxBytes keptBytes: Int) {
+        let entryLimit = max(0, keptEntries)
+        let byteLimit = max(0, keptBytes)
+        if entryLimit == 0 || byteLimit == 0 {
+            clear()
+            return
+        }
+        while (storage.count > entryLimit || totalBytes > byteLimit), !lruOrder.isEmpty {
+            let oldest = lruOrder.removeFirst()
+            if let removed = storage.removeValue(forKey: oldest) {
+                totalBytes -= removed.count
+            }
+        }
+    }
+
     private mutating func promoteToMostRecent(_ key: Key) {
         if let idx = lruOrder.firstIndex(of: key) {
             lruOrder.remove(at: idx)

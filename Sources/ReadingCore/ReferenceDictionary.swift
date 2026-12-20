@@ -21,7 +21,10 @@ public final class ReferenceDictionary: @unchecked Sendable {
     private var relatedCache: [String: RelatedWordGroups] = [:]
     private var knownEntryCache: [String: Bool] = [:]
     private var cachedPhraseSet: Set<String>? = nil
-    var maxCacheEntries = 6_000
+    var maxCacheEntries = 2_048
+    private static let entryCacheCap = 256
+    private static let briefCacheCap = 2_048
+    private static let relatedCacheCap = 256
     var cacheCounts: (resolve: Int, entry: Int, brief: Int, wordFreq: Int, related: Int) {
         cacheLock.withLock {
             (resolveCache.count, entryCache.count, briefCache.count, wordFreqCache.count, relatedCache.count)
@@ -221,8 +224,8 @@ public final class ReferenceDictionary: @unchecked Sendable {
         let related = relatedGroups(forLemma: key)
         let entry = mapEntry(row, related: related)
         cacheLock.withLock {
-            evictIfNeeded(&entryCache)
-            evictIfNeeded(&briefCache)
+            evictIfNeeded(&entryCache, cap: Self.entryCacheCap)
+            evictIfNeeded(&briefCache, cap: Self.briefCacheCap)
             evictIfNeeded(&wordFreqCache)
             entryCache[key] = entry
             briefCache[key] = BriefRecord(zhBrief: entry.zhBrief, primaryPos: entry.primaryPos, definitions: entry.definitions)
@@ -269,8 +272,8 @@ public final class ReferenceDictionary: @unchecked Sendable {
         }
 
         cacheLock.withLock {
-            evictIfNeeded(&entryCache, incoming: misses.count)
-            evictIfNeeded(&briefCache, incoming: fetched.count)
+            evictIfNeeded(&entryCache, incoming: misses.count, cap: Self.entryCacheCap)
+            evictIfNeeded(&briefCache, incoming: fetched.count, cap: Self.briefCacheCap)
             evictIfNeeded(&wordFreqCache, incoming: fetched.count)
             for k in misses {
                 if let e = fetched[k] {
@@ -341,7 +344,7 @@ public final class ReferenceDictionary: @unchecked Sendable {
         }
 
         cacheLock.withLock {
-            evictIfNeeded(&briefCache, incoming: misses.count)
+            evictIfNeeded(&briefCache, incoming: misses.count, cap: Self.briefCacheCap)
             for k in misses {
                 if let rec = fetched[k] {
                     briefCache[k] = rec
@@ -501,14 +504,14 @@ public final class ReferenceDictionary: @unchecked Sendable {
         }
         guard let row = try? db.query("SELECT zh_brief, primary_pos FROM entries WHERE lemma = ? LIMIT 1;", bindings: [.text(key)]).first else {
             cacheLock.withLock {
-                evictIfNeeded(&briefCache)
+                evictIfNeeded(&briefCache, cap: Self.briefCacheCap)
                 briefCache[key] = nil
             }
             return nil
         }
         let rec = BriefRecord(zhBrief: row.text(0), primaryPos: row.text(1), definitions: [])
         cacheLock.withLock {
-            evictIfNeeded(&briefCache)
+            evictIfNeeded(&briefCache, cap: Self.briefCacheCap)
             briefCache[key] = rec
         }
         return (rec.zhBrief, rec.primaryPos)
@@ -604,7 +607,7 @@ public final class ReferenceDictionary: @unchecked Sendable {
         }
 
         cacheLock.withLock {
-            evictIfNeeded(&relatedCache, incoming: misses.count)
+            evictIfNeeded(&relatedCache, incoming: misses.count, cap: Self.relatedCacheCap)
             for k in misses {
                 let b = buckets[k]
                 let g = RelatedWordGroups(posFamily: b?.pos ?? [], synonyms: b?.syn ?? [], confusables: b?.conf ?? [], properCounterparts: [])
@@ -645,9 +648,23 @@ public final class ReferenceDictionary: @unchecked Sendable {
         return nil
     }
 
-    private func evictIfNeeded<V>(_ cache: inout [String: V], incoming: Int = 1) {
-        if cache.count + incoming > maxCacheEntries {
-            cache.removeAll(keepingCapacity: true)
+    public func trimCaches() {
+        cacheLock.withLock {
+            resolveCache.removeAll(keepingCapacity: false)
+            entryCache.removeAll(keepingCapacity: false)
+            briefCache.removeAll(keepingCapacity: false)
+            wordFreqCache.removeAll(keepingCapacity: false)
+            relatedCache.removeAll(keepingCapacity: false)
+            knownEntryCache.removeAll(keepingCapacity: false)
+            cachedPhraseSet = nil
+        }
+        db.shrinkMemory()
+    }
+
+    private func evictIfNeeded<V>(_ cache: inout [String: V], incoming: Int = 1, cap: Int? = nil) {
+        let limit = min(maxCacheEntries, cap ?? maxCacheEntries)
+        if cache.count + incoming > limit {
+            cache.removeAll(keepingCapacity: false)
         }
     }
 

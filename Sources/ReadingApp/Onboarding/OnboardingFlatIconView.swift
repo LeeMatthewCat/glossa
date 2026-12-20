@@ -32,6 +32,10 @@ enum OnboardingFlatIconAssetLoader {
         return image
     }
 
+    static func purgeLayerCache() {
+        cache.removeAll(keepingCapacity: false)
+    }
+
     /// 將 5 層 SVG 預先合圖為單張高解析位圖，避免 5.2× 縮放與模糊運鏡期間每幀重複光柵化 5 張向量圖。
     static func compositedArtwork(isDark: Bool) -> NSImage? {
         if let cached = compositedCache[isDark] {
@@ -48,7 +52,7 @@ enum OnboardingFlatIconAssetLoader {
         let loaded = layers.compactMap { image(named: $0) }
         guard !loaded.isEmpty else { return nil }
 
-        let pixelDim = 512
+        let pixelDim = 256
         guard let rep = NSBitmapImageRep(
             bitmapDataPlanes: nil,
             pixelsWide: pixelDim,
@@ -78,6 +82,7 @@ enum OnboardingFlatIconAssetLoader {
         let baked = NSImage(size: targetRect.size)
         baked.addRepresentation(rep)
         compositedCache[isDark] = baked
+        cache.removeAll(keepingCapacity: false)
         return baked
     }
 

@@ -134,9 +134,24 @@ public enum SystemDictionaryParser {
     private static func stripLeadingHeadwordAndIPA(_ text: String, headword: String) -> String {
         var s = text
         let hw = headword.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !hw.isEmpty,
-           let hwRegex = try? NSRegularExpression(pattern: #"^\s*"# + NSRegularExpression.escapedPattern(for: hw) + #"\d*(?=\s|\||/|$)"#, options: [.caseInsensitive]) {
-            s = replace(hwRegex, in: s, with: "")
+        if !hw.isEmpty {
+            var idx = s.startIndex
+            while idx < s.endIndex && s[idx].isWhitespace {
+                idx = s.index(after: idx)
+            }
+            let remaining = s[idx...]
+            if remaining.count >= hw.count {
+                let endHW = remaining.index(remaining.startIndex, offsetBy: hw.count)
+                if remaining[..<endHW].compare(hw, options: [.caseInsensitive]) == .orderedSame {
+                    var after = endHW
+                    while after < remaining.endIndex && remaining[after].isASCII && remaining[after].isNumber {
+                        after = remaining.index(after: after)
+                    }
+                    if after == remaining.endIndex || remaining[after].isWhitespace || remaining[after] == "|" || remaining[after] == "/" {
+                        s = String(remaining[after...])
+                    }
+                }
+            }
         }
         s = replace(ipaPipeRegex, in: s, with: " ")
         s = replace(ipaSlashRegex, in: s, with: " ")

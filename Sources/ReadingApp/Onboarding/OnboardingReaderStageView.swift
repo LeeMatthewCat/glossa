@@ -885,7 +885,7 @@ private struct OnboardingUnit7TranslateButton: View {
             }
             .shadow(
                 color: awaitingTranslate ? palette.accent.opacity(translateBreathPulse ? 0.32 : 0.08) : Color.clear,
-                radius: translateBreathPulse ? 10 : 3,
+                radius: 6,
                 x: 0,
                 y: 0
             )

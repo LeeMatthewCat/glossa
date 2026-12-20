@@ -520,26 +520,20 @@ public enum OfflineRichHTMLBuilder {
 
 final class OfflineRendererURLSchemeHandler: NSObject, WKURLSchemeHandler {
     private let assets: OfflineWebRendererAssets
-    private static let cacheLock = NSLock()
-    private static var assetDataCache: [String: Data] = [:]
 
     init(assets: OfflineWebRendererAssets) {
         self.assets = assets
     }
 
-    private static func cachedData(for fileURL: URL) -> Data? {
-        let key = fileURL.path
-        if let hit = cacheLock.withLock({ assetDataCache[key] }) { return hit }
-        guard let data = try? Data(contentsOf: fileURL) else { return nil }
-        cacheLock.withLock { assetDataCache[key] = data }
-        return data
+    private static func mappedData(for fileURL: URL) -> Data? {
+        try? Data(contentsOf: fileURL, options: [.mappedIfSafe])
     }
 
     func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
         guard let url = urlSchemeTask.request.url,
               url.scheme == OfflineWebRendererAssets.scheme,
               let fileURL = assets.resolveAssetFile(relativePath: url.path),
-              let data = Self.cachedData(for: fileURL) else {
+              let data = Self.mappedData(for: fileURL) else {
             let error = NSError(
                 domain: NSURLErrorDomain,
                 code: NSURLErrorFileDoesNotExist,
@@ -603,7 +597,51 @@ private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
     }
 }
 
-// MARK: - SwiftUI Representable for Offline KaTeX & Mermaid
+// MARK: - Snapshot Cache & SwiftUI Representable for Offline KaTeX & Mermaid
+
+@MainActor
+private final class OfflineRichSnapshotEntry: NSObject {
+    let image: NSImage
+    let width: CGFloat
+    let height: CGFloat
+
+    init(image: NSImage, width: CGFloat, height: CGFloat) {
+        self.image = image
+        self.width = width
+        self.height = height
+    }
+}
+
+@MainActor
+enum OfflineRichSnapshotCache {
+    private static let cache: NSCache<NSString, OfflineRichSnapshotEntry> = {
+        let c = NSCache<NSString, OfflineRichSnapshotEntry>()
+        c.totalCostLimit = 20 * 1024 * 1024
+        return c
+    }()
+
+    static func cacheKey(mode: OfflineRichRenderMode, theme: AppTheme, fontSize: CGFloat, source: String) -> String {
+        "\(mode.rawValue)|\(theme.rawValue)|\(Int(fontSize.rounded()))|\(source)"
+    }
+
+    fileprivate static func entry(for key: String) -> OfflineRichSnapshotEntry? {
+        cache.object(forKey: key as NSString)
+    }
+
+    fileprivate static func store(_ image: NSImage, width: CGFloat, height: CGFloat, for key: String) {
+        let cost: Int
+        if let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            cost = max(1, cg.bytesPerRow * cg.height)
+        } else {
+            cost = max(1, Int(ceil(image.size.width * image.size.height * 4)))
+        }
+        cache.setObject(OfflineRichSnapshotEntry(image: image, width: width, height: height), forKey: key as NSString, cost: cost)
+    }
+
+    static func clear() {
+        cache.removeAllObjects()
+    }
+}
 
 private struct OfflineWebRendererRepresentable: NSViewRepresentable {
     let assets: OfflineWebRendererAssets
@@ -612,14 +650,30 @@ private struct OfflineWebRendererRepresentable: NSViewRepresentable {
     let theme: AppTheme
     let fontSize: CGFloat
     let onMetricsChange: (CGFloat, CGFloat, Bool) -> Void
+    let onSnapshotReady: (NSImage, CGFloat, CGFloat) -> Void
 
     @MainActor
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         var lastRenderKey: String = ""
         var onMetricsChange: (CGFloat, CGFloat, Bool) -> Void
+        var onSnapshotReady: (NSImage, CGFloat, CGFloat) -> Void
+        var mode: OfflineRichRenderMode
+        weak var webView: WKWebView?
+        private var snapshotTask: Task<Void, Never>?
 
-        init(onMetricsChange: @escaping (CGFloat, CGFloat, Bool) -> Void) {
+        init(
+            mode: OfflineRichRenderMode,
+            onMetricsChange: @escaping (CGFloat, CGFloat, Bool) -> Void,
+            onSnapshotReady: @escaping (NSImage, CGFloat, CGFloat) -> Void
+        ) {
+            self.mode = mode
             self.onMetricsChange = onMetricsChange
+            self.onSnapshotReady = onSnapshotReady
+        }
+
+        func cancelSnapshot() {
+            snapshotTask?.cancel()
+            snapshotTask = nil
         }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -632,6 +686,34 @@ private struct OfflineWebRendererRepresentable: NSViewRepresentable {
             let failed = (body["failed"] as? Bool) ?? false
             if height > 0 {
                 onMetricsChange(width, height, failed)
+                scheduleSnapshotIfEligible(width: width, height: height, failed: failed)
+            }
+        }
+
+        private func scheduleSnapshotIfEligible(width: CGFloat, height: CGFloat, failed: Bool) {
+            guard !failed else { return }
+            let renderKey = lastRenderKey
+            let isInline = (mode == .inlineMath)
+            snapshotTask?.cancel()
+            snapshotTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(50))
+                guard !Task.isCancelled,
+                      let self,
+                      self.lastRenderKey == renderKey,
+                      let webView = self.webView,
+                      webView.window != nil else { return }
+                let canSnapshot = isInline || (width <= max(webView.bounds.width, 1) + 4)
+                guard canSnapshot else { return }
+                webView.takeSnapshot(with: nil) { [weak self] image, error in
+                    guard error == nil,
+                          let self,
+                          self.lastRenderKey == renderKey,
+                          let image,
+                          image.size.width >= 4,
+                          image.size.height >= 4 else { return }
+                    OfflineRichSnapshotCache.store(image, width: width, height: height, for: renderKey)
+                    self.onSnapshotReady(image, width, height)
+                }
             }
         }
 
@@ -651,7 +733,7 @@ private struct OfflineWebRendererRepresentable: NSViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onMetricsChange: onMetricsChange)
+        Coordinator(mode: mode, onMetricsChange: onMetricsChange, onSnapshotReady: onSnapshotReady)
     }
 
     func makeNSView(context: Context) -> WKWebView {
@@ -668,24 +750,30 @@ private struct OfflineWebRendererRepresentable: NSViewRepresentable {
         let webView = NonScrollingOfflineWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         webView.setValue(false, forKey: "drawsBackground")
+        context.coordinator.webView = webView
         loadIfNeeded(webView, coordinator: context.coordinator)
         return webView
     }
 
     func updateNSView(_ nsView: WKWebView, context: Context) {
+        context.coordinator.mode = mode
         context.coordinator.onMetricsChange = onMetricsChange
+        context.coordinator.onSnapshotReady = onSnapshotReady
+        context.coordinator.webView = nsView
         loadIfNeeded(nsView, coordinator: context.coordinator)
     }
 
     static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
+        coordinator.cancelSnapshot()
         nsView.configuration.userContentController.removeScriptMessageHandler(
             forName: OfflineRichHTMLBuilder.messageHandlerName
         )
     }
 
     private func loadIfNeeded(_ webView: WKWebView, coordinator: Coordinator) {
-        let key = "\(mode.rawValue)|\(theme.rawValue)|\(Int(fontSize.rounded()))|\(source)"
+        let key = OfflineRichSnapshotCache.cacheKey(mode: mode, theme: theme, fontSize: fontSize, source: source)
         guard coordinator.lastRenderKey != key else { return }
+        coordinator.cancelSnapshot()
         coordinator.lastRenderKey = key
         let html = OfflineRichHTMLBuilder.buildHTML(
             mode: mode,
@@ -709,6 +797,8 @@ struct OfflineRichBlockWebView: View {
 
     @State private var renderedHeight: CGFloat
     @State private var renderFailed: Bool = false
+    @State private var snapshotImage: NSImage? = nil
+    @State private var snapshotKey: String = ""
 
     private let assets: OfflineWebRendererAssets?
 
@@ -728,10 +818,16 @@ struct OfflineRichBlockWebView: View {
         self.theme = theme
         self.palette = palette
         self.assets = assets
-        self._renderedHeight = State(initialValue: mode == .mermaidBlock ? 180 : 76)
+        let key = OfflineRichSnapshotCache.cacheKey(mode: mode, theme: theme, fontSize: baseBodySize, source: source)
+        let cached = OfflineRichSnapshotCache.entry(for: key)
+        self._renderedHeight = State(initialValue: cached.map { max(56, min($0.height + 4, 2400)) } ?? (mode == .mermaidBlock ? 180 : 76))
+        self._snapshotImage = State(initialValue: cached?.image)
+        self._snapshotKey = State(initialValue: cached == nil ? "" : key)
     }
 
     var body: some View {
+        let currentKey = OfflineRichSnapshotCache.cacheKey(mode: mode, theme: theme, fontSize: baseBodySize, source: source)
+        let cachedImage: NSImage? = (snapshotKey == currentKey ? snapshotImage : nil) ?? OfflineRichSnapshotCache.entry(for: currentKey)?.image
         SkippedVisualBlockContainer(
             title: title,
             statusText: renderFailed ? "語法降級 · 方向鍵自動跳過" : "方向鍵自動跳過",
@@ -739,20 +835,37 @@ struct OfflineRichBlockWebView: View {
             palette: palette
         ) {
             if let assets, assets.hasCompleteAssets {
-                OfflineWebRendererRepresentable(
-                    assets: assets,
-                    mode: mode,
-                    source: source,
-                    theme: theme,
-                    fontSize: baseBodySize
-                ) { _, height, failed in
-                    let clamped = max(56, min(height + 4, 2400))
-                    if abs(clamped - renderedHeight) > 1 { renderedHeight = clamped }
-                    if renderFailed != failed { renderFailed = failed }
+                if let cachedImage {
+                    Image(nsImage: cachedImage)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: renderedHeight)
+                        .background(palette.bgSurface)
+                } else {
+                    OfflineWebRendererRepresentable(
+                        assets: assets,
+                        mode: mode,
+                        source: source,
+                        theme: theme,
+                        fontSize: baseBodySize,
+                        onMetricsChange: { _, height, failed in
+                            let clamped = max(56, min(height + 4, 2400))
+                            if abs(clamped - renderedHeight) > 1 { renderedHeight = clamped }
+                            if renderFailed != failed { renderFailed = failed }
+                        },
+                        onSnapshotReady: { image, _, height in
+                            let clamped = max(56, min(height + 4, 2400))
+                            if abs(clamped - renderedHeight) > 1 { renderedHeight = clamped }
+                            snapshotKey = currentKey
+                            snapshotImage = image
+                        }
+                    )
+                    .frame(maxWidth: .infinity)
+                    .frame(height: renderedHeight)
+                    .background(palette.bgSurface)
                 }
-                .frame(maxWidth: .infinity)
-                .frame(height: renderedHeight)
-                .background(palette.bgSurface)
             } else {
                 missingAssetsFallbackView
             }
@@ -786,6 +899,8 @@ struct OfflineInlineMathWebView: View {
 
     @State private var measuredWidth: CGFloat
     @State private var measuredHeight: CGFloat
+    @State private var snapshotImage: NSImage? = nil
+    @State private var snapshotKey: String = ""
 
     private let assets: OfflineWebRendererAssets?
 
@@ -801,31 +916,58 @@ struct OfflineInlineMathWebView: View {
         self.theme = theme
         self.palette = palette
         self.assets = assets
+        let key = OfflineRichSnapshotCache.cacheKey(mode: .inlineMath, theme: theme, fontSize: fontSize, source: latex)
+        let cached = OfflineRichSnapshotCache.entry(for: key)
         let estimatedW = max(24, min(CGFloat(latex.count) * fontSize * 0.56 + 16, 480))
-        self._measuredWidth = State(initialValue: estimatedW)
-        self._measuredHeight = State(initialValue: max(24, fontSize * 1.45))
+        self._measuredWidth = State(initialValue: cached.map { max(18, min($0.width + 4, 620)) } ?? estimatedW)
+        self._measuredHeight = State(initialValue: cached.map { max(20, min($0.height + 2, 140)) } ?? max(24, fontSize * 1.45))
+        self._snapshotImage = State(initialValue: cached?.image)
+        self._snapshotKey = State(initialValue: cached == nil ? "" : key)
     }
 
     var body: some View {
+        let currentKey = OfflineRichSnapshotCache.cacheKey(mode: .inlineMath, theme: theme, fontSize: fontSize, source: latex)
+        let cachedImage: NSImage? = (snapshotKey == currentKey ? snapshotImage : nil) ?? OfflineRichSnapshotCache.entry(for: currentKey)?.image
         if let assets, assets.hasCompleteAssets {
-            OfflineWebRendererRepresentable(
-                assets: assets,
-                mode: .inlineMath,
-                source: latex,
-                theme: theme,
-                fontSize: fontSize
-            ) { width, height, _ in
-                let clampedW = max(18, min(width + 4, 620))
-                let clampedH = max(20, min(height + 2, 140))
-                if abs(clampedW - measuredWidth) > 1 {
-                    measuredWidth = clampedW
-                }
-                if abs(clampedH - measuredHeight) > 1 {
-                    measuredHeight = clampedH
-                }
+            if let cachedImage {
+                Image(nsImage: cachedImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: measuredWidth, height: measuredHeight)
+                    .allowsHitTesting(false)
+            } else {
+                OfflineWebRendererRepresentable(
+                    assets: assets,
+                    mode: .inlineMath,
+                    source: latex,
+                    theme: theme,
+                    fontSize: fontSize,
+                    onMetricsChange: { width, height, _ in
+                        let clampedW = max(18, min(width + 4, 620))
+                        let clampedH = max(20, min(height + 2, 140))
+                        if abs(clampedW - measuredWidth) > 1 {
+                            measuredWidth = clampedW
+                        }
+                        if abs(clampedH - measuredHeight) > 1 {
+                            measuredHeight = clampedH
+                        }
+                    },
+                    onSnapshotReady: { image, width, height in
+                        let clampedW = max(18, min(width + 4, 620))
+                        let clampedH = max(20, min(height + 2, 140))
+                        if abs(clampedW - measuredWidth) > 1 {
+                            measuredWidth = clampedW
+                        }
+                        if abs(clampedH - measuredHeight) > 1 {
+                            measuredHeight = clampedH
+                        }
+                        snapshotKey = currentKey
+                        snapshotImage = image
+                    }
+                )
+                .frame(width: measuredWidth, height: measuredHeight)
+                .allowsHitTesting(false)
             }
-            .frame(width: measuredWidth, height: measuredHeight)
-            .allowsHitTesting(false)
         } else {
             Text(latex)
                 .font(.system(size: fontSize * 0.92, weight: .regular, design: .serif).italic())

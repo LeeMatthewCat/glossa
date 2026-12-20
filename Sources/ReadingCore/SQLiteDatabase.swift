@@ -116,17 +116,25 @@ public final class SQLiteDatabase: @unchecked Sendable {
         if readOnly {
             try? execute("PRAGMA query_only = ON;")
             try? execute("PRAGMA temp_store = MEMORY;")
-            try? execute("PRAGMA cache_size = -32000;")
+            try? execute("PRAGMA cache_size = -1000;")
             if !isInMemory { try? execute("PRAGMA mmap_size = 134217728;") }
         } else {
             try execute("PRAGMA foreign_keys = ON;")
             try? execute("PRAGMA temp_store = MEMORY;")
-            try? execute("PRAGMA cache_size = -16000;")
+            try? execute("PRAGMA cache_size = -2000;")
             if !isInMemory {
                 try execute("PRAGMA journal_mode = WAL;")
                 try execute("PRAGMA synchronous = NORMAL;")
                 try? execute("PRAGMA mmap_size = 67108864;")
             }
+        }
+    }
+
+    public func shrinkMemory() {
+        lock.lock()
+        defer { lock.unlock() }
+        if let handle {
+            sqlite3_db_release_memory(handle)
         }
     }
 

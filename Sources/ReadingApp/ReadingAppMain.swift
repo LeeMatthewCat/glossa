@@ -24,6 +24,7 @@ private enum AppLaunchMode {
         let appState = DevSandbox.isRequested ? DevSandbox.makeAppState() : AppState()
         let host = OnboardingSandboxHost.makeMainAppHost(
             appState: appState,
+            speechService: appState.speechService,
             forceShowOnboarding: DevSandbox.isRequested ? false : nil
         )
         return .main(host)

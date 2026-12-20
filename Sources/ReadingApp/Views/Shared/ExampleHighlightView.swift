@@ -5,6 +5,63 @@ import ReadingCore
 /// Guarantees identical warm-soft + accent-semibold styling across Quiz (`#39`), Reader (`#40`),
 /// and Vocab Library (`#40`).
 public enum ExampleHighlightRenderer {
+    private struct SourceSentenceCacheKey: Hashable {
+        let sentence: String
+        let matchedForms: [String]
+        let paletteHex: UInt32
+    }
+
+    private struct EnglishHighlightCacheKey: Hashable {
+        let sentence: String
+        let lemma: String
+        let surfaceForms: [String]
+        let inflections: [String]
+        let paletteHex: UInt32
+    }
+
+    @MainActor private static var sourceSentenceCache: [SourceSentenceCacheKey: AttributedString] = [:]
+    @MainActor private static var englishCache: [EnglishHighlightCacheKey: AttributedString] = [:]
+    private static let maxCacheEntries = 256
+
+    @MainActor
+    public static func clearCache() {
+        sourceSentenceCache.removeAll(keepingCapacity: false)
+        englishCache.removeAll(keepingCapacity: false)
+    }
+
+    @MainActor
+    public static func sourceSentenceAttributedString(
+        _ match: SourceSentenceMatch,
+        tokenize: (String) -> [TextToken],
+        palette: ThemePalette
+    ) -> AttributedString {
+        let key = SourceSentenceCacheKey(
+            sentence: match.sentenceText,
+            matchedForms: match.matchedSurfaceForms,
+            paletteHex: palette.windowTitlebarHex
+        )
+        if let hit = sourceSentenceCache[key] {
+            return hit
+        }
+        let matchedSet = Set(match.matchedSurfaceForms.map { $0.lowercased() })
+        let tokens = tokenize(match.sentenceText)
+        var combined = AttributedString()
+        for token in tokens {
+            var part = AttributedString(token.text)
+            if token.isWord && matchedSet.contains(token.text.lowercased()) {
+                part.backgroundColor = palette.accentSoft
+                part.foregroundColor = palette.inkPrimary
+                part.inlinePresentationIntent = .stronglyEmphasized
+            }
+            combined.append(part)
+        }
+        if sourceSentenceCache.count >= maxCacheEntries {
+            sourceSentenceCache.removeAll(keepingCapacity: false)
+        }
+        sourceSentenceCache[key] = combined
+        return combined
+    }
+
     public static func attributedString(
         from segments: [ExampleTextSegment],
         font: Font,

@@ -49,8 +49,18 @@ public enum ArticleSplitter {
 
     public static func makePreview(rawBody: String, paragraphs: [[String]]? = nil, maxLength: Int = 160) -> String {
         let parsed = paragraphs ?? splitArticle(rawBody: rawBody)
-        let joined = parsed.flatMap { $0 }.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-        let source = joined.isEmpty ? rawBody.trimmingCharacters(in: .whitespacesAndNewlines) : joined
+        var collected = ""
+        collected.reserveCapacity(maxLength + 32)
+        let stopThreshold = maxLength + 32
+        outer: for paragraph in parsed {
+            for sentence in paragraph {
+                if !collected.isEmpty { collected.append(" ") }
+                collected.append(sentence)
+                if collected.count > stopThreshold { break outer }
+            }
+        }
+        let trimmed = collected.trimmingCharacters(in: .whitespacesAndNewlines)
+        let source = trimmed.isEmpty ? String(rawBody.trimmingCharacters(in: .whitespacesAndNewlines).prefix(stopThreshold)) : trimmed
         guard source.count > maxLength else { return source }
         let prefix = String(source.prefix(maxLength))
         if let lastSpace = prefix.lastIndex(of: " ") {

@@ -33,6 +33,11 @@ struct OnboardingPrecomputedSentence {
     }()
 
     @MainActor
+    static func purgeCache() {
+        cacheByUnitId.removeAll(keepingCapacity: false)
+    }
+
+    @MainActor
     static func forUnit(_ unit: OnboardingUnit) -> OnboardingPrecomputedSentence {
         if let cached = cacheByUnitId[unit.id] {
             return cached
@@ -102,7 +107,7 @@ struct OnboardingPrecomputedSentence {
 
 /// 跨主題共用的 CoreText `CTLine` 與字體度量靜態快取（以 `kCTForegroundColorFromContextAttributeName` 繪製，切換主題零重測、零重建）。
 @MainActor
-private enum OnboardingCTLineCache {
+enum OnboardingCTLineCache {
     struct FontKey: Hashable {
         let sizeHalfPt: Int
         let weightCode: Int // 0 = regular, 1 = semibold, 2 = bold
@@ -129,6 +134,11 @@ private enum OnboardingCTLineCache {
 
     private static var fontCache: [FontKey: FontMetrics] = [:]
     private static var lineCache: [LineKey: MeasuredLine] = [:]
+
+    static func purgeCache() {
+        fontCache.removeAll(keepingCapacity: false)
+        lineCache.removeAll(keepingCapacity: false)
+    }
 
     static func weightCode(for weight: Font.Weight) -> Int {
         switch weight {
@@ -215,6 +225,11 @@ struct OnboardingMeasuredSentence: @unchecked Sendable {
 
     @MainActor
     private static var cache: [CacheKey: OnboardingMeasuredSentence] = [:]
+
+    @MainActor
+    static func purgeCache() {
+        cache.removeAll(keepingCapacity: false)
+    }
 
     @MainActor
     static func build(

@@ -82,6 +82,8 @@ public struct Article: Identifiable, Hashable, Sendable {
     /// Unified structured blocks (ADR 0006). Legacy articles derive them from `paragraphs`.
     public let blocks: [ArticleBlock]
     public let sourceURL: String?
+    /// Optional lightweight preview snippet precomputed for library summary rows.
+    public let precomputedPreview: String?
 
     public init(
         id: String,
@@ -95,10 +97,12 @@ public struct Article: Identifiable, Hashable, Sendable {
         updatedAt: Date,
         lang: String = "en",
         blocks: [ArticleBlock]? = nil,
-        sourceURL: String? = nil
+        sourceURL: String? = nil,
+        precomputedPreview: String? = nil
     ) {
         self.blocks = blocks ?? ArticleBlocks.fromParagraphs(paragraphs)
         self.sourceURL = sourceURL
+        self.precomputedPreview = precomputedPreview
         self.id = id
         self.title = title
         self.rawBody = rawBody
@@ -126,7 +130,7 @@ public struct Article: Identifiable, Hashable, Sendable {
 
     /// Short 2-line preview snippet from body text.
     public var previewText: String {
-        ArticleSplitter.makePreview(rawBody: rawBody, paragraphs: paragraphs)
+        precomputedPreview ?? ArticleSplitter.makePreview(rawBody: rawBody, paragraphs: paragraphs)
     }
 
     /// Ordered focus units where index 0 is always the article title.

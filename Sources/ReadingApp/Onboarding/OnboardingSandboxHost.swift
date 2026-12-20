@@ -217,49 +217,58 @@ public struct OnboardingPreviewHostView: View {
             if newPhase == .transitioningToMainApp || newPhase == .enteredMainApp {
                 host.syncOnboardingChoicesToSandboxIfNeeded()
             }
+            if newPhase == .enteredMainApp {
+                OnboardingTransientCachePurger.purge()
+            }
         }
         .onAppear {
             if controller.phase == .transitioningToMainApp || controller.phase == .enteredMainApp {
                 host.syncOnboardingChoicesToSandboxIfNeeded()
             }
+            if controller.phase == .enteredMainApp {
+                OnboardingTransientCachePurger.purge()
+            }
         }
     }
 
+    @ViewBuilder
     private var mainAppUnderlay: some View {
         let isTransitioning = controller.phase == .transitioningToMainApp
-        let beat = controller.transitionBeat
-        let opacity: Double = {
-            guard isTransitioning else { return 1.0 }
-            switch beat {
-            case .idle: return 0.0
-            case .paperLifting: return 0.24
-            case .glowRevealingApp: return 0.84
-            case .settlingFocus: return 1.0
-            }
-        }()
-        let scale: CGFloat = {
-            guard isTransitioning, !reduceMotion else { return 1.0 }
-            switch beat {
-            case .idle, .paperLifting: return 0.985
-            case .glowRevealingApp: return 0.996
-            case .settlingFocus: return 1.0
-            }
-        }()
-        let blurRadius: CGFloat = {
-            guard isTransitioning else { return 0 }
-            switch beat {
-            case .idle, .paperLifting: return 6.0
-            case .glowRevealingApp: return 1.8
-            case .settlingFocus: return 0.0
-            }
-        }()
+        if !isTransitioning {
+            RootShellView(appState: host.sandboxAppState)
+        } else {
+            let beat = controller.transitionBeat
+            let opacity: Double = {
+                switch beat {
+                case .idle: return 0.0
+                case .paperLifting: return 0.24
+                case .glowRevealingApp: return 0.84
+                case .settlingFocus: return 1.0
+                }
+            }()
+            let scale: CGFloat = {
+                guard !reduceMotion else { return 1.0 }
+                switch beat {
+                case .idle, .paperLifting: return 0.985
+                case .glowRevealingApp: return 0.996
+                case .settlingFocus: return 1.0
+                }
+            }()
+            let blurRadius: CGFloat = {
+                switch beat {
+                case .idle, .paperLifting: return 6.0
+                case .glowRevealingApp: return 1.8
+                case .settlingFocus: return 0.0
+                }
+            }()
 
-        return RootShellView(appState: host.sandboxAppState)
-            .opacity(opacity)
-            .scaleEffect(scale)
-            .blur(radius: blurRadius)
-            .allowsHitTesting(!isTransitioning)
-            .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.48), value: beat)
+            RootShellView(appState: host.sandboxAppState)
+                .opacity(opacity)
+                .scaleEffect(scale)
+                .blur(radius: blurRadius)
+                .allowsHitTesting(false)
+                .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.48), value: beat)
+        }
     }
 
     private var onboardingOverlay: some View {
