@@ -82,7 +82,10 @@ final class ArchitectureGuardTests: XCTestCase {
             "vocab_tags",
             "vocab_entry_tags",
             "fallback_dictionary_cache",
-            "example_translations"
+            "example_translations",
+            "root_browse_progress",
+            "daily_quiz_review_log",
+            "root_quiz_sessions"
         ]
         let requiredSyncColumns = ["id", "updated_at", "deleted_at"]
 

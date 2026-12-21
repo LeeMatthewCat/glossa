@@ -87,6 +87,7 @@ public struct RootShellView: View {
                     count: appState.articles.count,
                     isActive: isArticlesActive
                 ) {
+                    appState.clearCrossPageReturnStack()
                     appState.stopSpeaking()
                     appState.destination = .articles
                 }
@@ -97,7 +98,18 @@ public struct RootShellView: View {
                     count: appState.vocabCounts.all,
                     isActive: appState.destination == .vocab
                 ) {
+                    appState.clearCrossPageReturnStack()
                     appState.openVocabLibrary()
+                }
+
+                sidebarNavButton(
+                    title: "字根庫",
+                    systemImage: "character.book.closed",
+                    count: appState.rootLibraryTotalCount > 0 ? appState.rootLibraryTotalCount : nil,
+                    isActive: appState.destination == .rootLibrary
+                ) {
+                    appState.clearCrossPageReturnStack()
+                    appState.openRootLibrary()
                 }
 
                 sidebarNavButton(
@@ -107,6 +119,7 @@ public struct RootShellView: View {
                     isDueBadge: true,
                     isActive: appState.destination == .quiz
                 ) {
+                    appState.clearCrossPageReturnStack()
                     appState.stopSpeaking()
                     if appState.quizStage == .done {
                         appState.returnToQuizHome()
@@ -129,6 +142,7 @@ public struct RootShellView: View {
                 count: nil,
                 isActive: appState.destination == .settings
             ) {
+                appState.clearCrossPageReturnStack()
                 appState.stopSpeaking()
                 appState.destination = .settings
             }
@@ -147,7 +161,7 @@ public struct RootShellView: View {
     private var isArticlesActive: Bool {
         switch appState.destination {
         case .articles, .reader: return true
-        case .vocab, .quiz, .settings: return false
+        case .vocab, .rootLibrary, .quiz, .settings: return false
         }
     }
 
@@ -201,7 +215,7 @@ public struct RootShellView: View {
     private var showFloatingSidebarRestore: Bool {
         guard appState.sidebarCollapsed else { return false }
         switch appState.destination {
-        case .vocab, .quiz, .settings: return true
+        case .vocab, .rootLibrary, .quiz, .settings: return true
         case .articles, .reader: return false
         }
     }
@@ -216,6 +230,8 @@ public struct RootShellView: View {
                     .id(articleId)
             case .vocab:
                 VocabLibraryView(appState: appState)
+            case .rootLibrary:
+                RootLibraryView(appState: appState)
             case .quiz:
                 QuizView(appState: appState)
             case .settings:

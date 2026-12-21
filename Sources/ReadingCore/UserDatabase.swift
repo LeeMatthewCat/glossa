@@ -39,7 +39,7 @@ public final class UserDatabase: @unchecked Sendable {
         }
     }
 
-    private static let currentSchemaVersion = 5
+    private static let currentSchemaVersion = 7
 
     private static let articleSelectColumns = """
         id, title, raw_body, paragraphs_json, sentence_count,
@@ -277,6 +277,54 @@ public final class UserDatabase: @unchecked Sendable {
             );
             CREATE INDEX IF NOT EXISTS idx_vocab_entry_tags_entry ON vocab_entry_tags(entry_id);
             CREATE INDEX IF NOT EXISTS idx_vocab_entry_tags_tag ON vocab_entry_tags(tag_id);
+
+            CREATE TABLE IF NOT EXISTS root_browse_progress (
+                id TEXT PRIMARY KEY,
+                allomorph_id TEXT NOT NULL UNIQUE,
+                root_id TEXT NOT NULL,
+                viewed_count INTEGER NOT NULL DEFAULT 0,
+                last_viewed_index INTEGER NOT NULL DEFAULT 0,
+                common_word_count INTEGER NOT NULL DEFAULT 0,
+                is_quiz_unlocked INTEGER NOT NULL DEFAULT 0,
+                unlocked_at REAL,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                deleted_at REAL
+            );
+            CREATE INDEX IF NOT EXISTS idx_root_browse_progress_allomorph
+                ON root_browse_progress(allomorph_id) WHERE deleted_at IS NULL;
+
+            CREATE TABLE IF NOT EXISTS daily_quiz_review_log (
+                id TEXT PRIMARY KEY,
+                review_day TEXT NOT NULL,
+                lemma TEXT NOT NULL,
+                channel TEXT NOT NULL,
+                reviewed_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                deleted_at REAL,
+                UNIQUE(review_day, lemma, channel)
+            );
+            CREATE INDEX IF NOT EXISTS idx_daily_quiz_review_log_day_channel
+                ON daily_quiz_review_log(review_day, channel) WHERE deleted_at IS NULL;
+
+            CREATE TABLE IF NOT EXISTS root_quiz_sessions (
+                id TEXT PRIMARY KEY,
+                allomorph_id TEXT NOT NULL UNIQUE,
+                surface_form TEXT NOT NULL,
+                scope_mode TEXT NOT NULL,
+                scope_word_limit INTEGER NOT NULL DEFAULT 0,
+                launched_from_root_library INTEGER NOT NULL DEFAULT 0,
+                total_count INTEGER NOT NULL DEFAULT 0,
+                answered_count INTEGER NOT NULL DEFAULT 0,
+                remaining_lemmas_json TEXT NOT NULL DEFAULT '[]',
+                wrong_lemmas_json TEXT NOT NULL DEFAULT '[]',
+                expires_at REAL NOT NULL,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                deleted_at REAL
+            );
+            CREATE INDEX IF NOT EXISTS idx_root_quiz_sessions_expires
+                ON root_quiz_sessions(expires_at) WHERE deleted_at IS NULL;
             """
         )
 
@@ -1697,6 +1745,246 @@ public final class UserDatabase: @unchecked Sendable {
             bindings: [.text(Self.aiSettingsConfigKey), .text(raw), .real(now.timeIntervalSince1970)]
         )
         bumpPreferencesVersion()
+    }
+
+    // MARK: - Root Library Browse Progress (Phase 6-2, #135)
+
+    public func fetchAllRootBrowseProgress() throws -> [String: WordRootBrowseProgress] {
+        let rows = try db.query(
+            """
+            SELECT id, allomorph_id, root_id, viewed_count, last_viewed_index,
+                   common_word_count, is_quiz_unlocked, unlocked_at, created_at, updated_at
+            FROM root_browse_progress
+            WHERE deleted_at IS NULL;
+            """
+        )
+        var result: [String: WordRootBrowseProgress] = [:]
+        result.reserveCapacity(rows.count)
+        for row in rows {
+            let item = mapRootBrowseProgress(row)
+            result[item.allomorphId] = item
+        }
+        return result
+    }
+
+    public func fetchRootBrowseProgress(allomorphId: String) throws -> WordRootBrowseProgress? {
+        let key = allomorphId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return nil }
+        return try db.query(
+            """
+            SELECT id, allomorph_id, root_id, viewed_count, last_viewed_index,
+                   common_word_count, is_quiz_unlocked, unlocked_at, created_at, updated_at
+            FROM root_browse_progress
+            WHERE allomorph_id = ? AND deleted_at IS NULL
+            LIMIT 1;
+            """,
+            bindings: [.text(key)]
+        ).first.map(mapRootBrowseProgress)
+    }
+
+    @discardableResult
+    public func upsertRootBrowseProgress(_ progress: WordRootBrowseProgress) throws -> WordRootBrowseProgress {
+        try db.execute(
+            """
+            INSERT INTO root_browse_progress (
+                id, allomorph_id, root_id, viewed_count, last_viewed_index,
+                common_word_count, is_quiz_unlocked, unlocked_at, created_at, updated_at, deleted_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+            ON CONFLICT(allomorph_id) DO UPDATE SET
+                root_id = excluded.root_id,
+                viewed_count = excluded.viewed_count,
+                last_viewed_index = excluded.last_viewed_index,
+                common_word_count = excluded.common_word_count,
+                is_quiz_unlocked = excluded.is_quiz_unlocked,
+                unlocked_at = excluded.unlocked_at,
+                updated_at = excluded.updated_at,
+                deleted_at = NULL;
+            """,
+            bindings: [
+                .text(progress.id),
+                .text(progress.allomorphId),
+                .text(progress.rootId),
+                .int(progress.viewedCount),
+                .int(progress.lastViewedIndex),
+                .int(progress.commonWordCount),
+                .bool(progress.isQuizUnlocked),
+                .optionalDate(progress.unlockedAt),
+                .real(progress.createdAt.timeIntervalSince1970),
+                .real(progress.updatedAt.timeIntervalSince1970)
+            ]
+        )
+        return progress
+    }
+
+    private func mapRootBrowseProgress(_ row: SQLiteRow) -> WordRootBrowseProgress {
+        WordRootBrowseProgress(
+            id: row.text(0),
+            allomorphId: row.text(1),
+            rootId: row.text(2),
+            viewedCount: row.int(3),
+            lastViewedIndex: row.int(4),
+            commonWordCount: row.int(5),
+            isQuizUnlocked: row.bool(6),
+            unlockedAt: row.optionalDate(7),
+            createdAt: row.date(8),
+            updatedAt: row.date(9)
+        )
+    }
+
+    // MARK: - Daily Quiz Review Dedup Log & Root Quiz Sessions (Phase 6-2.4 / 6-2.5, #137, #139)
+
+    public func recordDailyQuizReview(
+        dayKey: String,
+        lemma: String,
+        channel: DailyQuizReviewChannel,
+        now: Date = Date()
+    ) throws {
+        let normLemma = lemma.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !dayKey.isEmpty, !normLemma.isEmpty else { return }
+        let id = "\(dayKey)#\(normLemma)#\(channel.rawValue)"
+        let ts = now.timeIntervalSince1970
+        try db.execute(
+            """
+            INSERT INTO daily_quiz_review_log (id, review_day, lemma, channel, reviewed_at, updated_at, deleted_at)
+            VALUES (?, ?, ?, ?, ?, ?, NULL)
+            ON CONFLICT(review_day, lemma, channel) DO UPDATE SET
+                reviewed_at = excluded.reviewed_at,
+                updated_at = excluded.updated_at,
+                deleted_at = NULL;
+            """,
+            bindings: [.text(id), .text(dayKey), .text(normLemma), .text(channel.rawValue), .real(ts), .real(ts)]
+        )
+    }
+
+    public func deleteDailyQuizReview(
+        dayKey: String,
+        lemma: String,
+        channel: DailyQuizReviewChannel
+    ) throws {
+        let normLemma = lemma.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !dayKey.isEmpty, !normLemma.isEmpty else { return }
+        try db.execute(
+            "DELETE FROM daily_quiz_review_log WHERE review_day = ? AND lemma = ? AND channel = ?;",
+            bindings: [.text(dayKey), .text(normLemma), .text(channel.rawValue)]
+        )
+    }
+
+    public func fetchDailyReviewedLemmas(
+        dayKey: String,
+        channel: DailyQuizReviewChannel
+    ) throws -> Set<String> {
+        guard !dayKey.isEmpty else { return [] }
+        let rows = try db.query(
+            """
+            SELECT lemma FROM daily_quiz_review_log
+            WHERE review_day = ? AND channel = ? AND deleted_at IS NULL;
+            """,
+            bindings: [.text(dayKey), .text(channel.rawValue)]
+        )
+        var result: Set<String> = []
+        result.reserveCapacity(rows.count)
+        for row in rows {
+            result.insert(row.text(0).lowercased())
+        }
+        return result
+    }
+
+    public func fetchActiveRootQuizSessions(now: Date = Date()) throws -> [RootQuizSessionRecord] {
+        let rows = try db.query(
+            """
+            SELECT id, allomorph_id, surface_form, scope_mode, scope_word_limit,
+                   launched_from_root_library, total_count, answered_count,
+                   remaining_lemmas_json, wrong_lemmas_json, expires_at, created_at, updated_at
+            FROM root_quiz_sessions
+            WHERE deleted_at IS NULL AND expires_at > ?
+            ORDER BY updated_at DESC;
+            """,
+            bindings: [.real(now.timeIntervalSince1970)]
+        )
+        return rows.map(mapRootQuizSession)
+    }
+
+    public func fetchRootQuizSession(allomorphId: String, now: Date = Date()) throws -> RootQuizSessionRecord? {
+        let key = allomorphId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return nil }
+        return try db.query(
+            """
+            SELECT id, allomorph_id, surface_form, scope_mode, scope_word_limit,
+                   launched_from_root_library, total_count, answered_count,
+                   remaining_lemmas_json, wrong_lemmas_json, expires_at, created_at, updated_at
+            FROM root_quiz_sessions
+            WHERE allomorph_id = ? AND deleted_at IS NULL AND expires_at > ?
+            LIMIT 1;
+            """,
+            bindings: [.text(key), .real(now.timeIntervalSince1970)]
+        ).first.map(mapRootQuizSession)
+    }
+
+    @discardableResult
+    public func upsertRootQuizSession(_ session: RootQuizSessionRecord) throws -> RootQuizSessionRecord {
+        let remainingJSON = try encodeJSON(session.remainingLemmas)
+        let wrongJSON = try encodeJSON(session.wrongLemmas)
+        try db.execute(
+            """
+            INSERT INTO root_quiz_sessions (
+                id, allomorph_id, surface_form, scope_mode, scope_word_limit,
+                launched_from_root_library, total_count, answered_count,
+                remaining_lemmas_json, wrong_lemmas_json, expires_at, created_at, updated_at, deleted_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+            ON CONFLICT(allomorph_id) DO UPDATE SET
+                surface_form = excluded.surface_form,
+                scope_mode = excluded.scope_mode,
+                scope_word_limit = excluded.scope_word_limit,
+                launched_from_root_library = excluded.launched_from_root_library,
+                total_count = excluded.total_count,
+                answered_count = excluded.answered_count,
+                remaining_lemmas_json = excluded.remaining_lemmas_json,
+                wrong_lemmas_json = excluded.wrong_lemmas_json,
+                expires_at = excluded.expires_at,
+                updated_at = excluded.updated_at,
+                deleted_at = NULL;
+            """,
+            bindings: [
+                .text(session.id),
+                .text(session.allomorphId),
+                .text(session.surfaceForm),
+                .text(session.scopeMode.rawValue),
+                .int(session.scopeWordLimit),
+                .bool(session.launchedFromRootLibrary),
+                .int(session.totalCount),
+                .int(session.answeredCount),
+                .text(remainingJSON),
+                .text(wrongJSON),
+                .real(session.expiresAt.timeIntervalSince1970),
+                .real(session.createdAt.timeIntervalSince1970),
+                .real(session.updatedAt.timeIntervalSince1970)
+            ]
+        )
+        return session
+    }
+
+    public func deleteRootQuizSession(allomorphId: String) throws {
+        let key = allomorphId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return }
+        try db.execute("DELETE FROM root_quiz_sessions WHERE allomorph_id = ?;", bindings: [.text(key)])
+    }
+
+    private func mapRootQuizSession(_ row: SQLiteRow) -> RootQuizSessionRecord {
+        RootQuizSessionRecord(
+            id: row.text(0),
+            allomorphId: row.text(1),
+            surfaceForm: row.text(2),
+            scopeMode: RootQuizScopeMode(rawValue: row.text(3)) ?? .collectedOnly,
+            scopeWordLimit: row.int(4),
+            launchedFromRootLibrary: row.bool(5),
+            totalCount: row.int(6),
+            answeredCount: row.int(7),
+            remainingLemmas: decodeJSON([String].self, from: row.text(8)) ?? [],
+            wrongLemmas: decodeJSON([String].self, from: row.text(9)) ?? [],
+            expiresAt: row.date(10),
+            createdAt: row.date(11),
+            updatedAt: row.date(12)
+        )
     }
 
     // MARK: - Backup & Restore

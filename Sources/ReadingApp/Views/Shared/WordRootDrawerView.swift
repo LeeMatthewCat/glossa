@@ -73,6 +73,7 @@ struct WordRootDrawerView: View {
     let onSelectSavedCognate: (SavedRootCognateItem) -> Void
     let onSelectDictCognate: (WordRootCognateRecord) -> Void
     let onCollectDictCognate: (WordRootCognateRecord) -> Void
+    let onOpenInRootLibrary: ((String) -> Void)?
 
     @MainActor
     init(
@@ -80,7 +81,8 @@ struct WordRootDrawerView: View {
         slot: WordRootDrawerSlot,
         hostStyle: WordRootDrawerHostStyle,
         onSelectSavedCognate: @escaping (SavedRootCognateItem) -> Void,
-        onSelectDictCognate: @escaping (WordRootCognateRecord) -> Void
+        onSelectDictCognate: @escaping (WordRootCognateRecord) -> Void,
+        onOpenInRootLibrary: ((String) -> Void)? = nil
     ) {
         self.state = appState.wordRootDrawer(for: slot)
         self.palette = appState.palette
@@ -115,6 +117,7 @@ struct WordRootDrawerView: View {
         self.onCollectDictCognate = { record in
             _ = appState.collectWordRootCognate(lemma: record.lemma, in: slot)
         }
+        self.onOpenInRootLibrary = onOpenInRootLibrary
     }
 
     var body: some View {
@@ -140,14 +143,19 @@ struct WordRootDrawerView: View {
             morphemeFlow(breakdown: breakdown, isExpanded: false)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            if let actionLabel = state.collapsedActionLabel {
-                Button(action: onToggleExpanded) {
-                    Text(actionLabel)
-                        .font(.system(size: 11.5, weight: .regular))
-                        .foregroundStyle(palette.accent)
+            HStack(spacing: 8) {
+                if let openInRootButton = openInRootLibraryButton(breakdown: breakdown) {
+                    openInRootButton
                 }
-                .buttonStyle(.plain)
-                .fixedSize()
+                if let actionLabel = state.collapsedActionLabel {
+                    Button(action: onToggleExpanded) {
+                        Text(actionLabel)
+                            .font(.system(size: 11.5, weight: .regular))
+                            .foregroundStyle(palette.accent)
+                    }
+                    .buttonStyle(.plain)
+                    .fixedSize()
+                }
             }
         }
         .padding(.vertical, 8)
@@ -180,20 +188,26 @@ struct WordRootDrawerView: View {
                 morphemeFlow(breakdown: breakdown, isExpanded: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                Button(action: onToggleExpanded) {
-                    Text("收合")
-                        .font(.system(size: 11, weight: .regular))
-                        .foregroundStyle(palette.inkSecondary)
-                        .padding(.vertical, 2)
-                        .padding(.horizontal, 9)
-                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .stroke(palette.borderHairline, lineWidth: 1)
-                        )
+                HStack(spacing: 6) {
+                    if !isAffixMode, let openInRootButton = openInRootLibraryButton(breakdown: breakdown) {
+                        openInRootButton
+                    }
+
+                    Button(action: onToggleExpanded) {
+                        Text("收合")
+                            .font(.system(size: 11, weight: .regular))
+                            .foregroundStyle(palette.inkSecondary)
+                            .padding(.vertical, 2)
+                            .padding(.horizontal, 9)
+                            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .stroke(palette.borderHairline, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .fixedSize()
                 }
-                .buttonStyle(.plain)
-                .fixedSize()
             }
 
             // 2. Hairline Divider
@@ -655,6 +669,29 @@ struct WordRootDrawerView: View {
     }
 
     // MARK: - Helpers
+
+    private func openInRootLibraryButton(breakdown: WordRootBreakdown) -> AnyView? {
+        guard let onOpenInRootLibrary else { return nil }
+        let targetAllomorphId = state.selectedAllomorphId ?? breakdown.primaryAllomorphId
+        let surfaceForm = state.cognateGroup?.allomorph.surfaceForm
+            ?? breakdown.roots.first(where: { $0.allomorphId == targetAllomorphId })?.allomorphSurfaceForm
+            ?? breakdown.primaryAllomorphSurfaceForm
+        guard !targetAllomorphId.isEmpty, !surfaceForm.isEmpty else { return nil }
+        return AnyView(
+            Button {
+                onOpenInRootLibrary(targetAllomorphId)
+            } label: {
+                Text("在字根庫查看 \(surfaceForm) →")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(palette.accentInk)
+                    .padding(.vertical, 3)
+                    .padding(.horizontal, 9)
+                    .background(palette.accent, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+        )
+    }
 
     private func subheaderTitle(for group: WordRootCognateGroup) -> String {
         let origin = group.root.originDisplayZh

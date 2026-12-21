@@ -8,6 +8,7 @@ public enum QuizKeyboardAction: Equatable {
     case revealAnswer
     case toggleHint
     case toggleHintTranslation
+    case speakWord
     case goPreviousCard
     case jumpToActiveCard
     case rateAgain
@@ -64,6 +65,10 @@ public enum QuizKeyboardRouter {
         // `T` -> Toggle cloze Chinese translation (only when `E` hint is visible)
         if keyCode == 17 || lower == "t" {
             return isHintVisible ? .toggleHintTranslation : .passthrough
+        }
+        // `R` -> Speak current quiz card word (#134)
+        if keyCode == 15 || lower == "r" {
+            return .speakWord
         }
         // `←` -> Rewind to previous answered card in current round
         if keyCode == 123 {
@@ -143,6 +148,11 @@ public struct QuizView: View {
             }
         }
         .background(palette.bgCanvas)
+        .overlay {
+            if appState.showRootQuizExitConfirmModal {
+                rootQuizExitConfirmModalOverlay
+            }
+        }
         .onAppear {
             appState.refreshQuizSummary(now: currentNow)
             installKeyboardMonitor()
@@ -177,6 +187,8 @@ public struct QuizView: View {
 
             dailyReviewHeroCard
 
+            rootQuizSection
+
             tagCramSection
         }
     }
@@ -192,7 +204,10 @@ public struct QuizView: View {
                         .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(palette.inkPrimary)
 
-                    Text(hasDue ? "今日到期 \(summary.nextRoundCount) 題" : "今日待複習已完成")
+                    let excludedNote = appState.rootQuizHomeSummary.dailyExcludedByRootQuizCount > 0
+                        ? " · 自動避開今日已在字根測驗考過之單字"
+                        : ""
+                    Text(hasDue ? "今日到期 \(summary.nextRoundCount) 題\(excludedNote)" : "今日待複習已完成")
                         .font(.system(size: 14))
                         .monospacedDigit()
                         .foregroundStyle(palette.inkSecondary)
@@ -259,6 +274,185 @@ public struct QuizView: View {
             radius: palette.colorScheme == .dark ? 6 : 3,
             x: 0,
             y: palette.colorScheme == .dark ? 2 : 1
+        )
+    }
+
+    // MARK: - Root Quiz Section on Home (#quizHomeWithRoots, #137)
+
+    @ViewBuilder
+    private var rootQuizSection: some View {
+        let rootHome = appState.rootQuizHomeSummary
+        if !rootHome.inProgressSessions.isEmpty || !rootHome.unlockedRoots.isEmpty || !rootHome.lockedRoots.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("字根測驗")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(palette.inkSecondary)
+
+                    Spacer(minLength: 12)
+
+                    Text("僅已看完常用字的字根可開考 · 與每日複習當日雙向去重")
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.inkMuted)
+                }
+
+                VStack(spacing: 10) {
+                    ForEach(rootHome.inProgressSessions) { session in
+                        inProgressRootQuizCard(session)
+                    }
+
+                    ForEach(Array(rootHome.unlockedRoots.enumerated()), id: \.element.id) { idx, deck in
+                        unlockedRootQuizDeckCard(deck, isPrimary: idx == 0 && rootHome.inProgressSessions.isEmpty)
+                    }
+
+                    ForEach(rootHome.lockedRoots) { deck in
+                        lockedRootQuizDeckCard(deck)
+                    }
+                }
+            }
+        }
+    }
+
+    private func inProgressRootQuizCard(_ session: RootQuizSessionRecord) -> some View {
+        let expiryLabel = RootQuizSessionPolicy.formatClockHHmm(session.expiresAt)
+        let isMidnightGrace = RootQuizSessionPolicy.isMidnightGrace(
+            savedAt: session.updatedAt,
+            expiresAt: session.expiresAt
+        )
+        let retentionText = isMidnightGrace
+            ? "已作答題目已即時寫入 FSRS，跨午夜緩衝保留至 \(expiryLabel)"
+            : "已作答題目已即時寫入 FSRS，保留至今日結束（\(expiryLabel)）"
+
+        return HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("未完成進度：\(session.surfaceForm) 字根測驗（已完成 \(session.answeredCount) / \(session.totalCount) 題，剩餘 \(session.remainingCount) 題）")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(palette.inkPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text(retentionText)
+                    .font(.system(size: 12.5))
+                    .monospacedDigit()
+                    .foregroundStyle(palette.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 16)
+
+            QuizHomePrimaryButton(title: "繼續未完成測驗", palette: palette) {
+                _ = appState.resumeRootQuizSession(allomorphId: session.allomorphId, now: currentNow)
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.hlLearningBg.opacity(0.45), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .stroke(palette.hlLearningDot.opacity(0.6), lineWidth: 1)
+        )
+    }
+
+    private func unlockedRootQuizDeckCard(_ deck: RootQuizDeckItem, isPrimary: Bool) -> some View {
+        let subtitle: String = {
+            if deck.excludedByDailyTodayCount > 0 {
+                return "常用 \(deck.commonWordCount) 字已看完 · 單字庫 \(deck.savedWordCount) 字（今日 \(deck.excludedByDailyTodayCount) 字已於每日複習考過自動排除）"
+            }
+            return "常用 \(deck.commonWordCount) 字已看完 · 單字庫 \(deck.savedWordCount) 字 · 可選僅考單字庫或全部都考"
+        }()
+
+        return HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 7) {
+                    Circle()
+                        .fill(palette.hlMasteredDot)
+                        .frame(width: 7.5, height: 7.5)
+                    Text("\(deck.surfaceForm) · \(deck.coreMeaningZh)")
+                        .font(.system(size: 15.5, weight: .semibold))
+                        .foregroundStyle(palette.inkPrimary)
+                        .lineLimit(1)
+                }
+
+                Text(subtitle)
+                    .font(.system(size: 12.5))
+                    .monospacedDigit()
+                    .foregroundStyle(palette.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 16)
+
+            if isPrimary {
+                QuizHomePrimaryButton(title: "開始測驗", palette: palette) {
+                    _ = appState.startRootQuiz(
+                        allomorphId: deck.allomorphId,
+                        scopeMode: .collectedOnly,
+                        launchedFromRootLibrary: false,
+                        now: currentNow
+                    )
+                }
+            } else {
+                QuizHomeSecondaryButton(title: "開始測驗", palette: palette) {
+                    _ = appState.startRootQuiz(
+                        allomorphId: deck.allomorphId,
+                        scopeMode: .collectedOnly,
+                        launchedFromRootLibrary: false,
+                        now: currentNow
+                    )
+                }
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
+        .shadow(
+            color: palette.cardShadow,
+            radius: palette.colorScheme == .dark ? 6 : 3,
+            x: 0,
+            y: palette.colorScheme == .dark ? 2 : 1
+        )
+    }
+
+    private func lockedRootQuizDeckCard(_ deck: RootQuizDeckItem) -> some View {
+        let subtitle: String = {
+            if deck.viewedCommonCount > 0 {
+                return "常用字進度 \(deck.viewedCommonCount) / \(deck.commonWordCount)，看完剩餘 \(deck.remainingCommonWordCount) 個常用字即可解鎖字根測驗"
+            }
+            return "尚未開始瀏覽常用字（共 \(deck.commonWordCount) 字），看完常用字即可解鎖字根測驗"
+        }()
+
+        return HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("\(deck.surfaceForm) · \(deck.coreMeaningZh)（尚未解鎖）")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(palette.inkSecondary)
+                    .lineLimit(1)
+
+                Text(subtitle)
+                    .font(.system(size: 12.5))
+                    .monospacedDigit()
+                    .foregroundStyle(palette.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 16)
+
+            QuizHomeSecondaryButton(title: "前往字根庫", palette: palette) {
+                appState.openRootLibrary(allomorphId: deck.allomorphId)
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 15)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .stroke(palette.borderHairline, lineWidth: 1)
         )
     }
 
@@ -362,6 +556,10 @@ public struct QuizView: View {
 
     private func quizCardStage(card: QuizCardItem) -> some View {
         let progressText: String = {
+            if let rootSurface = appState.quizActiveRootSurfaceForm {
+                let currentNum = min(appState.quizActiveRootPriorAnsweredCount + appState.quizViewIndex + 1, max(1, appState.rootQuizOverallTotalCount))
+                return "字根測驗 \(rootSurface) · \(currentNum) / \(appState.rootQuizOverallTotalCount)"
+            }
             if let tagName = appState.quizActiveTagName {
                 let currentNum = min(appState.quizViewIndex + 1, max(1, appState.quizRoundTotal))
                 return "標籤刷題 #\(tagName) · \(currentNum) / \(appState.quizRoundTotal)"
@@ -376,26 +574,52 @@ public struct QuizView: View {
             return "第 \(appState.quizRoundNumber) 輪 · \(currentNum) / \(appState.quizRoundTotal)"
         }()
 
+        let isFromRootReturn = appState.isRootQuizMode && appState.hasRootLibraryReturnEntry
+
         return VStack(spacing: 14) {
             // Top bar
-            HStack {
+            HStack(spacing: 10) {
                 Button {
-                    appState.returnToQuizHome()
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 12, weight: .semibold))
-                        Text("返回測驗首頁")
-                            .font(.system(size: 13.5, weight: .medium))
+                    if appState.isRootQuizMode {
+                        appState.requestExitRootQuiz(now: currentNow)
+                    } else if isFromRootReturn {
+                        appState.returnToQuizHome(now: currentNow)
+                        _ = appState.popCrossPageReturn()
+                    } else {
+                        appState.returnToQuizHome(now: currentNow)
                     }
-                    .foregroundStyle(palette.inkSecondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .contentShape(Rectangle())
+                } label: {
+                    if isFromRootReturn, let returnEntry = appState.activeCrossPageReturnEntry {
+                        Text(returnEntry.quizBackButtonLabel)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(palette.accent)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
+                            .background(palette.bgSurfaceSoft, in: Capsule())
+                            .overlay(
+                                Capsule()
+                                    .stroke(palette.rootBorder, lineWidth: 1)
+                            )
+                    } else {
+                        HStack(spacing: 5) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 12, weight: .semibold))
+                            Text("返回測驗首頁")
+                                .font(.system(size: 13.5, weight: .medium))
+                        }
+                        .foregroundStyle(palette.inkSecondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .contentShape(Rectangle())
+                    }
                 }
                 .buttonStyle(.plain)
 
                 Spacer()
+
+                if appState.isRootQuizMode {
+                    rootQuizScopeToggleBar
+                }
 
                 Text(progressText)
                     .font(.system(size: 13.5, weight: .medium))
@@ -429,14 +653,18 @@ public struct QuizView: View {
                             Button {
                                 appState.toggleSpeak(card.displayWord)
                             } label: {
-                                Image(systemName: appState.isSpeaking && appState.speakingText == card.displayWord ? "speaker.wave.3.fill" : "speaker.wave.2")
+                                let isActive = appState.isSpeaking && appState.speakingText == card.displayWord
+                                Image(systemName: "speaker.wave.2")
                                     .font(.system(size: 15, weight: .medium))
-                                    .foregroundStyle(palette.inkSecondary)
+                                    .foregroundStyle(isActive ? palette.accent : palette.inkSecondary)
                                     .frame(width: 34, height: 34)
-                                    .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    .background(
+                                        isActive ? palette.accentSoft : palette.bgSurfaceSoft,
+                                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    )
                             }
                             .buttonStyle(.plain)
-                            .help("朗讀單字發音")
+                            .help("朗讀單字發音（R）")
                         }
 
                         // Centered English headword + IPA
@@ -497,6 +725,20 @@ public struct QuizView: View {
                             .stroke(palette.borderHairline, lineWidth: 1)
                     )
                     .shadow(color: palette.cardShadow, radius: 18, x: 0, y: 8)
+
+                    if appState.isRootQuizMode && appState.quizActiveRootFromLibrary {
+                        let common = appState.quizActiveRootCommonWordCount
+                        let limit = appState.quizActiveRootScopeWordLimit
+                        let extra = max(0, limit - common)
+                        let scopeCaption = extra > 0
+                            ? "已自動帶入字根庫目前瀏覽範圍（常用 \(common) + 較不常用 \(extra) = \(limit) 字）"
+                            : "已自動帶入字根庫目前瀏覽範圍（常用 \(common) 字）"
+                        Text(scopeCaption)
+                            .font(.system(size: 12))
+                            .monospacedDigit()
+                            .foregroundStyle(palette.inkMuted)
+                            .padding(.top, 2)
+                    }
                 }
                 .frame(maxWidth: 680)
 
@@ -511,6 +753,44 @@ public struct QuizView: View {
             }
         }
         .frame(maxWidth: 800)
+    }
+
+    private var rootQuizScopeToggleBar: some View {
+        HStack(spacing: 3) {
+            scopeSegmentButton(
+                mode: .collectedOnly,
+                title: "僅考單字庫 \(appState.quizActiveRootCollectedCount)"
+            )
+            scopeSegmentButton(
+                mode: .allWords,
+                title: "全部都考 \(appState.quizActiveRootAllWordsCount)"
+            )
+        }
+        .padding(3)
+        .background(palette.bgSurfaceSoft, in: Capsule())
+        .overlay(
+            Capsule()
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
+    }
+
+    private func scopeSegmentButton(mode: RootQuizScopeMode, title: String) -> some View {
+        let isSelected = appState.quizActiveRootScopeMode == mode
+        return Button {
+            appState.switchRootQuizScopeMode(mode, now: currentNow)
+        } label: {
+            Text(title)
+                .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                .monospacedDigit()
+                .foregroundStyle(isSelected ? palette.accent : palette.inkMuted)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(
+                    isSelected ? palette.bgSurface : Color.clear,
+                    in: Capsule()
+                )
+        }
+        .buttonStyle(.plain)
     }
 
     private func sideArrowButton(
@@ -577,6 +857,29 @@ public struct QuizView: View {
 
     private func sourceBadge(for card: QuizCardItem) -> some View {
         let (dotColor, label): (Color, String) = {
+            if appState.isRootQuizMode {
+                let surface = appState.quizActiveRootSurfaceForm ?? ""
+                if card.isUncollectedInRootQuiz {
+                    return (
+                        palette.inkMuted.opacity(0.65),
+                        appState.quizFlipped
+                            ? "未加入單字庫 · 純練習不進入演算法"
+                            : "字根測驗 · 未加入單字庫（純練習）"
+                    )
+                }
+                let fam = card.entry.familiarity ?? .unknown
+                let color: Color = {
+                    switch fam {
+                    case .unknown: return palette.hlUnknownDot
+                    case .learning: return palette.hlLearningDot
+                    case .mastered: return palette.hlMasteredDot
+                    }
+                }()
+                let text = appState.quizFlipped
+                    ? "主動單字 · \(fam.displayTitle)（直接進 FSRS，無冷卻期）"
+                    : "字根測驗 \(surface) · 已在單字庫（\(fam.displayTitle) · 直接進 FSRS）"
+                return (color, text)
+            }
             if card.isAnchor {
                 return (palette.hlMasteredDot, "錯題收尾 · 熟詞穿插緩衝")
             }
@@ -820,6 +1123,13 @@ public struct QuizView: View {
                     .foregroundStyle(palette.inkMuted)
             }
 
+            if let breakdown = card.wordRootBreakdown {
+                quizBackRootBreakdownBlock(
+                    breakdown: breakdown,
+                    masteredAnchors: card.masteredRootAnchors
+                )
+            }
+
             if !appState.quizShowHint, let hint = card.hintSentence, hint.isFromArticle {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(
@@ -889,11 +1199,160 @@ public struct QuizView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    // MARK: - Back-of-Card Word-Root Breakdown & Mastered Anchors (#140)
+
+    // @elyx .scratch/phase6-2-root-library-quiz/root-quiz-complete-flow.elyx#quizCardBackCollected
+    private func quizBackRootBreakdownBlock(
+        breakdown: WordRootBreakdown,
+        masteredAnchors: [SavedRootCognateItem]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 5) {
+                Text("字根拆解")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(palette.rootInk)
+
+                if breakdown.isFreeRoot {
+                    Text("本身即字根 · \(breakdown.primaryAllomorphSurfaceForm) \(breakdown.primaryRoot.coreMeaningZh)")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(palette.rootInk)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(palette.rootBg, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .stroke(palette.rootBorder, lineWidth: 1)
+                        )
+                } else {
+                    ForEach(Array(breakdown.segments.enumerated()), id: \.offset) { idx, seg in
+                        if idx > 0 {
+                            Text("+")
+                                .font(.system(size: 12))
+                                .foregroundStyle(palette.inkMuted)
+                        }
+                        let isRoot = (seg.kind == .root)
+                        Text("\(seg.surface) \(seg.meaningZh)")
+                            .font(.system(size: 12, weight: isRoot ? .bold : .regular))
+                            .foregroundStyle(isRoot ? palette.rootInk : palette.affixInk)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(
+                                isRoot ? palette.rootBg : palette.affixBg,
+                                in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .stroke(isRoot ? palette.rootBorder : palette.affixBorder, lineWidth: 1)
+                            )
+                    }
+                }
+
+                if !breakdown.bridgeZh.isEmpty {
+                    Text(breakdown.bridgeZh)
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            if !masteredAnchors.isEmpty {
+                WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 5) {
+                    Text("已掌握的同字根錨點：")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(palette.hlMasteredInk)
+                        .padding(.vertical, 2)
+
+                    ForEach(masteredAnchors) { anchor in
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(palette.hlMasteredDot)
+                                .frame(width: 6, height: 6)
+                            Text(anchor.zhBrief.isEmpty ? anchor.displayForm : "\(anchor.displayForm)（\(anchor.zhBrief)）")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(palette.inkPrimary)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .stroke(palette.borderHairline, lineWidth: 1)
+                        )
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
+    }
+
     @ViewBuilder
     private func ratingButtonRow(for card: QuizCardItem) -> some View {
         let prevChoice = appState.isRevisingQuizCard ? appState.currentQuizCardHistory?.chosenRating : nil
 
-        if !appState.isTagCramMode && card.usesThreeKeyInitialRating {
+        if appState.isRootQuizMode {
+            let againSub = appState.service.previewRootQuizIntervalLabel(for: card, rating: .again, now: currentNow)
+            let goodSub = appState.service.previewRootQuizIntervalLabel(for: card, rating: .good, now: currentNow)
+
+            if card.isUncollectedInRootQuiz {
+                VStack(spacing: 12) {
+                    HStack(spacing: 12) {
+                        rateButton(
+                            title: "不會（純練習）",
+                            subtitle: againSub,
+                            accentColor: palette.inkPrimary,
+                            tintBackground: palette.bgSurfaceSoft,
+                            isPrevChoice: prevChoice == .again
+                        ) {
+                            _ = appState.rateCurrentQuizCard(.again, now: currentNow)
+                        }
+
+                        rateButton(
+                            title: "會（純練習）",
+                            subtitle: goodSub,
+                            accentColor: palette.inkPrimary,
+                            tintBackground: palette.bgSurfaceSoft,
+                            isPrevChoice: prevChoice == .good
+                        ) {
+                            _ = appState.rateCurrentQuizCard(.good, now: currentNow)
+                        }
+                    }
+
+                    if appState.quizFlipped {
+                        uncollectedQuickCollectBox(surfaceForm: appState.quizActiveRootSurfaceForm ?? "")
+                    }
+                }
+            } else {
+                HStack(spacing: 12) {
+                    rateButton(
+                        title: "不會",
+                        subtitle: againSub,
+                        accentColor: palette.hlUnknownDot,
+                        tintBackground: palette.hlUnknownBg,
+                        isPrevChoice: prevChoice == .again
+                    ) {
+                        _ = appState.rateCurrentQuizCard(.again, now: currentNow)
+                    }
+
+                    rateButton(
+                        title: "會",
+                        subtitle: goodSub,
+                        accentColor: palette.hlMasteredDot,
+                        tintBackground: palette.hlMasteredDot.opacity(0.12),
+                        isPrevChoice: prevChoice == .good
+                    ) {
+                        _ = appState.rateCurrentQuizCard(.good, now: currentNow)
+                    }
+                }
+            }
+        } else if !appState.isTagCramMode && card.usesThreeKeyInitialRating {
             HStack(spacing: 10) {
                 rateButton(
                     title: "不會",
@@ -1018,6 +1477,124 @@ public struct QuizView: View {
         .buttonStyle(.plain)
     }
 
+    // MARK: - Uncollected 3-Level Quick Collect & Exit Confirm Modal (#139)
+
+    // @elyx .scratch/phase6-2-root-library-quiz/root-quiz-complete-flow.elyx#quizCardBackUncollected
+    private func uncollectedQuickCollectBox(surfaceForm: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("或順手加入單字庫並直接定級（點選即完成本題，首次出處記為「字根庫 · \(surfaceForm)」）")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(palette.rootInk)
+
+            HStack(spacing: 10) {
+                rateButton(
+                    title: "+ 不會",
+                    subtitle: "本輪重考 · 明天到期",
+                    accentColor: palette.hlUnknownDot,
+                    tintBackground: palette.hlUnknownBg
+                ) {
+                    _ = appState.collectAndRateUncollectedRootQuizCard(.unknown, now: currentNow)
+                }
+
+                rateButton(
+                    title: "+ 不熟",
+                    subtitle: "1~3 天後到期",
+                    accentColor: palette.hlLearningDot,
+                    tintBackground: palette.hlLearningBg
+                ) {
+                    _ = appState.collectAndRateUncollectedRootQuizCard(.learning, now: currentNow)
+                }
+
+                rateButton(
+                    title: "+ 已掌握",
+                    subtitle: "30 天後到期",
+                    accentColor: palette.hlMasteredDot,
+                    tintBackground: palette.hlMasteredDot.opacity(0.12)
+                ) {
+                    _ = appState.collectAndRateUncollectedRootQuizCard(.mastered, now: currentNow)
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.rootBg.opacity(0.45), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(palette.rootBorder, lineWidth: 1)
+        )
+    }
+
+    // @elyx .scratch/phase6-2-root-library-quiz/root-quiz-complete-flow.elyx#quizExitConfirm
+    private var rootQuizExitConfirmModalOverlay: some View {
+        let answered = appState.rootQuizOverallAnsweredCount
+        let total = appState.rootQuizOverallTotalCount
+        let remaining = appState.rootQuizRemainingCount
+        let (expiresAt, isMidnightGrace) = RootQuizSessionPolicy.computeExpiry(exitedAt: currentNow)
+        let nowClock = RootQuizSessionPolicy.formatClockHHmm(currentNow)
+        let expiryClock = RootQuizSessionPolicy.formatClockHHmm(expiresAt)
+
+        return ZStack {
+            Color.black.opacity(0.32)
+                .ignoresSafeArea()
+                .onTapGesture {
+                    appState.cancelExitRootQuiz()
+                }
+
+            VStack(alignment: .leading, spacing: 16) {
+                Text("字根測驗尚未完成（已完成 \(answered) / \(total) 題）")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(palette.inkPrimary)
+
+                Text("確定要暫時離開嗎？已作答的 \(answered) 題會立刻寫入 FSRS 排程，剩餘 \(remaining) 題將保留讓你稍後繼續作答。")
+                    .font(.system(size: 14))
+                    .foregroundStyle(palette.inkSecondary)
+                    .lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if isMidnightGrace {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("跨午夜進度保護已啟用（目前 \(nowClock)）")
+                            .font(.system(size: 13.5, weight: .bold))
+                            .foregroundStyle(palette.hlLearningInk)
+
+                        Text("因距離今日結束不足 1 小時，本次未完成進度已自動延長保留至 \(expiryClock)，不會在午夜立刻失效。")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(palette.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(palette.hlLearningBg.opacity(0.45), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(palette.hlLearningDot.opacity(0.6), lineWidth: 1)
+                    )
+                }
+
+                HStack(spacing: 10) {
+                    Spacer()
+
+                    QuizHomeSecondaryButton(title: "暫時退出並保留進度", palette: palette) {
+                        _ = appState.confirmExitRootQuizAndSaveProgress(now: currentNow)
+                    }
+
+                    QuizHomePrimaryButton(title: "繼續作答", palette: palette) {
+                        appState.cancelExitRootQuiz()
+                    }
+                }
+                .padding(.top, 4)
+            }
+            .padding(26)
+            .frame(maxWidth: 500, alignment: .leading)
+            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(palette.borderHairline, lineWidth: 1)
+            )
+            .shadow(color: Color.black.opacity(0.2), radius: 24, x: 0, y: 8)
+        }
+    }
+
     // MARK: - Checkpoint & Done Stages (#37)
 
     private var quizCheckpointStage: some View {
@@ -1137,41 +1714,82 @@ public struct QuizView: View {
     private var quizDoneStage: some View {
         let hasMoreDue = appState.quizHomeSummary.nextRoundCount > 0
         let activeTag = appState.quizActiveTagName
+        let activeRootSurface = appState.quizActiveRootSurfaceForm
+        let canReturnToRoot = appState.isRootQuizMode && appState.hasRootLibraryReturnEntry
+
+        let doneTitle: String = {
+            if let rootSurface = activeRootSurface { return "\(rootSurface) 字根測驗完成！" }
+            if let tag = activeTag { return "#\(tag) 刷題完成！" }
+            return "今天辛苦了！"
+        }()
+
+        let doneSubtitle: String = {
+            if activeRootSurface != nil {
+                return "本次字根測驗共完成 \(appState.quizTotalReviewed) 次作答，已收錄詞條的排程已同步寫入 FSRS。"
+            }
+            if activeTag != nil {
+                return "本次標籤刷題共完成 \(appState.quizTotalReviewed) 次作答，所有答錯題目也已於本輪重考過關。"
+            }
+            return "本次共完成 \(appState.quizTotalReviewed) 次複習（共 \(appState.quizRoundNumber) 輪），所有待鞏固的錯題也已收尾完成。"
+        }()
+
+        let restartTitle: String = {
+            if let rootSurface = activeRootSurface { return "再次測驗 \(rootSurface)" }
+            if activeTag != nil { return "再次測驗" }
+            return hasMoreDue ? "再次測驗（開新一輪）" : "再次測驗（提前複習）"
+        }()
 
         return VStack(spacing: 18) {
-            Text(activeTag.map { "#\($0) 刷題完成！" } ?? "今天辛苦了！")
+            Text(doneTitle)
                 .font(.custom("Georgia", size: 30).weight(.semibold))
                 .foregroundStyle(palette.inkPrimary)
 
-            Text(
-                activeTag != nil
-                    ? "本次標籤刷題共完成 \(appState.quizTotalReviewed) 次作答，所有答錯題目也已於本輪重考過關。"
-                    : "本次共完成 \(appState.quizTotalReviewed) 次複習（共 \(appState.quizRoundNumber) 輪），所有待鞏固的錯題也已收尾完成。"
-            )
+            Text(doneSubtitle)
                 .font(.system(size: 15))
                 .foregroundStyle(palette.inkSecondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 440)
 
             HStack(spacing: 10) {
+                if canReturnToRoot, let returnEntry = appState.activeCrossPageReturnEntry {
+                    Button {
+                        appState.returnToQuizHome(now: currentNow)
+                        _ = appState.popCrossPageReturn()
+                    } label: {
+                        Text(returnEntry.backButtonLabel)
+                            .font(.system(size: 14.5, weight: .semibold))
+                            .foregroundStyle(palette.accentInk)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 10)
+                            .background(palette.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 Button {
-                    appState.restartQuizFromDone()
+                    appState.restartQuizFromDone(now: currentNow)
                 } label: {
-                    Text(
-                        activeTag != nil
-                            ? "再次測驗"
-                            : (hasMoreDue ? "再次測驗（開新一輪）" : "再次測驗（提前複習）")
-                    )
-                        .font(.system(size: 14.5, weight: .semibold))
-                        .foregroundStyle(palette.accentInk)
+                    Text(restartTitle)
+                        .font(.system(size: 14.5, weight: canReturnToRoot ? .medium : .semibold))
+                        .foregroundStyle(canReturnToRoot ? palette.inkPrimary : palette.accentInk)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 10)
-                        .background(palette.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .background(
+                            canReturnToRoot ? palette.bgSurfaceSoft : palette.accent,
+                            in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        )
+                        .overlay {
+                            if canReturnToRoot {
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .stroke(palette.borderStrong, lineWidth: 1)
+                            }
+                        }
                 }
                 .buttonStyle(.plain)
 
                 Button {
-                    appState.returnToQuizHome()
+                    appState.clearCrossPageReturnStack()
+                    appState.returnToQuizHome(now: currentNow)
                 } label: {
                     Text("回到測驗首頁")
                         .font(.system(size: 14.5, weight: .medium))
@@ -1186,22 +1804,25 @@ public struct QuizView: View {
                 }
                 .buttonStyle(.plain)
 
-                Button {
-                    appState.returnToQuizHome()
-                    appState.destination = .articles
-                } label: {
-                    Text("回到閱讀")
-                        .font(.system(size: 14.5, weight: .medium))
-                        .foregroundStyle(palette.inkPrimary)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .stroke(palette.borderStrong, lineWidth: 1)
-                        )
+                if !canReturnToRoot {
+                    Button {
+                        appState.clearCrossPageReturnStack()
+                        appState.returnToQuizHome(now: currentNow)
+                        appState.destination = .articles
+                    } label: {
+                        Text("回到閱讀")
+                            .font(.system(size: 14.5, weight: .medium))
+                            .foregroundStyle(palette.inkPrimary)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .stroke(palette.borderStrong, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
             .padding(.top, 6)
         }
@@ -1248,6 +1869,11 @@ public struct QuizView: View {
             case .toggleHintTranslation:
                 if let req = appState.toggleQuizHintTranslation() {
                     hintTranslationRequest = req
+                }
+                return nil
+            case .speakWord:
+                if let card = appState.currentQuizCard {
+                    appState.toggleSpeak(card.displayWord)
                 }
                 return nil
             case .goPreviousCard:

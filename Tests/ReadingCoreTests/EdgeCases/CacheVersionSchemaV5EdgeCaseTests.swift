@@ -106,10 +106,10 @@ final class CacheVersionSchemaV5EdgeCaseTests: XCTestCase {
             )
         }
 
-        // 以 UserDatabase 開啟即自動遷移至 Schema v5
+        // 以 UserDatabase 開啟即自動遷移至最新 Schema（>= v5）
         let migratedDB = try UserDatabase(path: dbURL.path)
         let inspector = try SQLiteDatabase(path: dbURL.path, readOnly: true)
-        XCTAssertEqual(try inspector.query("PRAGMA user_version;").first?.int(0), 5)
+        XCTAssertGreaterThanOrEqual(try inspector.query("PRAGMA user_version;").first?.int(0) ?? 0, 5)
 
         let properCache = try XCTUnwrap(try migratedDB.fetchProperNounDetectionCache(articleId: "art-1"))
         XCTAssertEqual(properCache.cacheVersion, "3-2")
@@ -194,7 +194,7 @@ final class CacheVersionSchemaV5EdgeCaseTests: XCTestCase {
                     deleted_at REAL,
                     lang TEXT NOT NULL DEFAULT 'en'
                 );
-                PRAGMA user_version = 5;
+                PRAGMA user_version = 7;
                 """
             )
         }

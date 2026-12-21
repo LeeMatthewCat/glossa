@@ -42,6 +42,19 @@ public struct QuizAnswerRecord: Equatable, Sendable {
 
 extension AppState {
     public var isTagCramMode: Bool { quizActiveTagName != nil }
+    public var isRootQuizMode: Bool { quizActiveRootAllomorphId != nil }
+    public var hasUnfinishedRootQuizProgress: Bool {
+        isRootQuizMode && quizStage == .card && quizActiveIndex < quizRoundCards.count
+    }
+    public var rootQuizOverallAnsweredCount: Int {
+        quizActiveRootPriorAnsweredCount + quizActiveIndex
+    }
+    public var rootQuizOverallTotalCount: Int {
+        quizActiveRootPriorAnsweredCount + quizRoundCards.count
+    }
+    public var rootQuizRemainingCount: Int {
+        max(0, quizRoundCards.count - quizActiveIndex)
+    }
 
     public var quizFailedTodayLemmas: Set<String> {
         let now = Date()
@@ -81,10 +94,11 @@ extension AppState {
 
     // MARK: - Flashcard Quiz Operations (#36)
 
-    public func refreshQuizSummary(now: Date = Date()) {
+    public func refreshQuizSummary(now: Date = Date(), calendar: Calendar = .current) {
         refreshVocabTags()
         dueActiveQuizCount = (try? service.dueActiveQuizCount(now: now)) ?? 0
         quizHomeSummary = (try? service.quizHomeSummary(scope: quizScope, now: now)) ?? .init()
+        rootQuizHomeSummary = (try? service.rootQuizHomeSummary(now: now, calendar: calendar)) ?? .init()
     }
 
     public func setQuizIncludePosFamily(_ included: Bool, now: Date = Date()) {
@@ -141,6 +155,336 @@ extension AppState {
             showToast("已開啟「#\(tagName)」標籤刷題（共 \(cards.count) 題）")
         } catch {
             showToast("載入標籤刷題失敗")
+        }
+    }
+
+    // MARK: - Root Quiz Operations (Phase 6-2.4, #137)
+
+    @discardableResult
+    public func startRootQuiz(
+        allomorphId: String,
+        scopeMode: RootQuizScopeMode? = nil,
+        browseWordLimit: Int? = nil,
+        launchedFromRootLibrary: Bool = false,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> Bool {
+        stopSpeaking()
+        let requestedScope = scopeMode ?? (launchedFromRootLibrary ? .allWords : .collectedOnly)
+        do {
+            guard var plan = try service.buildRootQuizRound(
+                allomorphId: allomorphId,
+                scopeMode: requestedScope,
+                browseWordLimit: browseWordLimit,
+                launchedFromRootLibrary: launchedFromRootLibrary,
+                now: now,
+                calendar: calendar
+            ) else {
+                showToast("請先看完此字根的全部常用字以解鎖字根測驗")
+                refreshQuizSummary(now: now, calendar: calendar)
+                return false
+            }
+
+            if plan.cards.isEmpty && requestedScope == .collectedOnly && plan.allWordsAvailableCount > 0 {
+                if let fallbackPlan = try service.buildRootQuizRound(
+                    allomorphId: allomorphId,
+                    scopeMode: .allWords,
+                    browseWordLimit: browseWordLimit,
+                    launchedFromRootLibrary: launchedFromRootLibrary,
+                    now: now,
+                    calendar: calendar
+                ) {
+                    plan = fallbackPlan
+                }
+            }
+
+            if plan.cards.isEmpty {
+                showToast("「\(plan.surfaceForm)」目前沒有可測驗的單字（可能今日皆已複習）")
+                refreshQuizSummary(now: now, calendar: calendar)
+                return false
+            }
+
+            applyRootQuizPlan(plan)
+            return true
+        } catch {
+            showToast("載入字根測驗失敗")
+            return false
+        }
+    }
+
+    public func switchRootQuizScopeMode(
+        _ mode: RootQuizScopeMode,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) {
+        guard let allomorphId = quizActiveRootAllomorphId, mode != quizActiveRootScopeMode else { return }
+        stopSpeaking()
+        do {
+            guard let plan = try service.buildRootQuizRound(
+                allomorphId: allomorphId,
+                scopeMode: mode,
+                browseWordLimit: quizActiveRootFromLibrary ? quizActiveRootScopeWordLimit : nil,
+                launchedFromRootLibrary: quizActiveRootFromLibrary,
+                now: now,
+                calendar: calendar
+            ) else { return }
+
+            if plan.cards.isEmpty {
+                showToast(mode == .collectedOnly
+                          ? "「\(plan.surfaceForm)」目前沒有可測驗的單字庫詞條"
+                          : "「\(plan.surfaceForm)」目前沒有可測驗的單字")
+                return
+            }
+            applyRootQuizPlan(plan)
+        } catch {
+            showToast("切換出題範圍失敗")
+        }
+    }
+
+    func applyRootQuizPlan(_ plan: RootQuizRoundPlan, priorAnsweredCount: Int = 0) {
+        resetSessionStateForNewStart(cards: plan.cards, isEarlyPractice: false, activeTagName: nil)
+        quizActiveRootAllomorphId = plan.allomorphId
+        quizActiveRootSurfaceForm = plan.surfaceForm
+        quizActiveRootScopeMode = plan.scopeMode
+        quizActiveRootCommonWordCount = plan.commonWordCount
+        quizActiveRootScopeWordLimit = plan.scopeWordLimit
+        quizActiveRootFromLibrary = plan.launchedFromRootLibrary
+        quizActiveRootCollectedCount = plan.collectedAvailableCount
+        quizActiveRootAllWordsCount = plan.allWordsAvailableCount
+        quizActiveRootPriorAnsweredCount = priorAnsweredCount
+        quizTotalReviewed = priorAnsweredCount
+        quizRoundAnswered = priorAnsweredCount
+        showRootQuizExitConfirmModal = false
+    }
+
+    // MARK: - Root Quiz Quick 3-Level Collect & Exit Grace (Phase 6-2.5, #139)
+
+    /// Collects an uncollected word directly from Root Quiz card back (`+ 不會 / + 不熟 / + 已掌握`),
+    /// replacing the current card's rating in a single step with `reviewExtendedInitial` and `.root` origin.
+    @discardableResult
+    public func collectAndRateUncollectedRootQuizCard(
+        _ rating: ExtendedInitialRating,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> QuizRatingFeedback? {
+        guard isRootQuizMode,
+              quizStage == .card,
+              let allomorphId = quizActiveRootAllomorphId,
+              let card = currentQuizCard,
+              card.isUncollectedInRootQuiz else {
+            return nil
+        }
+        stopSpeaking()
+
+        let revising = isRevisingQuizCard
+        let slotIndex = revising ? quizViewIndex : quizActiveIndex
+        let existingRecord = revising ? quizRoundHistory[slotIndex] : nil
+        let preEntry = revising ? existingRecord?.preEntry : (try? service.vocabEntry(lemma: card.lemma, isProperNoun: false))
+
+        if revising, let record = existingRecord {
+            do {
+                try service.restoreVocabEntrySnapshot(record.preEntry, lemma: card.lemma)
+                if record.preEntry == nil && record.chosenRating != .again && record.chosenRating != .good {
+                    try? service.deleteDailyQuizReviewLog(lemma: card.lemma, channel: .rootQuiz, now: record.answeredAt, calendar: calendar)
+                    quizActiveRootCollectedCount = max(0, quizActiveRootCollectedCount - 1)
+                }
+            } catch {
+                showToast("回滾作答快照失敗")
+                return nil
+            }
+            if record.chosenRating.isWrong {
+                quizRoundAgainCount = max(0, quizRoundAgainCount - 1)
+            } else {
+                quizRoundGoodCount = max(0, quizRoundGoodCount - 1)
+            }
+            if let appendedIdx = record.appendedWrapupSlotIndex,
+               appendedIdx >= quizActiveIndex, appendedIdx < quizRoundCards.count,
+               quizRoundCards[appendedIdx].lemma == card.lemma {
+                quizRoundCards.remove(at: appendedIdx)
+            }
+        }
+
+        do {
+            let result = try service.collectAndRateUncollectedRootQuizWord(
+                lemma: card.lemma,
+                allomorphId: allomorphId,
+                rating: rating,
+                now: now,
+                calendar: calendar
+            )
+
+            if !revising {
+                quizTotalReviewed += 1
+                quizRoundAnswered += 1
+            }
+            var appendedIdx: Int? = nil
+            let mappedQuizRating: QuizRating
+            switch rating {
+            case .unknown:
+                mappedQuizRating = .again
+                quizRoundAgainCount += 1
+                if !quizRoundWrongLemmas.contains(card.lemma) {
+                    quizRoundWrongLemmas.append(card.lemma)
+                }
+                if result.shouldRequeueInRound, let saved = result.entry {
+                    let requeued = Self.makeRequeuedRootQuizCard(from: card, updatedEntry: saved, allomorphId: allomorphId)
+                    appendedIdx = quizRoundCards.count
+                    quizRoundCards.append(requeued)
+                }
+            case .learning:
+                mappedQuizRating = .extendedLearning
+                quizRoundGoodCount += 1
+            case .mastered:
+                mappedQuizRating = .extendedMastered
+                quizRoundGoodCount += 1
+            }
+
+            quizActiveRootCollectedCount += 1
+            let feedback = QuizRatingFeedback(
+                lemma: card.lemma,
+                rating: mappedQuizRating.fsrsRating,
+                quizRating: mappedQuizRating,
+                wasExtended: true,
+                wasAnchor: false,
+                updatedEntry: result.entry,
+                outcome: result.outcome,
+                intervalLabel: result.intervalLabel
+            )
+
+            quizRoundHistory[slotIndex] = QuizAnswerRecord(
+                slotIndex: slotIndex,
+                card: card,
+                preEntry: preEntry,
+                chosenRating: mappedQuizRating,
+                preFailedDate: existingRecord?.preFailedDate ?? quizFailedDates[card.lemma],
+                preWasInRoundWrong: existingRecord?.preWasInRoundWrong ?? false,
+                preWasInAccumulatedWrong: existingRecord?.preWasInAccumulatedWrong ?? false,
+                preWasInSessionGood: existingRecord?.preWasInSessionGood ?? false,
+                appendedWrapupSlotIndex: appendedIdx,
+                answeredAt: now
+            )
+
+            reloadVocabState(includeTags: false, includeQuizSummary: false, now: now)
+            showToast(revising
+                      ? "已修正並加入「\(card.displayWord)」為「\(rating.displayTitle)」（\(result.intervalLabel)）"
+                      : "已加入「\(card.displayWord)」為「\(rating.displayTitle)」（\(result.intervalLabel)）")
+
+            if !revising {
+                quizActiveIndex += 1
+                quizViewIndex = quizActiveIndex
+                quizFlipped = false
+                quizShowHint = false
+                resetQuizHintTranslationState()
+
+                if quizActiveIndex >= quizRoundCards.count {
+                    try? service.deleteRootQuizSession(allomorphId: allomorphId)
+                    quizStage = .done
+                    refreshQuizSummary(now: now, calendar: calendar)
+                } else {
+                    speakCurrentQuizCardIfAutoEnabled()
+                }
+            }
+
+            return feedback
+        } catch {
+            showToast("加入單字庫並定級失敗")
+            return nil
+        }
+    }
+
+    private static func makeRequeuedRootQuizCard(
+        from card: QuizCardItem,
+        updatedEntry: VocabEntry?,
+        allomorphId: String
+    ) -> QuizCardItem {
+        guard let updatedEntry else { return card }
+        return QuizCardItem(
+            entry: updatedEntry,
+            dictionaryEntry: card.dictionaryEntry,
+            hintSentence: card.hintSentence,
+            isAnchor: false,
+            isUncollectedInRootQuiz: false,
+            rootAllomorphId: allomorphId,
+            wordRootBreakdown: card.wordRootBreakdown,
+            masteredRootAnchors: card.masteredRootAnchors
+        )
+    }
+
+    public func requestExitRootQuiz(now: Date = Date()) {
+        if hasUnfinishedRootQuizProgress {
+            showRootQuizExitConfirmModal = true
+            return
+        }
+        let returnToRoot = hasRootLibraryReturnEntry
+        returnToQuizHome(now: now)
+        if returnToRoot {
+            _ = popCrossPageReturn()
+        }
+    }
+
+    public func cancelExitRootQuiz() {
+        showRootQuizExitConfirmModal = false
+    }
+
+    @discardableResult
+    public func confirmExitRootQuizAndSaveProgress(
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> RootQuizSessionRecord? {
+        showRootQuizExitConfirmModal = false
+        var savedSession: RootQuizSessionRecord? = nil
+
+        if isRootQuizMode,
+           let allomorphId = quizActiveRootAllomorphId,
+           let surfaceForm = quizActiveRootSurfaceForm,
+           quizActiveIndex < quizRoundCards.count {
+            let remainingLemmas = quizRoundCards[quizActiveIndex...].map(\.lemma)
+            savedSession = try? service.saveUnfinishedRootQuizSession(
+                allomorphId: allomorphId,
+                surfaceForm: surfaceForm,
+                scopeMode: quizActiveRootScopeMode,
+                scopeWordLimit: quizActiveRootScopeWordLimit,
+                launchedFromRootLibrary: quizActiveRootFromLibrary,
+                totalCount: rootQuizOverallTotalCount,
+                answeredCount: rootQuizOverallAnsweredCount,
+                remainingLemmas: remainingLemmas,
+                wrongLemmas: quizRoundWrongLemmas,
+                now: now,
+                calendar: calendar
+            )
+        }
+
+        let returnToRoot = hasRootLibraryReturnEntry
+        returnToQuizHome(now: now, calendar: calendar)
+        if returnToRoot {
+            _ = popCrossPageReturn()
+        }
+        return savedSession
+    }
+
+    @discardableResult
+    public func resumeRootQuizSession(
+        allomorphId: String,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> Bool {
+        stopSpeaking()
+        do {
+            guard let resumed = try service.resumeRootQuizSession(
+                allomorphId: allomorphId,
+                now: now,
+                calendar: calendar
+            ), !resumed.plan.cards.isEmpty else {
+                try? service.deleteRootQuizSession(allomorphId: allomorphId)
+                refreshQuizSummary(now: now, calendar: calendar)
+                showToast("此未完成測驗進度已過期或已全數完成")
+                return false
+            }
+            applyRootQuizPlan(resumed.plan, priorAnsweredCount: resumed.session.answeredCount)
+            return true
+        } catch {
+            showToast("載入未完成字根測驗失敗")
+            return false
         }
     }
 
@@ -373,7 +717,7 @@ extension AppState {
     @discardableResult
     public func rateCurrentQuizCard(_ rating: FSRSRating, now: Date = Date()) -> QuizRatingFeedback? {
         guard let card = currentQuizCard else { return nil }
-        if !isTagCramMode && card.usesThreeKeyInitialRating {
+        if !isTagCramMode && !isRootQuizMode && card.usesThreeKeyInitialRating {
             let mapped: QuizRating = (rating == .again) ? .again : .extendedLearning
             return rateCurrentQuizCard(quizRating: mapped, now: now)
         }
@@ -413,7 +757,22 @@ extension AppState {
         var appendedWrapupSlotIndex: Int? = nil
 
         let feedback: QuizRatingFeedback
-        if isTagCramMode {
+        if isRootQuizMode, let allomorphId = quizActiveRootAllomorphId {
+            guard let rootOutcome = applyRootQuizRating(
+                card: card,
+                allomorphId: allomorphId,
+                rating: rating,
+                countTowardsTotal: true,
+                now: now
+            ) else {
+                showToast("儲存字根測驗結果失敗")
+                return nil
+            }
+            appendedWrapupSlotIndex = rootOutcome.appendedSlotIndex
+            feedback = rootOutcome.feedback
+            reloadVocabState(includeTags: false, includeQuizSummary: false, now: now)
+            showToast("字根測驗「\(card.displayWord)」：\(rootOutcome.feedback.intervalLabel)")
+        } else if isTagCramMode {
             guard let cramOutcome = applyTagCramRating(card: card, rating: rating, countTowardsTotal: true, now: now) else {
                 showToast("儲存標籤刷題結果失敗")
                 return nil
@@ -464,7 +823,13 @@ extension AppState {
         resetQuizHintTranslationState()
 
         if quizActiveIndex >= quizRoundCards.count {
-            if isTagCramMode || quizStage == .wrapup {
+            if isRootQuizMode {
+                if let alloId = quizActiveRootAllomorphId {
+                    try? service.deleteRootQuizSession(allomorphId: alloId)
+                }
+                quizStage = .done
+                refreshQuizSummary(now: now)
+            } else if isTagCramMode || quizStage == .wrapup {
                 quizStage = .done
                 refreshQuizSummary(now: now)
             } else if quizStage == .card {
@@ -563,6 +928,13 @@ extension AppState {
 
         do {
             try service.restoreVocabEntrySnapshot(record.preEntry, lemma: lemma)
+            if isRootQuizMode && record.card.isUncollectedInRootQuiz && record.preEntry == nil {
+                // Reversing a quick-collected uncollected card back to pure practice clears its daily dedup log.
+                try? service.deleteDailyQuizReviewLog(lemma: lemma, channel: .rootQuiz, now: record.answeredAt)
+                if record.chosenRating == .extendedLearning || record.chosenRating == .extendedMastered || (record.chosenRating == .again && record.appendedWrapupSlotIndex != nil) {
+                    quizActiveRootCollectedCount = max(0, quizActiveRootCollectedCount - 1)
+                }
+            }
         } catch {
             showToast("回滾作答快照失敗")
             return nil
@@ -601,7 +973,20 @@ extension AppState {
 
         var newAppendedWrapupIdx: Int? = nil
         let feedback: QuizRatingFeedback
-        if isTagCramMode {
+        if isRootQuizMode, let allomorphId = quizActiveRootAllomorphId {
+            guard let rootOutcome = applyRootQuizRating(
+                card: card,
+                allomorphId: allomorphId,
+                rating: newRating,
+                countTowardsTotal: false,
+                now: now
+            ) else {
+                showToast("修正字根測驗結果失敗")
+                return nil
+            }
+            newAppendedWrapupIdx = rootOutcome.appendedSlotIndex
+            feedback = rootOutcome.feedback
+        } else if isTagCramMode {
             guard let cramOutcome = applyTagCramRating(card: card, rating: newRating, countTowardsTotal: false, now: now) else {
                 showToast("修正標籤刷題結果失敗")
                 return nil
@@ -636,6 +1021,60 @@ extension AppState {
         reloadVocabState(includeTags: false, includeQuizSummary: false, now: now)
         showToast("已回滾快照並修正第 \(slotIndex + 1) 題「\(card.displayWord)」為「\(newRating.displayTitle)」")
         return feedback
+    }
+
+    private func applyRootQuizRating(
+        card: QuizCardItem,
+        allomorphId: String,
+        rating: QuizRating,
+        countTowardsTotal: Bool,
+        now: Date
+    ) -> (feedback: QuizRatingFeedback, appendedSlotIndex: Int?)? {
+        do {
+            let result = try service.recordRootQuizReview(
+                lemma: card.lemma,
+                allomorphId: allomorphId,
+                isUncollected: card.isUncollectedInRootQuiz,
+                rating: rating.fsrsRating,
+                now: now
+            )
+            if countTowardsTotal {
+                quizTotalReviewed += 1
+                quizRoundAnswered += 1
+            }
+            var appendedIdx: Int? = nil
+            if rating.isWrong {
+                quizRoundAgainCount += 1
+                if !quizRoundWrongLemmas.contains(card.lemma) {
+                    quizRoundWrongLemmas.append(card.lemma)
+                }
+                if result.shouldRequeueInRound {
+                    let requeuedCard = Self.makeRequeuedRootQuizCard(
+                        from: card,
+                        updatedEntry: card.isUncollectedInRootQuiz ? nil : result.entry,
+                        allomorphId: allomorphId
+                    )
+                    appendedIdx = quizRoundCards.count
+                    quizRoundCards.append(requeuedCard)
+                }
+            } else {
+                quizRoundGoodCount += 1
+            }
+
+            let feedback = QuizRatingFeedback(
+                lemma: card.lemma,
+                rating: rating.fsrsRating,
+                quizRating: rating,
+                wasExtended: false,
+                wasAnchor: false,
+                updatedEntry: result.didMutateFSRS ? result.entry : nil,
+                outcome: result.outcome,
+                intervalLabel: result.intervalLabel
+            )
+            return (feedback, appendedIdx)
+        } catch {
+            return nil
+        }
     }
 
     private func applyTagCramRating(
@@ -697,7 +1136,7 @@ extension AppState {
         }
     }
 
-    public func returnToQuizHome(now: Date = Date()) {
+    public func returnToQuizHome(now: Date = Date(), calendar: Calendar = .current) {
         stopSpeaking()
         quizRoundNumber = 1
         quizRoundAnswered = 0
@@ -706,12 +1145,26 @@ extension AppState {
         quizTotalReviewed = 0
         quizIsEarlyPractice = false
         quizActiveTagName = nil
+        clearRootQuizState()
         quizSessionHandedOffCramCount = 0
         quizRoundWrongLemmas = []
         quizAccumulatedWrongLemmas = []
         quizSessionGoodLemmas = []
         resetRoundCards([], stage: .home)
-        refreshQuizSummary(now: now)
+        refreshQuizSummary(now: now, calendar: calendar)
+    }
+
+    func clearRootQuizState() {
+        quizActiveRootAllomorphId = nil
+        quizActiveRootSurfaceForm = nil
+        quizActiveRootScopeMode = .collectedOnly
+        quizActiveRootCommonWordCount = 0
+        quizActiveRootScopeWordLimit = 0
+        quizActiveRootFromLibrary = false
+        quizActiveRootCollectedCount = 0
+        quizActiveRootAllWordsCount = 0
+        quizActiveRootPriorAnsweredCount = 0
+        showRootQuizExitConfirmModal = false
     }
 
     private func hasFailedSameDay(entry: VocabEntry, preFailedDate: Date? = nil, now: Date) -> Bool {
@@ -809,6 +1262,16 @@ extension AppState {
     }
 
     public func restartQuizFromDone(now: Date = Date()) {
+        if let activeRootAllo = quizActiveRootAllomorphId {
+            _ = startRootQuiz(
+                allomorphId: activeRootAllo,
+                scopeMode: quizActiveRootScopeMode,
+                browseWordLimit: quizActiveRootFromLibrary ? quizActiveRootScopeWordLimit : nil,
+                launchedFromRootLibrary: quizActiveRootFromLibrary,
+                now: now
+            )
+            return
+        }
         if let activeTag = quizActiveTagName {
             startTagCramQuiz(tagName: activeTag, now: now)
             return
@@ -846,6 +1309,7 @@ extension AppState {
         quizTotalReviewed = 0
         quizIsEarlyPractice = isEarlyPractice
         quizActiveTagName = activeTagName
+        clearRootQuizState()
         quizSessionHandedOffCramCount = (activeTagName == nil && !isEarlyPractice)
             ? cards.filter { $0.entry.entryKind == .cramStaged }.count
             : 0

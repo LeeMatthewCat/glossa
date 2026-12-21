@@ -456,11 +456,12 @@ final class MainViewsAndSheetsRenderFlowTests: XCTestCase {
             )
         }
 
-        // RootShellView 切遍全部五大主頁（文章庫 / 閱讀區 / 單字庫 / 字卡測驗 / 設定）與三主題
+        // RootShellView 切遍全部六大主頁（文章庫 / 閱讀區 / 單字庫 / 字根庫 / 字卡測驗 / 設定）與三主題
         let destinations: [MainDestination] = [
             .articles,
             .reader(articleId: article.id),
             .vocab,
+            .rootLibrary,
             .quiz,
             .settings
         ]

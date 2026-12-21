@@ -6,27 +6,43 @@ extension VocabLibraryView {
     // MARK: - Right Column (Detail Pane)
 
     var rightColumn: some View {
-        GeometryReader { geo in
-            if let detail {
-                let isWide = geo.size.width >= 620
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        detailHeader(detail)
+        VStack(spacing: 0) {
+            if let returnEntry = appState.activeCrossPageReturnEntry,
+               case .rootLibrary = returnEntry {
+                CrossPageReturnBarView(entry: returnEntry, palette: palette) {
+                    _ = appState.popCrossPageReturn()
+                }
+            }
 
-                        if !detail.isProperNoun && appState.vocabWordRootDrawer.isVisible {
-                            WordRootDrawerView(
-                                appState: appState,
-                                slot: .vocabDetail,
-                                hostStyle: .vocabDetail,
-                                onSelectSavedCognate: { item in
-                                    jumpToSavedCognate(item)
-                                },
-                                onSelectDictCognate: { record in
-                                    appState.startSingleWordQuickPreview(lemma: record.lemma)
-                                }
-                            )
-                            .padding(.top, 12)
-                        }
+            GeometryReader { geo in
+                if let detail {
+                    let isWide = geo.size.width >= 620
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            detailHeader(detail)
+
+                            if !detail.isProperNoun && appState.vocabWordRootDrawer.isVisible {
+                                WordRootDrawerView(
+                                    appState: appState,
+                                    slot: .vocabDetail,
+                                    hostStyle: .vocabDetail,
+                                    onSelectSavedCognate: { item in
+                                        jumpToSavedCognate(item)
+                                    },
+                                    onSelectDictCognate: { record in
+                                        appState.startSingleWordQuickPreview(lemma: record.lemma)
+                                    },
+                                    onOpenInRootLibrary: { allomorphId in
+                                        appState.jumpFromVocabToRootLibrary(
+                                            allomorphId: allomorphId,
+                                            sourceLemma: detail.lemma,
+                                            isProperNoun: detail.isProperNoun,
+                                            vocabSnapshot: currentReturnSnapshot
+                                        )
+                                    }
+                                )
+                                .padding(.top, 12)
+                            }
 
                         if isWide {
                             HStack(alignment: .top, spacing: 34) {
@@ -67,8 +83,9 @@ extension VocabLibraryView {
                         .multilineTextAlignment(.center)
                     Spacer()
                 }
-                .padding(32)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(32)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
         }
     }
@@ -586,8 +603,13 @@ extension VocabLibraryView {
         }
     }
 
+    @ViewBuilder
     private func originInlineBadge(entry: VocabEntry, originArticleTitle: String?) -> some View {
         let addedDateLabel = Self.addedDateFormatter.string(from: entry.createdAt)
+        let rootAllomorphId: String? = (entry.originKind == .root) ? entry.originSourceLemma : nil
+        let rootSurfaceForm: String? = rootAllomorphId.flatMap { id in
+            appState.service.rootAllomorphSurfaceForm(forAllomorphId: id) ?? id
+        }
 
         let detailText: String? = {
             switch entry.originKind {
@@ -607,17 +629,19 @@ extension VocabLibraryView {
                 return subKind
             case .manual:
                 return nil
+            case .root:
+                return rootSurfaceForm.map { "\($0) ↗" }
             }
         }()
 
-        return HStack(spacing: 6) {
+        let pillContent = HStack(spacing: 6) {
             Text("出處")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(palette.inkMuted)
                 .fixedSize()
             Text(entry.originKind.displayTitle)
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(palette.inkPrimary)
+                .foregroundStyle(entry.originKind == .root ? palette.accent : palette.inkPrimary)
                 .fixedSize()
             if let detailText, !detailText.isEmpty {
                 Text("·")
@@ -625,8 +649,8 @@ extension VocabLibraryView {
                     .foregroundStyle(palette.inkMuted)
                     .fixedSize()
                 Text(detailText)
-                    .font(.system(size: 13))
-                    .foregroundStyle(palette.inkSecondary)
+                    .font(.system(size: 13, weight: entry.originKind == .root ? .semibold : .regular))
+                    .foregroundStyle(entry.originKind == .root ? palette.accent : palette.inkSecondary)
                     .lineLimit(1)
             }
         }
@@ -635,9 +659,26 @@ extension VocabLibraryView {
         .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(palette.borderHairline, lineWidth: 1)
+                .stroke(entry.originKind == .root ? palette.rootBorder : palette.borderHairline, lineWidth: 1)
         )
         .help("加入日期：\(addedDateLabel)")
+
+        if let rootAllomorphId, !rootAllomorphId.isEmpty {
+            Button {
+                appState.jumpFromVocabToRootLibrary(
+                    allomorphId: rootAllomorphId,
+                    sourceLemma: entry.lemma,
+                    isProperNoun: entry.isProperNoun,
+                    vocabSnapshot: currentReturnSnapshot
+                )
+            } label: {
+                pillContent
+            }
+            .buttonStyle(.plain)
+            .pointingHandHover()
+        } else {
+            pillContent
+        }
     }
 
     private func sourceSentencesSection(_ detail: VocabDetail) -> some View {

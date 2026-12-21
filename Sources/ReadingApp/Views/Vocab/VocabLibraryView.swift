@@ -181,6 +181,35 @@ struct VocabLibraryView: View {
             + (tagFilter != .all ? 1 : 0)
     }
 
+    var currentReturnSnapshot: VocabLibraryReturnSnapshot {
+        VocabLibraryReturnSnapshot(
+            selectedFilter: selectedFilter,
+            searchQuery: searchQuery,
+            formFilter: formFilter,
+            originFilter: originFilter,
+            articleFilter: articleFilter,
+            tagFilter: tagFilter,
+            selectedLemma: selectedTarget?.lemma,
+            selectedIsProperNoun: selectedTarget?.isProperNoun ?? false
+        )
+    }
+
+    func applyPendingCrossPageVocabNavigationIfNeeded() {
+        if let snapshot = appState.pendingVocabRestoreSnapshot {
+            selectedFilter = snapshot.selectedFilter
+            searchQuery = snapshot.searchQuery
+            formFilter = snapshot.formFilter
+            originFilter = snapshot.originFilter
+            articleFilter = snapshot.articleFilter
+            tagFilter = snapshot.tagFilter
+            appState.pendingVocabRestoreSnapshot = nil
+        }
+        if let pending = appState.pendingVocabTarget {
+            selectedTarget = VocabTarget(lemma: pending.lemma, isProperNoun: pending.isProperNoun)
+            appState.pendingVocabTarget = nil
+        }
+    }
+
     var palette: ThemePalette {
         appState.palette
     }
@@ -206,7 +235,9 @@ struct VocabLibraryView: View {
                 selectedFilter = .all
                 appState.pendingVocabTagFilter = nil
             }
-            refreshList(resetSelectionIfMissing: true)
+            let hadPendingNavigation = (appState.pendingVocabTarget != nil || appState.pendingVocabRestoreSnapshot != nil)
+            applyPendingCrossPageVocabNavigationIfNeeded()
+            refreshList(resetSelectionIfMissing: !hadPendingNavigation)
             refreshDetail()
             installKeyboardMonitor()
         }
@@ -223,6 +254,12 @@ struct VocabLibraryView: View {
             tagFilter = pending
             selectedFilter = .all
             appState.pendingVocabTagFilter = nil
+        }
+        .onChange(of: appState.pendingVocabTarget) { _, pending in
+            guard pending != nil else { return }
+            applyPendingCrossPageVocabNavigationIfNeeded()
+            refreshList(resetSelectionIfMissing: false)
+            refreshDetail()
         }
         .onChange(of: appState.dataRevision) { _, _ in
             refreshList(resetSelectionIfMissing: false)

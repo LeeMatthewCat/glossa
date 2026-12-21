@@ -55,6 +55,46 @@ func isTextInputFirstResponder() -> Bool {
     isTextInputResponder(NSApp.keyWindow?.firstResponder)
 }
 
+// MARK: - Cross-Page Context Return Bar (Phase 6-2.3, #138)
+
+// @elyx .scratch/phase6-2-root-library-quiz/cross-page-navigation-flow.elyx#rootFromVocab
+// @elyx .scratch/phase6-2-root-library-quiz/cross-page-navigation-flow.elyx#vocabFromRoot
+// @elyx .scratch/phase6-2-root-library-quiz/cross-page-navigation-flow.elyx#rootFromArticle
+struct CrossPageReturnBarView: View {
+    let entry: CrossPageReturnEntry
+    let palette: ThemePalette
+    let onReturn: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: onReturn) {
+                Text(entry.backButtonLabel)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(palette.accent)
+                    .lineLimit(1)
+            }
+            .buttonStyle(.plain)
+            .pointingHandHover()
+
+            Spacer(minLength: 12)
+
+            Text(entry.contextHintText)
+                .font(.system(size: 12))
+                .foregroundStyle(palette.inkMuted)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity)
+        .background(palette.bgSurfaceSoft)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(palette.borderHairline)
+                .frame(height: 1)
+        }
+    }
+}
+
 // MARK: - Reusable Buttons & Controls
 
 struct CloseIconButton: View {

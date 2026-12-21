@@ -383,6 +383,142 @@ extension ReferenceDictionary {
         return found
     }
 
+    /// Returns the full offline catalog of active same-spelling root allomorphs (excluding affixes and
+    /// allomorphs with zero non-opaque words), cached in memory to avoid N+1 queries.
+    public func rootLibraryCatalog() -> [WordRootCatalogEntry] {
+        guard supportsWordRoots else { return [] }
+        if let cached = cacheLock.withLock({ rootLibraryCatalogCache }) {
+            return cached
+        }
+
+        let rootRows = (try? db.query(
+            """
+            SELECT ra.allomorph_id, ra.root_id, ra.family_id, ra.surface_form, ra.is_canonical, ra.note_zh,
+                   r.canonical_form, r.origin, r.core_meaning_zh, r.all_meanings_zh_json,
+                   r.explanation_zh, r.meaning_en, r.etymology_note
+            FROM root_allomorphs ra
+            JOIN roots r ON r.root_id = ra.root_id;
+            """
+        )) ?? []
+
+        let wordRows = (try? db.query(
+            """
+            SELECT wm.lemma, e.primary_pos, e.zh_brief, e.word_freq, wm.classification,
+                   wm.primary_allomorph_id, wm.allomorph_ids_json
+            FROM word_morphemes wm
+            JOIN entries e ON e.lemma = wm.lemma
+            WHERE wm.classification != 'opaque_or_atomic'
+            ORDER BY e.word_freq DESC, wm.lemma ASC;
+            """
+        )) ?? []
+
+        var wordsByAllomorph: [String: [WordRootCognateRecord]] = [:]
+        var seenPerAllomorph: [String: Set<String>] = [:]
+
+        for row in wordRows {
+            let lemma = row.text(0).lowercased()
+            guard let classification = WordMorphemeClassification(rawValue: row.text(4)),
+                  classification != .opaqueOrAtomic else { continue }
+            let record = WordRootCognateRecord(
+                lemma: lemma,
+                primaryPos: row.text(1),
+                zhBrief: row.text(2),
+                wordFreq: row.double(3),
+                classification: classification
+            )
+
+            var targetAllomorphs: [String] = []
+            let primaryAllo = row.text(5).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !primaryAllo.isEmpty {
+                targetAllomorphs.append(primaryAllo)
+            }
+            if let extraAllos = decodeJSON([String].self, from: row.text(6)) {
+                for allo in extraAllos {
+                    let trimmed = allo.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty, !targetAllomorphs.contains(trimmed) {
+                        targetAllomorphs.append(trimmed)
+                    }
+                }
+            }
+
+            for alloId in targetAllomorphs {
+                if seenPerAllomorph[alloId, default: []].insert(lemma).inserted {
+                    wordsByAllomorph[alloId, default: []].append(record)
+                }
+            }
+        }
+
+        var catalog: [WordRootCatalogEntry] = []
+        catalog.reserveCapacity(rootRows.count)
+        var byId: [String: WordRootCatalogEntry] = [:]
+        byId.reserveCapacity(rootRows.count)
+
+        for row in rootRows {
+            let allomorphId = row.text(0)
+            guard let words = wordsByAllomorph[allomorphId], !words.isEmpty else { continue }
+
+            let rootId = row.text(1)
+            let familyId = row.text(2)
+            let surfaceForm = row.text(3)
+            let isCanonical = row.int(4) != 0
+            let noteZh = row.text(5)
+
+            let rootInfo = WordRootInfo(
+                rootId: rootId,
+                familyId: familyId,
+                canonicalForm: row.text(6),
+                origin: row.text(7),
+                coreMeaningZh: row.text(8),
+                allMeaningsZh: decodeJSON([String].self, from: row.text(9)) ?? [],
+                explanationZh: row.text(10),
+                meaningEn: row.text(11),
+                etymologyNote: row.text(12)
+            )
+            let allomorph = WordRootAllomorph(
+                allomorphId: allomorphId,
+                rootId: rootId,
+                familyId: familyId,
+                surfaceForm: surfaceForm,
+                isCanonical: isCanonical,
+                noteZh: noteZh,
+                activeWordCount: words.count,
+                sampleLemmas: Array(words.prefix(2).map(\.lemma))
+            )
+            let entry = WordRootCatalogEntry(
+                root: rootInfo,
+                allomorph: allomorph,
+                words: words
+            )
+            catalog.append(entry)
+            byId[allomorphId] = entry
+        }
+
+        catalog.sort { lhs, rhs in
+            if lhs.commonWordCount != rhs.commonWordCount { return lhs.commonWordCount > rhs.commonWordCount }
+            if lhs.totalWordCount != rhs.totalWordCount { return lhs.totalWordCount > rhs.totalWordCount }
+            if abs(lhs.maxWordFreq - rhs.maxWordFreq) > 1e-6 { return lhs.maxWordFreq > rhs.maxWordFreq }
+            if lhs.allomorph.surfaceForm != rhs.allomorph.surfaceForm { return lhs.allomorph.surfaceForm < rhs.allomorph.surfaceForm }
+            return lhs.allomorph.allomorphId < rhs.allomorph.allomorphId
+        }
+
+        cacheLock.withLock {
+            rootLibraryCatalogCache = catalog
+            rootLibraryCatalogByIdCache = byId
+        }
+        return catalog
+    }
+
+    /// Returns the catalog entry for a specific active `allomorph_id`, or `nil` when missing or inactive.
+    public func rootCatalogEntry(forAllomorphId allomorphId: String) -> WordRootCatalogEntry? {
+        let key = allomorphId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, supportsWordRoots else { return nil }
+        if let map = cacheLock.withLock({ rootLibraryCatalogByIdCache }) {
+            return map[key]
+        }
+        _ = rootLibraryCatalog()
+        return cacheLock.withLock { rootLibraryCatalogByIdCache?[key] }
+    }
+
     // MARK: - Internal Breakdown Loader
 
     private func loadWordRootBreakdownUncached(forLemma key: String) -> WordRootBreakdown? {

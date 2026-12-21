@@ -84,35 +84,48 @@ extension VocabLibraryView {
                 if items.isEmpty && dictionaryCandidates.isEmpty {
                     emptyListView
                 } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 2) {
-                            ForEach(items) { item in
-                                vocabRow(item)
+                    ScrollViewReader { scrollProxy in
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 2) {
+                                ForEach(items) { item in
+                                    vocabRow(item)
+                                        .id(VocabTarget(lemma: item.lemma, isProperNoun: item.isProperNoun))
+                                }
+
+                                if !dictionaryCandidates.isEmpty {
+                                    if !items.isEmpty {
+                                        Divider()
+                                            .overlay(palette.borderHairline)
+                                            .padding(.vertical, 8)
+                                            .padding(.horizontal, 6)
+                                    }
+
+                                    Text("詞典查詢結果（尚未收錄）")
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .foregroundStyle(palette.inkMuted)
+                                        .padding(.horizontal, 11)
+                                        .padding(.top, items.isEmpty ? 4 : 2)
+                                        .padding(.bottom, 4)
+
+                                    ForEach(dictionaryCandidates) { candidate in
+                                        dictionaryCandidateRow(candidate)
+                                    }
+                                }
                             }
-
-                            if !dictionaryCandidates.isEmpty {
-                                if !items.isEmpty {
-                                    Divider()
-                                        .overlay(palette.borderHairline)
-                                        .padding(.vertical, 8)
-                                        .padding(.horizontal, 6)
-                                }
-
-                                Text("詞典查詢結果（尚未收錄）")
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                    .foregroundStyle(palette.inkMuted)
-                                    .padding(.horizontal, 11)
-                                    .padding(.top, items.isEmpty ? 4 : 2)
-                                    .padding(.bottom, 4)
-
-                                ForEach(dictionaryCandidates) { candidate in
-                                    dictionaryCandidateRow(candidate)
-                                }
+                            .padding(.horizontal, 10)
+                            .padding(.top, 8)
+                            .padding(.bottom, 36)
+                        }
+                        .onAppear {
+                            if let target = selectedTarget {
+                                scrollProxy.scrollTo(target, anchor: .center)
                             }
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.top, 8)
-                        .padding(.bottom, 36)
+                        .onChange(of: selectedTarget) { _, newTarget in
+                            if let newTarget {
+                                scrollProxy.scrollTo(newTarget, anchor: .center)
+                            }
+                        }
                     }
                 }
             }

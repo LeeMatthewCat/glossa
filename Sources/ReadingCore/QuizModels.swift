@@ -112,17 +112,29 @@ public struct QuizCardItem: Identifiable, Hashable, Sendable {
     public let dictionaryEntry: DictionaryEntry?
     public let hintSentence: QuizHintSentence?
     public let isAnchor: Bool
+    public let isUncollectedInRootQuiz: Bool
+    public let rootAllomorphId: String?
+    public let wordRootBreakdown: WordRootBreakdown?
+    public let masteredRootAnchors: [SavedRootCognateItem]
 
     public init(
         entry: VocabEntry,
         dictionaryEntry: DictionaryEntry?,
         hintSentence: QuizHintSentence?,
-        isAnchor: Bool = false
+        isAnchor: Bool = false,
+        isUncollectedInRootQuiz: Bool = false,
+        rootAllomorphId: String? = nil,
+        wordRootBreakdown: WordRootBreakdown? = nil,
+        masteredRootAnchors: [SavedRootCognateItem] = []
     ) {
         self.entry = entry
         self.dictionaryEntry = dictionaryEntry
         self.hintSentence = hintSentence
         self.isAnchor = isAnchor
+        self.isUncollectedInRootQuiz = isUncollectedInRootQuiz
+        self.rootAllomorphId = rootAllomorphId
+        self.wordRootBreakdown = wordRootBreakdown
+        self.masteredRootAnchors = masteredRootAnchors
     }
 
     public var lemma: String { entry.lemma }
@@ -207,6 +219,207 @@ public struct TagCramReviewResult: Hashable, Sendable {
         self.entry = entry
         self.outcome = outcome
         self.didMutateFSRS = didMutateFSRS
+        self.shouldRequeueInRound = shouldRequeueInRound
+        self.intervalLabel = intervalLabel
+    }
+}
+
+// MARK: - Root Quiz Models & Bidirectional Daily Dedup (Phase 6-2.4 / 6-2.5, ADR-0012, #137, #139)
+
+public enum DailyQuizReviewChannel: String, Codable, Hashable, Sendable {
+    case daily
+    case rootQuiz = "root_quiz"
+}
+
+public enum RootQuizScopeMode: String, Codable, CaseIterable, Hashable, Sendable {
+    case collectedOnly = "collected_only"
+    case allWords = "all_words"
+
+    public var displayTitle: String {
+        switch self {
+        case .collectedOnly: return "僅考單字庫"
+        case .allWords: return "全部都考"
+        }
+    }
+}
+
+public struct RootQuizDeckItem: Identifiable, Hashable, Sendable {
+    public var id: String { allomorphId }
+    public let allomorphId: String
+    public let rootId: String
+    public let surfaceForm: String
+    public let coreMeaningZh: String
+    public let totalWordCount: Int
+    public let commonWordCount: Int
+    public let viewedCount: Int
+    public let savedWordCount: Int
+    public let excludedByDailyTodayCount: Int
+    public let availableCollectedCount: Int
+    public let availableAllWordsCount: Int
+    public let isQuizUnlocked: Bool
+
+    public var viewedCommonCount: Int { min(viewedCount, commonWordCount) }
+    public var remainingCommonWordCount: Int { max(0, commonWordCount - viewedCommonCount) }
+
+    public init(
+        allomorphId: String,
+        rootId: String,
+        surfaceForm: String,
+        coreMeaningZh: String,
+        totalWordCount: Int,
+        commonWordCount: Int,
+        viewedCount: Int,
+        savedWordCount: Int,
+        excludedByDailyTodayCount: Int,
+        availableCollectedCount: Int,
+        availableAllWordsCount: Int,
+        isQuizUnlocked: Bool
+    ) {
+        self.allomorphId = allomorphId
+        self.rootId = rootId
+        self.surfaceForm = surfaceForm
+        self.coreMeaningZh = coreMeaningZh
+        self.totalWordCount = totalWordCount
+        self.commonWordCount = commonWordCount
+        self.viewedCount = viewedCount
+        self.savedWordCount = savedWordCount
+        self.excludedByDailyTodayCount = excludedByDailyTodayCount
+        self.availableCollectedCount = availableCollectedCount
+        self.availableAllWordsCount = availableAllWordsCount
+        self.isQuizUnlocked = isQuizUnlocked
+    }
+}
+
+public struct RootQuizSessionRecord: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let allomorphId: String
+    public let surfaceForm: String
+    public let scopeMode: RootQuizScopeMode
+    public let scopeWordLimit: Int
+    public let launchedFromRootLibrary: Bool
+    public let totalCount: Int
+    public let answeredCount: Int
+    public let remainingLemmas: [String]
+    public let wrongLemmas: [String]
+    public let expiresAt: Date
+    public let createdAt: Date
+    public let updatedAt: Date
+
+    public var remainingCount: Int { remainingLemmas.count }
+
+    public init(
+        id: String? = nil,
+        allomorphId: String,
+        surfaceForm: String,
+        scopeMode: RootQuizScopeMode,
+        scopeWordLimit: Int,
+        launchedFromRootLibrary: Bool,
+        totalCount: Int,
+        answeredCount: Int,
+        remainingLemmas: [String],
+        wrongLemmas: [String] = [],
+        expiresAt: Date,
+        createdAt: Date = Date(),
+        updatedAt: Date = Date()
+    ) {
+        self.id = id ?? allomorphId
+        self.allomorphId = allomorphId
+        self.surfaceForm = surfaceForm
+        self.scopeMode = scopeMode
+        self.scopeWordLimit = scopeWordLimit
+        self.launchedFromRootLibrary = launchedFromRootLibrary
+        self.totalCount = totalCount
+        self.answeredCount = answeredCount
+        self.remainingLemmas = remainingLemmas
+        self.wrongLemmas = wrongLemmas
+        self.expiresAt = expiresAt
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
+public struct RootQuizHomeSummary: Hashable, Sendable {
+    public let inProgressSessions: [RootQuizSessionRecord]
+    public let unlockedRoots: [RootQuizDeckItem]
+    public let lockedRoots: [RootQuizDeckItem]
+    public let dailyExcludedByRootQuizCount: Int
+
+    public init(
+        inProgressSessions: [RootQuizSessionRecord] = [],
+        unlockedRoots: [RootQuizDeckItem] = [],
+        lockedRoots: [RootQuizDeckItem] = [],
+        dailyExcludedByRootQuizCount: Int = 0
+    ) {
+        self.inProgressSessions = inProgressSessions
+        self.unlockedRoots = unlockedRoots
+        self.lockedRoots = lockedRoots
+        self.dailyExcludedByRootQuizCount = dailyExcludedByRootQuizCount
+    }
+}
+
+public struct RootQuizRoundPlan: Hashable, Sendable {
+    public let allomorphId: String
+    public let surfaceForm: String
+    public let coreMeaningZh: String
+    public let scopeMode: RootQuizScopeMode
+    public let commonWordCount: Int
+    public let scopeWordLimit: Int
+    public let launchedFromRootLibrary: Bool
+    public let collectedAvailableCount: Int
+    public let allWordsAvailableCount: Int
+    public let excludedByDailyTodayCount: Int
+    public let cards: [QuizCardItem]
+
+    public init(
+        allomorphId: String,
+        surfaceForm: String,
+        coreMeaningZh: String,
+        scopeMode: RootQuizScopeMode,
+        commonWordCount: Int,
+        scopeWordLimit: Int,
+        launchedFromRootLibrary: Bool,
+        collectedAvailableCount: Int,
+        allWordsAvailableCount: Int,
+        excludedByDailyTodayCount: Int,
+        cards: [QuizCardItem]
+    ) {
+        self.allomorphId = allomorphId
+        self.surfaceForm = surfaceForm
+        self.coreMeaningZh = coreMeaningZh
+        self.scopeMode = scopeMode
+        self.commonWordCount = commonWordCount
+        self.scopeWordLimit = scopeWordLimit
+        self.launchedFromRootLibrary = launchedFromRootLibrary
+        self.collectedAvailableCount = collectedAvailableCount
+        self.allWordsAvailableCount = allWordsAvailableCount
+        self.excludedByDailyTodayCount = excludedByDailyTodayCount
+        self.cards = cards
+    }
+}
+
+public struct RootQuizReviewResult: Hashable, Sendable {
+    public let entry: VocabEntry?
+    public let outcome: FSRSReviewOutcome?
+    public let didMutateFSRS: Bool
+    public let wasNotDuePractice: Bool
+    public let wasUncollectedPractice: Bool
+    public let shouldRequeueInRound: Bool
+    public let intervalLabel: String
+
+    public init(
+        entry: VocabEntry?,
+        outcome: FSRSReviewOutcome?,
+        didMutateFSRS: Bool,
+        wasNotDuePractice: Bool,
+        wasUncollectedPractice: Bool,
+        shouldRequeueInRound: Bool,
+        intervalLabel: String
+    ) {
+        self.entry = entry
+        self.outcome = outcome
+        self.didMutateFSRS = didMutateFSRS
+        self.wasNotDuePractice = wasNotDuePractice
+        self.wasUncollectedPractice = wasUncollectedPractice
         self.shouldRequeueInRound = shouldRequeueInRound
         self.intervalLabel = intervalLabel
     }

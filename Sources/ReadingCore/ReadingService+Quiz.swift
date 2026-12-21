@@ -7,13 +7,18 @@ extension ReadingService {
     public static let defaultQuizMaxExtendedPerRound: Int = 5
     public static let defaultQuizMaxCarryOverPerRound: Int = 5
 
-    /// Counts due `active` vocabulary entries plus handed-off cram-staged entries (capped at 0–2 per daily session).
-    public func dueActiveQuizCount(now: Date = Date()) throws -> Int {
+    /// Counts due `active` vocabulary entries plus handed-off cram-staged entries (capped at 0–2 per daily session),
+    /// excluding words already quizzed in Root Quiz on the same local calendar day (#137).
+    public func dueActiveQuizCount(now: Date = Date(), calendar: Calendar = .current) throws -> Int {
         let entries = try userDB.fetchAllVocabEntries(includeIgnored: false)
+        let rootReviewedToday = try dailyReviewedLemmas(channel: .rootQuiz, now: now, calendar: calendar)
         let activeDue = entries.reduce(0) { count, entry in
-            (!entry.isProperNoun && entry.entryKind == .active && isActiveEntryDue(entry, at: now)) ? count + 1 : count
+            (!entry.isProperNoun
+             && entry.entryKind == .active
+             && !rootReviewedToday.contains(entry.lemma.lowercased())
+             && isActiveEntryDue(entry, at: now)) ? count + 1 : count
         }
-        let handedOffCram = try handedOffCramEntries(from: entries, now: now)
+        let handedOffCram = try handedOffCramEntries(from: entries, excludingLemmas: rootReviewedToday, now: now)
         return activeDue + min(Self.maxHandedOffCramPerDailyRound, handedOffCram.count)
     }
 
@@ -21,25 +26,30 @@ extension ReadingService {
     public func quizHomeSummary(
         scope: QuizScopeOptions = QuizScopeOptions(),
         roundLimit: Int = ReadingService.defaultQuizRoundLimit,
-        now: Date = Date()
+        now: Date = Date(),
+        calendar: Calendar = .current
     ) throws -> QuizHomeSummary {
         let entries = try userDB.fetchAllVocabEntries(includeIgnored: false)
+        let rootReviewedToday = try dailyReviewedLemmas(channel: .rootQuiz, now: now, calendar: calendar)
         var dueActive = 0, posCount = 0, relCount = 0
         var eligibleLemmas: [String] = []
         eligibleLemmas.reserveCapacity(entries.count)
         for entry in entries where !entry.isProperNoun && entry.entryKind != .ignored {
+            let norm = entry.lemma.lowercased()
             eligibleLemmas.append(entry.lemma)
+            if rootReviewedToday.contains(norm) { continue }
             if entry.entryKind == .active && isActiveEntryDue(entry, at: now) { dueActive += 1 }
             else if entry.entryKind == .posFamily && isExtendedEntryEligible(entry, at: now) { posCount += 1 }
             else if entry.entryKind == .related && isExtendedEntryEligible(entry, at: now) { relCount += 1 }
         }
 
-        let handedOffCram = try handedOffCramEntries(from: entries, now: now)
+        let handedOffCram = try handedOffCramEntries(from: entries, excludingLemmas: rootReviewedToday, now: now)
         let freqMap = referenceDictionary?.wordFreqs(forLemmas: eligibleLemmas) ?? [:]
         let relationMap = try userDB.fetchAllNonProperRelationLemmaMap()
 
+        let filteredEntries = entries.filter { !rootReviewedToday.contains($0.lemma.lowercased()) }
         let nextRound = try selectQuizRoundEntries(
-            entries: entries, scope: scope, limit: roundLimit,
+            entries: filteredEntries, scope: scope, limit: roundLimit,
             maxExtendedPerRound: Self.defaultQuizMaxExtendedPerRound,
             excludingLemmas: [], blockedClusters: [], blockedLemmas: [],
             earlyPractice: false, now: now,
@@ -70,12 +80,13 @@ extension ReadingService {
         excludingLemmas: Set<String> = [],
         blockedClusters: Set<String> = [],
         blockedLemmas: Set<String> = [],
-        now: Date = Date()
+        now: Date = Date(),
+        calendar: Calendar = .current
     ) throws -> [QuizCardItem] {
         try buildStandardRound(
             scope: scope, limit: limit, maxExtendedPerRound: maxExtendedPerRound,
             excludingLemmas: excludingLemmas, blockedClusters: blockedClusters,
-            blockedLemmas: blockedLemmas, earlyPractice: false, now: now
+            blockedLemmas: blockedLemmas, earlyPractice: false, now: now, calendar: calendar
         )
     }
 
@@ -84,12 +95,13 @@ extension ReadingService {
         limit: Int = ReadingService.defaultQuizRoundLimit,
         maxExtendedPerRound: Int = ReadingService.defaultQuizMaxExtendedPerRound,
         excludingLemmas: Set<String> = [],
-        now: Date = Date()
+        now: Date = Date(),
+        calendar: Calendar = .current
     ) throws -> [QuizCardItem] {
         try buildStandardRound(
             scope: scope, limit: limit, maxExtendedPerRound: maxExtendedPerRound,
             excludingLemmas: excludingLemmas, blockedClusters: [], blockedLemmas: [],
-            earlyPractice: true, now: now
+            earlyPractice: true, now: now, calendar: calendar
         )
     }
 
@@ -101,9 +113,19 @@ extension ReadingService {
         blockedClusters: Set<String>,
         blockedLemmas: Set<String>,
         earlyPractice: Bool,
-        now: Date
+        now: Date,
+        calendar: Calendar
     ) throws -> [QuizCardItem] {
-        let entries = try userDB.fetchAllVocabEntries(includeIgnored: false)
+        let allEntries = try userDB.fetchAllVocabEntries(includeIgnored: false)
+        let entries: [VocabEntry]
+        if !earlyPractice {
+            let rootReviewedToday = try dailyReviewedLemmas(channel: .rootQuiz, now: now, calendar: calendar)
+            entries = rootReviewedToday.isEmpty
+                ? allEntries
+                : allEntries.filter { !rootReviewedToday.contains($0.lemma.lowercased()) }
+        } else {
+            entries = allEntries
+        }
         let selected = try selectQuizRoundEntries(
             entries: entries, scope: scope, limit: limit, maxExtendedPerRound: maxExtendedPerRound,
             excludingLemmas: excludingLemmas, blockedClusters: blockedClusters,
@@ -168,7 +190,18 @@ extension ReadingService {
             } else {
                 hint = nil
             }
-            cards.append(QuizCardItem(entry: entry, dictionaryEntry: dictEntry, hintSentence: hint, isAnchor: isAnchor))
+            let rootCtx: (breakdown: WordRootBreakdown?, masteredAnchors: [SavedRootCognateItem]) =
+                (try? quizBackRootContext(forLemma: normalized)) ?? (breakdown: nil, masteredAnchors: [])
+            cards.append(
+                QuizCardItem(
+                    entry: entry,
+                    dictionaryEntry: dictEntry,
+                    hintSentence: hint,
+                    isAnchor: isAnchor,
+                    wordRootBreakdown: rootCtx.breakdown,
+                    masteredRootAnchors: rootCtx.masteredAnchors
+                )
+            )
         }
         return cards
     }
@@ -212,7 +245,8 @@ extension ReadingService {
         maxCarryOver: Int = ReadingService.defaultQuizMaxCarryOverPerRound,
         maxExtendedPerRound: Int = ReadingService.defaultQuizMaxExtendedPerRound,
         maxHandedOffCramPerRound: Int = ReadingService.maxHandedOffCramPerDailyRound,
-        now: Date = Date()
+        now: Date = Date(),
+        calendar: Calendar = .current
     ) throws -> QuizContinuationPlan {
         guard roundLimit > 0 else { return QuizContinuationPlan() }
 
@@ -262,12 +296,15 @@ extension ReadingService {
         let allWrongOrdered = (sortedRoundWrongEntries + sortedOverflowEntries).map { $0.lemma.lowercased() }
         let deferredWrongLemmas = allWrongOrdered.filter { !carryLemmaSet.contains($0) }
 
-        var freshExclusions = Set(sessionGoodLemmas.map { $0.lowercased() })
-        freshExclusions.formUnion(allWrongOrdered)
+        let freshExclusions = Set(sessionGoodLemmas.map { $0.lowercased() }).union(allWrongOrdered)
+        let rootReviewedToday = try dailyReviewedLemmas(channel: .rootQuiz, now: now, calendar: calendar)
+        let eligibleFreshPool = rootReviewedToday.isEmpty
+            ? allEntries
+            : allEntries.filter { !rootReviewedToday.contains($0.lemma.lowercased()) }
 
         let needFresh = max(0, roundLimit - carryOverEntries.count)
         let freshEntries = try selectQuizRoundEntries(
-            entries: allEntries, scope: scope, limit: needFresh,
+            entries: eligibleFreshPool, scope: scope, limit: needFresh,
             maxExtendedPerRound: min(maxExtendedPerRound, needFresh),
             maxHandedOffCramPerRound: min(maxHandedOffCramPerRound, needFresh),
             excludingLemmas: freshExclusions, blockedClusters: carryClusters,
@@ -278,9 +315,19 @@ extension ReadingService {
         let allHydrated = try makeQuizCards(for: (freshEntries + carryOverEntries).map { ($0, false) })
         let freshCards = Array(allHydrated.prefix(freshEntries.count))
         let carryCards = Array(allHydrated.dropFirst(freshEntries.count))
+        let interleaved = Self.evenlyInterleave(carryCards, into: freshCards)
+        let finalCards: [QuizCardItem] = {
+            if let refDict = referenceDictionary, refDict.supportsWordRoots, interleaved.count > 1 {
+                return DailyQuizRootSpacer.spaceByRoot(interleaved) { card in
+                    card.wordRootBreakdown?.primaryRoot.rootId
+                        ?? refDict.wordRootBreakdown(forLemma: card.lemma)?.primaryRoot.rootId
+                }
+            }
+            return interleaved
+        }()
 
         return QuizContinuationPlan(
-            cards: Self.evenlyInterleave(carryCards, into: freshCards),
+            cards: finalCards,
             carryOverLemmas: carryOverEntries.map(\.lemma),
             freshDueLemmas: freshEntries.map(\.lemma),
             deferredWrongLemmas: deferredWrongLemmas
@@ -507,6 +554,11 @@ extension ReadingService {
         for entry in extendedCandidates {
             if chosen.count >= limit { break }
             if canSelect(entry) { commit(entry); extendedAdded += 1 }
+        }
+        if let refDict = referenceDictionary, refDict.supportsWordRoots, chosen.count > 1 {
+            return DailyQuizRootSpacer.spaceByRoot(chosen) { entry in
+                refDict.wordRootBreakdown(forLemma: entry.lemma)?.primaryRoot.rootId
+            }
         }
         return chosen
     }

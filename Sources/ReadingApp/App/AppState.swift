@@ -7,6 +7,7 @@ public enum MainDestination: Equatable {
     case articles
     case reader(articleId: String)
     case vocab
+    case rootLibrary
     case quiz
     case settings
 }
@@ -50,6 +51,9 @@ public final class AppState {
                 if vocabTagsNeedSync {
                     refreshVocabTags()
                 }
+            case .rootLibrary:
+                isInArticleFontSizeAdjusting = false
+                refreshRootLibrary()
             case .articles, .quiz, .settings:
                 isInArticleFontSizeAdjusting = false
             }
@@ -87,6 +91,31 @@ public final class AppState {
     public var quickPreviewSession: QuickPreviewSession? = nil
     public var readerWordRootDrawer: WordRootDrawerState = .init()
     public var vocabWordRootDrawer: WordRootDrawerState = .init()
+
+    // MARK: - Root Library State (Phase 6-2, #136)
+
+    public var rootLibraryTotalCount: Int = 0
+    public var rootLibraryFilter: WordRootLibraryFilter = .all
+    public var rootLibrarySort: WordRootLibrarySort = .highFrequency
+    public var rootLibrarySearch: String = ""
+    public var rootLibrarySnapshot: WordRootLibrarySnapshot = .init()
+    public var selectedRootAllomorphId: String? = nil
+    public var rootDetailSnapshot: WordRootDetailSnapshot? = nil
+    public var rootLibraryMode: RootLibrarySubMode = .home
+    public var rootCardMorphemeSelection: RootCardMorphemeSelection = .none
+    public var rootCardAffixDetail: WordAffixDetailGroup? = nil
+    public var rootCardRootCognateGroup: WordRootCognateGroup? = nil
+    public var rootCardShowAllDictCognates: Bool = false
+    public var rootCardDictionaryEntry: DictionaryEntry? = nil
+    public var rootCardClickableAffixIds: Set<String> = []
+    public var rootLibraryHighlightedLemma: String? = nil
+    public var rootLibraryHighlightBadge: String? = nil
+
+    // MARK: - Cross-Page Context Navigation Stack (Phase 6-2.3, #138)
+
+    public var crossPageReturnStack: [CrossPageReturnEntry] = []
+    public var pendingVocabTarget: PendingVocabTarget? = nil
+    public var pendingVocabRestoreSnapshot: VocabLibraryReturnSnapshot? = nil
     public var dataRevision: Int = 0
     public var toastMessage: String? = nil
     public var pendingReaderFocusIndex: Int? = nil
@@ -104,6 +133,7 @@ public final class AppState {
 
     public var dueActiveQuizCount: Int = 0
     public var quizHomeSummary: QuizHomeSummary = .init()
+    public var rootQuizHomeSummary: RootQuizHomeSummary = .init()
     public var quizStage: QuizStage = .home
     public var quizScope: QuizScopeOptions = .init()
     public var quizRoundCards: [QuizCardItem] = []
@@ -124,6 +154,16 @@ public final class AppState {
     public var quizTotalReviewed: Int = 0
     public var quizIsEarlyPractice: Bool = false
     public var quizActiveTagName: String? = nil
+    public var quizActiveRootAllomorphId: String? = nil
+    public var quizActiveRootSurfaceForm: String? = nil
+    public var quizActiveRootScopeMode: RootQuizScopeMode = .collectedOnly
+    public var quizActiveRootCommonWordCount: Int = 0
+    public var quizActiveRootScopeWordLimit: Int = 0
+    public var quizActiveRootFromLibrary: Bool = false
+    public var quizActiveRootCollectedCount: Int = 0
+    public var quizActiveRootAllWordsCount: Int = 0
+    public var quizActiveRootPriorAnsweredCount: Int = 0
+    public var showRootQuizExitConfirmModal: Bool = false
     var quizSessionHandedOffCramCount: Int = 0
     public var quizRoundWrongLemmas: [String] = []
     public var quizAccumulatedWrongLemmas: [String] = []
@@ -289,6 +329,7 @@ public final class AppState {
         aiSettings = (try? service.getAISettingsConfig()) ?? AISettingsConfig()
         syncSpeechPreferences()
         articles = (try? service.listArticleSummaries()) ?? []
+        rootLibraryTotalCount = (try? service.queryRootLibrary().totalCatalogCount) ?? 0
         reloadVocabState(includeTags: true, includeQuizSummary: true, now: now)
     }
 
@@ -338,6 +379,7 @@ public final class AppState {
         dueActiveQuizCount = (try? service.dueActiveQuizCount(now: now)) ?? 0
         if includeQuizSummary {
             quizHomeSummary = (try? service.quizHomeSummary(scope: quizScope, now: now)) ?? .init()
+            rootQuizHomeSummary = (try? service.rootQuizHomeSummary(now: now)) ?? .init()
         }
         dataRevision += 1
     }

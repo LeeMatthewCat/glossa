@@ -111,6 +111,18 @@ struct LookupTrayView: View {
                                 preferProperNoun: false
                             )
                         )
+                    },
+                    onOpenInRootLibrary: { allomorphId in
+                        if let articleId = sourceArticleId, let focusIdx = sourceFocusIndex {
+                            appState.jumpFromArticleToRootLibrary(
+                                allomorphId: allomorphId,
+                                articleId: articleId,
+                                focusIndex: focusIdx,
+                                lookupLemma: result.lemma
+                            )
+                        } else {
+                            appState.openRootLibrary(allomorphId: allomorphId, highlightLemma: result.lemma)
+                        }
                     }
                 )
                 .padding(.bottom, 14)

@@ -295,6 +295,22 @@ public struct ThemePalette: Sendable {
     public var windowAppearanceName: NSAppearance.Name {
         colorScheme == .dark ? .darkAqua : .aqua
     }
+
+    public func vocabStatusDotColor(entryKind: VocabEntryKind, familiarity: Familiarity?) -> Color {
+        switch entryKind {
+        case .active:
+            switch familiarity ?? .unknown {
+            case .mastered: return hlMasteredDot
+            case .learning: return hlLearningDot
+            case .unknown: return hlUnknownDot
+            }
+        case .cramStaged: return hlCramDot
+        case .posFamily: return hlPosFamilyDot
+        case .related: return hlRelatedDot
+        case .properNoun: return hlProperDot
+        case .ignored: return inkMuted.opacity(0.4)
+        }
+    }
 }
 
 @MainActor

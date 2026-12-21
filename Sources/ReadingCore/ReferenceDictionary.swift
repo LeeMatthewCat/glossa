@@ -31,6 +31,8 @@ public final class ReferenceDictionary: @unchecked Sendable {
     var familyAllomorphsCache: [String: [WordRootAllomorph]] = [:]
     var allomorphMetaCache: [String: WordRootAllomorph?] = [:]
     var freeRootCache: [String: Bool] = [:]
+    var rootLibraryCatalogCache: [WordRootCatalogEntry]? = nil
+    var rootLibraryCatalogByIdCache: [String: WordRootCatalogEntry]? = nil
     var maxCacheEntries = 2_048
     private static let entryCacheCap = 256
     private static let briefCacheCap = 2_048
@@ -675,6 +677,8 @@ public final class ReferenceDictionary: @unchecked Sendable {
             familyAllomorphsCache.removeAll(keepingCapacity: false)
             allomorphMetaCache.removeAll(keepingCapacity: false)
             freeRootCache.removeAll(keepingCapacity: false)
+            rootLibraryCatalogCache = nil
+            rootLibraryCatalogByIdCache = nil
         }
         db.shrinkMemory()
     }

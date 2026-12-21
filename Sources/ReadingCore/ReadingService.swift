@@ -1331,7 +1331,7 @@ public final class ReadingService: @unchecked Sendable {
                 if let existing, existing.entryKind == .active {
                     return entryOrigin(existing)
                 }
-                if let existing, existing.entryKind.isExtended, origin.kind != .article {
+                if let existing, existing.entryKind.isExtended, origin.kind != .article && origin.kind != .root {
                     return VocabOrigin(kind: .extended, sourceLemma: existing.originSourceLemma ?? existing.extendedSourceLemma)
                 }
                 return origin
@@ -1494,7 +1494,8 @@ public final class ReadingService: @unchecked Sendable {
         lemma: String,
         rating: FSRSRating,
         failedToday: Bool = false,
-        now: Date = Date()
+        now: Date = Date(),
+        calendar: Calendar = .current
     ) throws -> (entry: VocabEntry, outcome: FSRSReviewOutcome) {
         let normalized = try requireNormalizedLemma(lemma)
         let desiredRetention = try cachedPreferences().desiredRetention
@@ -1529,6 +1530,12 @@ public final class ReadingService: @unchecked Sendable {
                     updatedAt: now
                 )
             )
+            try userDB.recordDailyQuizReview(
+                dayKey: Self.localDayKey(for: now, calendar: calendar),
+                lemma: normalized,
+                channel: .daily,
+                now: now
+            )
             return (saved, outcome)
         }
     }
@@ -1538,7 +1545,8 @@ public final class ReadingService: @unchecked Sendable {
     public func recordExtendedQuizReview(
         lemma: String,
         rating: ExtendedInitialRating,
-        now: Date = Date()
+        now: Date = Date(),
+        calendar: Calendar = .current
     ) throws -> (entry: VocabEntry, outcome: FSRSReviewOutcome) {
         let normalized = try requireNormalizedLemma(lemma)
         let desiredRetention = try cachedPreferences().desiredRetention
@@ -1568,6 +1576,12 @@ public final class ReadingService: @unchecked Sendable {
                     createdAt: current?.createdAt ?? existing?.createdAt ?? now,
                     updatedAt: now
                 )
+            )
+            try userDB.recordDailyQuizReview(
+                dayKey: Self.localDayKey(for: now, calendar: calendar),
+                lemma: normalized,
+                channel: .daily,
+                now: now
             )
             return (saved, outcome)
         }
@@ -2227,6 +2241,7 @@ public final class ReadingService: @unchecked Sendable {
         case .article: return originKind == .article
         case .extended: return originKind == .extended
         case .manual: return originKind == .manual
+        case .root: return originKind == .root
         }
     }
 

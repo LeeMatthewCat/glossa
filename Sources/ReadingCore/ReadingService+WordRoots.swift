@@ -150,6 +150,271 @@ extension ReadingService {
         return (saved, uncollected)
     }
 
+    // MARK: - Root Library Queries & Browse Progress (Phase 6-2, ADR-0012, #135)
+
+    /// Queries the standalone Root Library (same-spelling roots only, excluding affixes),
+    /// cross-referencing user vocabulary counts and persisted browse progress.
+    public func queryRootLibrary(
+        filter: WordRootLibraryFilter = .all,
+        search: String = "",
+        sort: WordRootLibrarySort = .highFrequency
+    ) throws -> WordRootLibrarySnapshot {
+        guard let refDict = referenceDictionary, refDict.supportsWordRoots else {
+            return WordRootLibrarySnapshot()
+        }
+
+        let catalog = refDict.rootLibraryCatalog()
+        guard !catalog.isEmpty else { return WordRootLibrarySnapshot() }
+
+        let userEntries = try userDB.fetchAllVocabEntries(includeIgnored: false)
+        var generalEntryByLemma: [String: VocabEntry] = [:]
+        generalEntryByLemma.reserveCapacity(userEntries.count)
+        for entry in userEntries where !entry.isProperNoun && entry.entryKind != .ignored {
+            generalEntryByLemma[entry.lemma.lowercased()] = entry
+        }
+
+        let progressMap = try userDB.fetchAllRootBrowseProgress()
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        var matchedItems: [WordRootLibraryItem] = []
+        matchedItems.reserveCapacity(catalog.count)
+        var unlockedCount = 0
+        var inProgressCount = 0
+        var notStartedCount = 0
+
+        for entry in catalog {
+            if !query.isEmpty, !Self.matchesRootSearch(entry: entry, query: query) {
+                continue
+            }
+
+            let item = buildRootLibraryItem(
+                catalogEntry: entry,
+                generalEntryByLemma: generalEntryByLemma,
+                progress: progressMap[entry.allomorph.allomorphId]
+            )
+
+            switch item.progressStatus {
+            case .quizUnlocked: unlockedCount += 1
+            case .inProgress: inProgressCount += 1
+            case .notStarted: notStartedCount += 1
+            }
+
+            let passesFilter: Bool = {
+                switch filter {
+                case .all: return true
+                case .quizUnlocked: return item.progressStatus == .quizUnlocked
+                case .inProgress: return item.progressStatus == .inProgress
+                case .notStarted: return item.progressStatus == .notStarted
+                }
+            }()
+            if passesFilter {
+                matchedItems.append(item)
+            }
+        }
+
+        switch sort {
+        case .highFrequency:
+            // Catalog is already pre-sorted by highFrequency; enforce deterministic order if needed.
+            matchedItems.sort { lhs, rhs in
+                if lhs.commonWordCount != rhs.commonWordCount { return lhs.commonWordCount > rhs.commonWordCount }
+                if lhs.totalWordCount != rhs.totalWordCount { return lhs.totalWordCount > rhs.totalWordCount }
+                if abs(lhs.maxWordFreq - rhs.maxWordFreq) > 1e-6 { return lhs.maxWordFreq > rhs.maxWordFreq }
+                if lhs.surfaceForm != rhs.surfaceForm { return lhs.surfaceForm < rhs.surfaceForm }
+                return lhs.allomorphId < rhs.allomorphId
+            }
+        case .totalWordCount:
+            matchedItems.sort { lhs, rhs in
+                if lhs.totalWordCount != rhs.totalWordCount { return lhs.totalWordCount > rhs.totalWordCount }
+                if lhs.commonWordCount != rhs.commonWordCount { return lhs.commonWordCount > rhs.commonWordCount }
+                if lhs.surfaceForm != rhs.surfaceForm { return lhs.surfaceForm < rhs.surfaceForm }
+                return lhs.allomorphId < rhs.allomorphId
+            }
+        case .alphabetical:
+            matchedItems.sort { lhs, rhs in
+                let cmp = lhs.surfaceForm.localizedCaseInsensitiveCompare(rhs.surfaceForm)
+                if cmp != .orderedSame { return cmp == .orderedAscending }
+                return lhs.allomorphId < rhs.allomorphId
+            }
+        }
+
+        let counts = WordRootLibraryCounts(
+            all: unlockedCount + inProgressCount + notStartedCount,
+            quizUnlocked: unlockedCount,
+            inProgress: inProgressCount,
+            notStarted: notStartedCount
+        )
+        return WordRootLibrarySnapshot(
+            items: matchedItems,
+            counts: counts,
+            totalCatalogCount: catalog.count
+        )
+    }
+
+    /// Loads full Root Home & Card Browser detail for a single same-spelling root allomorph.
+    public func rootLibraryDetail(forAllomorphId allomorphId: String) throws -> WordRootDetailSnapshot? {
+        guard let refDict = referenceDictionary,
+              refDict.supportsWordRoots,
+              let catalogEntry = refDict.rootCatalogEntry(forAllomorphId: allomorphId) else {
+            return nil
+        }
+
+        let lemmas = catalogEntry.words.map(\.lemma)
+        let userEntries = try userDB.fetchVocabEntries(forLemmas: lemmas)
+        var generalEntryByLemma: [String: VocabEntry] = [:]
+        generalEntryByLemma.reserveCapacity(userEntries.count)
+        for entry in userEntries where !entry.isProperNoun && entry.entryKind != .ignored {
+            generalEntryByLemma[entry.lemma.lowercased()] = entry
+        }
+
+        let progress = try userDB.fetchRootBrowseProgress(allomorphId: catalogEntry.allomorph.allomorphId)
+        let summary = buildRootLibraryItem(
+            catalogEntry: catalogEntry,
+            generalEntryByLemma: generalEntryByLemma,
+            progress: progress
+        )
+        let familyAllomorphs = refDict.activeFamilyAllomorphs(forFamilyId: catalogEntry.allomorph.familyId)
+
+        var wordItems: [WordRootLibraryWordItem] = []
+        wordItems.reserveCapacity(catalogEntry.words.count)
+        for (idx, record) in catalogEntry.words.enumerated() {
+            let rank = idx + 1
+            wordItems.append(
+                WordRootLibraryWordItem(
+                    rank: rank,
+                    lemma: record.lemma,
+                    primaryPos: record.primaryPos,
+                    zhBrief: record.zhBrief,
+                    wordFreq: record.wordFreq,
+                    classification: record.classification,
+                    isCommon: rank <= catalogEntry.commonWordCount,
+                    breakdown: refDict.wordRootBreakdown(forLemma: record.lemma),
+                    vocabEntry: generalEntryByLemma[record.lemma]
+                )
+            )
+        }
+
+        return WordRootDetailSnapshot(
+            summary: summary,
+            root: catalogEntry.root,
+            allomorph: catalogEntry.allomorph,
+            familyAllomorphs: familyAllomorphs,
+            words: wordItems
+        )
+    }
+
+    /// Lightweight cached lookup for a root allomorph's display surface form (e.g. "ject").
+    public func rootAllomorphSurfaceForm(forAllomorphId allomorphId: String) -> String? {
+        referenceDictionary?.rootCatalogEntry(forAllomorphId: allomorphId)?.allomorph.surfaceForm
+            ?? referenceDictionary?.rootAllomorph(forAllomorphId: allomorphId)?.surfaceForm
+    }
+
+    /// Reads persisted browse progress for `allomorphId`, if any.
+    public func rootBrowseProgress(forAllomorphId allomorphId: String) throws -> WordRootBrowseProgress? {
+        try userDB.fetchRootBrowseProgress(allomorphId: allomorphId)
+    }
+
+    /// Persists browse progress when viewing card `viewedIndex` (0-based) of `allomorphId`.
+    /// Monotonically advances `viewedCount` and automatically unlocks the root quiz once all
+    /// dynamic common words (`commonWordCount`) have been viewed.
+    @discardableResult
+    public func recordRootBrowseProgress(
+        allomorphId: String,
+        viewedIndex: Int,
+        now: Date = Date()
+    ) throws -> WordRootBrowseProgress? {
+        guard let refDict = referenceDictionary,
+              refDict.supportsWordRoots,
+              let catalogEntry = refDict.rootCatalogEntry(forAllomorphId: allomorphId),
+              catalogEntry.totalWordCount > 0 else {
+            return nil
+        }
+
+        let clampedIndex = min(max(0, viewedIndex), catalogEntry.totalWordCount - 1)
+        let existing = try userDB.fetchRootBrowseProgress(allomorphId: catalogEntry.allomorph.allomorphId)
+        let previousViewed = existing?.viewedCount ?? 0
+        let newViewedCount = min(catalogEntry.totalWordCount, max(previousViewed, clampedIndex + 1))
+        let unlockedNow = (existing?.isQuizUnlocked ?? false)
+            || (catalogEntry.commonWordCount > 0 && newViewedCount >= catalogEntry.commonWordCount)
+        let unlockedAt: Date? = {
+            if let prior = existing?.unlockedAt { return prior }
+            return unlockedNow ? now : nil
+        }()
+
+        let updated = WordRootBrowseProgress(
+            id: existing?.id ?? catalogEntry.allomorph.allomorphId,
+            allomorphId: catalogEntry.allomorph.allomorphId,
+            rootId: catalogEntry.root.rootId,
+            viewedCount: newViewedCount,
+            lastViewedIndex: clampedIndex,
+            commonWordCount: catalogEntry.commonWordCount,
+            isQuizUnlocked: unlockedNow,
+            unlockedAt: unlockedAt,
+            createdAt: existing?.createdAt ?? now,
+            updatedAt: now
+        )
+        return try userDB.upsertRootBrowseProgress(updated)
+    }
+
+    private func buildRootLibraryItem(
+        catalogEntry: WordRootCatalogEntry,
+        generalEntryByLemma: [String: VocabEntry],
+        progress: WordRootBrowseProgress?
+    ) -> WordRootLibraryItem {
+        var savedCount = 0
+        var unknownCount = 0
+        var learningCount = 0
+        var masteredCount = 0
+
+        for word in catalogEntry.words {
+            if let entry = generalEntryByLemma[word.lemma], entry.entryKind == .active {
+                savedCount += 1
+                switch entry.familiarity ?? .unknown {
+                case .unknown: unknownCount += 1
+                case .learning: learningCount += 1
+                case .mastered: masteredCount += 1
+                }
+            }
+        }
+
+        let viewedCount = min(progress?.viewedCount ?? 0, catalogEntry.totalWordCount)
+        let isUnlocked = (progress?.isQuizUnlocked ?? false)
+            || (catalogEntry.commonWordCount > 0 && viewedCount >= catalogEntry.commonWordCount)
+
+        return WordRootLibraryItem(
+            allomorphId: catalogEntry.allomorph.allomorphId,
+            rootId: catalogEntry.root.rootId,
+            familyId: catalogEntry.allomorph.familyId,
+            surfaceForm: catalogEntry.allomorph.surfaceForm,
+            origin: catalogEntry.root.origin,
+            originDisplayZh: catalogEntry.root.originDisplayZh,
+            originChipDisplayZh: catalogEntry.root.originChipDisplayZh,
+            coreMeaningZh: catalogEntry.root.coreMeaningZh,
+            explanationZh: catalogEntry.root.explanationZh,
+            etymologyNote: catalogEntry.root.etymologyNote,
+            totalWordCount: catalogEntry.totalWordCount,
+            commonWordCount: catalogEntry.commonWordCount,
+            savedWordCount: savedCount,
+            unknownWordCount: unknownCount,
+            learningWordCount: learningCount,
+            masteredWordCount: masteredCount,
+            viewedCount: viewedCount,
+            lastViewedIndex: progress?.lastViewedIndex ?? 0,
+            isQuizUnlocked: isUnlocked,
+            maxWordFreq: catalogEntry.maxWordFreq
+        )
+    }
+
+    private static func matchesRootSearch(entry: WordRootCatalogEntry, query: String) -> Bool {
+        if entry.allomorph.surfaceForm.lowercased().contains(query) { return true }
+        if entry.root.coreMeaningZh.lowercased().contains(query) { return true }
+        if entry.root.meaningEn.lowercased().contains(query) { return true }
+        if entry.root.allMeaningsZh.contains(where: { $0.lowercased().contains(query) }) { return true }
+        if entry.words.contains(where: { $0.lemma.contains(query) || $0.zhBrief.lowercased().contains(query) }) {
+            return true
+        }
+        return false
+    }
+
     private static func savedCognateSortRank(entryKind: VocabEntryKind, familiarity: Familiarity?) -> Int {
         switch entryKind {
         case .active:
