@@ -4,7 +4,7 @@
 
 <p align="center">
   <strong>Glossa</strong> is a native macOS English reading and vocabulary workbench built with Swift 6 and SwiftUI.<br/>
-  It brings focus-unit deep reading, zero-latency offline lookup, FSRS spaced repetition, on-device neural speech, and flexible multi-model AI together in one calm local window.
+  It brings focus-unit deep reading, zero-latency offline lookup and word-root breakdown, a standalone Root Library, FSRS spaced repetition, on-device neural speech, and flexible multi-model AI together in one calm local window.
 </p>
 
 <p align="center">
@@ -68,6 +68,7 @@ All screenshots below are rendered live from Glossa (shown in the Warm Paper the
 
 - **Zero-Latency Offline Dictionary**: Bundles a local SQLite reference dictionary with silent fallback to macOS System Dictionary and Apple offline translation, keeping lookups instant even with no internet connection.
 - **Automatic Lemmatization**: Clicking inflected verbs, plurals, or comparatives resolves cleanly to the base lemma so your vocabulary library stays duplicate-free.
+- **Offline Word-Root Breakdown & Clickable Affixes**: Both the reader lookup tray and vocabulary detail view include a unified, in-place expanding word-root drawer showing prefix/root/suffix splits, contextual literal meanings, and a plain-language semantic bridge—all 100% offline. Standalone free roots (e.g., `port`, `act`) are tagged so you can expand their cognate families directly. Click any root or affix pill to inspect affix meanings, POS/category badges, familiarity-sorted **same-root words**, and clickable **cognate allomorphs** (e.g., `ject` ↔ `jac`, `jet`).
 - **POS Siblings & Related Word Families**: Saving an active word automatically surfaces other parts of speech (e.g., `subtle` → `subtlety`, `subtly`) plus curated synonyms and confusables, subtly highlighted in future articles to build a connected lexical network.
 - **Source Sentence Backlinks**: Every saved entry tracks every article sentence where it appeared—click once to jump straight back to that exact sentence in the reader.
 
@@ -75,7 +76,9 @@ All screenshots below are rendered live from Glossa (shown in the Warm Paper the
   <img src="assets/readme/feature-03-memory.en.svg" alt="03 Remember Longer: FSRS spaced repetition and dual-track exam tag cramming" width="920" />
 </p>
 
-- **FSRS Spaced Repetition**: Flashcard quizzes use FSRS (Free Spaced Repetition Scheduler) to track stability, difficulty, and due intervals with configurable desired retention, wrong-answer wrap-ups, anchor cards, and instant rewind-and-revise.
+- **FSRS Spaced Repetition**: Flashcard quizzes use FSRS (Free Spaced Repetition Scheduler) to track stability, difficulty, and due intervals with configurable desired retention, wrong-answer wrap-ups, anchor cards, same-root interference spacing (at least 8–10 cards apart per round), back-of-card root anchors, and instant rewind-and-revise.
+- **Standalone Root Library & Cross-Page Navigation**: A second structured vocabulary acquisition path alongside article reading. The dedicated Root Library sorts roots by high-frequency derivatives, opening a root home overview (core meaning, collection/mastery stats, cognate variants, resume banner) before full-bleed swipeable study cards with inline clickable morpheme splits, multi-POS definitions, example speech, 3-tier familiarity rating, and a dynamic common/uncommon frequency split (up to 25 common words). A unified contextual return bar links **Reader ↔ Root Library ↔ Vocabulary Library / Root Quiz** while preserving each word's original discovery source (e.g., `Root Library · ject`).
+- **On-Demand Root Quiz**: Unlocked after browsing a root's common words, supporting both "Saved Words Only" and "All Words" (with one-tap familiarity collection for unsaved cards on flip). Runs directly on FSRS with **same-day two-way deduplication** against the daily quiz, exit confirmation, automatic persistence of answered cards, and same-day session resumption with a 1-hour midnight grace window.
 - **Vocabulary Tags & Exam Cram Staging**: Organize entries with many-to-many tags (e.g., `#Midterm`, `#GSAT`) and bulk import. Bulk-imported words enter a neutral-gray **Cram Staged** state so you can drill them intensively via Tag Cram without flooding tomorrow's daily FSRS queue—while existing active words remain synced with FSRS to avoid duplicate reviews on the same day.
 - **Smooth Post-Exam Handoff**: Staged cram tags automatically graduate into long-term FSRS review after 7 days (or earlier on demand), trickling in at a controlled daily cap (at most 2 cards per day) so exam prep turns into lasting retention effortlessly.
 
@@ -96,14 +99,14 @@ Glossa is built as a pure Swift 6 two-target package: `ReadingCore` stays comple
 
 | Target | Path | Responsibilities |
 | --- | --- | --- |
-| **`ReadingCore`** | `Sources/ReadingCore/` | Data & domain layer: SQLite persistence, sentence splitting and unified rich-block parsing, offline dictionary & lemmatization, FSRS engine, dual-track tag/cram scheduling, multi-provider AI queue orchestrator, and versioned caches. |
-| **`ReadingApp`** | `Sources/ReadingApp/` | Native macOS SwiftUI shell: focus-unit reader and connector overlay (`ReaderConnectorOverlayCanvas`), inline lookup tray, 4-dimensional vocabulary filtering, flashcard quiz UI, dual-engine local/system TTS (`CompositeSpeechService`), 5-tab settings UX, interactive onboarding tour, three themes (Light / Warm Paper / Dark), Keychain integration, and isolated dev sandbox. |
+| **`ReadingCore`** | `Sources/ReadingCore/` | Data & domain layer: SQLite persistence, sentence splitting and unified rich-block parsing, offline dictionary, lemmatization, and word-root/affix queries, FSRS engine, Root Library & Root Quiz scheduling, dual-track tag/cram scheduling, multi-provider AI queue orchestrator, and versioned caches. |
+| **`ReadingApp`** | `Sources/ReadingApp/` | Native macOS SwiftUI shell: focus-unit reader and connector overlay (`ReaderConnectorOverlayCanvas`), inline lookup & word-root drawer, standalone Root Library with full-bleed study cards, cross-page contextual return bar, 4-dimensional vocabulary filtering, flashcard & root quiz UI, dual-engine local/system TTS (`CompositeSpeechService`), 5-tab settings UX, interactive onboarding tour, three themes (Light / Warm Paper / Dark), Keychain integration, and isolated dev sandbox. |
 
 ### Key Engineering Decisions
 
 1. **Three-Layer Data Isolation & Safe Backups**
-   - **Read-Only Reference Dictionary (`reference.sqlite`)**: Bundled with the app for instant offline lookup, lemmatization, and word-family expansion.
-   - **Personal Database (`user.sqlite`)**: Stores articles, reading progress, familiarity and FSRS states, vocabulary tags, and AI analysis caches, with single-file export/import backup.
+   - **Read-Only Reference Dictionary (`reference.sqlite`)**: Bundled with the app for instant offline lookup, lemmatization, word-family expansion, and offline word-root/affix breakdowns (Schema v2, built from open-source morpheme tables plus one-time offline alignment for zero-latency, zero-AI runtime queries).
+   - **Personal Database (`user.sqlite`)**: Stores articles, reading progress, familiarity and FSRS states, Root Library browsing progress and resumable root quiz sessions, vocabulary tags, and AI analysis caches, with single-file export/import backup.
    - **Credentials & Image Cache**: Provider API keys are stored exclusively in macOS Keychain and never serialized into SQLite; article images are cached locally and cleaned up automatically when an article is deleted.
 
 2. **Unified Rich-Text Pipeline & Tap Arbitration**
@@ -111,8 +114,9 @@ Glossa is built as a pure Swift 6 two-target package: `ReadingCore` stays comple
    - Word taps follow a strict arbitration hierarchy—**`Proper Noun > Longest Phrase > Coreference > Word`**—with mode switching and left/right span expansion inside the lookup tray.
    - Phrases stay visually clean (no noisy underlines) during normal reading; geometric connectors are computed on demand when inspecting discontinuous phrases or pronouns.
 
-3. **FSRS Engine & Dual-Track Cram Isolation**
-   - Each active word stores full FSRS state (`stability`, `difficulty`, `dueAt`, `reps`, `lapses`, `lastReviewAt`) plus `lastFsrsUpgradeAt` so tag-cram sessions and daily reviews never double-upgrade a word on the same day.
+3. **FSRS Engine, Root Quiz Integration & Dual-Track Cram Isolation**
+   - Each active word stores full FSRS state (`stability`, `difficulty`, `dueAt`, `reps`, `lapses`, `lastReviewAt`) plus `lastFsrsUpgradeAt` and same-day deduplication so daily quizzes, root quizzes, and tag-cram sessions never double-upgrade or re-test a word on the same day.
+   - Daily quizzes enforce same-root interference spacing (at least 8–10 cards apart), while root quizzes preserve interrupted sessions for the rest of the day with a 1-hour midnight grace buffer.
    - `cramStaged` entries stay isolated from daily FSRS until a tag crosses the 7-day inactivity threshold or is manually handed off, after which they merge gradually under a strict daily cap.
 
 4. **Dual-Queue AI, Bounded Context & Independent Cache Versioning**
@@ -120,9 +124,9 @@ Glossa is built as a pure Swift 6 two-target package: `ReadingCore` stays comple
    - Sentence translations, contextual word senses, and coreference lookups send a bounded sliding context window (`AIContextWindow`: article title + focus sentence + up to ±2 neighboring sentences) that auto-shrinks for smaller model context limits, paired with lazy chunked phrase scanning.
    - Proper-noun detection, phrase scanning, and coreference resolution each carry an independent `cache_version`, so upgrading one prompt or algorithm never invalidates unrelated cached results.
 
-5. **On-Device Neural TTS Resource Control & Architecture Routing**
-   - On Apple Silicon, Glossa prunes raw `.mlpackage` files after first-time CoreML / ANE compilation to cut disk footprint, unloads neural weights after 3 minutes of idle time, and maintains a 50-entry / 25 MB in-memory LRU replay cache for instant zero-wake replays.
-   - Compile-time architecture routing (`arm64` vs. `x86_64`) keeps Intel Macs on lightweight macOS System Speech without CPU-bound neural inference latency or thermal load.
+5. **On-Device Neural TTS & Memory Resource Control**
+   - On Apple Silicon, Glossa prunes raw `.mlpackage` files after first-time CoreML / ANE compilation to cut disk footprint, unloads neural weights after 3 minutes of idle time, and maintains a 50-entry / 25 MB in-memory LRU replay cache for instant zero-wake replays; compile-time architecture routing (`arm64` vs. `x86_64`) keeps Intel Macs on lightweight macOS System Speech.
+   - The UI layer combines downsampled image caching, lazy reader block rendering, zero-allocation vocabulary search, and a 45-second idle-hide cache release to keep GPU and RAM usage low.
 
 6. **Native Polish & Isolated Developer Sandboxes**
    - Packaging scripts ship dual-track app icons: the flat macOS 15 icon (`AppIcon.icns`) and the macOS 26+ Liquid Glass icon (`Assets.car`).
@@ -159,7 +163,7 @@ bash scripts/package-mac-app.sh
 open dist/Glossa.app
 ```
 
-> **Offline Dictionary Note**: `data/reference.sqlite` (~42 MB) is excluded from Git due to file size; a lightweight sample dictionary (`data/sample_reference.sqlite`) is included in the repository for quick local testing and development.
+> **Offline Dictionary Note**: `data/reference.sqlite` (~46 MB) is excluded from Git due to file size; a lightweight sample dictionary (`data/sample_reference.sqlite`) is included in the repository for quick local testing and development.
 
 #### Developer Sandbox & Onboarding Preview
 
@@ -177,7 +181,7 @@ bash scripts/run-onboarding-preview.sh
 
 Glossa's offline dictionary, local neural speech synthesis, and rich-article rendering are made possible by the following open-source projects and datasets:
 
-- **Offline Dictionary Data & Pipeline**: Built from [Kaikki.org (English / Chinese Wiktionary)](https://kaikki.org/dictionary/English/) (CC BY-SA 4.0), [Open English Wordnet](https://en-word.net/) (CC BY 4.0), and [Chinese Open Wordnet](https://bond-lab.github.io/cow/) (Princeton WordNet License), processed with [lemminflect](https://github.com/bjascob/lemminflect), [wordfreq](https://github.com/rspeer/wordfreq), and [OpenCC](https://github.com/BYVoid/OpenCC).
+- **Offline Dictionary Data & Pipeline**: Built from [Kaikki.org (English / Chinese Wiktionary)](https://kaikki.org/dictionary/English/) (CC BY-SA 4.0), [Open English Wordnet](https://en-word.net/) (CC BY 4.0), [Chinese Open Wordnet](https://bond-lab.github.io/cow/) (Princeton WordNet License), and [colingoldberg/morphemes](https://github.com/colingoldberg/morphemes) (MIT, word-root, cognate allomorph, and affix master dataset), processed with [lemminflect](https://github.com/bjascob/lemminflect), [wordfreq](https://github.com/rspeer/wordfreq), and [OpenCC](https://github.com/BYVoid/OpenCC).
 - **Local Neural TTS**: On Apple Silicon Macs, powered by [FluidAudio](https://github.com/FluidInference/FluidAudio) (Apache-2.0) running on-demand [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) weights over CoreML / ANE (CoreML graph adapted from [kokoro-coreml](https://github.com/mattmireles/kokoro-coreml); text normalization source at [text-processing-rs](https://github.com/FluidInference/text-processing-rs)).
 - **Offline Math & Diagrams**: Bundled [KaTeX](https://github.com/KaTeX/KaTeX) (MIT) and [Mermaid](https://github.com/mermaid-js/mermaid) (MIT).
 - **Scheduling & Import**: Spaced repetition uses the [FSRS (FSRS-6)](https://github.com/open-spaced-repetition/fsrs4anki) algorithm and default weights; X (Twitter) thread and Article imports use the public [FxTwitter](https://github.com/FixTweet/FxTwitter) API.

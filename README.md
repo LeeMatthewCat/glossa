@@ -4,7 +4,7 @@
 
 <p align="center">
   <strong>Glossa</strong> 是一款以 Swift 6 與 SwiftUI 打造的原生 macOS 英文閱讀與詞彙記憶工作台。<br/>
-  把「聚焦句精讀、零延遲離線查詞、FSRS 間隔重複、本機神經語音與多模型 AI 輔助」收斂在同一個乾淨的本機視窗裡。
+  把「聚焦句精讀、零延遲離線查詞與字根拆解、獨立字根庫、FSRS 間隔重複、本機神經語音與多模型 AI 輔助」收斂在同一個乾淨的本機視窗裡。
 </p>
 
 <p align="center">
@@ -68,6 +68,7 @@
 
 - **零延遲離線查詞**：內建本地 SQLite 詞典並串接 macOS 系統內建詞典與離線翻譯，沒有網路也能即時查詞與查例句。
 - **自動詞形還原**：點擊動詞變化、複數或比較級時自動對應回原型（lemma），單字庫不產生重複詞條。
+- **離線字根拆解與詞綴詳情**：閱讀查詞與單字庫詳情頁皆內建統一的原地展開字根抽屜，純離線呈現前綴／字根／後綴切分、當下語境字面意思與白話中文語意橋接；若單字本身即為自由字根（如 `port`、`act`），會標註「本身即字根」方便展開詞族。點擊拆解條中的字根或詞綴，可即時查看詞綴核心意義、詞性／分類標籤、依熟悉度排序的**同字根詞**，並切換瀏覽**同源變體**（如 `ject` ↔ `jac`、`jet`）。
 - **其他詞性與關聯字延伸**：收錄一個主動單字時，系統自動帶入詞族中的其他詞性（如 `subtle` → `subtlety`、`subtly`）與常見近義／形似關聯字，在閱讀其他文章遇到時會以淡色提示，幫助自然累積詞彙網。
 - **單字庫與原句回溯**：所有收錄詞條都能反查出現過的文章原句，點一下「回到該句」直接跳回閱讀器對應位置。
 
@@ -75,7 +76,9 @@
   <img src="assets/readme/feature-03-memory.svg" alt="03 記得牢：FSRS 間隔重複與考前暫存標籤刷題雙軌" width="920" />
 </p>
 
-- **FSRS 間隔重複演算法**：字卡測驗以 FSRS（Free Spaced Repetition Scheduler）計算每張詞卡的穩定度、難度與下次複習時間，支援目標保留率微調、錯題收尾與熟詞陪考，並可隨時回退上一題修正誤按。
+- **FSRS 間隔重複演算法**：字卡測驗以 FSRS（Free Spaced Repetition Scheduler）計算每張詞卡的穩定度、難度與下次複習時間，支援目標保留率微調、錯題收尾、熟詞陪考、同字根防連考（單輪至少間隔 8–10 題）與翻面同字根錨點提示，並可隨時回退上一題修正誤按。
+- **獨立字根庫與跨頁探索**：在文章閱讀之外提供第二條系統化收字路徑。左側獨立「字根庫」依高頻衍生詞數排序，先於字根主頁呈現核心字義、收錄／掌握進度、同源變體與續看橫幅，再進入滿版左右翻頁大字卡瀏覽（含行內詞素切分與點擊展開、多詞性釋義、例句朗讀與三段熟悉度收錄，並依詞頻動態切分常用／不常用字區）。透過頂部脈絡返回條打通「文章閱讀頁 ↔ 字根庫 ↔ 單字庫／字根測驗」，並保留詞條首次來源出處（如「字根庫 · ject」）。
+- **自主觸發字根測驗**：瀏覽完該字根常用字即可解鎖，支援「僅考單字庫」或「全部都考（未收錄詞可於翻面順手收錄）」；直接沿用既有 FSRS 排程並與每日字卡測驗維持**當日雙向去重**，未考完退出時提供二次提醒、寫入已作答進度並保留當日續考（距午夜不足 1 小時自動延長 1 小時緩衝）。
 - **詞條標籤與考前暫存**：支援多對多詞條標籤（如 `#期中考`、`#學測`）與批次匯入。考前批次匯入的單字會先進入中性灰的「考前暫存」，直接用標籤刷題高頻抽考，不會灌爆隔天的每日 FSRS 清單；既有主動單字在標籤刷題時仍會與 FSRS 連動，避免同一天重複考。
 - **考後平滑接軌長期記憶**：考前暫存的標籤在 7 天後自動接軌（亦可手動提前轉入）長期複習池，每日僅少量帶入（預設至多 2 題），考完試也能無痛把重點字轉成長期記憶。
 
@@ -96,14 +99,14 @@ Glossa 採用純 Swift 6 雙模組設計，將資料模型、排程演算法與�
 
 | 模組 | 路徑 | 職責 |
 | --- | --- | --- |
-| **`ReadingCore`** | `Sources/ReadingCore/` | 純資料與業務邏輯層：SQLite 資料庫讀寫、文章分句與富文本區塊解析、離線詞典與詞形還原、FSRS 演算法、標籤與考前暫存雙軌邏輯、多模型 AI 佇列排程與版本化快取。 |
-| **`ReadingApp`** | `Sources/ReadingApp/` | macOS 原生 SwiftUI 介面層：閱讀器聚焦句排版與連線疊層（`ReaderConnectorOverlayCanvas`）、查詞抽屜、單字庫與四維篩選、字卡測驗、雙引擎本機／系統語音朗讀（`CompositeSpeechService`）、5 分頁設定介面、互動式初次啟動導覽、三套主題（淺色／暖紙／深色）、Keychain 儲存與開發沙盒。 |
+| **`ReadingCore`** | `Sources/ReadingCore/` | 純資料與業務邏輯層：SQLite 資料庫讀寫、文章分句與富文本區塊解析、離線詞典／詞形還原與字根詞綴查詢、FSRS 演算法、字根測驗排程、標籤與考前暫存雙軌邏輯、多模型 AI 佇列排程與版本化快取。 |
+| **`ReadingApp`** | `Sources/ReadingApp/` | macOS 原生 SwiftUI 介面層：閱讀器聚焦句排版與連線疊層（`ReaderConnectorOverlayCanvas`）、查詞與字根拆解抽屜、獨立字根庫與滿版大字卡瀏覽、跨頁脈絡返回條、單字庫與四維篩選、字卡與字根測驗、雙引擎本機／系統語音朗讀（`CompositeSpeechService`）、5 分頁設定介面、互動式初次啟動導覽、三套主題（淺色／暖紙／深色）、Keychain 儲存與開發沙盒。 |
 
 ### 核心工程設計
 
 1. **三層資料隔離與安全備份**
-   - **唯讀參考詞典（`reference.sqlite`）**：隨 App 封裝，負責零延遲查詞、詞形還原與詞族關聯查詢。
-   - **個人資料庫（`user.sqlite`）**：保存文章庫、閱讀進度、單字熟悉度與 FSRS 狀態、詞條標籤及各項 AI 分析快取，支援單檔匯出／匯入備份。
+   - **唯讀參考詞典（`reference.sqlite`）**：隨 App 封裝，負責零延遲查詞、詞形還原、詞族關聯與離線字根／詞綴查詢（Schema v2，由開源母表搭配一次性離線批次對齊建置，執行期純離線查表、零 AI 延遲）。
+   - **個人資料庫（`user.sqlite`）**：保存文章庫、閱讀進度、單字熟悉度與 FSRS 狀態、字根庫瀏覽進度與續考紀錄、詞條標籤及各項 AI 分析快取，支援單檔匯出／匯入備份。
    - **安全憑證與圖片快取**：所有 AI 供應商 API 金鑰隔離存放於 macOS Keychain，絕不寫入 SQLite；網頁與 X 長文圖片快取於本機獨立目錄，刪除文章時同步清理。
 
 2. **統一富文本管線與點擊仲裁**
@@ -111,8 +114,9 @@ Glossa 採用純 Swift 6 雙模組設計，將資料模型、排程演算法與�
    - 閱讀器點擊任意詞彙時，依固定優先序 **`專有名詞 > 最長片語 > 指代釐清 > 單字`** 進行仲裁，並在下方查詞抽屜提供模式切換與左右擴展選取（支援手動框選多詞片語）。
    - 一般閱讀模式下不對片語加底線，避免滿頁線條干擾視線；點擊拆分式片語或代詞時才動態計算幾何座標並繪製非重疊連線。
 
-3. **FSRS 記憶引擎與考前暫存隔離**
-   - 每個主動單字維護完整的 FSRS 狀態（`stability`、`difficulty`、`dueAt`、`reps`、`lapses`、`lastReviewAt`），並透過 `lastFsrsUpgradeAt` 確保同一個主動單字在標籤刷題與每日測驗之間不會同日重複升級。
+3. **FSRS 記憶引擎、字根測驗整合與考前暫存隔離**
+   - 每個主動單字維護完整的 FSRS 狀態（`stability`、`difficulty`、`dueAt`、`reps`、`lapses`、`lastReviewAt`），並透過 `lastFsrsUpgradeAt` 與當日去重機制確保同一主動單字在每日測驗、字根測驗與標籤刷題之間不會同日重複升級或重複出題。
+   - 每日字卡測驗內建同字根防連考（至少間隔 8–10 題）；字根測驗則提供未完成中斷保護與跨午夜 1 小時續考緩衝。
    - 考前暫存（`cramStaged`）與長期複習池分離，只有在標籤超過 7 天未刷題或使用者手動轉入後，才以每日上限控制的方式逐步併入 FSRS 排程。
 
 4. **雙佇列 AI 排程、有界上下文與獨立快取升版**
@@ -120,9 +124,9 @@ Glossa 採用純 Swift 6 雙模組設計，將資料模型、排程演算法與�
    - 送往 AI 的句子翻譯、語境詞義與指代釐清皆採用有界滑動視窗（`AIContextWindow`：文章標題＋聚焦句＋前後最多各 2 句），並依模型的 `inputTokenLimit` 自動縮減視窗與惰性分塊掃描片語，兼顧品質與 Token 成本。
    - 專有名詞偵測、片語掃描與指代釐清各自維護獨立的 `cache_version`，演算法或提示詞升級時僅針對異動的項目重新計算，不會讓其他已快取結果整批失效。
 
-5. **本機神經 TTS 資源控管與架構分流**
-   - Apple Silicon 機型於下載並完成首次 CoreML / ANE 編譯後自動清理原始 `.mlpackage` 以節省空間，閒置 3 分鐘自動卸載神經模型釋放記憶體，外層並維護 50 筆／25 MB 記憶體 LRU 重播快取，重播同句／同字免喚醒模型。
-   - 透過編譯期架構分流（`arm64` vs. `x86_64`），Intel Mac 自動隱藏本機神經 TTS 並沿用輕量流暢的系統朗讀，避免純 CPU 推論造成延遲與發熱。
+5. **本機神經 TTS 與記憶體資源控管**
+   - Apple Silicon 機型於下載並完成首次 CoreML / ANE 編譯後自動清理原始 `.mlpackage` 以節省空間，閒置 3 分鐘自動卸載神經模型釋放記憶體，外層並維護 50 筆／25 MB 記憶體 LRU 重播快取，重播同句／同字免喚醒模型；透過編譯期架構分流（`arm64` vs. `x86_64`），Intel Mac 自動沿用輕量流暢的系統朗讀。
+   - 介面層採圖片降採樣快取、閱讀器惰性捲動渲染、零配置單字搜尋與視窗隱藏 45 秒自動釋放快取，兼顧流暢度與低 GPU／RAM 佔用。
 
 6. **原生視覺細節與隔離開發工具**
    - 打包腳本自動配置雙軌圖示：在 macOS 15 呈現平面圖示（`AppIcon.icns`），於 macOS 26+ 自動啟用 Liquid Glass 圖示（`Assets.car`）。
@@ -159,7 +163,7 @@ bash scripts/package-mac-app.sh
 open dist/Glossa.app
 ```
 
-> **離線詞典說明**：`data/reference.sqlite`（約 42 MB）因檔案體積較大未直接納入 Git 追蹤，倉庫內附有輕量範例詞典 `data/sample_reference.sqlite` 供快速體驗與開發使用。
+> **離線詞典說明**：`data/reference.sqlite`（約 46 MB）因檔案體積較大未直接納入 Git 追蹤，倉庫內附有輕量範例詞典 `data/sample_reference.sqlite` 供快速體驗與開發使用。
 
 #### 開發者沙盒與導覽預覽
 
@@ -177,7 +181,7 @@ bash scripts/run-onboarding-preview.sh
 
 Glossa 的離線詞典、本機語音朗讀與富文本閱讀體驗建立在以下開源專案與資料集之上：
 
-- **離線詞典語料與建置工具**：採用 [Kaikki.org（English / Chinese Wiktionary）](https://kaikki.org/dictionary/English/)（CC BY-SA 4.0）、[Open English Wordnet](https://en-word.net/)（CC BY 4.0）、[Chinese Open Wordnet](https://bond-lab.github.io/cow/)（Princeton WordNet License），並搭配 [lemminflect](https://github.com/bjascob/lemminflect)、[wordfreq](https://github.com/rspeer/wordfreq) 與 [OpenCC](https://github.com/BYVoid/OpenCC) 建置。
+- **離線詞典語料與建置工具**：採用 [Kaikki.org（English / Chinese Wiktionary）](https://kaikki.org/dictionary/English/)（CC BY-SA 4.0）、[Open English Wordnet](https://en-word.net/)（CC BY 4.0）、[Chinese Open Wordnet](https://bond-lab.github.io/cow/)（Princeton WordNet License）與 [colingoldberg/morphemes](https://github.com/colingoldberg/morphemes)（MIT，字根、同源變體與詞綴母表），並搭配 [lemminflect](https://github.com/bjascob/lemminflect)、[wordfreq](https://github.com/rspeer/wordfreq) 與 [OpenCC](https://github.com/BYVoid/OpenCC) 建置。
 - **本機神經語音（TTS）**：Apple Silicon 機型透過 [FluidAudio](https://github.com/FluidInference/FluidAudio)（Apache-2.0）於 CoreML / ANE 執行按需下載的 [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)（Apache-2.0，CoreML 圖結構改編自 [kokoro-coreml](https://github.com/mattmireles/kokoro-coreml)，文字正規化原始碼公開於 [text-processing-rs](https://github.com/FluidInference/text-processing-rs)）。
 - **離線公式與圖表渲染**：內嵌 [KaTeX](https://github.com/KaTeX/KaTeX)（MIT）與 [Mermaid](https://github.com/mermaid-js/mermaid)（MIT）。
 - **記憶排程與外部解析**：字卡排程採用 [FSRS（FSRS-6）](https://github.com/open-spaced-repetition/fsrs4anki) 演算法公式與預設權重；X（Twitter）貼文串與長文匯入使用公開的 [FxTwitter](https://github.com/FixTweet/FxTwitter) API。
