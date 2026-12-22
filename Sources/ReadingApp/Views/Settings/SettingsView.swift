@@ -143,7 +143,7 @@ struct SettingsView: View {
             name: "LuxTtsG2pResources",
             license: "GPL-3.0-or-later / CC-BY-SA-4.0 / Unlicense",
             url: "https://github.com/FluidInference/FluidAudio/blob/main/ThirdPartyLicenses/LuxTtsEnglishG2P-LICENSE.md",
-            note: "FluidAudio TTS 套件隨附詞庫資源：eSpeak NG（GPL-3.0-or-later）、FrequencyWords（CC-BY-SA-4.0）、dwyl/english-words（Unlicense），完整聲明詳見根目錄 THIRD-PARTY-NOTICES。"
+            note: "FluidAudio TTS 套件隨附詞庫資源：eSpeak NG（GPL-3.0-or-later）、FrequencyWords（CC-BY-SA-4.0）、dwyl/english-words（Unlicense），完整聲明詳見根目錄 THIRD-PARTY-NOTICES.md。"
         )
     ]
 

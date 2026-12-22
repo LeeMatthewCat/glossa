@@ -3,16 +3,16 @@ import XCTest
 @testable import ReadingApp
 @testable import ReadingCore
 
-/// Phase 5-2.5 (#125): 開源授權合規文件 `THIRD-PARTY-NOTICES` 與設定頁授權鳴謝清單守衛測試。
+/// Phase 5-2.5 (#125): 開源授權合規文件 `THIRD-PARTY-NOTICES.md` 與設定頁授權鳴謝清單守衛測試。
 @MainActor
 final class Phase52LicenseAndComplianceGuardTests: XCTestCase {
 
     func testThirdPartyNoticesFileContainsAllRequiredTTSLicenseAttributionsAndSourceLinks() throws {
         let repoRoot = try resolveRepoRoot()
-        let noticesURL = repoRoot.appendingPathComponent("THIRD-PARTY-NOTICES")
+        let noticesURL = repoRoot.appendingPathComponent("THIRD-PARTY-NOTICES.md")
         XCTAssertTrue(
             FileManager.default.fileExists(atPath: noticesURL.path),
-            "專案根目錄必須存在 THIRD-PARTY-NOTICES 文件（#125 / ADR-0009）"
+            "專案根目錄必須存在 THIRD-PARTY-NOTICES.md 文件（#125 / ADR-0009）"
         )
 
         let content = try String(contentsOf: noticesURL, encoding: .utf8)
@@ -36,7 +36,7 @@ final class Phase52LicenseAndComplianceGuardTests: XCTestCase {
         for item in requiredFragments {
             XCTAssertTrue(
                 content.contains(item.fragment),
-                "THIRD-PARTY-NOTICES 缺少必要授權聲明或來源連結（\(item.label)）：\(item.fragment)"
+                "THIRD-PARTY-NOTICES.md 缺少必要授權聲明或來源連結（\(item.label)）：\(item.fragment)"
             )
         }
     }
