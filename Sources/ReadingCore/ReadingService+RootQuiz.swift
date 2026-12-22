@@ -564,8 +564,7 @@ extension ReadingService {
             )
 
         case .good:
-            let upgradedToday = activeEntry.lastFsrsUpgradeAt.map { calendar.isDate($0, inSameDayAs: now) } ?? false
-            guard isActiveEntryDue(activeEntry, at: now) && !upgradedToday else {
+            guard isActiveEntryDue(activeEntry, at: now) && !hasUpgradedFSRS(entry: activeEntry, on: now, calendar: calendar) else {
                 try userDB.recordDailyQuizReview(dayKey: dayKey, lemma: normalized, channel: .rootQuiz, now: now)
                 return RootQuizReviewResult(
                     entry: activeEntry,
@@ -757,8 +756,7 @@ extension ReadingService {
         if rating == .again {
             return "本輪重考 · 明天到期"
         }
-        let upgradedToday = card.entry.lastFsrsUpgradeAt.map { calendar.isDate($0, inSameDayAs: now) } ?? false
-        guard isActiveEntryDue(card.entry, at: now) && !upgradedToday else {
+        guard isActiveEntryDue(card.entry, at: now) && !hasUpgradedFSRS(entry: card.entry, on: now, calendar: calendar) else {
             return "未到期練習（不重複升級）"
         }
         let retention = (try? cachedPreferences().desiredRetention) ?? FSRSEngine.defaultDesiredRetention
@@ -770,5 +768,9 @@ extension ReadingService {
             now: now
         )
         return Self.formatRootQuizGoodIntervalLabel(outcome: outcome)
+    }
+
+    private func hasUpgradedFSRS(entry: VocabEntry, on day: Date, calendar: Calendar) -> Bool {
+        entry.lastFsrsUpgradeAt.map { calendar.isDate($0, inSameDayAs: day) } ?? false
     }
 }

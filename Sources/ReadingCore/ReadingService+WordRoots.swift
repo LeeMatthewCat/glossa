@@ -216,11 +216,18 @@ extension ReadingService {
         case .highFrequency:
             // Catalog is already pre-sorted by highFrequency; enforce deterministic order if needed.
             matchedItems.sort { lhs, rhs in
-                if lhs.commonWordCount != rhs.commonWordCount { return lhs.commonWordCount > rhs.commonWordCount }
-                if lhs.totalWordCount != rhs.totalWordCount { return lhs.totalWordCount > rhs.totalWordCount }
-                if abs(lhs.maxWordFreq - rhs.maxWordFreq) > 1e-6 { return lhs.maxWordFreq > rhs.maxWordFreq }
-                if lhs.surfaceForm != rhs.surfaceForm { return lhs.surfaceForm < rhs.surfaceForm }
-                return lhs.allomorphId < rhs.allomorphId
+                WordRootLibraryPolicy.isHigherFrequencyOrder(
+                    lhsCommon: lhs.commonWordCount,
+                    lhsTotal: lhs.totalWordCount,
+                    lhsMaxFreq: lhs.maxWordFreq,
+                    lhsSurface: lhs.surfaceForm,
+                    lhsId: lhs.allomorphId,
+                    rhsCommon: rhs.commonWordCount,
+                    rhsTotal: rhs.totalWordCount,
+                    rhsMaxFreq: rhs.maxWordFreq,
+                    rhsSurface: rhs.surfaceForm,
+                    rhsId: rhs.allomorphId
+                )
             }
         case .totalWordCount:
             matchedItems.sort { lhs, rhs in

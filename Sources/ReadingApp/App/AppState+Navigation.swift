@@ -61,8 +61,8 @@ public enum CrossPageReturnEntry: Equatable, Sendable {
         case .vocab(let lemma, _, _):
             return "← 返回單字庫：\(lemma)"
         case .article(_, let title, let focusIndex, _, _):
-            if focusIndex > 0 {
-                return "← 返回文章：\(title) (第 \(focusIndex) 句)"
+            if focusIndex >= 0 {
+                return "← 返回文章：\(title) (第 \(focusIndex + 1) 句)"
             }
             return "← 返回文章：\(title)"
         case .rootLibrary(_, let surfaceForm, _, _, _, _):

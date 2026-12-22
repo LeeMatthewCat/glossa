@@ -138,10 +138,11 @@ final class CrossPageNavigationAndOriginTests: XCTestCase {
         appState.reloadAll()
         XCTAssertNil(try appState.service.vocabEntry(lemma: "reject", isProperNoun: false))
 
+        // 0-based focusIndex 1 corresponds to the 2nd sentence ("We reject brittle assumptions.").
         appState.jumpFromArticleToRootLibrary(
             allomorphId: "ject",
             articleId: article.id,
-            focusIndex: 2,
+            focusIndex: 1,
             lookupLemma: "reject"
         )
 
@@ -160,11 +161,25 @@ final class CrossPageNavigationAndOriginTests: XCTestCase {
         // Must NOT force-collect the word!
         XCTAssertNil(try appState.service.vocabEntry(lemma: "reject", isProperNoun: false))
 
-        // Return to article -> restores exact article & sentence index, still uncollected
+        // Return to article -> restores exact article & 0-based sentence index, still uncollected
         _ = appState.popCrossPageReturn()
         XCTAssertEqual(appState.destination, .reader(articleId: article.id))
-        XCTAssertEqual(appState.pendingReaderFocusIndex, 2)
+        XCTAssertEqual(appState.pendingReaderFocusIndex, 1)
         XCTAssertNil(try appState.service.vocabEntry(lemma: "reject", isProperNoun: false))
+
+        // 0-based focusIndex 0 corresponds to the 1st sentence and must still display "(第 1 句)"
+        appState.jumpFromArticleToRootLibrary(
+            allomorphId: "ject",
+            articleId: article.id,
+            focusIndex: 0,
+            lookupLemma: "reject"
+        )
+        XCTAssertEqual(
+            appState.activeCrossPageReturnEntry?.backButtonLabel,
+            "← 返回文章：Critical thinking when agents do the work (第 1 句)"
+        )
+        _ = appState.popCrossPageReturn()
+        XCTAssertEqual(appState.pendingReaderFocusIndex, 0)
     }
 
     // MARK: - 4. Root Library <-> Vocab Detail Return Stack Preserves Exact Card Position & Origin

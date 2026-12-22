@@ -26,6 +26,27 @@ public enum WordRootLibraryPolicy {
         }
         return min(total, fallbackMinimumCommonCount)
     }
+
+    /// Deterministic high-frequency ordering shared by `ReferenceDictionary.rootLibraryCatalog()`
+    /// and `ReadingService.queryRootLibrary(sort: .highFrequency)`.
+    public static func isHigherFrequencyOrder(
+        lhsCommon: Int,
+        lhsTotal: Int,
+        lhsMaxFreq: Double,
+        lhsSurface: String,
+        lhsId: String,
+        rhsCommon: Int,
+        rhsTotal: Int,
+        rhsMaxFreq: Double,
+        rhsSurface: String,
+        rhsId: String
+    ) -> Bool {
+        if lhsCommon != rhsCommon { return lhsCommon > rhsCommon }
+        if lhsTotal != rhsTotal { return lhsTotal > rhsTotal }
+        if abs(lhsMaxFreq - rhsMaxFreq) > 1e-6 { return lhsMaxFreq > rhsMaxFreq }
+        if lhsSurface != rhsSurface { return lhsSurface < rhsSurface }
+        return lhsId < rhsId
+    }
 }
 
 public enum WordRootLibraryFilter: String, CaseIterable, Hashable, Sendable, Identifiable {

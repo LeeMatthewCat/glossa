@@ -391,7 +391,7 @@ extension ReferenceDictionary {
             return cached
         }
 
-        let rootRows = (try? db.query(
+        guard let rootRows = try? db.query(
             """
             SELECT ra.allomorph_id, ra.root_id, ra.family_id, ra.surface_form, ra.is_canonical, ra.note_zh,
                    r.canonical_form, r.origin, r.core_meaning_zh, r.all_meanings_zh_json,
@@ -399,9 +399,7 @@ extension ReferenceDictionary {
             FROM root_allomorphs ra
             JOIN roots r ON r.root_id = ra.root_id;
             """
-        )) ?? []
-
-        let wordRows = (try? db.query(
+        ), let wordRows = try? db.query(
             """
             SELECT wm.lemma, e.primary_pos, e.zh_brief, e.word_freq, wm.classification,
                    wm.primary_allomorph_id, wm.allomorph_ids_json
@@ -410,7 +408,10 @@ extension ReferenceDictionary {
             WHERE wm.classification != 'opaque_or_atomic'
             ORDER BY e.word_freq DESC, wm.lemma ASC;
             """
-        )) ?? []
+        ) else {
+            // Do not cache empty results on transient SQL failure.
+            return []
+        }
 
         var wordsByAllomorph: [String: [WordRootCognateRecord]] = [:]
         var seenPerAllomorph: [String: Set<String>] = [:]
@@ -494,11 +495,18 @@ extension ReferenceDictionary {
         }
 
         catalog.sort { lhs, rhs in
-            if lhs.commonWordCount != rhs.commonWordCount { return lhs.commonWordCount > rhs.commonWordCount }
-            if lhs.totalWordCount != rhs.totalWordCount { return lhs.totalWordCount > rhs.totalWordCount }
-            if abs(lhs.maxWordFreq - rhs.maxWordFreq) > 1e-6 { return lhs.maxWordFreq > rhs.maxWordFreq }
-            if lhs.allomorph.surfaceForm != rhs.allomorph.surfaceForm { return lhs.allomorph.surfaceForm < rhs.allomorph.surfaceForm }
-            return lhs.allomorph.allomorphId < rhs.allomorph.allomorphId
+            WordRootLibraryPolicy.isHigherFrequencyOrder(
+                lhsCommon: lhs.commonWordCount,
+                lhsTotal: lhs.totalWordCount,
+                lhsMaxFreq: lhs.maxWordFreq,
+                lhsSurface: lhs.allomorph.surfaceForm,
+                lhsId: lhs.allomorph.allomorphId,
+                rhsCommon: rhs.commonWordCount,
+                rhsTotal: rhs.totalWordCount,
+                rhsMaxFreq: rhs.maxWordFreq,
+                rhsSurface: rhs.allomorph.surfaceForm,
+                rhsId: rhs.allomorph.allomorphId
+            )
         }
 
         cacheLock.withLock {

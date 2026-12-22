@@ -348,7 +348,7 @@ struct RootHomeOverviewView: View {
 
         let progressSubtitle: String = {
             if summary.isQuizUnlocked {
-                return "往下瀏覽較不常用字會動態納入測驗範圍；也可直接展開單字卡複習拆解。"
+                return "往下瀏覽較不常用字會動態納入測驗範圍；也可直接展開字卡複習拆解。"
             }
             let startNext = summary.viewedCommonCount + 1
             return "看完第 \(startNext)–\(summary.commonWordCount) 個常用字後，常用字分界線與「開始字根測驗」按鈕即自動解鎖。"
@@ -401,7 +401,7 @@ struct RootHomeOverviewView: View {
                     Button {
                         appState.openRootCardBrowse(at: summary.lastViewedIndex)
                     } label: {
-                        Text("進入單字卡瀏覽 →")
+                        Text("進入字卡瀏覽 →")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(palette.accentInk)
                             .padding(.horizontal, 14)
@@ -424,7 +424,7 @@ struct RootHomeOverviewView: View {
                     Button {
                         appState.resumeRootCardBrowse()
                     } label: {
-                        Text(summary.viewedCount > 0 ? "從第 \(summary.nextResumeIndex + 1) 個繼續看 →" : "開始單字卡瀏覽 →")
+                        Text(summary.viewedCount > 0 ? "從第 \(summary.nextResumeIndex + 1) 個繼續看 →" : "開始字卡瀏覽 →")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(palette.accentInk)
                             .padding(.horizontal, 14)
