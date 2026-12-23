@@ -3589,7 +3589,7 @@ export suffixAtlasPage = frame {
 }
 
 export rootDetailPage = frame {
-  doc: "3A. Phase 6-2 滿版字根主頁（RootHomeOverviewView 移除 288pt 二級側欄，改由詞素庫滿版展開）：保留既有續看橫幅、3 指標卡、同源變體、常用字進度與續看預覽，並新增頂部返回列與右上 3 段詞素熟悉度。",
+  doc: "3A. Phase 6-2 滿版字根主頁（對齊 #141 RootHomeOverviewView，移除 288pt 二級側欄滿版展開）：無頂部重複續看橫幅、開頭即呈現字根主標與 3 段詞素熟悉度、3 指標卡、同源變體、水平進度操作卡（未解鎖時顯示進度與繼續看；已解鎖測驗入口統一在右上指標卡）、續看預覽與較不常用字預覽。",
   left: 3640px,
   top: 40px,
   width: 1440px,
@@ -3640,7 +3640,7 @@ export rootDetailPage = frame {
 
         crumb = text {
           fill: c.colors.ink-muted,
-          contents: "Phase 6-2 字根主頁（無二級側欄滿版） · 詞素 FSRS：已排程",
+          contents: "Phase 6-2 字根主頁（對齊 #141 · 滿版展開） · 詞素 FSRS：已排程",
           font-size: 12
         }
       }
@@ -3649,95 +3649,21 @@ export rootDetailPage = frame {
         width: 100%,
         height: 822px,
         layout: {stack: {direction: .column, align-items: .center}},
-        padding: [20px, 40px],
+        padding: [22px, 40px],
         children: sheet,
 
         sheet = frame {
           width: 920px,
           height: .auto,
-          layout: {stack: {direction: .column, item-gap: 14px}},
+          layout: {stack: {direction: .column, item-gap: 16px}},
           children: [
-            resumeBanner,
             heroHeader,
             statCardsRow,
             cognateStrip,
             progressCard,
-            previewCard
+            resumePreviewCard,
+            uncommonPreviewCard
           ],
-
-          resumeBanner = frame {
-            width: 100%,
-            height: .auto,
-            layout: {
-              stack: {justify-content: .space-between, align-items: .center}
-            },
-            fill: c.colors.learning-bg,
-            border: c.colors.learning-dot,
-            corner-radius: 12px,
-            padding: [12px, 16px],
-            children: [rbLeft, rbRight],
-
-            rbLeft = frame {
-              width: .auto,
-              height: .auto,
-              layout: {stack: {direction: .column, item-gap: 3px}},
-              children: [rbTitle, rbSub],
-
-              rbTitle = text {
-                fill: c.colors.ink-primary,
-                contents: "上次已看到第 10 / 15 個常用字（reject）",
-                font-size: 13.5,
-                font-style: "Bold"
-              }
-
-              rbSub = text {
-                fill: c.colors.ink-secondary,
-                contents: "再看最後 5 個常用字即可解鎖 ject 的字根單字測驗",
-                font-size: 12
-              }
-            }
-
-            rbRight = frame {
-              width: .auto,
-              height: .auto,
-              layout: {stack: {align-items: .center, item-gap: 8px}},
-              children: [btnRestart, btnResume],
-
-              btnRestart = frame {
-                width: .auto,
-                height: .auto,
-                layout: {stack: {align-items: .center}},
-                fill: c.colors.bg-surface,
-                border: c.colors.border-strong,
-                corner-radius: 7px,
-                padding: [6px, 12px],
-                children: l,
-
-                l = text {
-                  fill: c.colors.ink-primary,
-                  contents: "從頭複習",
-                  font-size: 12
-                }
-              }
-
-              btnResume = frame {
-                width: .auto,
-                height: .auto,
-                layout: {stack: {align-items: .center}},
-                fill: c.colors.accent,
-                corner-radius: 7px,
-                padding: [6px, 14px],
-                children: l,
-
-                l = text {
-                  fill: c.colors.accent-ink,
-                  contents: "從第 11 個繼續看 →",
-                  font-size: 12,
-                  font-style: "Bold"
-                }
-              }
-            }
-          }
 
           heroHeader = frame {
             width: 100%,
@@ -3750,7 +3676,7 @@ export rootDetailPage = frame {
             headLeft = frame {
               width: .auto,
               height: .auto,
-              layout: {stack: {direction: .column, item-gap: 6px}},
+              layout: {stack: {direction: .column, item-gap: 8px}},
               children: [wordRow, explainLine],
 
               wordRow = frame {
@@ -3760,7 +3686,7 @@ export rootDetailPage = frame {
                 children: [w, gloss, originChip],
 
                 w = text {
-                  fill: c.colors.root-ink,
+                  fill: c.colors.ink-primary,
                   contents: "ject",
                   font-size: 34,
                   font-family: "Georgia",
@@ -3770,7 +3696,7 @@ export rootDetailPage = frame {
                 gloss = text {
                   fill: c.colors.accent,
                   contents: "投、擲、拋",
-                  font-size: 18,
+                  font-size: 19,
                   font-style: "Bold"
                 }
 
@@ -3778,16 +3704,16 @@ export rootDetailPage = frame {
                   width: .auto,
                   height: .auto,
                   layout: {stack: {align-items: .center}},
-                  fill: c.colors.bg-surface-soft,
-                  border: c.colors.border-hairline,
+                  fill: c.colors.root-bg,
+                  border: c.colors.root-border,
                   corner-radius: 99px,
-                  padding: [3px, 10px],
+                  padding: [4px, 12px],
                   children: ol,
 
                   ol = text {
-                    fill: c.colors.ink-muted,
+                    fill: c.colors.root-ink,
                     contents: "拉丁語",
-                    font-size: 11.5
+                    font-size: 12
                   }
                 }
               }
@@ -3795,7 +3721,7 @@ export rootDetailPage = frame {
               explainLine = text {
                 fill: c.colors.ink-secondary,
                 contents: "源自拉丁語 iacere（投擲、拋出），常搭配方向前綴構成動詞與抽象名詞（如 reject、project、inject）。",
-                font-size: 13
+                font-size: 13.5
               }
             }
 
@@ -3847,14 +3773,14 @@ export rootDetailPage = frame {
               v = text {
                 fill: c.colors.ink-primary,
                 contents: "31 字",
-                font-size: 20,
+                font-size: 21,
                 font-style: "Bold"
               }
 
               s = text {
-                fill: c.colors.ink-secondary,
+                fill: c.colors.ink-muted,
                 contents: "常用字 15（上限 25）· 較不常用 16",
-                font-size: 11.5
+                font-size: 12
               }
             }
 
@@ -3875,16 +3801,16 @@ export rootDetailPage = frame {
               }
 
               v = text {
-                fill: c.colors.ink-primary,
+                fill: c.colors.accent,
                 contents: "12 字",
-                font-size: 20,
+                font-size: 21,
                 font-style: "Bold"
               }
 
               s = text {
-                fill: c.colors.ink-secondary,
+                fill: c.colors.ink-muted,
                 contents: "不會 2 · 不熟 4 · 已掌握 6",
-                font-size: 11.5
+                font-size: 12
               }
             }
 
@@ -3907,13 +3833,13 @@ export rootDetailPage = frame {
               v = text {
                 fill: c.colors.learning-ink,
                 contents: "10 / 15 常用字",
-                font-size: 20,
+                font-size: 19,
                 font-style: "Bold"
               }
 
               s = text {
-                fill: c.colors.ink-secondary,
-                contents: "尚餘 5 字即解鎖字根單字測驗",
+                fill: c.colors.ink-muted,
+                contents: "尚餘 5 字即解鎖字根測驗",
                 font-size: 11.5
               }
             }
@@ -3935,15 +3861,15 @@ export rootDetailPage = frame {
               width: .auto,
               height: .auto,
               layout: {stack: {align-items: .center}},
-              fill: c.colors.root-ink,
+              fill: c.colors.root-active-bg,
               corner-radius: 99px,
-              padding: [4px, 12px],
+              padding: [5px, 11px],
               children: l,
 
               l = text {
-                fill: c.colors.bg-surface,
+                fill: c.colors.root-active-ink,
                 contents: "ject (31)",
-                font-size: 12,
+                font-size: 12.5,
                 font-style: "Bold"
               }
             }
@@ -3952,16 +3878,16 @@ export rootDetailPage = frame {
               width: .auto,
               height: .auto,
               layout: {stack: {align-items: .center}},
-              fill: c.colors.bg-surface,
-              border: c.colors.border-hairline,
+              fill: c.colors.variant-bg,
+              border: c.colors.variant-border,
               corner-radius: 99px,
-              padding: [4px, 12px],
+              padding: [5px, 11px],
               children: l,
 
               l = text {
-                fill: c.colors.ink-secondary,
+                fill: c.colors.variant-ink,
                 contents: "jac · adjacent (6) ↗",
-                font-size: 12
+                font-size: 12.5
               }
             }
 
@@ -3969,16 +3895,16 @@ export rootDetailPage = frame {
               width: .auto,
               height: .auto,
               layout: {stack: {align-items: .center}},
-              fill: c.colors.bg-surface,
-              border: c.colors.border-hairline,
+              fill: c.colors.variant-bg,
+              border: c.colors.variant-border,
               corner-radius: 99px,
-              padding: [4px, 12px],
+              padding: [5px, 11px],
               children: l,
 
               l = text {
-                fill: c.colors.ink-secondary,
+                fill: c.colors.variant-ink,
                 contents: "jet · jet (4) ↗",
-                font-size: 12
+                font-size: 12.5
               }
             }
           }
@@ -3986,20 +3912,24 @@ export rootDetailPage = frame {
           progressCard = frame {
             width: 100%,
             height: .auto,
-            layout: {stack: {direction: .column, item-gap: 10px}},
+            layout: {
+              stack: {
+                justify-content: .space-between,
+                align-items: .center,
+                item-gap: 20px
+              }
+            },
             fill: c.colors.bg-surface,
             border: c.colors.border-hairline,
             corner-radius: 12px,
             padding: [15px, 18px],
-            children: [pTop, pBar, pFoot],
+            children: [pLeft, pRight],
 
-            pTop = frame {
-              width: 100%,
+            pLeft = frame {
+              width: 530px,
               height: .auto,
-              layout: {
-                stack: {justify-content: .space-between, align-items: .center}
-              },
-              children: [pt, pr],
+              layout: {stack: {direction: .column, item-gap: 8px}},
+              children: [pt, pBar, pSub],
 
               pt = text {
                 fill: c.colors.ink-primary,
@@ -4008,71 +3938,79 @@ export rootDetailPage = frame {
                 font-style: "Bold"
               }
 
-              pr = text {
-                fill: c.colors.learning-ink,
-                contents: "尚未解鎖字根單字測驗（剩 5 字）",
-                font-size: 12.5,
-                font-style: "Bold"
+              pBar = frame {
+                width: 100%,
+                height: 6px,
+                layout: {stack: {align-items: .center}},
+                fill: c.colors.bg-surface-soft,
+                corner-radius: 99px,
+                children: pFill,
+
+                pFill = frame {
+                  width: 355px,
+                  height: 6px,
+                  fill: c.colors.learning-dot,
+                  corner-radius: 99px
+                }
               }
-            }
 
-            pBar = frame {
-              width: 100%,
-              height: 7px,
-              layout: {stack: {align-items: .center}},
-              fill: c.colors.bg-surface-soft,
-              corner-radius: 99px,
-              children: pFill,
-
-              pFill = frame {
-                width: 590px,
-                height: 7px,
-                fill: c.colors.root-ink,
-                corner-radius: 99px
-              }
-            }
-
-            pFoot = frame {
-              width: 100%,
-              height: .auto,
-              layout: {
-                stack: {justify-content: .space-between, align-items: .center}
-              },
-              children: [pDesc, pBtn],
-
-              pDesc = text {
+              pSub = text {
                 fill: c.colors.ink-muted,
-                contents: "點右側進入 6-2 滿版大字卡瀏覽，逐字搭配構詞拆解與發音記憶",
-                font-size: 12
+                contents: "看完第 11–15 個常用字後，常用字分界線與字根測驗即自動解鎖。",
+                font-size: 12.5
+              }
+            }
+
+            pRight = frame {
+              width: .auto,
+              height: .auto,
+              layout: {stack: {align-items: .center, item-gap: 8px}},
+              children: [lockPill, resumeBtn],
+
+              lockPill = frame {
+                width: .auto,
+                height: .auto,
+                layout: {stack: {align-items: .center}},
+                fill: c.colors.bg-surface-soft,
+                border: c.colors.border-hairline,
+                corner-radius: 8px,
+                padding: [8px, 12px],
+                children: l,
+
+                l = text {
+                  fill: c.colors.ink-muted,
+                  contents: "尚未解鎖測驗（剩 5 字）",
+                  font-size: 12.5
+                }
               }
 
-              pBtn = frame {
+              resumeBtn = frame {
                 width: .auto,
                 height: .auto,
                 layout: {stack: {align-items: .center}},
                 fill: c.colors.accent,
                 corner-radius: 8px,
-                padding: [8px, 16px],
+                padding: [8px, 14px],
                 children: l,
 
                 l = text {
                   fill: c.colors.accent-ink,
-                  contents: "從第 11 個繼續看（滿版大字卡） →",
-                  font-size: 12.5,
+                  contents: "從第 11 個繼續看 →",
+                  font-size: 13,
                   font-style: "Bold"
                 }
               }
             }
           }
 
-          previewCard = frame {
+          resumePreviewCard = frame {
             width: 100%,
             height: .auto,
-            layout: {stack: {direction: .column, item-gap: 10px}},
+            layout: {stack: {direction: .column, item-gap: 12px}},
             fill: c.colors.bg-surface,
             border: c.colors.border-hairline,
             corner-radius: 12px,
-            padding: [15px, 18px],
+            padding: [16px, 18px],
             children: [pvHead, pvRow],
 
             pvHead = frame {
@@ -4092,7 +4030,7 @@ export rootDetailPage = frame {
 
               pvh = text {
                 fill: c.colors.ink-muted,
-                contents: "點任一單字直接跳至該張滿版大字卡",
+                contents: "點任一單字直接跳至該張字卡",
                 font-size: 12
               }
             }
@@ -4100,17 +4038,17 @@ export rootDetailPage = frame {
             pvRow = frame {
               width: 100%,
               height: .auto,
-              layout: {stack: {item-gap: 12px}},
+              layout: {stack: {item-gap: 10px}},
               children: [w1, w2, w3],
 
               w1 = frame {
-                width: 286px,
+                width: 288px,
                 height: .auto,
-                layout: {stack: {direction: .column, item-gap: 4px}},
+                layout: {stack: {direction: .column, item-gap: 5px}},
                 fill: c.colors.bg-surface-soft,
                 border: c.colors.border-hairline,
-                corner-radius: 10px,
-                padding: [11px, 14px],
+                corner-radius: 9px,
+                padding: [10px, 12px],
                 children: [t, m],
 
                 t = frame {
@@ -4122,37 +4060,57 @@ export rootDetailPage = frame {
                       align-items: .center
                     }
                   },
-                  children: [w, idx],
+                  children: [tl, badge],
 
-                  w = text {
-                    fill: c.colors.ink-primary,
-                    contents: "reject",
-                    font-size: 14.5,
-                    font-style: "Bold"
+                  tl = frame {
+                    width: .auto,
+                    height: .auto,
+                    layout: {stack: {align-items: .center, item-gap: 6px}},
+                    children: [dot, rank, w],
+
+                    dot = shape {
+                      width: 6px,
+                      height: 6px,
+                      fill: c.colors.learning-dot,
+                      type: .ellipse
+                    }
+
+                    rank = text {
+                      fill: c.colors.ink-muted,
+                      contents: "#10",
+                      font-size: 11.5
+                    }
+
+                    w = text {
+                      fill: c.colors.ink-primary,
+                      contents: "reject",
+                      font-size: 14,
+                      font-style: "Bold"
+                    }
                   }
 
-                  idx = text {
+                  badge = text {
                     fill: c.colors.ink-muted,
-                    contents: "#10 · 已看",
-                    font-size: 11.5
+                    contents: "上次看到此處",
+                    font-size: 11
                   }
                 }
 
                 m = text {
                   fill: c.colors.ink-secondary,
-                  contents: "v. 拒絕、駁回（re- 回 + ject 擲）",
+                  contents: "re- + ject  ·  v. 拒絕、駁回",
                   font-size: 12
                 }
               }
 
               w2 = frame {
-                width: 286px,
+                width: 288px,
                 height: .auto,
-                layout: {stack: {direction: .column, item-gap: 4px}},
-                fill: c.colors.bg-surface,
-                border: c.colors.accent,
-                corner-radius: 10px,
-                padding: [11px, 14px],
+                layout: {stack: {direction: .column, item-gap: 5px}},
+                fill: c.colors.bg-surface-soft,
+                border: c.colors.root-border,
+                corner-radius: 9px,
+                padding: [10px, 12px],
                 children: [t, m],
 
                 t = frame {
@@ -4164,38 +4122,68 @@ export rootDetailPage = frame {
                       align-items: .center
                     }
                   },
-                  children: [w, idx],
+                  children: [tl, badgePill],
 
-                  w = text {
-                    fill: c.colors.ink-primary,
-                    contents: "subject",
-                    font-size: 14.5,
-                    font-style: "Bold"
+                  tl = frame {
+                    width: .auto,
+                    height: .auto,
+                    layout: {stack: {align-items: .center, item-gap: 6px}},
+                    children: [dot, rank, w],
+
+                    dot = shape {
+                      width: 6px,
+                      height: 6px,
+                      fill: c.colors.border-strong,
+                      type: .ellipse
+                    }
+
+                    rank = text {
+                      fill: c.colors.ink-muted,
+                      contents: "#11",
+                      font-size: 11.5
+                    }
+
+                    w = text {
+                      fill: c.colors.ink-primary,
+                      contents: "subject",
+                      font-size: 14,
+                      font-style: "Bold"
+                    }
                   }
 
-                  idx = text {
-                    fill: c.colors.accent,
-                    contents: "#11 · 下一張 →",
-                    font-size: 11.5,
-                    font-style: "Bold"
+                  badgePill = frame {
+                    width: .auto,
+                    height: .auto,
+                    layout: {stack: {align-items: .center}},
+                    fill: c.colors.root-bg,
+                    corner-radius: 99px,
+                    padding: [2px, 7px],
+                    children: bl,
+
+                    bl = text {
+                      fill: c.colors.root-ink,
+                      contents: "下一張字卡",
+                      font-size: 11,
+                      font-style: "Bold"
+                    }
                   }
                 }
 
                 m = text {
                   fill: c.colors.ink-secondary,
-                  contents: "n. 主題；v. 使服從（sub- 下 + ject）",
+                  contents: "sub- + ject  ·  n. 主題；v. 使服從",
                   font-size: 12
                 }
               }
 
               w3 = frame {
-                width: 286px,
+                width: 288px,
                 height: .auto,
-                layout: {stack: {direction: .column, item-gap: 4px}},
+                layout: {stack: {direction: .column, item-gap: 5px}},
                 fill: c.colors.bg-surface-soft,
                 border: c.colors.border-hairline,
-                corner-radius: 10px,
-                padding: [11px, 14px],
+                corner-radius: 9px,
+                padding: [10px, 12px],
                 children: [t, m],
 
                 t = frame {
@@ -4207,25 +4195,293 @@ export rootDetailPage = frame {
                       align-items: .center
                     }
                   },
-                  children: [w, idx],
+                  children: [tl, badge],
 
-                  w = text {
-                    fill: c.colors.ink-primary,
-                    contents: "dejected",
-                    font-size: 14.5,
-                    font-style: "Bold"
+                  tl = frame {
+                    width: .auto,
+                    height: .auto,
+                    layout: {stack: {align-items: .center, item-gap: 6px}},
+                    children: [dot, rank, w],
+
+                    dot = shape {
+                      width: 6px,
+                      height: 6px,
+                      fill: c.colors.border-strong,
+                      type: .ellipse
+                    }
+
+                    rank = text {
+                      fill: c.colors.ink-muted,
+                      contents: "#12",
+                      font-size: 11.5
+                    }
+
+                    w = text {
+                      fill: c.colors.ink-primary,
+                      contents: "dejected",
+                      font-size: 14,
+                      font-style: "Bold"
+                    }
                   }
 
-                  idx = text {
+                  badge = text {
                     fill: c.colors.ink-muted,
-                    contents: "#12",
-                    font-size: 11.5
+                    contents: "待瀏覽",
+                    font-size: 11
                   }
                 }
 
                 m = text {
                   fill: c.colors.ink-secondary,
-                  contents: "adj. 沮喪的、灰心的（de- 下 + ject）",
+                  contents: "de- + ject + -ed  ·  adj. 沮喪的",
+                  font-size: 12
+                }
+              }
+            }
+          }
+
+          uncommonPreviewCard = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {direction: .column, item-gap: 12px}},
+            fill: c.colors.bg-surface,
+            border: c.colors.border-hairline,
+            corner-radius: 12px,
+            padding: [16px, 18px],
+            children: [uvHead, uvRow],
+
+            uvHead = frame {
+              width: 100%,
+              height: .auto,
+              layout: {
+                stack: {justify-content: .space-between, align-items: .center}
+              },
+              children: [uvt, uvh],
+
+              uvt = text {
+                fill: c.colors.ink-secondary,
+                contents: "較不常用字（16 字）",
+                font-size: 13.5,
+                font-style: "Bold"
+              }
+
+              uvh = text {
+                fill: c.colors.ink-muted,
+                contents: "往後瀏覽會動態加入字根測驗範圍",
+                font-size: 12
+              }
+            }
+
+            uvRow = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {item-gap: 10px}},
+              children: [u1, u2, u3],
+
+              u1 = frame {
+                width: 288px,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 5px}},
+                fill: c.colors.bg-surface-soft,
+                border: c.colors.border-hairline,
+                corner-radius: 9px,
+                padding: [10px, 12px],
+                children: [t, m],
+
+                t = frame {
+                  width: 100%,
+                  height: .auto,
+                  layout: {
+                    stack: {
+                      justify-content: .space-between,
+                      align-items: .center
+                    }
+                  },
+                  children: [tl, vocabPill],
+
+                  tl = frame {
+                    width: .auto,
+                    height: .auto,
+                    layout: {stack: {align-items: .center, item-gap: 6px}},
+                    children: [dot, rank, w],
+
+                    dot = shape {
+                      width: 6px,
+                      height: 6px,
+                      fill: c.colors.unknown-dot,
+                      type: .ellipse
+                    }
+
+                    rank = text {
+                      fill: c.colors.ink-muted,
+                      contents: "#16",
+                      font-size: 11.5
+                    }
+
+                    w = text {
+                      fill: c.colors.ink-primary,
+                      contents: "abject",
+                      font-size: 14,
+                      font-style: "Bold"
+                    }
+                  }
+
+                  vocabPill = frame {
+                    width: .auto,
+                    height: .auto,
+                    layout: {stack: {align-items: .center}},
+                    fill: c.colors.accent,
+                    corner-radius: 5px,
+                    padding: [2px, 7px],
+                    children: vl,
+
+                    vl = text {
+                      fill: c.colors.accent-ink,
+                      contents: "單字庫詳情 →",
+                      font-size: 11,
+                      font-style: "Bold"
+                    }
+                  }
+                }
+
+                m = text {
+                  fill: c.colors.ink-secondary,
+                  contents: "ab- + ject  ·  adj. 悲慘的、卑微的",
+                  font-size: 12
+                }
+              }
+
+              u2 = frame {
+                width: 288px,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 5px}},
+                fill: c.colors.bg-surface-soft,
+                border: c.colors.border-hairline,
+                corner-radius: 9px,
+                padding: [10px, 12px],
+                children: [t, m],
+
+                t = frame {
+                  width: 100%,
+                  height: .auto,
+                  layout: {
+                    stack: {
+                      justify-content: .space-between,
+                      align-items: .center
+                    }
+                  },
+                  children: [tl, arr],
+
+                  tl = frame {
+                    width: .auto,
+                    height: .auto,
+                    layout: {stack: {align-items: .center, item-gap: 6px}},
+                    children: [dot, rank, w],
+
+                    dot = shape {
+                      width: 6px,
+                      height: 6px,
+                      fill: c.colors.border-strong,
+                      type: .ellipse
+                    }
+
+                    rank = text {
+                      fill: c.colors.ink-muted,
+                      contents: "#17",
+                      font-size: 11.5
+                    }
+
+                    w = text {
+                      fill: c.colors.ink-primary,
+                      contents: "conjecture",
+                      font-size: 14,
+                      font-style: "Bold"
+                    }
+                  }
+
+                  arr = text {
+                    fill: c.colors.ink-muted,
+                    contents: "→",
+                    font-size: 12
+                  }
+                }
+
+                m = text {
+                  fill: c.colors.ink-secondary,
+                  contents: "con- + ject + -ure  ·  n. 推測、臆測",
+                  font-size: 12
+                }
+              }
+
+              u3 = frame {
+                width: 288px,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 5px}},
+                fill: c.colors.bg-surface-soft,
+                border: c.colors.border-hairline,
+                corner-radius: 9px,
+                padding: [10px, 12px],
+                children: [t, m],
+
+                t = frame {
+                  width: 100%,
+                  height: .auto,
+                  layout: {
+                    stack: {
+                      justify-content: .space-between,
+                      align-items: .center
+                    }
+                  },
+                  children: [tl, vocabPill],
+
+                  tl = frame {
+                    width: .auto,
+                    height: .auto,
+                    layout: {stack: {align-items: .center, item-gap: 6px}},
+                    children: [dot, rank, w],
+
+                    dot = shape {
+                      width: 6px,
+                      height: 6px,
+                      fill: c.colors.mastered-dot,
+                      type: .ellipse
+                    }
+
+                    rank = text {
+                      fill: c.colors.ink-muted,
+                      contents: "#18",
+                      font-size: 11.5
+                    }
+
+                    w = text {
+                      fill: c.colors.ink-primary,
+                      contents: "trajectory",
+                      font-size: 14,
+                      font-style: "Bold"
+                    }
+                  }
+
+                  vocabPill = frame {
+                    width: .auto,
+                    height: .auto,
+                    layout: {stack: {align-items: .center}},
+                    fill: c.colors.accent,
+                    corner-radius: 5px,
+                    padding: [2px, 7px],
+                    children: vl,
+
+                    vl = text {
+                      fill: c.colors.accent-ink,
+                      contents: "單字庫詳情 →",
+                      font-size: 11,
+                      font-style: "Bold"
+                    }
+                  }
+                }
+
+                m = text {
+                  fill: c.colors.ink-secondary,
+                  contents: "tra- + ject + -ory  ·  n. 軌跡、彈道",
                   font-size: 12
                 }
               }
