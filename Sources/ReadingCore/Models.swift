@@ -502,7 +502,7 @@ public enum VocabOriginKind: String, Codable, Hashable, CaseIterable, Sendable {
         case .article: return "文章加入"
         case .extended: return "延伸帶入"
         case .manual: return "手動加入"
-        case .root: return "字根庫"
+        case .root: return "詞素庫"
         }
     }
 }
@@ -535,6 +535,13 @@ public struct VocabOrigin: Hashable, Sendable {
 
     public static func root(allomorphId: String) -> VocabOrigin {
         VocabOrigin(kind: .root, sourceLemma: allomorphId)
+    }
+
+    public static func affix(kind: WordAffixKind, affixId: String) -> VocabOrigin {
+        VocabOrigin(
+            kind: .root,
+            sourceLemma: MorphemeOriginRef.affix(kind: kind, affixId: affixId).storageValue
+        )
     }
 
     public static let manual = VocabOrigin(kind: .manual)
@@ -1112,7 +1119,7 @@ public enum VocabOriginFilter: String, CaseIterable, Hashable, Sendable {
         case .article: return "文章加入"
         case .extended: return "延伸帶入"
         case .manual: return "手動加入"
-        case .root: return "字根庫"
+        case .root: return "詞素庫"
         }
     }
 }

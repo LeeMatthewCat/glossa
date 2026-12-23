@@ -205,7 +205,7 @@ final class CrossPageNavigationAndOriginTests: XCTestCase {
         appState.jumpFromRootLibraryToVocabDetail(lemma: "project")
         XCTAssertEqual(appState.destination, .vocab)
         XCTAssertEqual(appState.pendingVocabTarget, PendingVocabTarget(lemma: "project", isProperNoun: false))
-        XCTAssertEqual(appState.activeCrossPageReturnEntry?.backButtonLabel, "← 返回字根庫：ject")
+        XCTAssertEqual(appState.activeCrossPageReturnEntry?.backButtonLabel, "← 返回詞素庫：ject")
 
         // Verify original article origin is untouched
         let entry = try XCTUnwrap(try appState.service.vocabEntry(lemma: "project", isProperNoun: false))

@@ -8,7 +8,7 @@ extension VocabLibraryView {
     var rightColumn: some View {
         VStack(spacing: 0) {
             if let returnEntry = appState.activeCrossPageReturnEntry,
-               case .rootLibrary = returnEntry {
+               Self.showsReturnBarInVocab(for: returnEntry) {
                 CrossPageReturnBarView(entry: returnEntry, palette: palette) {
                     _ = appState.popCrossPageReturn()
                 }
@@ -35,6 +35,14 @@ extension VocabLibraryView {
                                     onOpenInRootLibrary: { allomorphId in
                                         appState.jumpFromVocabToRootLibrary(
                                             allomorphId: allomorphId,
+                                            sourceLemma: detail.lemma,
+                                            isProperNoun: detail.isProperNoun,
+                                            vocabSnapshot: currentReturnSnapshot
+                                        )
+                                    },
+                                    onOpenAffixInMorphemeLibrary: { affixId in
+                                        appState.jumpFromVocabToAffix(
+                                            affixId: affixId,
                                             sourceLemma: detail.lemma,
                                             isProperNoun: detail.isProperNoun,
                                             vocabSnapshot: currentReturnSnapshot
@@ -603,13 +611,21 @@ extension VocabLibraryView {
         }
     }
 
+    private static func showsReturnBarInVocab(for entry: CrossPageReturnEntry) -> Bool {
+        switch entry {
+        case .rootLibrary, .affixDetail:
+            return true
+        case .vocab, .article:
+            return false
+        }
+    }
+
     @ViewBuilder
     private func originInlineBadge(entry: VocabEntry, originArticleTitle: String?) -> some View {
         let addedDateLabel = Self.addedDateFormatter.string(from: entry.createdAt)
-        let rootAllomorphId: String? = (entry.originKind == .root) ? entry.originSourceLemma : nil
-        let rootSurfaceForm: String? = rootAllomorphId.flatMap { id in
-            appState.service.rootAllomorphSurfaceForm(forAllomorphId: id) ?? id
-        }
+        let resolvedMorphemeOrigin: (displaySpelling: String, target: MorphemeOriginRef)? = (entry.originKind == .root)
+            ? appState.service.resolveMorphemeOrigin(entry.originSourceLemma)
+            : nil
 
         let detailText: String? = {
             switch entry.originKind {
@@ -630,7 +646,7 @@ extension VocabLibraryView {
             case .manual:
                 return nil
             case .root:
-                return rootSurfaceForm.map { "\($0) ↗" }
+                return resolvedMorphemeOrigin.map { "\($0.displaySpelling) ↗" }
             }
         }()
 
@@ -663,14 +679,24 @@ extension VocabLibraryView {
         )
         .help("加入日期：\(addedDateLabel)")
 
-        if let rootAllomorphId, !rootAllomorphId.isEmpty {
+        if let target = resolvedMorphemeOrigin?.target {
             Button {
-                appState.jumpFromVocabToRootLibrary(
-                    allomorphId: rootAllomorphId,
-                    sourceLemma: entry.lemma,
-                    isProperNoun: entry.isProperNoun,
-                    vocabSnapshot: currentReturnSnapshot
-                )
+                switch target {
+                case .root(let allomorphId):
+                    appState.jumpFromVocabToRootLibrary(
+                        allomorphId: allomorphId,
+                        sourceLemma: entry.lemma,
+                        isProperNoun: entry.isProperNoun,
+                        vocabSnapshot: currentReturnSnapshot
+                    )
+                case .affix(_, let affixId):
+                    appState.jumpFromVocabToAffix(
+                        affixId: affixId,
+                        sourceLemma: entry.lemma,
+                        isProperNoun: entry.isProperNoun,
+                        vocabSnapshot: currentReturnSnapshot
+                    )
+                }
             } label: {
                 pillContent
             }

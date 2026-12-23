@@ -55,6 +55,12 @@ public enum CrossPageReturnEntry: Equatable, Sendable {
         sort: WordRootLibrarySort,
         search: String
     )
+    case affixDetail(
+        affixId: String,
+        kind: WordAffixKind,
+        displayForm: String,
+        returnOrigin: MorphemeLibraryRoute
+    )
 
     public var backButtonLabel: String {
         switch self {
@@ -66,14 +72,18 @@ public enum CrossPageReturnEntry: Equatable, Sendable {
             }
             return "← 返回文章：\(title)"
         case .rootLibrary(_, let surfaceForm, _, _, _, _):
-            return "← 返回字根庫：\(surfaceForm)"
+            return "← 返回詞素庫：\(surfaceForm)"
+        case .affixDetail(_, _, let displayForm, _):
+            return "← 返回詞素庫：\(displayForm)"
         }
     }
 
     public var quizBackButtonLabel: String {
         switch self {
         case .rootLibrary(_, let surfaceForm, _, _, _, _):
-            return "‹ 返回字根庫：\(surfaceForm)"
+            return "‹ 返回詞素庫：\(surfaceForm)"
+        case .affixDetail(_, _, let displayForm, _):
+            return "‹ 返回詞素庫：\(displayForm)"
         case .vocab(let lemma, _, _):
             return "‹ 返回單字庫：\(lemma)"
         case .article(_, let title, _, _, _):
@@ -88,7 +98,9 @@ public enum CrossPageReturnEntry: Equatable, Sendable {
         case .article(_, _, _, let lemma, let isCollected):
             return isCollected ? "保留原本閱讀句與查詞位置" : "\(lemma) 維持未收錄狀態"
         case .rootLibrary(_, let surfaceForm, _, _, _, _):
-            return "返回剛才停留在字根庫 \(surfaceForm) 的瀏覽位置"
+            return "返回剛才停留在詞素庫 \(surfaceForm) 的瀏覽位置"
+        case .affixDetail(_, _, let displayForm, _):
+            return "返回剛才瀏覽的詞綴重點整理頁 \(displayForm)"
         }
     }
 }
@@ -167,6 +179,85 @@ extension AppState {
         )
     }
 
+    /// Jumps from Vocab Detail (origin pill or 6-1.5 affix drawer) straight to `#affixDetailPage`,
+    /// pushing a return entry that restores Vocab Library filter/selection state (#149).
+    public func jumpFromVocabToAffix(
+        affixId: String,
+        sourceLemma: String,
+        isProperNoun: Bool = false,
+        vocabSnapshot: VocabLibraryReturnSnapshot? = nil,
+        now: Date = Date()
+    ) {
+        let normalizedAffix = affixId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedLemma = sourceLemma.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalizedAffix.isEmpty, service.isActiveMorphemeAffix(affixId: normalizedAffix) else { return }
+
+        stopSpeaking()
+        crossPageReturnStack.append(
+            .vocab(lemma: normalizedLemma, isProperNoun: isProperNoun, snapshot: vocabSnapshot)
+        )
+        openAffixDetail(affixId: normalizedAffix, returnOrigin: nil, now: now)
+    }
+
+    /// Jumps from Article Reader LookupTrayView's 6-1.5 affix drawer straight to `#affixDetailPage`,
+    /// pushing a return entry that restores the exact reading focus sentence (#149).
+    public func jumpFromArticleToAffix(
+        affixId: String,
+        articleId: String,
+        focusIndex: Int,
+        lookupLemma: String,
+        now: Date = Date()
+    ) {
+        let normalizedAffix = affixId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedLemma = lookupLemma.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalizedAffix.isEmpty, service.isActiveMorphemeAffix(affixId: normalizedAffix) else { return }
+
+        stopSpeaking()
+        let title = articles.first(where: { $0.id == articleId })?.title
+            ?? (try? service.getArticle(id: articleId))?.title
+            ?? "文章"
+        let existingEntry = try? service.vocabEntry(lemma: normalizedLemma, isProperNoun: false)
+        let isCollected = (existingEntry?.entryKind == .active)
+
+        crossPageReturnStack.append(
+            .article(
+                articleId: articleId,
+                articleTitle: title,
+                focusIndex: focusIndex,
+                lookupLemma: normalizedLemma,
+                isCollected: isCollected
+            )
+        )
+        openAffixDetail(affixId: normalizedAffix, returnOrigin: nil, now: now)
+    }
+
+    /// Jumps from a Root Word Card's 6-1.5 affix drawer straight to `#affixDetailPage`,
+    /// pushing a `.rootLibrary` return entry preserving exact root card index (#149).
+    public func jumpFromRootCardToAffix(
+        affixId: String,
+        now: Date = Date()
+    ) {
+        let normalizedAffix = affixId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalizedAffix.isEmpty, service.isActiveMorphemeAffix(affixId: normalizedAffix) else { return }
+
+        stopSpeaking()
+        let alloId = selectedRootAllomorphId ?? rootDetailSnapshot?.allomorph.allomorphId ?? ""
+        let surface = rootDetailSnapshot?.allomorph.surfaceForm ?? alloId
+        if !alloId.isEmpty {
+            crossPageReturnStack.append(
+                .rootLibrary(
+                    allomorphId: alloId,
+                    surfaceForm: surface,
+                    mode: rootLibraryMode,
+                    filter: rootLibraryFilter,
+                    sort: rootLibrarySort,
+                    search: rootLibrarySearch
+                )
+            )
+        }
+        openAffixDetail(affixId: normalizedAffix, returnOrigin: nil, now: now)
+    }
+
     /// Jumps from Root Library (Root Home preview card or Word Card) into Vocab Library Detail
     /// while preserving the entry's original first-encounter origin.
     public func jumpFromRootLibraryToVocabDetail(lemma: String) {
@@ -216,6 +307,7 @@ extension AppState {
             rootLibrarySort = sort
             rootLibrarySearch = search
             selectedRootAllomorphId = allomorphId
+            morphemeRoute = .rootDetail(allomorphId: allomorphId)
             rootLibraryMode = mode
             if destination != .rootLibrary {
                 destination = .rootLibrary
@@ -225,6 +317,9 @@ extension AppState {
             if case .cardBrowse(let idx) = mode {
                 openRootCardBrowse(at: idx)
             }
+
+        case .affixDetail(let affixId, _, _, let returnOrigin):
+            openAffixDetail(affixId: affixId, returnOrigin: returnOrigin)
         }
         return entry
     }

@@ -150,7 +150,8 @@ extension ReadingService {
     public func queryRootLibrary(
         filter: WordRootLibraryFilter = .all,
         search: String = "",
-        sort: WordRootLibrarySort = .highFrequency
+        sort: WordRootLibrarySort = .highFrequency,
+        initialLetter: String? = nil
     ) throws -> WordRootLibrarySnapshot {
         guard let refDict = referenceDictionary, refDict.supportsWordRoots else {
             return WordRootLibrarySnapshot()
@@ -167,10 +168,25 @@ extension ReadingService {
         }
 
         let progressMap = try userDB.fetchAllRootBrowseProgress()
+        let rootFSRSStates = try userDB.fetchAllMorphemeFSRSStates(kind: .root)
+        var rootFamiliarityById: [String: Familiarity] = [:]
+        rootFamiliarityById.reserveCapacity(rootFSRSStates.count)
+        for state in rootFSRSStates {
+            rootFamiliarityById[state.morphemeId] = state.familiarity
+        }
+
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let normalizedLetter: String? = {
+            guard let raw = initialLetter?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+                  raw.count == 1 else {
+                return nil
+            }
+            return raw
+        }()
 
         var matchedItems: [WordRootLibraryItem] = []
         matchedItems.reserveCapacity(catalog.count)
+        var availableLettersSet: Set<String> = []
         var unlockedCount = 0
         var inProgressCount = 0
         var notStartedCount = 0
@@ -183,7 +199,8 @@ extension ReadingService {
             let item = buildRootLibraryItem(
                 catalogEntry: entry,
                 generalEntryByLemma: generalEntryByLemma,
-                progress: progressMap[entry.allomorph.allomorphId]
+                progress: progressMap[entry.allomorph.allomorphId],
+                morphemeFamiliarity: rootFamiliarityById[entry.allomorph.allomorphId]
             )
 
             switch item.progressStatus {
@@ -201,6 +218,13 @@ extension ReadingService {
                 }
             }()
             if passesFilter {
+                let letter = item.initialLetter
+                if letter != "#" {
+                    availableLettersSet.insert(letter)
+                }
+                if let normalizedLetter, letter != normalizedLetter {
+                    continue
+                }
                 matchedItems.append(item)
             }
         }
@@ -246,7 +270,8 @@ extension ReadingService {
         return WordRootLibrarySnapshot(
             items: matchedItems,
             counts: counts,
-            totalCatalogCount: catalog.count
+            totalCatalogCount: catalog.count,
+            availableInitialLetters: availableLettersSet.sorted()
         )
     }
 
@@ -267,10 +292,15 @@ extension ReadingService {
         }
 
         let progress = try userDB.fetchRootBrowseProgress(allomorphId: catalogEntry.allomorph.allomorphId)
+        let morphemeFSRSState = try userDB.fetchMorphemeFSRSState(
+            kind: .root,
+            morphemeId: catalogEntry.allomorph.allomorphId
+        )
         let summary = buildRootLibraryItem(
             catalogEntry: catalogEntry,
             generalEntryByLemma: generalEntryByLemma,
-            progress: progress
+            progress: progress,
+            morphemeFamiliarity: morphemeFSRSState?.familiarity
         )
         let familyAllomorphs = refDict.activeFamilyAllomorphs(forFamilyId: catalogEntry.allomorph.familyId)
 
@@ -298,7 +328,8 @@ extension ReadingService {
             root: catalogEntry.root,
             allomorph: catalogEntry.allomorph,
             familyAllomorphs: familyAllomorphs,
-            words: wordItems
+            words: wordItems,
+            morphemeFSRSState: morphemeFSRSState
         )
     }
 
@@ -358,7 +389,8 @@ extension ReadingService {
     private func buildRootLibraryItem(
         catalogEntry: WordRootCatalogEntry,
         generalEntryByLemma: [String: VocabEntry],
-        progress: WordRootBrowseProgress?
+        progress: WordRootBrowseProgress?,
+        morphemeFamiliarity: Familiarity? = nil
     ) -> WordRootLibraryItem {
         var savedCount = 0
         var unknownCount = 0
@@ -400,7 +432,8 @@ extension ReadingService {
             viewedCount: viewedCount,
             lastViewedIndex: progress?.lastViewedIndex ?? 0,
             isQuizUnlocked: isUnlocked,
-            maxWordFreq: catalogEntry.maxWordFreq
+            maxWordFreq: catalogEntry.maxWordFreq,
+            morphemeFamiliarity: morphemeFamiliarity
         )
     }
 

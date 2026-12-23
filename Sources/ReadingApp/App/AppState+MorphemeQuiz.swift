@@ -1,0 +1,295 @@
+import Foundation
+import ReadingCore
+
+// MARK: - Independent Morpheme Quiz State & Actions (Phase 6-3.5, ADR-0013, #148)
+
+public enum MorphemeQuizStage: Equatable, Sendable {
+    case inactive
+    case question
+    case feedback
+    case summary
+}
+
+extension AppState {
+    public var isMorphemeQuizActive: Bool {
+        morphemeQuizStage != .inactive
+    }
+
+    public var currentMorphemeQuizQuestion: MorphemeQuizQuestion? {
+        guard morphemeQuizQuestions.indices.contains(morphemeQuizCurrentIndex) else { return nil }
+        return morphemeQuizQuestions[morphemeQuizCurrentIndex]
+    }
+
+    public var morphemeQuizOverallAnsweredCount: Int {
+        morphemeQuizPriorAnsweredCount + morphemeQuizSessionAnsweredCount
+    }
+
+    public var morphemeQuizOverallCorrectCount: Int {
+        morphemeQuizPriorCorrectCount + morphemeQuizSessionCorrectCount
+    }
+
+    public var morphemeQuizOverallTotalCount: Int {
+        max(morphemeQuizTotalCount, morphemeQuizPriorAnsweredCount + morphemeQuizQuestions.count)
+    }
+
+    public var morphemeQuizDisplayQuestionNumber: Int {
+        min(
+            morphemeQuizPriorAnsweredCount + morphemeQuizCurrentIndex + 1,
+            max(1, morphemeQuizOverallTotalCount)
+        )
+    }
+
+    var morphemeQuizNextUnansweredIndex: Int {
+        switch morphemeQuizStage {
+        case .question:
+            return morphemeQuizCurrentIndex
+        case .feedback:
+            return morphemeQuizCurrentIndex + 1
+        case .summary, .inactive:
+            return morphemeQuizQuestions.count
+        }
+    }
+
+    public var morphemeQuizRemainingCount: Int {
+        max(0, morphemeQuizQuestions.count - morphemeQuizNextUnansweredIndex)
+    }
+
+    public var hasUnfinishedMorphemeQuizProgress: Bool {
+        (morphemeQuizStage == .question || morphemeQuizStage == .feedback) && morphemeQuizRemainingCount > 0
+    }
+
+    public var isLastMorphemeQuizQuestion: Bool {
+        !morphemeQuizQuestions.isEmpty && morphemeQuizCurrentIndex >= morphemeQuizQuestions.count - 1
+    }
+
+    public var morphemeQuizModePillText: String {
+        "\(morphemeQuizMode.displayTitle) · \(morphemeQuizScope.displayTitle)"
+    }
+
+    public var morphemeQuizBackButtonLabel: String {
+        morphemeQuizLaunchedFromLibrary ? "‹ 返回詞素庫" : "‹ 返回測驗首頁"
+    }
+
+    public var morphemeQuizAccuracyPercent: Int {
+        let answered = morphemeQuizOverallAnsweredCount
+        guard answered > 0 else { return 0 }
+        return Int((Double(morphemeQuizOverallCorrectCount) / Double(answered) * 100.0).rounded())
+    }
+
+    // MARK: - Launch & Resume
+
+    @discardableResult
+    public func startMorphemeQuiz(
+        mode: MorphemeQuizMode,
+        scope: MorphemeQuizScope = .all,
+        launchedFromMorphemeLibrary: Bool = false,
+        now: Date = Date(),
+        limit: Int = MorphemeQuizHomeSummary.defaultNewQuizBatchCount,
+        seed: UInt64? = nil
+    ) -> Bool {
+        stopSpeaking()
+        do {
+            let plan = try service.buildMorphemeQuizRound(
+                mode: mode,
+                scope: scope,
+                limit: limit,
+                now: now,
+                seed: seed
+            )
+            if plan.isEmpty {
+                if mode == .dueReview {
+                    let scopeLabel = scope == .all ? "詞素" : scope.displayTitle
+                    showToast("今日暫無到期\(scopeLabel)，可改抽考高頻新詞素")
+                } else {
+                    showToast("目前詞素庫尚無可抽考的題目")
+                }
+                syncMorphemeQuizSummaries(now: now)
+                return false
+            }
+
+            applyMorphemeQuizPlan(plan, launchedFromMorphemeLibrary: launchedFromMorphemeLibrary)
+            destination = .quiz
+            return true
+        } catch {
+            showToast("載入詞素測驗失敗")
+            return false
+        }
+    }
+
+    @discardableResult
+    public func resumeMorphemeQuiz(
+        launchedFromMorphemeLibrary: Bool = false,
+        now: Date = Date(),
+        seed: UInt64? = nil
+    ) -> Bool {
+        stopSpeaking()
+        do {
+            guard let plan = try service.resumeMorphemeQuizRound(now: now, seed: seed),
+                  !plan.isEmpty else {
+                try? service.clearUnfinishedMorphemeQuizSession()
+                syncMorphemeQuizSummaries(now: now)
+                showToast("此未完成詞素測驗進度已過期或已全數完成")
+                return false
+            }
+
+            applyMorphemeQuizPlan(plan, launchedFromMorphemeLibrary: launchedFromMorphemeLibrary)
+            destination = .quiz
+            return true
+        } catch {
+            showToast("載入未完成詞素測驗失敗")
+            return false
+        }
+    }
+
+    // MARK: - Answer & Advance
+
+    @discardableResult
+    public func answerCurrentMorphemeQuizQuestion(
+        optionIndex: Int,
+        now: Date = Date()
+    ) -> MorphemeQuizAnswerResult? {
+        guard morphemeQuizStage == .question,
+              let question = currentMorphemeQuizQuestion,
+              question.options.indices.contains(optionIndex) else {
+            return nil
+        }
+
+        do {
+            let result = try service.recordMorphemeQuizAnswer(
+                question: question,
+                selectedIndex: optionIndex,
+                now: now
+            )
+            morphemeQuizSessionAnsweredCount += 1
+            if result.isCorrect {
+                morphemeQuizSessionCorrectCount += 1
+            }
+            morphemeQuizLastAnswerResult = result
+            morphemeQuizStage = .feedback
+
+            if morphemeQuizCurrentIndex + 1 >= morphemeQuizQuestions.count {
+                try? service.clearUnfinishedMorphemeQuizSession()
+            }
+
+            syncMorphemeQuizSummaries(now: now)
+            return result
+        } catch {
+            showToast("記錄詞素測驗作答失敗")
+            return nil
+        }
+    }
+
+    public func advanceMorphemeQuizQuestion() {
+        guard morphemeQuizStage == .feedback else { return }
+        if morphemeQuizCurrentIndex + 1 < morphemeQuizQuestions.count {
+            morphemeQuizCurrentIndex += 1
+            morphemeQuizLastAnswerResult = nil
+            morphemeQuizStage = .question
+        } else {
+            try? service.clearUnfinishedMorphemeQuizSession()
+            morphemeQuizLastAnswerResult = nil
+            morphemeQuizStage = .summary
+            syncMorphemeQuizSummaries()
+        }
+    }
+
+    // MARK: - Exit Confirmation & Persistence
+
+    public func requestExitMorphemeQuiz() {
+        if hasUnfinishedMorphemeQuizProgress {
+            showMorphemeQuizExitConfirmModal = true
+        } else {
+            finishMorphemeQuizAndReturn()
+        }
+    }
+
+    public func cancelExitMorphemeQuiz() {
+        showMorphemeQuizExitConfirmModal = false
+    }
+
+    @discardableResult
+    public func confirmExitMorphemeQuiz(
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> MorphemeQuizSessionRecord? {
+        showMorphemeQuizExitConfirmModal = false
+        let nextIndex = morphemeQuizNextUnansweredIndex
+        var savedSession: MorphemeQuizSessionRecord? = nil
+
+        if nextIndex < morphemeQuizQuestions.count {
+            let remainingItems = morphemeQuizQuestions[nextIndex...].map(\.identifier)
+            savedSession = try? service.saveUnfinishedMorphemeQuizSession(
+                mode: morphemeQuizMode,
+                scope: morphemeQuizScope,
+                totalCount: morphemeQuizOverallTotalCount,
+                answeredCount: morphemeQuizOverallAnsweredCount,
+                correctCount: morphemeQuizOverallCorrectCount,
+                remainingItems: remainingItems,
+                exitedAt: now,
+                calendar: calendar
+            )
+        } else {
+            try? service.clearUnfinishedMorphemeQuizSession()
+        }
+
+        let returnToLibrary = morphemeQuizLaunchedFromLibrary
+        resetMorphemeQuizState()
+        syncQuizSummaries(now: now, calendar: calendar)
+        refreshMorphemeHub(now: now)
+        destination = returnToLibrary ? .rootLibrary : .quiz
+        return savedSession
+    }
+
+    public func finishMorphemeQuizAndReturn(
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) {
+        showMorphemeQuizExitConfirmModal = false
+        try? service.clearUnfinishedMorphemeQuizSession()
+        let returnToLibrary = morphemeQuizLaunchedFromLibrary
+        resetMorphemeQuizState()
+        syncQuizSummaries(now: now, calendar: calendar)
+        refreshMorphemeHub(now: now)
+        destination = returnToLibrary ? .rootLibrary : .quiz
+    }
+
+    // MARK: - Helpers
+
+    private func applyMorphemeQuizPlan(
+        _ plan: MorphemeQuizRoundPlan,
+        launchedFromMorphemeLibrary: Bool
+    ) {
+        morphemeQuizMode = plan.mode
+        morphemeQuizScope = plan.scope
+        morphemeQuizQuestions = plan.questions
+        morphemeQuizCurrentIndex = 0
+        morphemeQuizPriorAnsweredCount = plan.priorAnsweredCount
+        morphemeQuizPriorCorrectCount = plan.priorCorrectCount
+        morphemeQuizSessionAnsweredCount = 0
+        morphemeQuizSessionCorrectCount = 0
+        morphemeQuizTotalCount = plan.totalCount
+        morphemeQuizLastAnswerResult = nil
+        morphemeQuizLaunchedFromLibrary = launchedFromMorphemeLibrary
+        showMorphemeQuizExitConfirmModal = false
+        morphemeQuizStage = .question
+    }
+
+    private func resetMorphemeQuizState() {
+        morphemeQuizStage = .inactive
+        morphemeQuizQuestions = []
+        morphemeQuizCurrentIndex = 0
+        morphemeQuizPriorAnsweredCount = 0
+        morphemeQuizPriorCorrectCount = 0
+        morphemeQuizSessionAnsweredCount = 0
+        morphemeQuizSessionCorrectCount = 0
+        morphemeQuizTotalCount = 0
+        morphemeQuizLastAnswerResult = nil
+        morphemeQuizLaunchedFromLibrary = false
+        showMorphemeQuizExitConfirmModal = false
+    }
+
+    private func syncMorphemeQuizSummaries(now: Date = Date()) {
+        morphemeQuizHomeSummary = (try? service.morphemeQuizHomeSummary(now: now)) ?? .init()
+        refreshMorphemeHub(now: now)
+    }
+}

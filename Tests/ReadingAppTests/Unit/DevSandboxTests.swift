@@ -210,4 +210,78 @@ final class DevSandboxTests: XCTestCase {
         XCTAssertEqual(tap.primaryMode, .properNoun)
         XCTAssertEqual(tap.selectedSpan.surfaceText, "Gemini Decision 1")
     }
+
+    // MARK: - Phase 6-3.7 (#150): 開發沙盒詞素庫與詞素測驗預設情境
+
+    private func locateSampleReferenceDBPath() throws -> String {
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        for _ in 0..<8 {
+            let candidate = dir.appendingPathComponent("data/sample_reference.sqlite")
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                return candidate.path
+            }
+            dir.deleteLastPathComponent()
+        }
+        throw NSError(
+            domain: "DevSandboxTests",
+            code: 1,
+            userInfo: [NSLocalizedDescriptionKey: "Cannot locate data/sample_reference.sqlite"]
+        )
+    }
+
+    func testPhase63MorphemeLibraryQuizAndOriginScenariosSeededIdempotently() throws {
+        let userDB = try UserDatabase(path: ":memory:")
+        let refDict = try ReferenceDictionary(path: try locateSampleReferenceDBPath())
+        let service = ReadingService(
+            userDB: userDB,
+            referenceDictionary: refDict,
+            aiTransport: DevSandboxScriptedTransport(latencyNanoseconds: 0),
+            apiKeyStore: InMemoryAPIKeyStore(initialKeys: [.google: "SANDBOX-FAKE-KEY"])
+        )
+
+        _ = try DevSandbox.seed(service: service, userDB: userDB)
+        let appState = AppState(service: service)
+
+        // 1. Hub three pillars, independent FSRS states (mastered/learning/unknown), and Continue Learning shelf
+        let hub = appState.morphemeHubSnapshot
+        XCTAssertGreaterThan(hub.rootPillar.totalCount, 0)
+        XCTAssertGreaterThan(hub.prefixPillar.totalCount, 0)
+        XCTAssertGreaterThan(hub.suffixPillar.totalCount, 0)
+        XCTAssertGreaterThan(hub.totalDueMorphemeCount, 0, "沙盒應預置今日到期詞素供立即驗收")
+        XCTAssertFalse(hub.continueItems.isEmpty, "沙盒應預置「繼續學習」卡片")
+
+        let states = try service.allMorphemeFSRSStates()
+        let familiarities = Set(states.map(\.familiarity))
+        XCTAssertTrue(familiarities.contains(.mastered))
+        XCTAssertTrue(familiarities.contains(.learning))
+        XCTAssertTrue(familiarities.contains(.unknown))
+
+        // 2. Left sidebar Quiz red badge must remain completely isolated from morpheme due count
+        XCTAssertEqual(appState.dueActiveQuizCount, 0, "詞素到期數絕不可計入左側「測驗」紅點")
+
+        // 3. Unfinished Morpheme Quiz session is ready for instant resume & exit-confirm verification
+        let activeSession = try XCTUnwrap(appState.morphemeQuizHomeSummary.activeSession)
+        XCTAssertEqual(activeSession.answeredCount, 3)
+        XCTAssertGreaterThan(activeSession.remainingCount, 0)
+
+        // 4. Vocab entries include morpheme-origin ("詞素庫 · <拼法>") and article-origin entries
+        let allVocab = try service.queryVocab(filter: .all).items
+        let affixOriginEntries = allVocab.filter { entry in
+            guard entry.originKind == .root,
+                  let resolved = service.resolveMorphemeOrigin(entry.originSourceLemma),
+                  case .affix = resolved.target else {
+                return false
+            }
+            return true
+        }
+        XCTAssertFalse(affixOriginEntries.isEmpty, "沙盒應預置「詞素庫 · <拼法>」首次出處詞條")
+        XCTAssertTrue(allVocab.contains { $0.originKind == .article }, "沙盒應同時保留文章出處詞條以供對照")
+
+        // 5. Idempotent re-seed must NOT overwrite user mutations
+        _ = try service.setMorphemeFamiliarity(kind: .prefix, morphemeId: "pre_re", familiarity: .unknown)
+        let countBeforeReseed = try service.allMorphemeFSRSStates().count
+        _ = try DevSandbox.seed(service: service, userDB: userDB)
+        XCTAssertEqual(try service.allMorphemeFSRSStates().count, countBeforeReseed)
+        XCTAssertEqual(try service.morphemeFSRSState(kind: .prefix, morphemeId: "pre_re")?.familiarity, .unknown)
+    }
 }

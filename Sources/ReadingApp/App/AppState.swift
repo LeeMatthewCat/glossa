@@ -92,12 +92,26 @@ public final class AppState {
     public var readerWordRootDrawer: WordRootDrawerState = .init()
     public var vocabWordRootDrawer: WordRootDrawerState = .init()
 
-    // MARK: - Root Library State (Phase 6-2, #136)
+    // MARK: - Morpheme & Root Library State (Phase 6-2 / 6-3, #136, #145)
+
+    public var morphemeRoute: MorphemeLibraryRoute = .hub
+    public var morphemeDetailReturnOrigin: MorphemeLibraryRoute = .rootAtlas
+    public var morphemeLibraryTotalCount: Int = 0
+    public var morphemeHubSnapshot: MorphemeHubSnapshot = .init()
+    public var morphemeGlobalSearch: String = ""
+    public var morphemeGlobalSearchSnapshot: MorphemeSearchSnapshot = .init()
+    public var prefixAtlasSearch: String = ""
+    public var suffixAtlasSearch: String = ""
+    public var prefixAtlasSnapshot: MorphemeAffixAtlasSnapshot = .init(kind: .prefix)
+    public var suffixAtlasSnapshot: MorphemeAffixAtlasSnapshot = .init(kind: .suffix)
+    public var selectedAffixId: String? = nil
+    public var affixDetailSnapshot: MorphemeAffixDetailSnapshot? = nil
 
     public var rootLibraryTotalCount: Int = 0
     public var rootLibraryFilter: WordRootLibraryFilter = .all
     public var rootLibrarySort: WordRootLibrarySort = .highFrequency
     public var rootLibrarySearch: String = ""
+    public var rootLibraryLetterFilter: String? = nil
     public var rootLibrarySnapshot: WordRootLibrarySnapshot = .init()
     public var selectedRootAllomorphId: String? = nil
     public var rootDetailSnapshot: WordRootDetailSnapshot? = nil
@@ -171,6 +185,23 @@ public final class AppState {
     var quizFailedDates: [String: Date] = [:]
     public var quizSessionGoodLemmas: [String] = []
     var cachedCheckpointPlan: QuizContinuationPlan? = nil
+
+    // MARK: - Independent Morpheme Quiz State (Phase 6-3.5, #148)
+
+    public var morphemeQuizHomeSummary: MorphemeQuizHomeSummary = .init()
+    public var morphemeQuizStage: MorphemeQuizStage = .inactive
+    public var morphemeQuizMode: MorphemeQuizMode = .highFreqNew
+    public var morphemeQuizScope: MorphemeQuizScope = .all
+    public var morphemeQuizQuestions: [MorphemeQuizQuestion] = []
+    public var morphemeQuizCurrentIndex: Int = 0
+    public var morphemeQuizPriorAnsweredCount: Int = 0
+    public var morphemeQuizPriorCorrectCount: Int = 0
+    public var morphemeQuizSessionAnsweredCount: Int = 0
+    public var morphemeQuizSessionCorrectCount: Int = 0
+    public var morphemeQuizTotalCount: Int = 0
+    public var morphemeQuizLastAnswerResult: MorphemeQuizAnswerResult? = nil
+    public var morphemeQuizLaunchedFromLibrary: Bool = false
+    public var showMorphemeQuizExitConfirmModal: Bool = false
 
 
     public var palette: ThemePalette { ThemePalette.forTheme(preferences.theme) }
@@ -330,7 +361,10 @@ public final class AppState {
         aiSettings = (try? service.getAISettingsConfig()) ?? AISettingsConfig()
         syncSpeechPreferences()
         articles = (try? service.listArticleSummaries()) ?? []
-        rootLibraryTotalCount = (try? service.queryRootLibrary().totalCatalogCount) ?? 0
+        let hub = (try? service.morphemeHubSnapshot(now: now)) ?? MorphemeHubSnapshot()
+        morphemeHubSnapshot = hub
+        morphemeLibraryTotalCount = hub.totalActiveMorphemeCount
+        rootLibraryTotalCount = hub.rootPillar.totalCount
         reloadVocabState(includeTags: true, includeQuizSummary: true, now: now)
     }
 

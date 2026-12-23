@@ -112,7 +112,9 @@ public struct QuizView: View {
 
     public var body: some View {
         Group {
-            if isShowingHomeStage {
+            if appState.isMorphemeQuizActive {
+                MorphemeQuizView(appState: appState, referenceDate: fixedReferenceDate)
+            } else if isShowingHomeStage {
                 ScrollView {
                     quizHomeStage
                         .frame(maxWidth: 760, alignment: .leading)
@@ -188,6 +190,8 @@ public struct QuizView: View {
             dailyReviewHeroCard
 
             rootQuizSection
+
+            morphemeQuizSection
 
             tagCramSection
         }
@@ -495,7 +499,7 @@ public struct QuizView: View {
 
             Spacer(minLength: 16)
 
-            QuizHomeSecondaryButton(title: "前往字根庫", palette: palette) {
+            QuizHomeSecondaryButton(title: "前往詞素庫", palette: palette) {
                 appState.openRootLibrary(allomorphId: deck.allomorphId)
             }
         }
@@ -506,6 +510,141 @@ public struct QuizView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 13, style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
+        )
+    }
+
+    // MARK: - Independent Morpheme Quiz Section on Home (Phase 6-3.5, #148)
+
+    private var morphemeQuizSection: some View {
+        let summary = appState.morphemeQuizHomeSummary
+        let dueCount = summary.dueTotalCount
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("詞素測驗")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(palette.inkSecondary)
+
+                Spacer(minLength: 12)
+
+                Text("採獨立詞素 FSRS，不計入左側測驗紅點")
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.inkMuted)
+            }
+
+            VStack(spacing: 10) {
+                if let session = summary.activeSession {
+                    unfinishedMorphemeQuizBanner(session)
+                }
+
+                HStack(alignment: .center, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 7) {
+                            Circle()
+                                .fill(dueCount > 0 ? palette.affixInk : palette.inkMuted.opacity(0.5))
+                                .frame(width: 7.5, height: 7.5)
+                            Text(dueCount > 0 ? "今日詞素到期複習：\(dueCount) 個" : "今日尚無到期詞素")
+                                .font(.system(size: 15.5, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(palette.inkPrimary)
+                                .lineLimit(1)
+                        }
+
+                        Text(
+                            dueCount > 0
+                                ? "字根 \(summary.dueRootCount) · 前綴 \(summary.duePrefixCount) · 後綴 \(summary.dueSuffixCount) · 四選一辨識測驗（採獨立詞素 FSRS，不計入左側測驗紅點）"
+                                : "字根、前綴與後綴四選一辨識測驗 · 採獨立詞素 FSRS，不計入左側測驗紅點"
+                        )
+                        .font(.system(size: 12.5))
+                        .monospacedDigit()
+                        .foregroundStyle(palette.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 16)
+
+                    HStack(spacing: 8) {
+                        QuizHomeSecondaryButton(
+                            title: "抽考高頻新詞素（\(summary.defaultNewQuizCount) 題）",
+                            palette: palette
+                        ) {
+                            _ = appState.startMorphemeQuiz(
+                                mode: .highFreqNew,
+                                scope: .all,
+                                launchedFromMorphemeLibrary: false,
+                                now: currentNow
+                            )
+                        }
+
+                        QuizHomePrimaryButton(
+                            title: "開始到期複習（\(dueCount)）",
+                            isDisabled: dueCount == 0,
+                            palette: palette
+                        ) {
+                            _ = appState.startMorphemeQuiz(
+                                mode: .dueReview,
+                                scope: .all,
+                                launchedFromMorphemeLibrary: false,
+                                now: currentNow
+                            )
+                        }
+                    }
+                }
+                .padding(.horizontal, 22)
+                .padding(.vertical, 18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .stroke(palette.borderHairline, lineWidth: 1)
+                )
+                .shadow(
+                    color: palette.cardShadow,
+                    radius: palette.colorScheme == .dark ? 6 : 3,
+                    x: 0,
+                    y: palette.colorScheme == .dark ? 2 : 1
+                )
+            }
+        }
+    }
+
+    private func unfinishedMorphemeQuizBanner(_ session: MorphemeQuizSessionRecord) -> some View {
+        let expiryLabel = session.expiryClockHHmm()
+        let isMidnightGrace = session.isMidnightGrace()
+        let retentionText = isMidnightGrace
+            ? "已作答題目已即時寫入獨立詞素 FSRS，跨午夜 +1 小時保護保留至 \(expiryLabel)"
+            : "已作答題目已即時寫入獨立詞素 FSRS，保留至今日結束（\(expiryLabel)）"
+
+        return HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("未完成進度：\(session.mode.displayTitle) · \(session.scope.displayTitle)（已完成 \(session.answeredCount) / \(session.totalCount) 題，剩餘 \(session.remainingCount) 題）")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(palette.inkPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text(retentionText)
+                    .font(.system(size: 12.5))
+                    .monospacedDigit()
+                    .foregroundStyle(palette.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 16)
+
+            QuizHomePrimaryButton(title: "繼續作答 →", palette: palette) {
+                _ = appState.resumeMorphemeQuiz(
+                    launchedFromMorphemeLibrary: false,
+                    now: currentNow
+                )
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.hlLearningBg.opacity(0.45), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .stroke(palette.hlLearningDot.opacity(0.6), lineWidth: 1)
         )
     }
 
@@ -1547,7 +1686,7 @@ public struct QuizView: View {
     // @elyx .scratch/phase6-2-root-library-quiz/root-quiz-complete-flow.elyx#quizCardBackUncollected
     private func uncollectedQuickCollectBox(surfaceForm: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("或順手加入單字庫並直接定級（點選即完成本題，首次出處記為「字根庫 · \(surfaceForm)」）")
+            Text("或順手加入單字庫並直接定級（點選即完成本題，首次出處記為「詞素庫 · \(surfaceForm)」）")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(palette.rootInk)
 
@@ -1907,7 +2046,7 @@ public struct QuizView: View {
     private func installKeyboardMonitor() {
         removeKeyboardMonitor()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard appState.destination == .quiz else { return event }
+            guard appState.destination == .quiz, !appState.isMorphemeQuizActive else { return event }
             let isEditing = isTextInputFirstResponder()
             let isExtended = !appState.isTagCramMode && (appState.currentQuizCard?.usesThreeKeyInitialRating ?? false)
             let action = QuizKeyboardRouter.route(

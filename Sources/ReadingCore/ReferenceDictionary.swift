@@ -33,6 +33,8 @@ public final class ReferenceDictionary: @unchecked Sendable {
     var freeRootCache: [String: Bool] = [:]
     var rootLibraryCatalogCache: [WordRootCatalogEntry]? = nil
     var rootLibraryCatalogByIdCache: [String: WordRootCatalogEntry]? = nil
+    var affixLibraryCatalogCache: [WordAffixCatalogEntry]? = nil
+    var affixLibraryCatalogByIdCache: [String: WordAffixCatalogEntry]? = nil
     var maxCacheEntries = 2_048
     private static let entryCacheCap = 256
     private static let briefCacheCap = 2_048

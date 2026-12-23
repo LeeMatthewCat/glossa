@@ -406,7 +406,7 @@ extension VocabLibraryView {
         case .article: return "文章"
         case .extended: return "延伸"
         case .manual: return "手動"
-        case .root: return "字根庫"
+        case .root: return "詞素庫"
         }
     }
 

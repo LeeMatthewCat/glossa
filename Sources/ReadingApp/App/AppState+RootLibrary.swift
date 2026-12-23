@@ -1,7 +1,23 @@
 import Foundation
 import ReadingCore
 
-// MARK: - Root Library ViewModel State & Actions (Phase 6-2.2, #136)
+// MARK: - Morpheme & Root Library ViewModel State & Actions (Phase 6-2 / 6-3, #136, #145)
+
+public enum MorphemeLibraryRoute: Equatable, Sendable {
+    case hub
+    case rootAtlas
+    case prefixAtlas
+    case suffixAtlas
+    case rootDetail(allomorphId: String)
+    case affixDetail(affixId: String, kind: WordAffixKind)
+
+    public var isDetailPage: Bool {
+        switch self {
+        case .rootDetail, .affixDetail: return true
+        case .hub, .rootAtlas, .prefixAtlas, .suffixAtlas: return false
+        }
+    }
+}
 
 public enum RootLibrarySubMode: Equatable, Sendable {
     case home
@@ -45,12 +61,297 @@ extension AppState {
         return idx + 1 < detail.words.count
     }
 
+    public func openMorphemeLibrary(now: Date = Date()) {
+        stopSpeaking()
+        morphemeRoute = .hub
+        morphemeGlobalSearch = ""
+        morphemeGlobalSearchSnapshot = .init()
+        rootLibraryMode = .home
+        clearRootCardMorphemeState()
+        if destination != .rootLibrary {
+            destination = .rootLibrary
+        } else {
+            refreshMorphemeHub(now: now)
+        }
+    }
+
+    public func openMorphemeHub(now: Date = Date()) {
+        stopSpeaking()
+        clearCrossPageReturnStack()
+        morphemeRoute = .hub
+        rootLibraryMode = .home
+        clearRootCardMorphemeState()
+        refreshMorphemeHub(now: now)
+    }
+
+    public func openRootAtlas(now: Date = Date()) {
+        stopSpeaking()
+        clearCrossPageReturnStack()
+        morphemeRoute = .rootAtlas
+        rootLibraryMode = .home
+        clearRootCardMorphemeState()
+        refreshMorphemeHub(now: now)
+        refreshRootLibrary()
+    }
+
+    public func openAffixAtlas(_ kind: WordAffixKind, now: Date = Date()) {
+        stopSpeaking()
+        clearCrossPageReturnStack()
+        morphemeRoute = (kind == .prefix) ? .prefixAtlas : .suffixAtlas
+        rootLibraryMode = .home
+        clearRootCardMorphemeState()
+        refreshMorphemeHub(now: now)
+        refreshAffixAtlas(kind: kind, now: now)
+    }
+
+    public func openRootDetailFromAtlas(
+        allomorphId: String,
+        returnOrigin: MorphemeLibraryRoute = .rootAtlas,
+        now: Date = Date()
+    ) {
+        stopSpeaking()
+        morphemeDetailReturnOrigin = returnOrigin
+        selectedRootAllomorphId = allomorphId
+        rootLibraryMode = .home
+        clearRootCardMorphemeState()
+        morphemeRoute = .rootDetail(allomorphId: allomorphId)
+        try? service.recordMorphemeVisit(kind: .root, morphemeId: allomorphId, now: now)
+        if destination != .rootLibrary {
+            destination = .rootLibrary
+        }
+        reloadSelectedRootDetail()
+        refreshMorphemeHub(now: now)
+    }
+
+    public func openAffixDetail(
+        affixId: String,
+        returnOrigin: MorphemeLibraryRoute? = nil,
+        now: Date = Date()
+    ) {
+        stopSpeaking()
+        guard let detail = try? service.morphemeAffixDetail(forAffixId: affixId) else {
+            return
+        }
+        let defaultOrigin: MorphemeLibraryRoute = (detail.affix.kind == .prefix) ? .prefixAtlas : .suffixAtlas
+        morphemeDetailReturnOrigin = returnOrigin ?? defaultOrigin
+        selectedAffixId = detail.affix.affixId
+        affixDetailSnapshot = detail
+        morphemeRoute = .affixDetail(affixId: detail.affix.affixId, kind: detail.affix.kind)
+        try? service.recordMorphemeVisit(kind: MorphemeKind(affixKind: detail.affix.kind), morphemeId: detail.affix.affixId, now: now)
+        if destination != .rootLibrary {
+            destination = .rootLibrary
+        }
+        refreshMorphemeHub(now: now)
+    }
+
+    public func openMorphemeDetail(
+        kind: MorphemeKind,
+        morphemeId: String,
+        returnOrigin: MorphemeLibraryRoute = .hub,
+        now: Date = Date()
+    ) {
+        switch kind {
+        case .root:
+            openRootDetailFromAtlas(allomorphId: morphemeId, returnOrigin: returnOrigin, now: now)
+        case .prefix, .suffix:
+            openAffixDetail(affixId: morphemeId, returnOrigin: returnOrigin, now: now)
+        }
+    }
+
+    public func returnFromMorphemeDetail(now: Date = Date()) {
+        stopSpeaking()
+        clearCrossPageReturnStack()
+        rootLibraryMode = .home
+        clearRootCardMorphemeState()
+        rootLibraryHighlightedLemma = nil
+        rootLibraryHighlightBadge = nil
+        switch morphemeDetailReturnOrigin {
+        case .hub:
+            openMorphemeHub(now: now)
+        case .rootAtlas:
+            openRootAtlas(now: now)
+        case .prefixAtlas:
+            openAffixAtlas(.prefix, now: now)
+        case .suffixAtlas:
+            openAffixAtlas(.suffix, now: now)
+        case .rootDetail, .affixDetail:
+            openMorphemeHub(now: now)
+        }
+    }
+
+    public func morphemeDetailBackButtonLabel(for kind: MorphemeKind) -> String {
+        switch morphemeDetailReturnOrigin {
+        case .hub:
+            return "← 返回詞素庫 · 總覽"
+        case .rootAtlas:
+            return "← 返回詞素庫 · 字根"
+        case .prefixAtlas:
+            return "← 返回詞素庫 · 前綴"
+        case .suffixAtlas:
+            return "← 返回詞素庫 · 後綴"
+        case .rootDetail, .affixDetail:
+            return "← 返回詞素庫 · \(kind.labelZh)"
+        }
+    }
+
+    public func setMorphemeGlobalSearch(_ query: String) {
+        morphemeGlobalSearch = query
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            morphemeGlobalSearchSnapshot = .init()
+        } else {
+            morphemeGlobalSearchSnapshot = (try? service.searchMorphemes(query: trimmed)) ?? .init(query: trimmed)
+        }
+    }
+
+    public func setRootLibraryLetterFilter(_ letter: String?) {
+        rootLibraryLetterFilter = letter?.uppercased()
+        refreshRootLibrary()
+    }
+
+    public func setAffixAtlasSearch(_ query: String, kind: WordAffixKind) {
+        switch kind {
+        case .prefix:
+            prefixAtlasSearch = query
+        case .suffix:
+            suffixAtlasSearch = query
+        }
+        refreshAffixAtlas(kind: kind)
+    }
+
+    public func refreshMorphemeHub(now: Date = Date()) {
+        let hub = (try? service.morphemeHubSnapshot(now: now)) ?? MorphemeHubSnapshot()
+        morphemeHubSnapshot = hub
+        morphemeLibraryTotalCount = hub.totalActiveMorphemeCount
+        rootLibraryTotalCount = hub.rootPillar.totalCount
+        morphemeQuizHomeSummary = (try? service.morphemeQuizHomeSummary(now: now)) ?? .init()
+    }
+
+    public func refreshAffixAtlas(kind: WordAffixKind, now: Date = Date()) {
+        switch kind {
+        case .prefix:
+            prefixAtlasSnapshot = (try? service.queryAffixAtlas(kind: .prefix, search: prefixAtlasSearch, now: now))
+                ?? MorphemeAffixAtlasSnapshot(kind: .prefix)
+        case .suffix:
+            suffixAtlasSnapshot = (try? service.queryAffixAtlas(kind: .suffix, search: suffixAtlasSearch, now: now))
+                ?? MorphemeAffixAtlasSnapshot(kind: .suffix)
+        }
+    }
+
+    /// Sets 3-tier familiarity (`不會` / `不熟` / `已掌握`) directly in independent morpheme FSRS
+    /// without mutating `vocab_entries` or the daily quiz badge (#146).
+    @discardableResult
+    public func setMorphemeFamiliarity(
+        kind: MorphemeKind,
+        morphemeId: String,
+        familiarity: Familiarity,
+        now: Date = Date()
+    ) -> MorphemeFSRSState? {
+        do {
+            let saved = try service.setMorphemeFamiliarity(
+                kind: kind,
+                morphemeId: morphemeId,
+                familiarity: familiarity,
+                now: now
+            )
+            refreshMorphemeHub(now: now)
+            switch kind {
+            case .root:
+                refreshRootLibrary()
+            case .prefix:
+                refreshAffixAtlas(kind: .prefix, now: now)
+                if selectedAffixId == morphemeId {
+                    affixDetailSnapshot = try? service.morphemeAffixDetail(forAffixId: morphemeId)
+                }
+            case .suffix:
+                refreshAffixAtlas(kind: .suffix, now: now)
+                if selectedAffixId == morphemeId {
+                    affixDetailSnapshot = try? service.morphemeAffixDetail(forAffixId: morphemeId)
+                }
+            }
+            return saved
+        } catch {
+            showToast("更新詞素熟悉度失敗")
+            return nil
+        }
+    }
+
+    /// Collects a representative word from the Affix Detail page (`+` button), recording first-origin
+    /// as `詞素庫 · <拼法>` while preserving existing vocab entry origins untouched (#146).
+    @discardableResult
+    public func collectWordFromAffixDetail(
+        lemma: String,
+        affixId: String,
+        now: Date = Date()
+    ) -> VocabEntry? {
+        do {
+            let saved = try service.collectWordFromAffixDetail(lemma: lemma, affixId: affixId, now: now)
+            reloadVocabState(includeTags: false, includeQuizSummary: true, now: now)
+            if selectedAffixId == affixId {
+                affixDetailSnapshot = try? service.morphemeAffixDetail(forAffixId: affixId)
+            }
+            if let affix = service.affixInfo(forAffixId: affixId) {
+                refreshAffixAtlas(kind: affix.kind, now: now)
+                let label = affix.kind.formattedSurface(affix.canonicalForm)
+                showToast("已將「\(saved.displayForm)」加入單字庫（詞素庫 · \(label)）")
+            } else {
+                showToast("已將「\(saved.displayForm)」加入單字庫")
+            }
+            return saved
+        } catch {
+            showToast("加入單字庫失敗")
+            return nil
+        }
+    }
+
+    /// Jumps from an Affix Detail page's saved-word card into Vocab Library Detail,
+    /// pushing a return entry so the top bar returns directly back to the affix study page (#149).
+    public func jumpFromAffixDetailToVocabDetail(lemma: String) {
+        let normalized = lemma.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty else { return }
+        stopSpeaking()
+        if let detail = affixDetailSnapshot {
+            crossPageReturnStack.append(
+                .affixDetail(
+                    affixId: detail.affix.affixId,
+                    kind: detail.affix.kind,
+                    displayForm: detail.displayForm,
+                    returnOrigin: morphemeDetailReturnOrigin
+                )
+            )
+        }
+        pendingVocabRestoreSnapshot = nil
+        pendingVocabTarget = PendingVocabTarget(lemma: normalized, isProperNoun: false)
+        destination = .vocab
+    }
+
+    /// Launches Morpheme Quiz from Morpheme Hub or Atlas pages (#148).
+    public func requestMorphemeQuiz(isDueReview: Bool, scopeKind: MorphemeKind?) {
+        let scope: MorphemeQuizScope = {
+            switch scopeKind {
+            case .root: return .roots
+            case .prefix: return .prefixes
+            case .suffix: return .suffixes
+            case nil: return .all
+            }
+        }()
+        let mode: MorphemeQuizMode = isDueReview ? .dueReview : .highFreqNew
+        _ = startMorphemeQuiz(mode: mode, scope: scope, launchedFromMorphemeLibrary: true)
+    }
+
     public func openRootLibrary(allomorphId: String? = nil, highlightLemma: String? = nil, highlightBadge: String? = nil) {
         stopSpeaking()
         rootLibraryHighlightedLemma = highlightLemma?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         rootLibraryHighlightBadge = highlightBadge
         if let allomorphId, !allomorphId.isEmpty {
             selectedRootAllomorphId = allomorphId
+            rootLibraryMode = .home
+            morphemeDetailReturnOrigin = .rootAtlas
+            morphemeRoute = .rootDetail(allomorphId: allomorphId)
+            try? service.recordMorphemeVisit(kind: .root, morphemeId: allomorphId)
+            clearRootCardMorphemeState()
+        } else {
+            morphemeRoute = .hub
             rootLibraryMode = .home
             clearRootCardMorphemeState()
         }
@@ -80,11 +381,13 @@ extension AppState {
         let snapshot = (try? service.queryRootLibrary(
             filter: rootLibraryFilter,
             search: rootLibrarySearch,
-            sort: rootLibrarySort
+            sort: rootLibrarySort,
+            initialLetter: rootLibraryLetterFilter
         )) ?? WordRootLibrarySnapshot()
 
         rootLibrarySnapshot = snapshot
         rootLibraryTotalCount = snapshot.totalCatalogCount
+        refreshMorphemeHub()
 
         if let current = selectedRootAllomorphId {
             // Keep explicit selection if it still exists in catalog (even if filtered out of list when jumping).
@@ -96,16 +399,26 @@ extension AppState {
         }
 
         reloadSelectedRootDetail()
+        if case .prefixAtlas = morphemeRoute {
+            refreshAffixAtlas(kind: .prefix)
+        } else if case .suffixAtlas = morphemeRoute {
+            refreshAffixAtlas(kind: .suffix)
+        } else if case .affixDetail(let affixId, _) = morphemeRoute {
+            affixDetailSnapshot = try? service.morphemeAffixDetail(forAffixId: affixId)
+        }
     }
 
     public func selectRootAllomorph(_ allomorphId: String, resetToHome: Bool = true) {
         stopSpeaking()
         selectedRootAllomorphId = allomorphId
+        morphemeRoute = .rootDetail(allomorphId: allomorphId)
+        try? service.recordMorphemeVisit(kind: .root, morphemeId: allomorphId)
         if resetToHome {
             rootLibraryMode = .home
             clearRootCardMorphemeState()
         }
         reloadSelectedRootDetail()
+        refreshMorphemeHub()
     }
 
     public func openRootCardBrowse(at index: Int, now: Date = Date()) {

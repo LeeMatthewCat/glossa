@@ -99,6 +99,7 @@ extension AppState {
         quizHomeSummary = summary
         dueActiveQuizCount = summary.totalDailyDueCount
         rootQuizHomeSummary = (try? service.rootQuizHomeSummary(now: now, calendar: calendar)) ?? .init()
+        morphemeQuizHomeSummary = (try? service.morphemeQuizHomeSummary(now: now)) ?? .init()
     }
 
     public func refreshQuizSummary(now: Date = Date(), calendar: Calendar = .current) {

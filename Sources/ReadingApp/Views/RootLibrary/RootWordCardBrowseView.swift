@@ -428,6 +428,22 @@ struct RootWordCardBrowseView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
+                if appState.service.isActiveMorphemeAffix(affixId: affixDetail.affix.affixId) {
+                    Button {
+                        appState.jumpFromRootCardToAffix(affixId: affixDetail.affix.affixId)
+                    } label: {
+                        Text("前往詞素庫查看 →")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(palette.accentInk)
+                            .padding(.vertical, 3)
+                            .padding(.horizontal, 9)
+                            .background(palette.accent, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .fixedSize()
+                    .pointingHandHover()
+                }
+
                 collapseDrawerButton
             }
 

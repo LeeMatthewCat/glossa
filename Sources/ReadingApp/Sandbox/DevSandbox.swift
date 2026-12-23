@@ -122,7 +122,212 @@ enum DevSandbox {
             try seedPhase33LegacyCaches(article: phase33Article, userDB: userDB)
         }
 
+        try seedPhase63MorphemeScenariosIfNeeded(
+            service: service,
+            userDB: userDB,
+            phase32Article: phase32Article
+        )
+
         return SeededArticles(phase32Article: phase32Article, phase33Article: phase33Article)
+    }
+
+    /// Phase 6-3.7 (#150): 冪等預置詞素庫（字根／前綴／後綴獨立 FSRS 三段狀態、進行中與已解鎖字根）、
+    /// 詞素測驗（今日到期複習＋未完成續考進度），以及「詞素庫 · <拼法>」與文章出處代表字。
+    /// 僅在離線詞典具備 Schema v2 詞素表且尚未建立詞素進度時執行，不覆寫使用者操作。
+    private static func seedPhase63MorphemeScenariosIfNeeded(
+        service: ReadingService,
+        userDB: UserDatabase,
+        phase32Article: Article,
+        now: Date = Date()
+    ) throws {
+        let existingFSRS = try userDB.fetchAllMorphemeFSRSStates()
+        let existingRootProgress = try userDB.fetchAllRootBrowseProgress()
+        guard existingFSRS.isEmpty, existingRootProgress.isEmpty else { return }
+
+        let rootSnapshot = try service.queryRootLibrary()
+        let prefixAtlas = try service.queryAffixAtlas(kind: .prefix, now: now)
+        let suffixAtlas = try service.queryAffixAtlas(kind: .suffix, now: now)
+        guard !rootSnapshot.items.isEmpty || !prefixAtlas.allItems.isEmpty || !suffixAtlas.allItems.isEmpty else {
+            return
+        }
+
+        func pickRoot(preferredIds: [String], excluding: Set<String>) -> WordRootLibraryItem? {
+            for id in preferredIds {
+                if !excluding.contains(id), let hit = rootSnapshot.items.first(where: { $0.allomorphId == id }) {
+                    return hit
+                }
+            }
+            return rootSnapshot.items.first { !excluding.contains($0.allomorphId) }
+        }
+
+        func pickAffix(from items: [MorphemeAffixLibraryItem], preferredIds: [String], excluding: Set<String>) -> MorphemeAffixLibraryItem? {
+            for id in preferredIds {
+                if !excluding.contains(id), let hit = items.first(where: { $0.affixId == id }) {
+                    return hit
+                }
+            }
+            return items.first { !excluding.contains($0.affixId) }
+        }
+
+        // 1. Roots: in-progress + learning, quiz-unlocked + mastered, unknown (due)
+        var usedRoots: Set<String> = []
+        if let rootInProgress = pickRoot(preferredIds: ["ject", "struct", "spect"], excluding: usedRoots) {
+            usedRoots.insert(rootInProgress.allomorphId)
+            let midIndex = max(0, min(rootInProgress.commonWordCount - 2, max(0, (rootInProgress.commonWordCount * 2) / 3 - 1)))
+            _ = try service.recordRootBrowseProgress(
+                allomorphId: rootInProgress.allomorphId,
+                viewedIndex: midIndex,
+                now: now.addingTimeInterval(-120)
+            )
+            _ = try service.setMorphemeFamiliarity(
+                kind: .root,
+                morphemeId: rootInProgress.allomorphId,
+                familiarity: .learning,
+                now: now.addingTimeInterval(-120)
+            )
+            try service.recordMorphemeVisit(
+                kind: .root,
+                morphemeId: rootInProgress.allomorphId,
+                now: now.addingTimeInterval(-60)
+            )
+        }
+
+        if let rootUnlocked = pickRoot(preferredIds: ["port", "duc", "fer"], excluding: usedRoots) {
+            usedRoots.insert(rootUnlocked.allomorphId)
+            let unlockIndex = max(0, rootUnlocked.commonWordCount - 1)
+            _ = try service.recordRootBrowseProgress(
+                allomorphId: rootUnlocked.allomorphId,
+                viewedIndex: unlockIndex,
+                now: now.addingTimeInterval(-300)
+            )
+            _ = try service.setMorphemeFamiliarity(
+                kind: .root,
+                morphemeId: rootUnlocked.allomorphId,
+                familiarity: .mastered,
+                now: now.addingTimeInterval(-300)
+            )
+            try service.recordMorphemeVisit(
+                kind: .root,
+                morphemeId: rootUnlocked.allomorphId,
+                now: now.addingTimeInterval(-240)
+            )
+        }
+
+        if let rootDue = pickRoot(preferredIds: ["spect", "dict", "scrib"], excluding: usedRoots) {
+            usedRoots.insert(rootDue.allomorphId)
+            _ = try service.setMorphemeFamiliarity(
+                kind: .root,
+                morphemeId: rootDue.allomorphId,
+                familiarity: .unknown,
+                now: now.addingTimeInterval(-600)
+            )
+        }
+
+        // 2. Prefixes: learning, mastered, unknown (due)
+        var usedPrefixes: Set<String> = []
+        let primaryPrefix = pickAffix(from: prefixAtlas.allItems, preferredIds: ["pre_in", "pre_re"], excluding: usedPrefixes)
+        if let p = primaryPrefix {
+            usedPrefixes.insert(p.affixId)
+            _ = try service.setMorphemeFamiliarity(kind: .prefix, morphemeId: p.affixId, familiarity: .learning, now: now.addingTimeInterval(-180))
+            try service.recordMorphemeVisit(kind: .prefix, morphemeId: p.affixId, now: now.addingTimeInterval(-90))
+        }
+        if let p = pickAffix(from: prefixAtlas.allItems, preferredIds: ["pre_re", "pre_con"], excluding: usedPrefixes) {
+            usedPrefixes.insert(p.affixId)
+            _ = try service.setMorphemeFamiliarity(kind: .prefix, morphemeId: p.affixId, familiarity: .mastered, now: now.addingTimeInterval(-420))
+        }
+        if let p = pickAffix(from: prefixAtlas.allItems, preferredIds: ["pre_de", "pre_dis", "pre_ex"], excluding: usedPrefixes) {
+            usedPrefixes.insert(p.affixId)
+            _ = try service.setMorphemeFamiliarity(kind: .prefix, morphemeId: p.affixId, familiarity: .unknown, now: now.addingTimeInterval(-540))
+        }
+        if let p = pickAffix(from: prefixAtlas.allItems, preferredIds: ["pre_pre", "pre_sub"], excluding: usedPrefixes) {
+            usedPrefixes.insert(p.affixId)
+            _ = try service.setMorphemeFamiliarity(kind: .prefix, morphemeId: p.affixId, familiarity: .unknown, now: now.addingTimeInterval(-560))
+        }
+
+        // 3. Suffixes: mastered, learning, unknown (due)
+        var usedSuffixes: Set<String> = []
+        let primarySuffix = pickAffix(from: suffixAtlas.allItems, preferredIds: ["suf_tion", "suf_al"], excluding: usedSuffixes)
+        if let s = primarySuffix {
+            usedSuffixes.insert(s.affixId)
+            _ = try service.setMorphemeFamiliarity(kind: .suffix, morphemeId: s.affixId, familiarity: .mastered, now: now.addingTimeInterval(-200))
+            try service.recordMorphemeVisit(kind: .suffix, morphemeId: s.affixId, now: now.addingTimeInterval(-150))
+        }
+        if let s = pickAffix(from: suffixAtlas.allItems, preferredIds: ["suf_al", "suf_ic", "suf_ive"], excluding: usedSuffixes) {
+            usedSuffixes.insert(s.affixId)
+            _ = try service.setMorphemeFamiliarity(kind: .suffix, morphemeId: s.affixId, familiarity: .learning, now: now.addingTimeInterval(-480))
+        }
+        if let s = pickAffix(from: suffixAtlas.allItems, preferredIds: ["suf_ly", "suf_able", "suf_ity"], excluding: usedSuffixes) {
+            usedSuffixes.insert(s.affixId)
+            _ = try service.setMorphemeFamiliarity(kind: .suffix, morphemeId: s.affixId, familiarity: .unknown, now: now.addingTimeInterval(-620))
+        }
+
+        // 4. Unfinished Morpheme Quiz session (for instant resume & exit-confirm verification)
+        var remainingQueue: [MorphemeIdentifier] = []
+        for item in prefixAtlas.allItems.prefix(3) {
+            remainingQueue.append(MorphemeIdentifier(kind: .prefix, morphemeId: item.affixId))
+        }
+        for item in suffixAtlas.allItems.prefix(2) {
+            remainingQueue.append(MorphemeIdentifier(kind: .suffix, morphemeId: item.affixId))
+        }
+        for item in rootSnapshot.items.prefix(2) {
+            remainingQueue.append(MorphemeIdentifier(kind: .root, morphemeId: item.allomorphId))
+        }
+        if !remainingQueue.isEmpty {
+            _ = try service.saveUnfinishedMorphemeQuizSession(
+                mode: .highFreqNew,
+                scope: .all,
+                totalCount: remainingQueue.count + 3,
+                answeredCount: 3,
+                correctCount: 2,
+                remainingItems: remainingQueue,
+                exitedAt: now
+            )
+        }
+
+        // 5. Representative Vocab entries: morpheme-origin ("詞素庫 · <拼法>") + article-origin
+        if let p = primaryPrefix,
+           let detail = try service.morphemeAffixDetail(forAffixId: p.affixId) {
+            for (idx, word) in detail.highFrequencyWords.prefix(2).enumerated() {
+                _ = try service.collectWordFromAffixDetail(
+                    lemma: word.lemma,
+                    affixId: p.affixId,
+                    now: now.addingTimeInterval(-3600)
+                )
+                // Set to learning/mastered so seeded vocab does not artificially inflate daily quiz due count
+                _ = try service.setFamiliarity(
+                    lemma: word.lemma,
+                    familiarity: idx == 0 ? .learning : .mastered,
+                    now: now.addingTimeInterval(-3600)
+                )
+            }
+            if let thirdWord = detail.highFrequencyWords.dropFirst(2).first {
+                _ = try service.collectActiveWord(
+                    lemma: thirdWord.lemma,
+                    displayForm: thirdWord.lemma,
+                    origin: .article(articleId: phase32Article.id, focusIndex: 1),
+                    now: now.addingTimeInterval(-3600)
+                )
+                _ = try service.setFamiliarity(
+                    lemma: thirdWord.lemma,
+                    familiarity: .mastered,
+                    now: now.addingTimeInterval(-3600)
+                )
+            }
+        }
+        if let s = primarySuffix,
+           let detail = try service.morphemeAffixDetail(forAffixId: s.affixId),
+           let firstWord = detail.highFrequencyWords.first {
+            _ = try service.collectWordFromAffixDetail(
+                lemma: firstWord.lemma,
+                affixId: s.affixId,
+                now: now.addingTimeInterval(-3600)
+            )
+            _ = try service.setFamiliarity(
+                lemma: firstWord.lemma,
+                familiarity: .mastered,
+                now: now.addingTimeInterval(-3600)
+            )
+        }
     }
 
     /// 僅於首次建立 3-3 測試文章時預埋 `"3-2"` 舊版快取，讓使用者一打開文章即可驗證：

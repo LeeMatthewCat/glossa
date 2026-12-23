@@ -74,6 +74,8 @@ struct WordRootDrawerView: View {
     let onSelectDictCognate: (WordRootCognateRecord) -> Void
     let onCollectDictCognate: (WordRootCognateRecord) -> Void
     let onOpenInRootLibrary: ((String) -> Void)?
+    let onOpenAffixInMorphemeLibrary: ((String) -> Void)?
+    let isActiveMorphemeAffix: (String) -> Bool
 
     @MainActor
     init(
@@ -82,7 +84,8 @@ struct WordRootDrawerView: View {
         hostStyle: WordRootDrawerHostStyle,
         onSelectSavedCognate: @escaping (SavedRootCognateItem) -> Void,
         onSelectDictCognate: @escaping (WordRootCognateRecord) -> Void,
-        onOpenInRootLibrary: ((String) -> Void)? = nil
+        onOpenInRootLibrary: ((String) -> Void)? = nil,
+        onOpenAffixInMorphemeLibrary: ((String) -> Void)? = nil
     ) {
         self.state = appState.wordRootDrawer(for: slot)
         self.palette = appState.palette
@@ -118,6 +121,10 @@ struct WordRootDrawerView: View {
             _ = appState.collectWordRootCognate(lemma: record.lemma, in: slot)
         }
         self.onOpenInRootLibrary = onOpenInRootLibrary
+        self.onOpenAffixInMorphemeLibrary = onOpenAffixInMorphemeLibrary
+        self.isActiveMorphemeAffix = { affixId in
+            appState.service.isActiveMorphemeAffix(affixId: affixId)
+        }
     }
 
     var body: some View {
@@ -189,7 +196,9 @@ struct WordRootDrawerView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 HStack(spacing: 6) {
-                    if !isAffixMode, let openInRootButton = openInRootLibraryButton(breakdown: breakdown) {
+                    if isAffixMode, let openAffixButton = openAffixInMorphemeLibraryButton() {
+                        openAffixButton
+                    } else if !isAffixMode, let openInRootButton = openInRootLibraryButton(breakdown: breakdown) {
                         openInRootButton
                     }
 
@@ -670,6 +679,28 @@ struct WordRootDrawerView: View {
 
     // MARK: - Helpers
 
+    private func openAffixInMorphemeLibraryButton() -> AnyView? {
+        guard let onOpenAffixInMorphemeLibrary,
+              let affix = state.affixDetail?.affix,
+              isActiveMorphemeAffix(affix.affixId) else {
+            return nil
+        }
+        return AnyView(
+            Button {
+                onOpenAffixInMorphemeLibrary(affix.affixId)
+            } label: {
+                Text("前往詞素庫查看 →")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(palette.accentInk)
+                    .padding(.vertical, 3)
+                    .padding(.horizontal, 9)
+                    .background(palette.accent, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+        )
+    }
+
     private func openInRootLibraryButton(breakdown: WordRootBreakdown) -> AnyView? {
         guard let onOpenInRootLibrary else { return nil }
         let targetAllomorphId = state.selectedAllomorphId ?? breakdown.primaryAllomorphId
@@ -681,7 +712,7 @@ struct WordRootDrawerView: View {
             Button {
                 onOpenInRootLibrary(targetAllomorphId)
             } label: {
-                Text("在字根庫查看 \(surfaceForm) →")
+                Text("前往詞素庫查看 \(surfaceForm) →")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(palette.accentInk)
                     .padding(.vertical, 3)

@@ -325,6 +325,54 @@ public final class UserDatabase: @unchecked Sendable {
             );
             CREATE INDEX IF NOT EXISTS idx_root_quiz_sessions_expires
                 ON root_quiz_sessions(expires_at) WHERE deleted_at IS NULL;
+
+            CREATE TABLE IF NOT EXISTS morpheme_fsrs_states (
+                id TEXT PRIMARY KEY,
+                morpheme_kind TEXT NOT NULL,
+                morpheme_id TEXT NOT NULL,
+                familiarity TEXT NOT NULL,
+                fsrs_stability REAL NOT NULL DEFAULT 0,
+                fsrs_difficulty REAL NOT NULL DEFAULT 0,
+                fsrs_due_at REAL,
+                fsrs_reps INTEGER NOT NULL DEFAULT 0,
+                fsrs_lapses INTEGER NOT NULL DEFAULT 0,
+                fsrs_last_review_at REAL,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                deleted_at REAL,
+                UNIQUE(morpheme_kind, morpheme_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_morpheme_fsrs_due
+                ON morpheme_fsrs_states(morpheme_kind, fsrs_due_at) WHERE deleted_at IS NULL;
+
+            CREATE TABLE IF NOT EXISTS morpheme_recent_visits (
+                id TEXT PRIMARY KEY,
+                morpheme_kind TEXT NOT NULL,
+                morpheme_id TEXT NOT NULL,
+                visited_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                deleted_at REAL,
+                UNIQUE(morpheme_kind, morpheme_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_morpheme_recent_visits_time
+                ON morpheme_recent_visits(visited_at DESC) WHERE deleted_at IS NULL;
+
+            CREATE TABLE IF NOT EXISTS morpheme_quiz_sessions (
+                id TEXT PRIMARY KEY,
+                session_key TEXT NOT NULL UNIQUE,
+                mode TEXT NOT NULL,
+                scope TEXT NOT NULL,
+                total_count INTEGER NOT NULL DEFAULT 0,
+                answered_count INTEGER NOT NULL DEFAULT 0,
+                correct_count INTEGER NOT NULL DEFAULT 0,
+                remaining_items_json TEXT NOT NULL DEFAULT '[]',
+                expires_at REAL NOT NULL,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                deleted_at REAL
+            );
+            CREATE INDEX IF NOT EXISTS idx_morpheme_quiz_sessions_expires
+                ON morpheme_quiz_sessions(expires_at) WHERE deleted_at IS NULL;
             """
         )
 
@@ -1984,6 +2032,245 @@ public final class UserDatabase: @unchecked Sendable {
             expiresAt: row.date(10),
             createdAt: row.date(11),
             updatedAt: row.date(12)
+        )
+    }
+
+    // MARK: - Independent Morpheme FSRS & Recent Visits (Phase 6-3, ADR-0013, #144)
+
+    public func fetchAllMorphemeFSRSStates(kind: MorphemeKind? = nil) throws -> [MorphemeFSRSState] {
+        let rows: [SQLiteRow]
+        if let kind {
+            rows = try db.query(
+                """
+                SELECT id, morpheme_kind, morpheme_id, familiarity,
+                       fsrs_stability, fsrs_difficulty, fsrs_due_at,
+                       fsrs_reps, fsrs_lapses, fsrs_last_review_at,
+                       created_at, updated_at
+                FROM morpheme_fsrs_states
+                WHERE morpheme_kind = ? AND deleted_at IS NULL
+                ORDER BY updated_at DESC;
+                """,
+                bindings: [.text(kind.rawValue)]
+            )
+        } else {
+            rows = try db.query(
+                """
+                SELECT id, morpheme_kind, morpheme_id, familiarity,
+                       fsrs_stability, fsrs_difficulty, fsrs_due_at,
+                       fsrs_reps, fsrs_lapses, fsrs_last_review_at,
+                       created_at, updated_at
+                FROM morpheme_fsrs_states
+                WHERE deleted_at IS NULL
+                ORDER BY updated_at DESC;
+                """
+            )
+        }
+        return rows.compactMap(mapMorphemeFSRSState)
+    }
+
+    public func fetchMorphemeFSRSState(kind: MorphemeKind, morphemeId: String) throws -> MorphemeFSRSState? {
+        let key = morphemeId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return nil }
+        return try db.query(
+            """
+            SELECT id, morpheme_kind, morpheme_id, familiarity,
+                   fsrs_stability, fsrs_difficulty, fsrs_due_at,
+                   fsrs_reps, fsrs_lapses, fsrs_last_review_at,
+                   created_at, updated_at
+            FROM morpheme_fsrs_states
+            WHERE morpheme_kind = ? AND morpheme_id = ? AND deleted_at IS NULL
+            LIMIT 1;
+            """,
+            bindings: [.text(kind.rawValue), .text(key)]
+        ).first.flatMap(mapMorphemeFSRSState)
+    }
+
+    @discardableResult
+    public func upsertMorphemeFSRSState(_ state: MorphemeFSRSState) throws -> MorphemeFSRSState {
+        try db.execute(
+            """
+            INSERT INTO morpheme_fsrs_states (
+                id, morpheme_kind, morpheme_id, familiarity,
+                fsrs_stability, fsrs_difficulty, fsrs_due_at,
+                fsrs_reps, fsrs_lapses, fsrs_last_review_at,
+                created_at, updated_at, deleted_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+            ON CONFLICT(morpheme_kind, morpheme_id) DO UPDATE SET
+                familiarity = excluded.familiarity,
+                fsrs_stability = excluded.fsrs_stability,
+                fsrs_difficulty = excluded.fsrs_difficulty,
+                fsrs_due_at = excluded.fsrs_due_at,
+                fsrs_reps = excluded.fsrs_reps,
+                fsrs_lapses = excluded.fsrs_lapses,
+                fsrs_last_review_at = excluded.fsrs_last_review_at,
+                updated_at = excluded.updated_at,
+                deleted_at = NULL;
+            """,
+            bindings: [
+                .text(state.id),
+                .text(state.kind.rawValue),
+                .text(state.morphemeId),
+                .text(state.familiarity.rawValue),
+                .real(state.fsrsStability),
+                .real(state.fsrsDifficulty),
+                .optionalDate(state.fsrsDueAt),
+                .int(state.fsrsReps),
+                .int(state.fsrsLapses),
+                .optionalDate(state.fsrsLastReviewAt),
+                .real(state.createdAt.timeIntervalSince1970),
+                .real(state.updatedAt.timeIntervalSince1970)
+            ]
+        )
+        return state
+    }
+
+    private func mapMorphemeFSRSState(_ row: SQLiteRow) -> MorphemeFSRSState? {
+        guard let kind = MorphemeKind(rawValue: row.text(1)),
+              let familiarity = Familiarity(rawValue: row.text(3)) else {
+            return nil
+        }
+        return MorphemeFSRSState(
+            id: row.text(0),
+            kind: kind,
+            morphemeId: row.text(2),
+            familiarity: familiarity,
+            fsrsStability: row.double(4),
+            fsrsDifficulty: row.double(5),
+            fsrsDueAt: row.optionalDate(6),
+            fsrsReps: row.int(7),
+            fsrsLapses: row.int(8),
+            fsrsLastReviewAt: row.optionalDate(9),
+            createdAt: row.date(10),
+            updatedAt: row.date(11)
+        )
+    }
+
+    public func fetchRecentMorphemeVisits(limit: Int = 12) throws -> [MorphemeRecentVisit] {
+        let clampedLimit = max(1, limit)
+        let rows = try db.query(
+            """
+            SELECT id, morpheme_kind, morpheme_id, visited_at, updated_at
+            FROM morpheme_recent_visits
+            WHERE deleted_at IS NULL
+            ORDER BY visited_at DESC
+            LIMIT ?;
+            """,
+            bindings: [.int(clampedLimit)]
+        )
+        return rows.compactMap { row in
+            guard let kind = MorphemeKind(rawValue: row.text(1)) else { return nil }
+            return MorphemeRecentVisit(
+                id: row.text(0),
+                kind: kind,
+                morphemeId: row.text(2),
+                visitedAt: row.date(3),
+                updatedAt: row.date(4)
+            )
+        }
+    }
+
+    public func recordMorphemeRecentVisit(
+        kind: MorphemeKind,
+        morphemeId: String,
+        now: Date = Date()
+    ) throws {
+        let key = morphemeId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return }
+        let id = "\(kind.rawValue):\(key)"
+        let ts = now.timeIntervalSince1970
+        try db.execute(
+            """
+            INSERT INTO morpheme_recent_visits (id, morpheme_kind, morpheme_id, visited_at, updated_at, deleted_at)
+            VALUES (?, ?, ?, ?, ?, NULL)
+            ON CONFLICT(morpheme_kind, morpheme_id) DO UPDATE SET
+                visited_at = excluded.visited_at,
+                updated_at = excluded.updated_at,
+                deleted_at = NULL;
+            """,
+            bindings: [.text(id), .text(kind.rawValue), .text(key), .real(ts), .real(ts)]
+        )
+    }
+
+    // MARK: - Morpheme Quiz Unfinished Sessions (Phase 6-3.4, ADR-0013, #147)
+
+    public func fetchActiveMorphemeQuizSession(now: Date = Date()) throws -> MorphemeQuizSessionRecord? {
+        return try db.query(
+            """
+            SELECT id, mode, scope, total_count, answered_count, correct_count,
+                   remaining_items_json, expires_at, created_at, updated_at
+            FROM morpheme_quiz_sessions
+            WHERE session_key = ? AND deleted_at IS NULL AND expires_at > ?
+            LIMIT 1;
+            """,
+            bindings: [
+                .text(MorphemeQuizSessionRecord.activeSessionKey),
+                .real(now.timeIntervalSince1970)
+            ]
+        ).first.flatMap(mapMorphemeQuizSession)
+    }
+
+    @discardableResult
+    public func upsertMorphemeQuizSession(_ session: MorphemeQuizSessionRecord) throws -> MorphemeQuizSessionRecord {
+        let remainingJSON = try encodeJSON(session.remainingItems)
+        try db.execute(
+            """
+            INSERT INTO morpheme_quiz_sessions (
+                id, session_key, mode, scope, total_count, answered_count, correct_count,
+                remaining_items_json, expires_at, created_at, updated_at, deleted_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+            ON CONFLICT(session_key) DO UPDATE SET
+                id = excluded.id,
+                mode = excluded.mode,
+                scope = excluded.scope,
+                total_count = excluded.total_count,
+                answered_count = excluded.answered_count,
+                correct_count = excluded.correct_count,
+                remaining_items_json = excluded.remaining_items_json,
+                expires_at = excluded.expires_at,
+                created_at = excluded.created_at,
+                updated_at = excluded.updated_at,
+                deleted_at = NULL;
+            """,
+            bindings: [
+                .text(session.id),
+                .text(MorphemeQuizSessionRecord.activeSessionKey),
+                .text(session.mode.rawValue),
+                .text(session.scope.rawValue),
+                .int(session.totalCount),
+                .int(session.answeredCount),
+                .int(session.correctCount),
+                .text(remainingJSON),
+                .real(session.expiresAt.timeIntervalSince1970),
+                .real(session.createdAt.timeIntervalSince1970),
+                .real(session.updatedAt.timeIntervalSince1970)
+            ]
+        )
+        return session
+    }
+
+    public func deleteActiveMorphemeQuizSession() throws {
+        try db.execute(
+            "DELETE FROM morpheme_quiz_sessions WHERE session_key = ?;",
+            bindings: [.text(MorphemeQuizSessionRecord.activeSessionKey)]
+        )
+    }
+
+    private func mapMorphemeQuizSession(_ row: SQLiteRow) -> MorphemeQuizSessionRecord? {
+        guard let mode = MorphemeQuizMode(rawValue: row.text(1)),
+              let scope = MorphemeQuizScope(rawValue: row.text(2)) else {
+            return nil
+        }
+        return MorphemeQuizSessionRecord(
+            id: row.text(0),
+            mode: mode,
+            scope: scope,
+            totalCount: row.int(3),
+            answeredCount: row.int(4),
+            correctCount: row.int(5),
+            remainingItems: decodeJSON([MorphemeIdentifier].self, from: row.text(6)) ?? [],
+            expiresAt: row.date(7),
+            createdAt: row.date(8),
+            updatedAt: row.date(9)
         )
     }
 

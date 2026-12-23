@@ -178,6 +178,18 @@ public struct WordRootLibraryItem: Identifiable, Hashable, Sendable {
     public let lastViewedIndex: Int
     public let isQuizUnlocked: Bool
     public let maxWordFreq: Double
+    /// Independent morpheme FSRS familiarity (Phase 6-3, ADR-0013), `nil` when not yet tracked.
+    public let morphemeFamiliarity: Familiarity?
+
+    /// Uppercase A–Z initial letter for root atlas quick-jump indexing.
+    public var initialLetter: String {
+        for scalar in surfaceForm.uppercased().unicodeScalars {
+            if scalar.value >= 65 && scalar.value <= 90 {
+                return String(scalar)
+            }
+        }
+        return "#"
+    }
 
     public var uncommonWordCount: Int {
         max(0, totalWordCount - commonWordCount)
@@ -235,7 +247,8 @@ public struct WordRootLibraryItem: Identifiable, Hashable, Sendable {
         viewedCount: Int,
         lastViewedIndex: Int,
         isQuizUnlocked: Bool,
-        maxWordFreq: Double
+        maxWordFreq: Double,
+        morphemeFamiliarity: Familiarity? = nil
     ) {
         self.allomorphId = allomorphId
         self.rootId = rootId
@@ -257,6 +270,7 @@ public struct WordRootLibraryItem: Identifiable, Hashable, Sendable {
         self.lastViewedIndex = totalWordCount > 0 ? min(max(0, lastViewedIndex), totalWordCount - 1) : 0
         self.isQuizUnlocked = isQuizUnlocked
         self.maxWordFreq = maxWordFreq
+        self.morphemeFamiliarity = morphemeFamiliarity
     }
 }
 
@@ -283,15 +297,19 @@ public struct WordRootLibrarySnapshot: Hashable, Sendable {
     public let items: [WordRootLibraryItem]
     public let counts: WordRootLibraryCounts
     public let totalCatalogCount: Int
+    /// Distinct uppercase A–Z letters available in the current filtered set, sorted alphabetically.
+    public let availableInitialLetters: [String]
 
     public init(
         items: [WordRootLibraryItem] = [],
         counts: WordRootLibraryCounts = .init(),
-        totalCatalogCount: Int = 0
+        totalCatalogCount: Int = 0,
+        availableInitialLetters: [String] = []
     ) {
         self.items = items
         self.counts = counts
         self.totalCatalogCount = totalCatalogCount
+        self.availableInitialLetters = availableInitialLetters
     }
 }
 
@@ -342,6 +360,7 @@ public struct WordRootDetailSnapshot: Hashable, Sendable {
     public let allomorph: WordRootAllomorph
     public let familyAllomorphs: [WordRootAllomorph]
     public let words: [WordRootLibraryWordItem]
+    public let morphemeFSRSState: MorphemeFSRSState?
 
     public var commonWords: [WordRootLibraryWordItem] {
         words.filter(\.isCommon)
@@ -356,12 +375,14 @@ public struct WordRootDetailSnapshot: Hashable, Sendable {
         root: WordRootInfo,
         allomorph: WordRootAllomorph,
         familyAllomorphs: [WordRootAllomorph],
-        words: [WordRootLibraryWordItem]
+        words: [WordRootLibraryWordItem],
+        morphemeFSRSState: MorphemeFSRSState? = nil
     ) {
         self.summary = summary
         self.root = root
         self.allomorph = allomorph
         self.familyAllomorphs = familyAllomorphs
         self.words = words
+        self.morphemeFSRSState = morphemeFSRSState
     }
 }

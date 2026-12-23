@@ -123,6 +123,18 @@ struct LookupTrayView: View {
                         } else {
                             appState.openRootLibrary(allomorphId: allomorphId, highlightLemma: result.lemma)
                         }
+                    },
+                    onOpenAffixInMorphemeLibrary: { affixId in
+                        if let articleId = sourceArticleId, let focusIdx = sourceFocusIndex {
+                            appState.jumpFromArticleToAffix(
+                                affixId: affixId,
+                                articleId: articleId,
+                                focusIndex: focusIdx,
+                                lookupLemma: result.lemma
+                            )
+                        } else {
+                            appState.openAffixDetail(affixId: affixId)
+                        }
                     }
                 )
                 .padding(.bottom, 14)

@@ -10,10 +10,24 @@ public struct RootShellView: View {
 
     private var palette: ThemePalette { appState.palette }
 
+    public static func shouldHideSidebarForFocus(
+        destination: MainDestination,
+        isMorphemeQuizActive: Bool
+    ) -> Bool {
+        destination == .quiz && isMorphemeQuizActive
+    }
+
+    private var isDistractionFreeMorphemeQuiz: Bool {
+        Self.shouldHideSidebarForFocus(
+            destination: appState.destination,
+            isMorphemeQuizActive: appState.isMorphemeQuizActive
+        )
+    }
+
     public var body: some View {
         ZStack(alignment: .bottom) {
             HStack(spacing: 0) {
-                if !appState.sidebarCollapsed {
+                if !appState.sidebarCollapsed && !isDistractionFreeMorphemeQuiz {
                     sidebarView
                         .frame(width: 216)
                         .transition(.move(edge: .leading).combined(with: .opacity))
@@ -24,6 +38,7 @@ public struct RootShellView: View {
             }
             .background(palette.bgCanvas)
             .animation(.easeOut(duration: 0.2), value: appState.sidebarCollapsed)
+            .animation(.easeOut(duration: 0.2), value: isDistractionFreeMorphemeQuiz)
 
             if let toast = appState.toastMessage {
                 Text(toast)
@@ -103,13 +118,13 @@ public struct RootShellView: View {
                 }
 
                 sidebarNavButton(
-                    title: "字根庫",
+                    title: "詞素庫",
                     systemImage: "character.book.closed",
-                    count: appState.rootLibraryTotalCount > 0 ? appState.rootLibraryTotalCount : nil,
+                    count: appState.morphemeLibraryTotalCount > 0 ? appState.morphemeLibraryTotalCount : nil,
                     isActive: appState.destination == .rootLibrary
                 ) {
                     appState.clearCrossPageReturnStack()
-                    appState.openRootLibrary()
+                    appState.openMorphemeLibrary()
                 }
 
                 sidebarNavButton(
@@ -191,7 +206,7 @@ public struct RootShellView: View {
                             .padding(.vertical, 2)
                             .background(palette.hlUnknownDot, in: Capsule())
                     } else {
-                        Text("\(count)")
+                        Text(count.formatted())
                             .font(.system(size: 12.5, weight: .medium))
                             .monospacedDigit()
                             .foregroundStyle(isActive ? palette.accent : palette.inkMuted)
@@ -213,7 +228,7 @@ public struct RootShellView: View {
     // MARK: - Main Workspace
 
     private var showFloatingSidebarRestore: Bool {
-        guard appState.sidebarCollapsed else { return false }
+        guard appState.sidebarCollapsed, !isDistractionFreeMorphemeQuiz else { return false }
         switch appState.destination {
         case .vocab, .rootLibrary, .quiz, .settings: return true
         case .articles, .reader: return false

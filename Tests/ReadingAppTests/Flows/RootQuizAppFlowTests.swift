@@ -59,7 +59,7 @@ final class RootQuizAppFlowTests: XCTestCase {
         XCTAssertEqual(appState.quizRoundCards.count, 4)
         XCTAssertEqual(appState.quizActiveRootCollectedCount, 2)
         XCTAssertEqual(appState.quizActiveRootAllWordsCount, 4)
-        XCTAssertEqual(appState.activeCrossPageReturnEntry?.quizBackButtonLabel, "‹ 返回字根庫：ject")
+        XCTAssertEqual(appState.activeCrossPageReturnEntry?.quizBackButtonLabel, "‹ 返回詞素庫：ject")
 
         // Switch scope toggle to `僅考單字庫`
         appState.switchRootQuizScopeMode(.collectedOnly, now: now)

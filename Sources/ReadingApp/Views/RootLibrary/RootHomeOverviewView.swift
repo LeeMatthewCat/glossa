@@ -1,8 +1,7 @@
 import SwiftUI
 import ReadingCore
 
-// @elyx .scratch/phase6-2-root-library-quiz/root-library-browse-variants.elyx#rootHomeOverview
-// @elyx .scratch/phase6-2-root-library-quiz/root-library-browse-variants.elyx#rootHomeResume
+// @elyx .scratch/phase6-3-morpheme-library-quiz/morpheme-library-complete-flow.elyx#rootDetailPage
 
 struct RootHomeOverviewView: View {
     @Bindable var appState: AppState
@@ -12,49 +11,91 @@ struct RootHomeOverviewView: View {
     private var summary: WordRootLibraryItem { detail.summary }
 
     var body: some View {
-        ScrollViewReader { scrollProxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    heroHeader
+        VStack(spacing: 0) {
+            returnBar
 
-                    statCardsRow
+            ScrollViewReader { scrollProxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        heroHeader
 
-                    if !detail.familyAllomorphs.isEmpty {
-                        cognateVariantsStrip
-                    }
+                        statCardsRow
 
-                    progressActionCard
+                        if !detail.familyAllomorphs.isEmpty {
+                            cognateVariantsStrip
+                        }
 
-                    if summary.progressStatus == .inProgress {
-                        resumePreviewCard
-                        if let target = appState.rootLibraryHighlightedLemma,
-                           !resumePreviewLemmas.contains(target) {
+                        progressActionCard
+
+                        if summary.progressStatus == .inProgress {
+                            resumePreviewCard
+                            if let target = appState.rootLibraryHighlightedLemma,
+                               !resumePreviewLemmas.contains(target) {
+                                commonWordsPreviewCard
+                            }
+                        } else {
                             commonWordsPreviewCard
                         }
-                    } else {
-                        commonWordsPreviewCard
-                    }
 
-                    if !detail.uncommonWords.isEmpty {
-                        uncommonWordsPreviewCard
+                        if !detail.uncommonWords.isEmpty {
+                            uncommonWordsPreviewCard
+                        }
+                    }
+                    .frame(maxWidth: 920, alignment: .leading)
+                    .padding(.horizontal, 40)
+                    .padding(.vertical, 22)
+                    .frame(maxWidth: .infinity, alignment: .top)
+                }
+                .onAppear {
+                    if let target = appState.rootLibraryHighlightedLemma {
+                        scrollProxy.scrollTo(target, anchor: .center)
                     }
                 }
-                .frame(maxWidth: 960, alignment: .leading)
-                .padding(.horizontal, 32)
-                .padding(.vertical, 26)
-                .frame(maxWidth: .infinity, alignment: .top)
-            }
-            .onAppear {
-                if let target = appState.rootLibraryHighlightedLemma {
-                    scrollProxy.scrollTo(target, anchor: .center)
-                }
-            }
-            .onChange(of: appState.rootLibraryHighlightedLemma) { _, target in
-                if let target {
-                    scrollProxy.scrollTo(target, anchor: .center)
+                .onChange(of: appState.rootLibraryHighlightedLemma) { _, target in
+                    if let target {
+                        scrollProxy.scrollTo(target, anchor: .center)
+                    }
                 }
             }
         }
+    }
+
+    // MARK: - Top Return Bar (#rootDetailPage)
+
+    private var returnBar: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Button {
+                appState.returnFromMorphemeDetail()
+            } label: {
+                Text(appState.morphemeDetailBackButtonLabel(for: .root))
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(palette.accent)
+                    .padding(.leading, appState.sidebarCollapsed ? 28 : 0)
+            }
+            .buttonStyle(.plain)
+            .pointingHandHover()
+
+            Spacer()
+
+            Text(rootFSRSStatusLabel)
+                .font(.system(size: 12))
+                .foregroundStyle(palette.inkMuted)
+        }
+        .padding(.horizontal, 32)
+        .frame(height: 44)
+        .background(palette.bgSurfaceSoft)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(palette.borderHairline)
+                .frame(height: 1)
+        }
+    }
+
+    private var rootFSRSStatusLabel: String {
+        if let state = detail.morphemeFSRSState {
+            return "詞素 FSRS：已排程 · \(state.scheduleSummaryZh())"
+        }
+        return "詞素 FSRS：尚未標記"
     }
 
     private var resumePreviewLemmas: Set<String> {
@@ -67,42 +108,61 @@ struct RootHomeOverviewView: View {
     // MARK: - Hero Header
 
     private var heroHeader: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(summary.surfaceForm)
-                    .font(.custom("Georgia", size: 34).weight(.bold))
-                    .foregroundStyle(palette.inkPrimary)
+        HStack(alignment: .top, spacing: 20) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(summary.surfaceForm)
+                        .font(.custom("Georgia", size: 34).weight(.bold))
+                        .foregroundStyle(palette.inkPrimary)
 
-                Text(summary.coreMeaningZh)
-                    .font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(palette.accent)
+                    Text(summary.coreMeaningZh)
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundStyle(palette.accent)
 
-                Spacer(minLength: 12)
+                    let originChip = summary.originChipDisplayZh.isEmpty
+                        ? summary.originDisplayZh
+                        : summary.originChipDisplayZh
+                    if !originChip.isEmpty {
+                        Text(originChip)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.rootInk)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 4)
+                            .background(palette.rootBg, in: Capsule())
+                            .overlay(
+                                Capsule()
+                                    .stroke(palette.rootBorder, lineWidth: 1)
+                            )
+                    }
+                }
 
-                let originChip = summary.originChipDisplayZh.isEmpty
-                    ? summary.originDisplayZh
-                    : summary.originChipDisplayZh
-                if !originChip.isEmpty {
-                    Text(originChip)
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(palette.rootInk)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5)
-                        .background(palette.rootBg, in: Capsule())
-                        .overlay(
-                            Capsule()
-                                .stroke(palette.rootBorder, lineWidth: 1)
-                        )
+                if !summary.explanationZh.isEmpty {
+                    Text(summary.explanationZh)
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(palette.inkSecondary)
+                        .lineSpacing(4)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            if !summary.explanationZh.isEmpty {
-                Text(summary.explanationZh)
-                    .font(.system(size: 14))
-                    .foregroundStyle(palette.inkSecondary)
-                    .lineSpacing(4)
-                    .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .trailing, spacing: 5) {
+                Text("詞素熟悉度")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(palette.inkMuted)
+
+                MorphemeFamiliaritySegmentedControl(
+                    selected: detail.morphemeFSRSState?.familiarity,
+                    palette: palette
+                ) { tier in
+                    appState.setMorphemeFamiliarity(
+                        kind: .root,
+                        morphemeId: summary.allomorphId,
+                        familiarity: tier
+                    )
+                }
             }
+            .fixedSize()
         }
     }
 
