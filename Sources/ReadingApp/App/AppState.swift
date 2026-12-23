@@ -162,6 +162,7 @@ public final class AppState {
     public var quizActiveRootFromLibrary: Bool = false
     public var quizActiveRootCollectedCount: Int = 0
     public var quizActiveRootAllWordsCount: Int = 0
+    public var quizActiveRootExcludedByDailyCount: Int = 0
     public var quizActiveRootPriorAnsweredCount: Int = 0
     public var showRootQuizExitConfirmModal: Bool = false
     var quizSessionHandedOffCramCount: Int = 0
@@ -368,7 +369,8 @@ public final class AppState {
     public func reloadVocabState(
         includeTags: Bool = true,
         includeQuizSummary: Bool = true,
-        now: Date = Date()
+        now: Date = Date(),
+        calendar: Calendar = .current
     ) {
         vocabCounts = (try? service.vocabCounts()) ?? .init()
         if includeTags {
@@ -376,10 +378,10 @@ public final class AppState {
         } else {
             vocabTagsNeedSync = true
         }
-        dueActiveQuizCount = (try? service.dueActiveQuizCount(now: now)) ?? 0
         if includeQuizSummary {
-            quizHomeSummary = (try? service.quizHomeSummary(scope: quizScope, now: now)) ?? .init()
-            rootQuizHomeSummary = (try? service.rootQuizHomeSummary(now: now)) ?? .init()
+            syncQuizSummaries(now: now, calendar: calendar)
+        } else {
+            dueActiveQuizCount = (try? service.dueActiveQuizCount(now: now, calendar: calendar)) ?? 0
         }
         dataRevision += 1
     }

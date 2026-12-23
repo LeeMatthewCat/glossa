@@ -193,9 +193,60 @@ public struct QuizView: View {
         }
     }
 
+    static func dailyReviewSubtitle(summary: QuizHomeSummary, excludedByRootQuizCount: Int) -> String {
+        let excludedNote = excludedByRootQuizCount > 0
+            ? " · 自動避開今日已在字根測驗考過之單字"
+            : ""
+        if summary.totalDailyDueCount > 0 {
+            return "今日到期 \(summary.totalDailyDueCount) 題\(excludedNote)"
+        }
+        if summary.nextRoundCount > 0 {
+            return "本輪可測 \(summary.nextRoundCount) 題\(excludedNote)"
+        }
+        return "今日待複習已完成"
+    }
+
+    static func showsHintToggleButton(isFlipped: Bool) -> Bool {
+        !isFlipped
+    }
+
+    /// Returns up to 2 dictionary examples for the back of a quiz card, omitting any sentence
+    /// already displayed in the expanded front hint box to prevent duplicate example rendering (#141).
+    static func visibleBackExamples(card: QuizCardItem, isHintVisible: Bool) -> [DictionaryExample] {
+        let displayedHintSentence: String? = {
+            guard isHintVisible, let hint = card.hintSentence, !hint.isFromArticle else { return nil }
+            return hint.sentence.trimmingCharacters(in: .whitespacesAndNewlines)
+        }()
+        let filtered = card.examples.filter { example in
+            guard let displayedHintSentence else { return true }
+            return example.en.trimmingCharacters(in: .whitespacesAndNewlines) != displayedHintSentence
+        }
+        return Array(filtered.prefix(2))
+    }
+
+    static func rootQuizScopeCaption(
+        fromLibrary: Bool,
+        commonWordCount: Int,
+        scopeWordLimit: Int,
+        excludedByDailyCount: Int
+    ) -> String? {
+        let excludedSuffix = excludedByDailyCount > 0
+            ? "（已排除今日複習 \(excludedByDailyCount) 字）"
+            : ""
+        if fromLibrary {
+            let extra = max(0, scopeWordLimit - commonWordCount)
+            let base = extra > 0
+                ? "已自動帶入字根庫目前瀏覽範圍（常用 \(commonWordCount) + 較不常用 \(extra) = \(scopeWordLimit) 字）"
+                : "已自動帶入字根庫目前瀏覽範圍（常用 \(commonWordCount) 字）"
+            return base + excludedSuffix
+        }
+        guard excludedByDailyCount > 0 else { return nil }
+        return "已排除今日複習 \(excludedByDailyCount) 字"
+    }
+
     private var dailyReviewHeroCard: some View {
         let summary = appState.quizHomeSummary
-        let hasDue = summary.nextRoundCount > 0
+        let hasDue = summary.totalDailyDueCount > 0 || summary.nextRoundCount > 0
 
         return VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 20) {
@@ -204,10 +255,12 @@ public struct QuizView: View {
                         .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(palette.inkPrimary)
 
-                    let excludedNote = appState.rootQuizHomeSummary.dailyExcludedByRootQuizCount > 0
-                        ? " · 自動避開今日已在字根測驗考過之單字"
-                        : ""
-                    Text(hasDue ? "今日到期 \(summary.nextRoundCount) 題\(excludedNote)" : "今日待複習已完成")
+                    Text(
+                        Self.dailyReviewSubtitle(
+                            summary: summary,
+                            excludedByRootQuizCount: appState.rootQuizHomeSummary.dailyExcludedByRootQuizCount
+                        )
+                    )
                         .font(.system(size: 14))
                         .monospacedDigit()
                         .foregroundStyle(palette.inkSecondary)
@@ -726,13 +779,13 @@ public struct QuizView: View {
                     )
                     .shadow(color: palette.cardShadow, radius: 18, x: 0, y: 8)
 
-                    if appState.isRootQuizMode && appState.quizActiveRootFromLibrary {
-                        let common = appState.quizActiveRootCommonWordCount
-                        let limit = appState.quizActiveRootScopeWordLimit
-                        let extra = max(0, limit - common)
-                        let scopeCaption = extra > 0
-                            ? "已自動帶入字根庫目前瀏覽範圍（常用 \(common) + 較不常用 \(extra) = \(limit) 字）"
-                            : "已自動帶入字根庫目前瀏覽範圍（常用 \(common) 字）"
+                    if appState.isRootQuizMode,
+                       let scopeCaption = Self.rootQuizScopeCaption(
+                           fromLibrary: appState.quizActiveRootFromLibrary,
+                           commonWordCount: appState.quizActiveRootCommonWordCount,
+                           scopeWordLimit: appState.quizActiveRootScopeWordLimit,
+                           excludedByDailyCount: appState.quizActiveRootExcludedByDailyCount
+                       ) {
                         Text(scopeCaption)
                             .font(.system(size: 12))
                             .monospacedDigit()
@@ -929,109 +982,120 @@ public struct QuizView: View {
     }
 
     private func hintSection(card: QuizCardItem) -> some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 8) {
-                Button {
-                    appState.toggleQuizHint()
-                } label: {
-                    Text(appState.quizShowHint ? "隱藏例句" : "顯示例句")
-                        .font(.system(size: 13.5, weight: .medium))
-                        .foregroundStyle(palette.inkSecondary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 7)
-                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .stroke(palette.borderHairline, lineWidth: 1)
-                        )
-                }
-                .buttonStyle(.plain)
+        let showToggle = Self.showsHintToggleButton(isFlipped: appState.quizFlipped)
+        let showExpandedControls = appState.quizShowHint && card.hintSentence != nil
 
-                if appState.quizShowHint, let hint = card.hintSentence {
-                    Button {
-                        if let req = appState.toggleQuizHintTranslation() {
-                            hintTranslationRequest = req
+        return Group {
+            if showToggle || appState.quizShowHint {
+                VStack(spacing: 12) {
+                    if showToggle || showExpandedControls {
+                        HStack(spacing: 8) {
+                            if showToggle {
+                                Button {
+                                    appState.toggleQuizHint()
+                                } label: {
+                                    Text(appState.quizShowHint ? "隱藏例句" : "顯示例句")
+                                        .font(.system(size: 13.5, weight: .medium))
+                                        .foregroundStyle(palette.inkSecondary)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 7)
+                                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .stroke(palette.borderHairline, lineWidth: 1)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            if showExpandedControls, let hint = card.hintSentence {
+                                Button {
+                                    if let req = appState.toggleQuizHintTranslation() {
+                                        hintTranslationRequest = req
+                                    }
+                                } label: {
+                                    Text(appState.quizShowHintTranslation ? "隱藏翻譯" : "翻譯例句")
+                                        .font(.system(size: 13.5, weight: .medium))
+                                        .foregroundStyle(appState.quizShowHintTranslation ? palette.accent : palette.inkSecondary)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 7)
+                                        .background(
+                                            appState.quizShowHintTranslation ? palette.accentSoft : palette.bgSurfaceSoft,
+                                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .stroke(appState.quizShowHintTranslation ? palette.accent.opacity(0.45) : palette.borderHairline, lineWidth: 1)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    appState.toggleSpeak(hint.sentence)
+                                } label: {
+                                    Text("朗讀例句")
+                                        .font(.system(size: 13.5, weight: .medium))
+                                        .foregroundStyle(palette.inkSecondary)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 7)
+                                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .stroke(palette.borderHairline, lineWidth: 1)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
-                    } label: {
-                        Text(appState.quizShowHintTranslation ? "隱藏翻譯" : "翻譯例句")
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundStyle(appState.quizShowHintTranslation ? palette.accent : palette.inkSecondary)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(
-                                appState.quizShowHintTranslation ? palette.accentSoft : palette.bgSurfaceSoft,
-                                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .stroke(appState.quizShowHintTranslation ? palette.accent.opacity(0.45) : palette.borderHairline, lineWidth: 1)
-                            )
+                        .padding(.top, 22)
                     }
-                    .buttonStyle(.plain)
 
-                    Button {
-                        appState.toggleSpeak(hint.sentence)
-                    } label: {
-                        Text("朗讀例句")
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundStyle(palette.inkSecondary)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    if appState.quizShowHint {
+                        if let hint = card.hintSentence {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(
+                                    ExampleHighlightRenderer.englishAttributedString(
+                                        hint.sentence,
+                                        lemma: card.lemma,
+                                        surfaceForms: hint.matchedSurfaceForms + [card.displayWord],
+                                        inflections: card.dictionaryEntry?.inflections.map(\.form) ?? [],
+                                        resolveLemma: { appState.service.resolveLemma(for: $0).lemma },
+                                        font: .custom("Georgia", size: 17),
+                                        highlightFont: .custom("Georgia", size: 17).weight(.semibold),
+                                        baseColor: palette.inkPrimary,
+                                        palette: palette
+                                    )
+                                )
+                                .lineSpacing(5)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                                if appState.quizShowHintTranslation {
+                                    hintTranslationContent(card: card)
+                                }
+
+                                Text(hint.sourceLabel)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(palette.inkMuted)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 14)
+                            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     .stroke(palette.borderHairline, lineWidth: 1)
                             )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.top, 22)
-
-            if appState.quizShowHint {
-                if let hint = card.hintSentence {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(
-                            ExampleHighlightRenderer.englishAttributedString(
-                                hint.sentence,
-                                lemma: card.lemma,
-                                surfaceForms: hint.matchedSurfaceForms + [card.displayWord],
-                                inflections: card.dictionaryEntry?.inflections.map(\.form) ?? [],
-                                resolveLemma: { appState.service.resolveLemma(for: $0).lemma },
-                                font: .custom("Georgia", size: 17),
-                                highlightFont: .custom("Georgia", size: 17).weight(.semibold),
-                                baseColor: palette.inkPrimary,
-                                palette: palette
-                            )
-                        )
-                        .lineSpacing(5)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                        if appState.quizShowHintTranslation {
-                            hintTranslationContent(card: card)
+                        } else {
+                            Text("此詞目前尚無出處文章原句或詞典例句。")
+                                .font(.system(size: 13))
+                                .foregroundStyle(palette.inkMuted)
+                                .padding(.top, 4)
                         }
-
-                        Text(hint.sourceLabel)
-                            .font(.system(size: 12))
-                            .foregroundStyle(palette.inkMuted)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 14)
-                    .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .stroke(palette.borderHairline, lineWidth: 1)
-                    )
-                } else {
-                    Text("此詞目前尚無出處文章原句或詞典例句。")
-                        .font(.system(size: 13))
-                        .foregroundStyle(palette.inkMuted)
-                        .padding(.top, 4)
                 }
+                .frame(maxWidth: .infinity)
             }
         }
-        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
@@ -1157,9 +1221,10 @@ public struct QuizView: View {
                 .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
-            if !card.examples.isEmpty {
+            let backExamples = Self.visibleBackExamples(card: card, isHintVisible: appState.quizShowHint)
+            if !backExamples.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(card.examples.prefix(2).enumerated()), id: \.offset) { _, example in
+                    ForEach(Array(backExamples.enumerated()), id: \.offset) { _, example in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(
                                 ExampleHighlightRenderer.englishAttributedString(

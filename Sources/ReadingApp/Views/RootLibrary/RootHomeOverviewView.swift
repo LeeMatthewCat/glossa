@@ -15,10 +15,6 @@ struct RootHomeOverviewView: View {
         ScrollViewReader { scrollProxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    if summary.progressStatus == .inProgress {
-                        resumeBanner
-                    }
-
                     heroHeader
 
                     statCardsRow
@@ -66,67 +62,6 @@ struct RootHomeOverviewView: View {
         let lastIdx = max(0, min(summary.viewedCommonCount - 1, detail.commonWords.count - 1))
         let endIdx = min(detail.commonWords.count, lastIdx + 3)
         return Set(detail.commonWords[lastIdx..<endIdx].map(\.lemma))
-    }
-
-    // MARK: - Top Resume Banner (#rootHomeResume)
-
-    private var resumeBanner: some View {
-        let lastWord = detail.words.indices.contains(max(0, summary.viewedCommonCount - 1))
-            ? detail.words[max(0, summary.viewedCommonCount - 1)].lemma
-            : nil
-        let wordSuffix = lastWord.map { "（\($0)）" } ?? ""
-        let nextRank = summary.nextResumeIndex + 1
-
-        return HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("上次已看到第 \(summary.viewedCommonCount) / \(summary.commonWordCount) 個常用字\(wordSuffix)")
-                    .font(.system(size: 14.5, weight: .bold))
-                    .foregroundStyle(palette.inkPrimary)
-
-                Text("再看最後 \(summary.remainingCommonWordCount) 個常用字即可解鎖 \(summary.surfaceForm) 的字根測驗")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(palette.inkSecondary)
-            }
-
-            Spacer(minLength: 12)
-
-            HStack(spacing: 8) {
-                Button {
-                    appState.openRootCardBrowse(at: 0)
-                } label: {
-                    Text("從頭複習")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(palette.inkPrimary)
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 7)
-                        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .stroke(palette.borderStrong, lineWidth: 1)
-                        )
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    appState.resumeRootCardBrowse()
-                } label: {
-                    Text("從第 \(nextRank) 個繼續看 →")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(palette.accentInk)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 7)
-                        .background(palette.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 14)
-        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(palette.rootBorder, lineWidth: 1)
-        )
     }
 
     // MARK: - Hero Header
@@ -329,6 +264,14 @@ struct RootHomeOverviewView: View {
 
     // MARK: - Progress & Action Card
 
+    static func progressSubtitle(summary: WordRootLibraryItem) -> String {
+        if summary.isQuizUnlocked {
+            return "往下瀏覽較不常用字會動態納入測驗範圍；也可直接展開字卡複習拆解。"
+        }
+        let startNext = summary.viewedCommonCount + 1
+        return "看完第 \(startNext)–\(summary.commonWordCount) 個常用字後，常用字分界線與字根測驗即自動解鎖。"
+    }
+
     private var progressActionCard: some View {
         let ratio: Double = {
             if summary.isQuizUnlocked {
@@ -346,13 +289,7 @@ struct RootHomeOverviewView: View {
             return "常用字進度：已完成 \(summary.viewedCommonCount) / \(summary.commonWordCount)（\(summary.commonProgressPercent)%）"
         }()
 
-        let progressSubtitle: String = {
-            if summary.isQuizUnlocked {
-                return "往下瀏覽較不常用字會動態納入測驗範圍；也可直接展開字卡複習拆解。"
-            }
-            let startNext = summary.viewedCommonCount + 1
-            return "看完第 \(startNext)–\(summary.commonWordCount) 個常用字後，常用字分界線與「開始字根測驗」按鈕即自動解鎖。"
-        }()
+        let progressSubtitle = Self.progressSubtitle(summary: summary)
 
         return HStack(alignment: .center, spacing: 20) {
             VStack(alignment: .leading, spacing: 8) {
@@ -379,25 +316,6 @@ struct RootHomeOverviewView: View {
 
             HStack(spacing: 8) {
                 if summary.isQuizUnlocked {
-                    Button {
-                        appState.launchRootQuizFromLibrary(
-                            allomorphId: summary.allomorphId,
-                            scopeWordCount: summary.quizScopeWordCount
-                        )
-                    } label: {
-                        Text("開始字根測驗（\(summary.quizScopeWordCount) 字）")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(palette.inkPrimary)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .stroke(palette.borderStrong, lineWidth: 1)
-                            )
-                    }
-                    .buttonStyle(.plain)
-
                     Button {
                         appState.openRootCardBrowse(at: summary.lastViewedIndex)
                     } label: {

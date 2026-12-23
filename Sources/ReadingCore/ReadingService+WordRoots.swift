@@ -52,8 +52,8 @@ extension ReadingService {
 
     /// Builds the same-spelling cognate group for `allomorphId`, cross-referenced with the user's vocab library:
     /// - Excludes `excludingLemma` (the currently viewed word) and any lemma marked `.ignored`.
-    /// - Splits remaining cognates into `savedCognates` (sorted Mastered -> Learning -> Unknown -> CramStaged -> Extended -> Proper,
-    ///   then wordFreq DESC, lemma ASC) and `dictionaryCognates` (uncollected words sorted wordFreq DESC, lemma ASC).
+    /// - Splits remaining cognates into `savedCognates` (active entries only, sorted Mastered -> Learning -> Unknown,
+    ///   then wordFreq DESC, lemma ASC) and `dictionaryCognates` (uncollected & non-active words sorted wordFreq DESC, lemma ASC).
     /// - Includes all active allomorphs in the same etymological family (`familyAllomorphs`).
     public func wordRootCognateGroup(
         forAllomorphId allomorphId: String,
@@ -109,39 +109,32 @@ extension ReadingService {
                 if general.entryKind == .ignored {
                     continue
                 }
-                saved.append(
-                    SavedRootCognateItem(
-                        lemma: key,
-                        displayForm: general.displayForm,
-                        isProperNoun: false,
-                        zhBrief: record.zhBrief,
-                        primaryPos: record.primaryPos,
-                        entryKind: general.entryKind,
-                        familiarity: general.familiarity,
-                        wordFreq: record.wordFreq
+                if general.entryKind == .active {
+                    saved.append(
+                        SavedRootCognateItem(
+                            lemma: key,
+                            displayForm: general.displayForm,
+                            isProperNoun: false,
+                            zhBrief: record.zhBrief,
+                            primaryPos: record.primaryPos,
+                            entryKind: general.entryKind,
+                            familiarity: general.familiarity,
+                            wordFreq: record.wordFreq
+                        )
                     )
-                )
-            } else if let proper = properByLemma[key], proper.entryKind != .ignored {
-                saved.append(
-                    SavedRootCognateItem(
-                        lemma: key,
-                        displayForm: proper.displayForm,
-                        isProperNoun: true,
-                        zhBrief: proper.properNote.isEmpty ? record.zhBrief : proper.properNote,
-                        primaryPos: record.primaryPos,
-                        entryKind: proper.entryKind,
-                        familiarity: proper.familiarity,
-                        wordFreq: record.wordFreq
-                    )
-                )
+                } else {
+                    uncollected.append(record)
+                }
+            } else if let proper = properByLemma[key], proper.entryKind == .ignored {
+                continue
             } else {
                 uncollected.append(record)
             }
         }
 
         saved.sort { lhs, rhs in
-            let lRank = Self.savedCognateSortRank(entryKind: lhs.entryKind, familiarity: lhs.familiarity)
-            let rRank = Self.savedCognateSortRank(entryKind: rhs.entryKind, familiarity: rhs.familiarity)
+            let lRank = Self.savedCognateSortRank(familiarity: lhs.familiarity)
+            let rRank = Self.savedCognateSortRank(familiarity: rhs.familiarity)
             if lRank != rRank { return lRank < rRank }
             if lhs.wordFreq != rhs.wordFreq { return lhs.wordFreq > rhs.wordFreq }
             return lhs.lemma < rhs.lemma
@@ -422,22 +415,11 @@ extension ReadingService {
         return false
     }
 
-    private static func savedCognateSortRank(entryKind: VocabEntryKind, familiarity: Familiarity?) -> Int {
-        switch entryKind {
-        case .active:
-            switch familiarity ?? .unknown {
-            case .mastered: return 0
-            case .learning: return 1
-            case .unknown: return 2
-            }
-        case .cramStaged:
-            return 3
-        case .posFamily, .related:
-            return 4
-        case .properNoun:
-            return 5
-        case .ignored:
-            return 6
+    private static func savedCognateSortRank(familiarity: Familiarity?) -> Int {
+        switch familiarity ?? .unknown {
+        case .mastered: return 0
+        case .learning: return 1
+        case .unknown: return 2
         }
     }
 }

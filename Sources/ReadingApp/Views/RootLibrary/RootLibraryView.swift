@@ -201,15 +201,56 @@ struct RootLibraryView: View {
                 .padding(20)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 4) {
-                        ForEach(appState.rootLibrarySnapshot.items) { item in
-                            rootListRow(item)
+                ScrollViewReader { scrollProxy in
+                    ScrollView {
+                        LazyVStack(spacing: 4) {
+                            ForEach(appState.rootLibrarySnapshot.items) { item in
+                                rootListRow(item)
+                                    .id(item.allomorphId)
+                            }
                         }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
+                    .onAppear {
+                        scheduleScrollToSelectedRoot(proxy: scrollProxy, animated: false)
+                    }
+                    .onChange(of: appState.selectedRootAllomorphId) { _, _ in
+                        scheduleScrollToSelectedRoot(proxy: scrollProxy, animated: true)
+                    }
+                    .onChange(of: appState.rootLibrarySnapshot.items.map(\.allomorphId)) { _, _ in
+                        scheduleScrollToSelectedRoot(proxy: scrollProxy, animated: false)
+                    }
                 }
+            }
+        }
+    }
+
+    static func scrollTargetAllomorphId(
+        selectedId: String?,
+        items: [WordRootLibraryItem]
+    ) -> String? {
+        guard let selectedId,
+              items.contains(where: { $0.allomorphId == selectedId }) else {
+            return nil
+        }
+        return selectedId
+    }
+
+    private func scheduleScrollToSelectedRoot(proxy: ScrollViewProxy, animated: Bool) {
+        guard let targetId = Self.scrollTargetAllomorphId(
+            selectedId: appState.selectedRootAllomorphId,
+            items: appState.rootLibrarySnapshot.items
+        ) else {
+            return
+        }
+        Task { @MainActor in
+            if animated {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    proxy.scrollTo(targetId, anchor: .center)
+                }
+            } else {
+                proxy.scrollTo(targetId, anchor: .center)
             }
         }
     }

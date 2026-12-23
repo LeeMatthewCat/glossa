@@ -94,11 +94,16 @@ extension AppState {
 
     // MARK: - Flashcard Quiz Operations (#36)
 
+    func syncQuizSummaries(now: Date = Date(), calendar: Calendar = .current) {
+        let summary = (try? service.quizHomeSummary(scope: quizScope, now: now, calendar: calendar)) ?? .init()
+        quizHomeSummary = summary
+        dueActiveQuizCount = summary.totalDailyDueCount
+        rootQuizHomeSummary = (try? service.rootQuizHomeSummary(now: now, calendar: calendar)) ?? .init()
+    }
+
     public func refreshQuizSummary(now: Date = Date(), calendar: Calendar = .current) {
         refreshVocabTags()
-        dueActiveQuizCount = (try? service.dueActiveQuizCount(now: now)) ?? 0
-        quizHomeSummary = (try? service.quizHomeSummary(scope: quizScope, now: now)) ?? .init()
-        rootQuizHomeSummary = (try? service.rootQuizHomeSummary(now: now, calendar: calendar)) ?? .init()
+        syncQuizSummaries(now: now, calendar: calendar)
     }
 
     public func setQuizIncludePosFamily(_ included: Bool, now: Date = Date()) {
@@ -251,6 +256,7 @@ extension AppState {
         quizActiveRootFromLibrary = plan.launchedFromRootLibrary
         quizActiveRootCollectedCount = plan.collectedAvailableCount
         quizActiveRootAllWordsCount = plan.allWordsAvailableCount
+        quizActiveRootExcludedByDailyCount = plan.excludedByDailyTodayCount
         quizActiveRootPriorAnsweredCount = priorAnsweredCount
         quizTotalReviewed = priorAnsweredCount
         quizRoundAnswered = priorAnsweredCount
@@ -1163,6 +1169,7 @@ extension AppState {
         quizActiveRootFromLibrary = false
         quizActiveRootCollectedCount = 0
         quizActiveRootAllWordsCount = 0
+        quizActiveRootExcludedByDailyCount = 0
         quizActiveRootPriorAnsweredCount = 0
         showRootQuizExitConfirmModal = false
     }

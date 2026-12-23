@@ -182,6 +182,149 @@ final class RootLibraryBrowseFlowTests: XCTestCase {
         XCTAssertEqual(speech.spokenTexts.last, "reject")
     }
 
+    // MARK: - 2b. Phase 6-2 Acceptance Fixes (#141 Items 2 & 5): Footer Quiz Button & Position-Aware Prompt
+
+    func testRootCardFooterQuizButtonTitleAndPositionAwarePrompt() {
+        let unlockedWithUncommon = WordRootLibraryItem(
+            allomorphId: "ject",
+            rootId: "ject",
+            familyId: "fam_ject",
+            surfaceForm: "ject",
+            origin: "Latin",
+            originDisplayZh: "拉丁語",
+            originChipDisplayZh: "拉丁語 iacere",
+            coreMeaningZh: "投、擲",
+            explanationZh: "",
+            etymologyNote: "",
+            totalWordCount: 22,
+            commonWordCount: 15,
+            savedWordCount: 12,
+            unknownWordCount: 4,
+            learningWordCount: 4,
+            masteredWordCount: 4,
+            viewedCount: 17,
+            lastViewedIndex: 16,
+            isQuizUnlocked: true,
+            maxWordFreq: 5.5
+        )
+
+        // Item 2: Button label must NOT contain "第"
+        XCTAssertEqual(
+            RootWordCardBrowseView.quizLaunchButtonTitle(scopeWordCount: 17),
+            "開始字根測驗（17 字）→"
+        )
+        XCTAssertFalse(
+            RootWordCardBrowseView.quizLaunchButtonTitle(scopeWordCount: 17).contains("第")
+        )
+
+        func makeWord(rank: Int, isCommon: Bool) -> WordRootLibraryWordItem {
+            WordRootLibraryWordItem(
+                rank: rank,
+                lemma: "word\(rank)",
+                primaryPos: "動",
+                zhBrief: "釋義",
+                wordFreq: isCommon ? 4.5 : 2.5,
+                classification: .decomposable,
+                isCommon: isCommon,
+                breakdown: nil,
+                vocabEntry: nil
+            )
+        }
+
+        // Item 5a: Middle common card (8 / 15) must NOT claim "往右翻起為較不常用字"
+        let midCommonPrompt = RootWordCardBrowseView.footerPromptText(
+            summary: unlockedWithUncommon,
+            word: makeWord(rank: 8, isCommon: true)
+        )
+        XCTAssertFalse(midCommonPrompt.contains("往右翻起為較不常用字"))
+        XCTAssertTrue(midCommonPrompt.contains("已完成"))
+        XCTAssertTrue(midCommonPrompt.contains("較不常用字"))
+
+        // Item 5b: Last common card (15 / 15) MUST show "往右翻起為較不常用字"
+        let lastCommonPrompt = RootWordCardBrowseView.footerPromptText(
+            summary: unlockedWithUncommon,
+            word: makeWord(rank: 15, isCommon: true)
+        )
+        XCTAssertTrue(lastCommonPrompt.contains("往右翻起為較不常用字"))
+
+        // Item 5c: Uncommon card (16 / 22) must NOT say "往右翻起為較不常用字"
+        let uncommonPrompt = RootWordCardBrowseView.footerPromptText(
+            summary: unlockedWithUncommon,
+            word: makeWord(rank: 16, isCommon: false)
+        )
+        XCTAssertFalse(uncommonPrompt.contains("往右翻起為較不常用字"))
+        XCTAssertTrue(uncommonPrompt.contains("較不常用字"))
+
+        // Item 5d: Unlocked root with zero uncommon words
+        let allCommonUnlocked = WordRootLibraryItem(
+            allomorphId: "jac",
+            rootId: "ject",
+            familyId: "fam_ject",
+            surfaceForm: "jac",
+            origin: "Latin",
+            originDisplayZh: "拉丁語",
+            originChipDisplayZh: "拉丁語",
+            coreMeaningZh: "投、擲",
+            explanationZh: "",
+            etymologyNote: "",
+            totalWordCount: 4,
+            commonWordCount: 4,
+            savedWordCount: 1,
+            unknownWordCount: 0,
+            learningWordCount: 0,
+            masteredWordCount: 1,
+            viewedCount: 4,
+            lastViewedIndex: 3,
+            isQuizUnlocked: true,
+            maxWordFreq: 5.0
+        )
+        let noUncommonPrompt = RootWordCardBrowseView.footerPromptText(
+            summary: allCommonUnlocked,
+            word: makeWord(rank: 4, isCommon: true)
+        )
+        XCTAssertFalse(noUncommonPrompt.contains("往右翻起為較不常用字"))
+
+        // Item 7: RootHomeOverviewView locked/unlocked progress copy reflects unified quiz CTA
+        let inProgressRoot = WordRootLibraryItem(
+            allomorphId: "struct",
+            rootId: "struct",
+            familyId: "fam_struct",
+            surfaceForm: "struct",
+            origin: "Latin",
+            originDisplayZh: "拉丁語",
+            originChipDisplayZh: "拉丁語 struere",
+            coreMeaningZh: "建造、結構",
+            explanationZh: "",
+            etymologyNote: "",
+            totalWordCount: 13,
+            commonWordCount: 13,
+            savedWordCount: 4,
+            unknownWordCount: 1,
+            learningWordCount: 1,
+            masteredWordCount: 2,
+            viewedCount: 8,
+            lastViewedIndex: 7,
+            isQuizUnlocked: false,
+            maxWordFreq: 5.2
+        )
+        let inProgressSubtitle = RootHomeOverviewView.progressSubtitle(summary: inProgressRoot)
+        XCTAssertTrue(inProgressSubtitle.contains("9–13"))
+        XCTAssertFalse(inProgressSubtitle.contains("「開始字根測驗」按鈕"))
+        XCTAssertTrue(RootHomeOverviewView.progressSubtitle(summary: unlockedWithUncommon).contains("較不常用字"))
+
+        // Item 8: Master root list scroll target resolves only when selected root exists in visible list
+        XCTAssertEqual(
+            RootLibraryView.scrollTargetAllomorphId(selectedId: "ject", items: [unlockedWithUncommon, allCommonUnlocked]),
+            "ject"
+        )
+        XCTAssertNil(
+            RootLibraryView.scrollTargetAllomorphId(selectedId: "struct", items: [unlockedWithUncommon, allCommonUnlocked])
+        )
+        XCTAssertNil(
+            RootLibraryView.scrollTargetAllomorphId(selectedId: nil, items: [unlockedWithUncommon])
+        )
+    }
+
     // MARK: - 3. Multi-Theme Render Smoke (Home, Resume, Card Browse, Morpheme Detail)
 
     func testRootLibraryViewsRenderCleanlyAcrossAllThemesAndStates() throws {
