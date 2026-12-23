@@ -67,3 +67,21 @@ ${ICON_NAME_PLIST_ENTRY}
 PLIST
 
 echo "Built macOS app bundle at: $APP_BUNDLE"
+
+INSTALL_APP="/Applications/Glossa.app"
+SHOULD_INSTALL=false
+for arg in "$@"; do
+  if [[ "$arg" == "--install" ]]; then
+    SHOULD_INSTALL=true
+  fi
+done
+
+if [[ "$SHOULD_INSTALL" == true || -d "$INSTALL_APP" ]]; then
+  if [[ -w "/Applications" ]]; then
+    rm -rf "$INSTALL_APP"
+    cp -R "$APP_BUNDLE" "$INSTALL_APP"
+    echo "Updated installed app bundle at: $INSTALL_APP"
+  else
+    echo "提示：無法寫入 $INSTALL_APP，請手動執行：rm -rf \"$INSTALL_APP\" && cp -R \"$APP_BUNDLE\" \"$INSTALL_APP\""
+  fi
+fi

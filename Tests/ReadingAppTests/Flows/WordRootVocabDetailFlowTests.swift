@@ -44,14 +44,15 @@ final class WordRootVocabDetailFlowTests: XCTestCase {
         _ = try appState.service.collectActiveWord(lemma: "port", displayForm: "port")
         _ = try appState.service.collectActiveWord(lemma: "understand", displayForm: "understand")
 
-        // Load `reject` in vocab detail slot -> default collapsed; `project` (mastered) sorts before auto-extended `eject` (related)
+        // Load `reject` in vocab detail slot -> default collapsed; only `.active` `project` appears in savedCognates,
+        // while auto-extended `eject` (`.related`) stays in dictionaryCognates (#141).
         appState.loadWordRootDrawer(forLemma: "reject", in: .vocabDetail)
         XCTAssertTrue(appState.vocabWordRootDrawer.isVisible)
         XCTAssertFalse(appState.vocabWordRootDrawer.isExpanded)
         XCTAssertTrue(appState.vocabWordRootDrawer.showsSavedSection)
-        XCTAssertEqual(appState.vocabWordRootDrawer.cognateGroup?.savedCognates.map(\.lemma), ["project", "eject"])
+        XCTAssertEqual(appState.vocabWordRootDrawer.cognateGroup?.savedCognates.map(\.lemma), ["project"])
         XCTAssertEqual(appState.vocabWordRootDrawer.cognateGroup?.savedCognates.first?.familiarity, .mastered)
-        XCTAssertEqual(appState.vocabWordRootDrawer.cognateGroup?.savedCognates.last?.entryKind, .related)
+        XCTAssertTrue(appState.vocabWordRootDrawer.cognateGroup?.dictionaryCognates.map(\.lemma).contains("eject") ?? false)
 
         // Expand drawer
         appState.toggleWordRootDrawerExpanded(in: .vocabDetail)
@@ -61,7 +62,7 @@ final class WordRootVocabDetailFlowTests: XCTestCase {
         appState.loadWordRootDrawer(forLemma: "project", in: .vocabDetail)
         XCTAssertFalse(appState.vocabWordRootDrawer.isExpanded)
         XCTAssertEqual(appState.vocabWordRootDrawer.lemma, "project")
-        XCTAssertEqual(appState.vocabWordRootDrawer.cognateGroup?.savedCognates.map(\.lemma), ["reject", "eject"])
+        XCTAssertEqual(appState.vocabWordRootDrawer.cognateGroup?.savedCognates.map(\.lemma), ["reject"])
 
         // Load free_root `port` with 0 other saved `port` cognates -> showsSavedSection is false
         appState.loadWordRootDrawer(forLemma: "port", in: .vocabDetail)

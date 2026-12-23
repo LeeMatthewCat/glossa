@@ -20,6 +20,7 @@ LOG_PATH="/tmp/dev-sandbox.log"
 
 OPEN_ARGS=()
 DO_OPEN=1
+SHOULD_INSTALL=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --reset) OPEN_ARGS+=(--env READING_SANDBOX_RESET=1) ;;
@@ -27,6 +28,7 @@ while [[ $# -gt 0 ]]; do
     --latency) OPEN_ARGS+=(--env "READING_SANDBOX_LATENCY_MS=${2:?--latency 需要毫秒數}"); shift ;;
     --verbose) OPEN_ARGS+=(--env READING_SANDBOX_VERBOSE=1 --stderr "$LOG_PATH"); : > "$LOG_PATH" ;;
     --no-open) DO_OPEN=0 ;;
+    --install) SHOULD_INSTALL=true ;;
     -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     *) echo "未知參數：$1" >&2; exit 2 ;;
   esac
@@ -93,6 +95,18 @@ PLIST
 codesign --force --sign - "$APP_BUNDLE" >/dev/null 2>&1 || true
 
 echo "已打包：$APP_BUNDLE"
+
+INSTALL_APP="/Applications/$APP_NAME.app"
+if [[ "$SHOULD_INSTALL" == true || -d "$INSTALL_APP" ]]; then
+  if [[ -w "/Applications" ]]; then
+    rm -rf "$INSTALL_APP"
+    cp -R "$APP_BUNDLE" "$INSTALL_APP"
+    echo "已同步更新：$INSTALL_APP"
+  else
+    echo "提示：無法寫入 $INSTALL_APP，請手動執行：rm -rf \"$INSTALL_APP\" && cp -R \"$APP_BUNDLE\" \"$INSTALL_APP\""
+  fi
+fi
+
 if [[ $DO_OPEN -eq 1 ]]; then
   open -n ${OPEN_ARGS[@]+"${OPEN_ARGS[@]}"} "$APP_BUNDLE"
   echo "已開啟「${APP_NAME}」。"

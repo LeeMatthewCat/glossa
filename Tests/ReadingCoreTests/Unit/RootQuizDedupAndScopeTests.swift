@@ -108,6 +108,30 @@ final class RootQuizDedupAndScopeTests: XCTestCase {
         )
         XCTAssertEqual(fromRootCollected.cards.count, 5)
         XCTAssertTrue(fromRootCollected.cards.allSatisfy { !$0.isUncollectedInRootQuiz })
+
+        // Launching from Quiz Home (`launchedFromRootLibrary: false`) with an uncommon word reviewed in Daily Quiz today:
+        // `.collectedOnly` counts it as excluded (1), while `.allWords` (common zone 1..15 only) reports 0 excluded (#141).
+        _ = try service.setFamiliarity(lemma: "ject17", familiarity: .mastered, now: now)
+        try service.recordDailyQuizReviewLog(lemma: "ject17", channel: .daily, now: now)
+        let fromHomeCollected = try XCTUnwrap(
+            try service.buildRootQuizRound(
+                allomorphId: "ject",
+                scopeMode: .collectedOnly,
+                launchedFromRootLibrary: false,
+                now: now
+            )
+        )
+        XCTAssertEqual(fromHomeCollected.excludedByDailyTodayCount, 1)
+        let fromHomeAll = try XCTUnwrap(
+            try service.buildRootQuizRound(
+                allomorphId: "ject",
+                scopeMode: .allWords,
+                launchedFromRootLibrary: false,
+                now: now
+            )
+        )
+        XCTAssertEqual(fromHomeAll.allWordsAvailableCount, 15)
+        XCTAssertEqual(fromHomeAll.excludedByDailyTodayCount, 0)
     }
 
     // MARK: - 2. Same-Day Bidirectional Deduplication Between Daily Quiz & Root Quiz

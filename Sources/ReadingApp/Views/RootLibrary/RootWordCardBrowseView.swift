@@ -773,10 +773,30 @@ struct RootWordCardBrowseView: View {
 
     // MARK: - Bottom Footer Bar
 
+    static func quizLaunchButtonTitle(scopeWordCount: Int) -> String {
+        "開始字根測驗（\(scopeWordCount) 字）→"
+    }
+
+    static func footerPromptText(summary: WordRootLibraryItem, word: WordRootLibraryWordItem) -> String {
+        guard summary.isQuizUnlocked else {
+            return "常用字進度 \(summary.viewedCommonCount) / \(summary.commonWordCount)，還差 \(summary.remainingCommonWordCount) 字即可解鎖 \(summary.surfaceForm) 字根測驗"
+        }
+        guard summary.uncommonWordCount > 0 else {
+            return "已完成 \(summary.surfaceForm) 全部 \(summary.commonWordCount) 個常用字，隨時可開始字根測驗"
+        }
+        if word.isCommon {
+            if word.rank == summary.commonWordCount {
+                return "已完成 \(summary.surfaceForm) 全部 \(summary.commonWordCount) 個常用字！往右翻起為較不常用字，繼續看會自動納入考題"
+            }
+            return "已完成 \(summary.surfaceForm) 全部 \(summary.commonWordCount) 個常用字，往後翻可繼續看較不常用字並自動納入考題"
+        }
+        return "已進入較不常用字區（第 \(word.rank) / \(summary.totalWordCount) 字），瀏覽過的字皆已自動納入考題"
+    }
+
     private func bottomFooterBar(word: WordRootLibraryWordItem) -> some View {
         HStack(spacing: 12) {
             if summary.isQuizUnlocked {
-                Text("已完成 \(summary.surfaceForm) 全部 \(summary.commonWordCount) 個常用字！往右翻起為較不常用字，繼續看會自動納入考題")
+                Text(Self.footerPromptText(summary: summary, word: word))
                     .font(.system(size: 12.5))
                     .foregroundStyle(palette.inkSecondary)
                     .lineLimit(1)
@@ -789,7 +809,7 @@ struct RootWordCardBrowseView: View {
                         scopeWordCount: summary.quizScopeWordCount
                     )
                 } label: {
-                    Text("開始字根測驗（第 \(summary.quizScopeWordCount) 字）→")
+                    Text(Self.quizLaunchButtonTitle(scopeWordCount: summary.quizScopeWordCount))
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(palette.accentInk)
                         .padding(.horizontal, 14)
@@ -799,7 +819,7 @@ struct RootWordCardBrowseView: View {
                 .buttonStyle(.plain)
                 .fixedSize()
             } else {
-                Text("常用字進度 \(summary.viewedCommonCount) / \(summary.commonWordCount)，還差 \(summary.remainingCommonWordCount) 字即可解鎖 \(summary.surfaceForm) 字根測驗")
+                Text(Self.footerPromptText(summary: summary, word: word))
                     .font(.system(size: 12.5))
                     .monospacedDigit()
                     .foregroundStyle(palette.inkMuted)

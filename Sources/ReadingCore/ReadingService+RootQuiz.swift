@@ -315,14 +315,9 @@ extension ReadingService {
         let allPoolRecords: [WordRootCognateRecord] = Array(catalogEntry.words.prefix(resolvedLimit))
             .filter { !ignoredLemmas.contains($0.lemma) }
 
-        var excludedByDailyCount = 0
         var collectedEligible: [WordRootCognateRecord] = []
-        for record in collectedPoolRecords {
-            if reviewedInDailyToday.contains(record.lemma) {
-                excludedByDailyCount += 1
-            } else {
-                collectedEligible.append(record)
-            }
+        for record in collectedPoolRecords where !reviewedInDailyToday.contains(record.lemma) {
+            collectedEligible.append(record)
         }
 
         let allEligible: [WordRootCognateRecord] = allPoolRecords.filter { record in
@@ -331,6 +326,11 @@ extension ReadingService {
             }
             return true
         }
+
+        // Count daily-dedup exclusions within the active scope so top counts and footer caption always align (#141).
+        let excludedByDailyCount: Int = (scopeMode == .collectedOnly)
+            ? (collectedPoolRecords.count - collectedEligible.count)
+            : (allPoolRecords.count - allEligible.count)
 
         let selectedRecords: [WordRootCognateRecord]
         if let specificLemmas {

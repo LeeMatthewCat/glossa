@@ -176,16 +176,35 @@ final class WordRootQueryAndGroupingTests: XCTestCase {
         XCTAssertEqual(afterIgnore.savedCognates.map(\.lemma), ["eject", "project"])
         XCTAssertFalse(afterIgnore.dictionaryCognates.map(\.lemma).contains("inject"))
 
-        // Check `port` with cramStaged + mastered + uncollected -> dictionaryCognates descending wordFreq without duplicates
+        // Check `port` with cramStaged + mastered + uncollected -> only `.active` goes to savedCognates;
+        // non-active entries (cramStaged / posFamily / related) return to dictionaryCognates (#141).
         _ = try service.setVocabStatusStage(lemma: "import", stage: .cramStaged)
         _ = try service.setFamiliarity(lemma: "export", familiarity: .mastered)
         let portGroup = try XCTUnwrap(service.wordRootCognateGroup(forAllomorphId: "port", excludingLemma: "port"))
-        XCTAssertEqual(portGroup.savedCognates.map(\.lemma), ["export", "import"])
-        XCTAssertEqual(portGroup.savedCognates.map(\.entryKind), [.active, .cramStaged])
-        XCTAssertEqual(portGroup.dictionaryCognates.map(\.lemma), ["transport"])
+        XCTAssertEqual(portGroup.savedCognates.map(\.lemma), ["export"])
+        XCTAssertEqual(portGroup.savedCognates.map(\.entryKind), [.active])
+        XCTAssertEqual(Set(portGroup.dictionaryCognates.map(\.lemma)), Set(["transport", "import"]))
         XCTAssertFalse(portGroup.dictionaryCognates.map(\.lemma).contains("export"))
-        XCTAssertFalse(portGroup.dictionaryCognates.map(\.lemma).contains("import"))
         XCTAssertFalse(portGroup.dictionaryCognates.map(\.lemma).contains("port"))
+
+        // Auto-imported `.related` / `.posFamily` entries must NOT appear under "你的單字庫" (savedCognates);
+        // they belong in dictionaryCognates until actively collected (#141).
+        let freshService = try makeSampleV2Service()
+        _ = try freshService.setFamiliarity(lemma: "reject", familiarity: .learning)
+        // `reject` auto-imports `eject` as `.related` in sample_reference.sqlite
+        let autoExtended = try XCTUnwrap(try freshService.vocabEntry(lemma: "eject"))
+        XCTAssertEqual(autoExtended.entryKind, .related)
+        let activeOnlyGroup = try XCTUnwrap(
+            freshService.wordRootCognateGroup(forAllomorphId: "ject", excludingLemma: "reject")
+        )
+        XCTAssertTrue(
+            activeOnlyGroup.savedCognates.isEmpty,
+            "Auto-imported .related/.posFamily words must not be listed in savedCognates"
+        )
+        XCTAssertTrue(
+            activeOnlyGroup.dictionaryCognates.map(\.lemma).contains("eject"),
+            "Auto-imported .related/.posFamily words must return to dictionaryCognates"
+        )
 
         // Check empty savedCognates case (press family has no saved entries)
         let pressGroup = try XCTUnwrap(service.wordRootCognateGroup(forAllomorphId: "press", excludingLemma: "press"))

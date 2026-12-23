@@ -29,6 +29,12 @@ public struct QuizHomeSummary: Hashable, Sendable {
     public let nextRoundCount: Int
     public let earlyPracticeAvailableCount: Int
 
+    /// Total daily due count shared by the sidebar badge and Quiz Home daily review card
+    /// (due active words + capped handed-off cram words, with identical same-day Root Quiz dedup).
+    public var totalDailyDueCount: Int {
+        dueActiveCount + handedOffCramCount
+    }
+
     public init(
         dueActiveCount: Int = 0,
         handedOffCramCount: Int = 0,
