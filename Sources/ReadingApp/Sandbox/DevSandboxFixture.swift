@@ -173,4 +173,78 @@ enum DevSandboxFixture {
         "llama 3": "Llama 3：Meta 推出的開源權重大型語言模型系列，支援本機與雲端推論。",
         "claude 3.5": "Claude 3.5：Anthropic 推出的大型語言模型版本，擅長程式碼、推理與長文理解。"
     ]
+
+    // MARK: - Phase 6-2 字根庫與字根測驗測試套件
+
+    enum Phase62RootLibrary {
+        struct SeededWord: Sendable {
+            let lemma: String
+            let familiarity: String // "unknown" | "learning" | "mastered"
+            let originRootAllomorphId: String? // nil 表示非字根庫來源
+        }
+
+        struct SeededProgress: Sendable {
+            let allomorphId: String
+            /// 0-based index of the farthest viewed card (`viewedCount = viewedIndex + 1`).
+            let viewedIndex: Int
+        }
+
+        /// 涵蓋三種瀏覽進度狀態：
+        /// - `ject`：看完常用區並多看 2 個不常用字（17 / 22，已解鎖測驗，動態範圍 17 字）
+        /// - `port`：看完常用區（18 / 25，已解鎖測驗，搭配未完成暫存測驗）
+        /// - `struct`：中途離開（8 / 13，學習中未解鎖，呈現續看橫幅「從第 9 個繼續看」）
+        /// - `spect`：故意不寫入進度，維持「未開始」狀態
+        static let browseProgresses: [SeededProgress] = [
+            SeededProgress(allomorphId: "ject", viewedIndex: 16),
+            SeededProgress(allomorphId: "port", viewedIndex: 17),
+            SeededProgress(allomorphId: "struct", viewedIndex: 7)
+        ]
+
+        /// 涵蓋三級熟悉度、字根庫出處與保留既有文章出處對照；刻意保留部分常用字未收錄供測驗「全部都考／順手收錄」驗證。
+        static let vocabWords: [SeededWord] = [
+            // ject（字根庫出處，涵蓋已掌握錨點／不熟／不會）
+            SeededWord(lemma: "project", familiarity: "mastered", originRootAllomorphId: "ject"),
+            SeededWord(lemma: "subject", familiarity: "mastered", originRootAllomorphId: "ject"),
+            SeededWord(lemma: "object", familiarity: "mastered", originRootAllomorphId: "ject"),
+            SeededWord(lemma: "reject", familiarity: "mastered", originRootAllomorphId: "ject"),
+            SeededWord(lemma: "objective", familiarity: "learning", originRootAllomorphId: "ject"),
+            SeededWord(lemma: "injection", familiarity: "learning", originRootAllomorphId: "ject"),
+            SeededWord(lemma: "trajectory", familiarity: "learning", originRootAllomorphId: "ject"),
+            SeededWord(lemma: "conjecture", familiarity: "learning", originRootAllomorphId: "ject"),
+            SeededWord(lemma: "projection", familiarity: "unknown", originRootAllomorphId: "ject"),
+            SeededWord(lemma: "subjective", familiarity: "unknown", originRootAllomorphId: "ject"),
+            SeededWord(lemma: "objection", familiarity: "unknown", originRootAllomorphId: "ject"),
+            SeededWord(lemma: "projectile", familiarity: "unknown", originRootAllomorphId: "ject"),
+
+            // port（字根庫出處，搭配未完成暫存字根測驗）
+            SeededWord(lemma: "support", familiarity: "mastered", originRootAllomorphId: "port"),
+            SeededWord(lemma: "important", familiarity: "mastered", originRootAllomorphId: "port"),
+            SeededWord(lemma: "report", familiarity: "mastered", originRootAllomorphId: "port"),
+            SeededWord(lemma: "transport", familiarity: "learning", originRootAllomorphId: "port"),
+            SeededWord(lemma: "export", familiarity: "learning", originRootAllomorphId: "port"),
+            SeededWord(lemma: "import", familiarity: "learning", originRootAllomorphId: "port"),
+            SeededWord(lemma: "portable", familiarity: "unknown", originRootAllomorphId: "port"),
+            SeededWord(lemma: "deportation", familiarity: "unknown", originRootAllomorphId: "port"),
+            SeededWord(lemma: "portal", familiarity: "unknown", originRootAllomorphId: "port"),
+
+            // struct（學習中字根）
+            SeededWord(lemma: "structure", familiarity: "mastered", originRootAllomorphId: "struct"),
+            SeededWord(lemma: "construction", familiarity: "mastered", originRootAllomorphId: "struct"),
+            SeededWord(lemma: "infrastructure", familiarity: "learning", originRootAllomorphId: "struct"),
+            SeededWord(lemma: "obstruction", familiarity: "unknown", originRootAllomorphId: "struct")
+        ]
+
+        /// 預埋今日已在每日字卡測驗考過的單字，用於驗證 `ject` 字根測驗雙向去重提示。
+        static let dailyReviewedLemmasToday: [String] = ["reject"]
+
+        /// 預埋一筆未完成的 `port` 字根測驗暫存進度，讓測驗首頁立即顯示「繼續測驗」卡片。
+        static let pausedSessionAllomorphId = "port"
+        static let pausedSessionSurfaceForm = "port"
+        static let pausedSessionTotalCount = 9
+        static let pausedSessionAnsweredCount = 3
+        static let pausedSessionRemainingLemmas: [String] = [
+            "transport", "export", "import", "portable", "deportation", "portal"
+        ]
+        static let pausedSessionWrongLemmas: [String] = ["portable"]
+    }
 }

@@ -45,7 +45,13 @@ enum DevSandbox {
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> AppState {
         let fm = FileManager.default
-        let dir = directory
+        let dir: URL = {
+            if let overridePath = environment["READING_SANDBOX_DIR"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !overridePath.isEmpty {
+                return URL(fileURLWithPath: overridePath, isDirectory: true)
+            }
+            return directory
+        }()
         let shouldReset = environment["READING_SANDBOX_RESET"] == "1"
         if shouldReset {
             try? fm.removeItem(at: dir)
@@ -122,7 +128,86 @@ enum DevSandbox {
             try seedPhase33LegacyCaches(article: phase33Article, userDB: userDB)
         }
 
+        try seedPhase62RootLibraryIfNeeded(
+            service: service,
+            userDB: userDB,
+            phase32Article: phase32Article
+        )
+
         return SeededArticles(phase32Article: phase32Article, phase33Article: phase33Article)
+    }
+
+    /// 僅於首次初始化且參考詞典具備字根資料表時，預埋 6-2 字根庫與字根測驗的完整情境資料：
+    /// - `ject`：已解鎖測驗並瀏覽至不常用區第 17 字 + 三級熟悉度詞條 + 今日每日測驗去重紀錄
+    /// - `port`：已解鎖測驗 + 一筆可續考的未完成字根測驗暫存
+    /// - `struct`：學習中（8/13，未解鎖，顯示續看橫幅）
+    /// - `spect`：未開始，但保留文章來源詞條 `retrospective` 供出處不覆蓋驗證
+    private static func seedPhase62RootLibraryIfNeeded(
+        service: ReadingService,
+        userDB: UserDatabase,
+        phase32Article: Article,
+        now: Date = Date()
+    ) throws {
+        let catalogSnapshot = try service.queryRootLibrary()
+        guard catalogSnapshot.totalCatalogCount > 0 else { return }
+        guard try userDB.fetchAllRootBrowseProgress().isEmpty else { return }
+
+        typealias P62 = DevSandboxFixture.Phase62RootLibrary
+
+        for progress in P62.browseProgresses {
+            _ = try service.recordRootBrowseProgress(
+                allomorphId: progress.allomorphId,
+                viewedIndex: progress.viewedIndex,
+                now: now
+            )
+        }
+
+        for word in P62.vocabWords {
+            if let existing = try userDB.fetchVocabEntry(lemma: word.lemma, isProperNoun: false),
+               existing.entryKind == .active {
+                continue
+            }
+            let familiarity = Familiarity(rawValue: word.familiarity) ?? .unknown
+            let origin: VocabOrigin = word.originRootAllomorphId.map { .root(allomorphId: $0) } ?? .manual
+            _ = try service.setFamiliarity(
+                lemma: word.lemma,
+                familiarity: familiarity,
+                displayForm: word.lemma,
+                origin: origin,
+                now: now
+            )
+        }
+
+        // 保留一筆文章來源詞條（出現在 3-2 測試文章第 15 句的 retrospectives），用於驗證字根庫調整熟悉度不覆蓋原出處。
+        if (try userDB.fetchVocabEntry(lemma: "retrospective", isProperNoun: false))?.entryKind != .active {
+            _ = try service.setFamiliarity(
+                lemma: "retrospective",
+                familiarity: .learning,
+                displayForm: "retrospective",
+                origin: .article(articleId: phase32Article.id, focusIndex: 15),
+                now: now
+            )
+        }
+
+        for lemma in P62.dailyReviewedLemmasToday {
+            try service.recordDailyQuizReviewLog(lemma: lemma, channel: .daily, now: now)
+        }
+
+        if let portDetail = try service.rootLibraryDetail(forAllomorphId: P62.pausedSessionAllomorphId),
+           portDetail.summary.isQuizUnlocked {
+            _ = try service.saveUnfinishedRootQuizSession(
+                allomorphId: P62.pausedSessionAllomorphId,
+                surfaceForm: P62.pausedSessionSurfaceForm,
+                scopeMode: .collectedOnly,
+                scopeWordLimit: portDetail.summary.commonWordCount,
+                launchedFromRootLibrary: false,
+                totalCount: P62.pausedSessionTotalCount,
+                answeredCount: P62.pausedSessionAnsweredCount,
+                remainingLemmas: P62.pausedSessionRemainingLemmas,
+                wrongLemmas: P62.pausedSessionWrongLemmas,
+                now: now
+            )
+        }
     }
 
     /// 僅於首次建立 3-3 測試文章時預埋 `"3-2"` 舊版快取，讓使用者一打開文章即可驗證：

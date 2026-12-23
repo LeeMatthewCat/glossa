@@ -210,4 +210,69 @@ final class DevSandboxTests: XCTestCase {
         XCTAssertEqual(tap.primaryMode, .properNoun)
         XCTAssertEqual(tap.selectedSpan.surfaceText, "Gemini Decision 1")
     }
+
+    func testPhase62RootLibrarySeedCoversAllStatesAndIsIdempotent() throws {
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // Unit
+            .deletingLastPathComponent() // ReadingAppTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // repo root
+        let refPath = repoRoot.appendingPathComponent("data/reference.sqlite").path
+        guard FileManager.default.fileExists(atPath: refPath) else {
+            throw XCTSkip("未找到 data/reference.sqlite，略過 6-2 沙盒實庫測試")
+        }
+
+        let userDB = try UserDatabase(path: ":memory:")
+        let refDict = try ReferenceDictionary(path: refPath)
+        let service = ReadingService(
+            userDB: userDB,
+            referenceDictionary: refDict,
+            aiTransport: DevSandboxScriptedTransport(latencyNanoseconds: 0),
+            apiKeyStore: InMemoryAPIKeyStore(initialKeys: [.google: "SANDBOX-FAKE-KEY"])
+        )
+
+        let seeded = try DevSandbox.seed(service: service, userDB: userDB)
+
+        // 1. ject：已解鎖測驗且看到不常用區第 17 字 + 12 筆字根出處詞條 + 今日正常測驗排除 1 字（reject）
+        let ject = try XCTUnwrap(try service.rootLibraryDetail(forAllomorphId: "ject"))
+        XCTAssertTrue(ject.summary.isQuizUnlocked)
+        XCTAssertEqual(ject.summary.viewedCount, 17)
+        XCTAssertEqual(ject.summary.quizScopeWordCount, 17)
+        XCTAssertEqual(ject.summary.savedWordCount, 12)
+        XCTAssertEqual(ject.summary.masteredWordCount, 4)
+
+        let trajectoryEntry = try XCTUnwrap(try service.vocabEntry(lemma: "trajectory", isProperNoun: false))
+        XCTAssertEqual(trajectoryEntry.originKind, .root)
+        XCTAssertEqual(trajectoryEntry.originSourceLemma, "ject")
+
+        // 2. struct：學習中（8/13），未解鎖測驗
+        let structDetail = try XCTUnwrap(try service.rootLibraryDetail(forAllomorphId: "struct"))
+        XCTAssertFalse(structDetail.summary.isQuizUnlocked)
+        XCTAssertEqual(structDetail.summary.viewedCount, 8)
+        XCTAssertEqual(structDetail.summary.nextResumeIndex, 8)
+
+        // 3. spect：未開始，但保留文章出處 retrospective
+        let spectDetail = try XCTUnwrap(try service.rootLibraryDetail(forAllomorphId: "spect"))
+        XCTAssertEqual(spectDetail.summary.progressStatus, .notStarted)
+        let retroEntry = try XCTUnwrap(try service.vocabEntry(lemma: "retrospective", isProperNoun: false))
+        XCTAssertEqual(retroEntry.originKind, .article)
+        XCTAssertEqual(retroEntry.originArticleId, seeded.phase32Article.id)
+        XCTAssertEqual(retroEntry.originFocusIndex, 15)
+
+        // 4. 測驗首頁摘要：port 有未完成暫存測驗，ject 可開考且今日去重 1 字，struct 在鎖定區
+        let quizHome = try service.rootQuizHomeSummary()
+        XCTAssertEqual(quizHome.inProgressSessions.first?.allomorphId, "port")
+        XCTAssertEqual(quizHome.inProgressSessions.first?.answeredCount, 3)
+        XCTAssertEqual(quizHome.inProgressSessions.first?.remainingLemmas.count, 6)
+        let jectDeck = try XCTUnwrap(quizHome.unlockedRoots.first { $0.allomorphId == "ject" })
+        XCTAssertEqual(jectDeck.excludedByDailyTodayCount, 1)
+        XCTAssertTrue(quizHome.lockedRoots.contains { $0.allomorphId == "struct" })
+
+        // 5. 冪等性：使用者改動進度後再次 seed 不會覆寫
+        _ = try service.recordRootBrowseProgress(allomorphId: "struct", viewedIndex: 10)
+        try service.deleteRootQuizSession(allomorphId: "port")
+        _ = try DevSandbox.seed(service: service, userDB: userDB)
+        XCTAssertEqual(try service.rootBrowseProgress(forAllomorphId: "struct")?.viewedCount, 11)
+        XCTAssertTrue(try service.rootQuizHomeSummary().inProgressSessions.isEmpty)
+    }
 }
