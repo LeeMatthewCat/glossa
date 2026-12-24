@@ -418,6 +418,365 @@ autoDetectRow = frame {
   }
 }
 
+// Phase 7-1 專屬導覽列小卡實例（基於 sidebar-notice-card.elyx 共用原件與容器規格）
+phase71UpdatePromoCard = frame {
+  left: 40px,
+  top: 3560px,
+  width: 192px,
+  height: .auto,
+  layout: {stack: {direction: .column}},
+  fill: c.colors.bg-surface,
+  border: c.colors.border-hairline,
+  corner-radius: 14px,
+  overflow: .clip,
+  children: [banner, bannerDiv, cardBody],
+
+  banner = frame {
+    width: 192px,
+    height: 76px,
+    fill: c.colors.bg-surface-soft,
+    overflow: .clip,
+    children: flatBook,
+
+    flatBook = frame {
+      left: 34px,
+      top: 15px,
+      width: 124px,
+      height: 86px,
+      fill: c.colors.accent,
+      corner-radius: 10px,
+      children: [leftPage, rightPage, spine],
+
+      leftPage = frame {
+        left: 6px,
+        top: 6px,
+        width: 55px,
+        height: 74px,
+        fill: c.colors.bg-canvas,
+        corner-radius: [5px, 2px, 2px, 5px],
+        children: [aaText, l1, l2],
+
+        aaText = text {
+          left: 10px,
+          top: 11px,
+          fill: c.colors.ink-primary,
+          contents: "Aa",
+          font-size: 24,
+          font-style: "Bold"
+        }
+
+        l1 = shape {
+          left: 11px,
+          top: 45px,
+          width: 32px,
+          height: 3px,
+          fill: c.colors.border-strong,
+          type: .rect,
+          corner-radius: 1.5px
+        }
+
+        l2 = shape {
+          left: 11px,
+          top: 53px,
+          width: 22px,
+          height: 3px,
+          fill: c.colors.border-strong,
+          type: .rect,
+          corner-radius: 1.5px
+        }
+      }
+
+      rightPage = frame {
+        left: 63px,
+        top: 6px,
+        width: 55px,
+        height: 74px,
+        fill: c.colors.bg-canvas,
+        corner-radius: [2px, 5px, 5px, 2px],
+        children: [r1, r2, r3, r4, r5],
+
+        r1 = shape {
+          left: 16px,
+          top: 13px,
+          width: 28px,
+          height: 7px,
+          fill: c.colors.unknown-dot,
+          type: .rect,
+          corner-radius: 3.5px
+        }
+
+        r2 = shape {
+          left: 10px,
+          top: 25px,
+          width: 35px,
+          height: 3px,
+          fill: c.colors.border-strong,
+          type: .rect,
+          corner-radius: 1.5px
+        }
+
+        r3 = shape {
+          left: 12px,
+          top: 33px,
+          width: 28px,
+          height: 7px,
+          fill: c.colors.learning-dot,
+          type: .rect,
+          corner-radius: 3.5px
+        }
+
+        r4 = shape {
+          left: 10px,
+          top: 45px,
+          width: 35px,
+          height: 3px,
+          fill: c.colors.border-strong,
+          type: .rect,
+          corner-radius: 1.5px
+        }
+
+        r5 = shape {
+          left: 10px,
+          top: 53px,
+          width: 26px,
+          height: 7px,
+          fill: c.colors.mastered-dot,
+          type: .rect,
+          corner-radius: 3.5px
+        }
+      }
+
+      spine = shape {
+        left: 61px,
+        top: 6px,
+        width: 2px,
+        height: 74px,
+        fill: c.colors.border-hairline,
+        type: .rect
+      }
+    }
+  }
+
+  bannerDiv = frame {
+    width: 100%,
+    height: 1px,
+    fill: c.colors.border-hairline
+  }
+
+  cardBody = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 5px}},
+    fill: c.colors.bg-surface,
+    padding: [11px, 13px],
+    children: [titleRow, descText],
+
+    titleRow = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [ct, arrow],
+
+      ct = text {
+        fill: c.colors.ink-primary,
+        contents: "新版本 v0.1.0",
+        font-size: 13.5,
+        font-style: "Bold"
+      }
+
+      arrow = text {
+        fill: c.colors.accent,
+        contents: "↗",
+        font-size: 13,
+        font-style: "Bold"
+      }
+    }
+
+    descText = text {
+      width: 100%,
+      fill: c.colors.ink-muted,
+      contents: "點擊直接下載並重啟套用，更新內容請見「關於」。",
+      font-size: 11.5
+    }
+  }
+}
+
+phase71UpdateDownloadingCard = frame {
+  left: 260px,
+  top: 3560px,
+  width: 192px,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 11px}},
+  fill: c.colors.bg-surface,
+  border: c.colors.border-hairline,
+  corner-radius: 14px,
+  overflow: .clip,
+  padding: 11px,
+  children: [dlHeader, dlProgressWrap],
+
+  dlHeader = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    children: [dlLeft, dlBtns],
+
+    dlLeft = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 6px}},
+      children: [dlBadge, dlTitle],
+
+      dlBadge = frame : notice.noticeBadgeDownload {
+        left: 0px,
+        top: 0px
+      }
+
+      dlTitle = text {
+        fill: c.colors.ink-primary,
+        contents: "下載 v0.1.0 更新",
+        font-size: 11.5,
+        font-style: "Bold"
+      }
+    }
+
+    dlBtns = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 4px}},
+      children: [pauseBtn, cancelBtn],
+
+      pauseBtn = frame : notice.noticeCirclePauseBtn {
+        left: 0px,
+        top: 0px,
+        width: 22px,
+        height: 22px
+      }
+
+      cancelBtn = frame : notice.noticeCircleCloseBtn {
+        left: 0px,
+        top: 0px,
+        width: 22px,
+        height: 22px
+      }
+    }
+  }
+
+  dlProgressWrap = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 7px}},
+    children: [dlTrack, dlMetaRow],
+
+    dlTrack = frame : notice.noticeProgressTrack {
+      left: 0px,
+      top: 0px,
+      width: 100%
+    }
+
+    dlMetaRow = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [dlPct, dlRemain],
+
+      dlPct = text {
+        fill: c.colors.ink-primary,
+        contents: "68%",
+        font-size: 11.5,
+        font-style: "Bold"
+      }
+
+      dlRemain = text {
+        fill: c.colors.ink-muted,
+        contents: "剩餘 00:04",
+        font-size: 11
+      }
+    }
+  }
+}
+
+phase71UpdateCompleteCard = frame {
+  left: 480px,
+  top: 3560px,
+  width: 192px,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 11px}},
+  fill: c.colors.bg-surface,
+  border: c.colors.border-hairline,
+  corner-radius: 14px,
+  overflow: .clip,
+  padding: 11px,
+  children: [doneHeader, doneProgressWrap, ctaBtn],
+
+  doneHeader = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {align-items: .center, item-gap: 6px}},
+    children: [checkBadge, doneTitle],
+
+    checkBadge = frame : notice.noticeCheckBadge {
+      left: 0px,
+      top: 0px
+    }
+
+    doneTitle = text {
+      fill: c.colors.ink-primary,
+      contents: "下載 v0.1.0 更新",
+      font-size: 11.5,
+      font-style: "Bold"
+    }
+  }
+
+  doneProgressWrap = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 7px}},
+    children: [doneTrack, doneMetaRow],
+
+    doneTrack = frame : notice.noticeProgressTrackDone {
+      left: 0px,
+      top: 0px,
+      width: 100%
+    }
+
+    doneMetaRow = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [donePct, doneLabel],
+
+      donePct = text {
+        fill: c.colors.mastered-dot,
+        contents: "100%",
+        font-size: 11.5,
+        font-style: "Bold"
+      }
+
+      doneLabel = text {
+        fill: c.colors.mastered-ink,
+        contents: "已完成",
+        font-size: 11
+      }
+    }
+  }
+
+  ctaBtn = frame {
+    width: 100%,
+    height: 30px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: c.colors.accent,
+    corner-radius: 8px,
+    children: label,
+
+    label = text {
+      fill: c.colors.accent-ink,
+      contents: "立即重啟",
+      font-size: 12,
+      font-style: "Bold"
+    }
+  }
+}
+
 export aboutUpToDate = frame {
   doc: "1. 常態畫面（v0.0.0 目前已是最新）：左側邊欄不顯示更新卡片；右側分頁對齊專案為「AI 模型」，軟體更新移除上次檢查時間、自動偵測新版本移除描述、開源授權標題精簡。",
   left: 40px,
@@ -701,7 +1060,7 @@ export aboutUpdateAvailable = frame {
         layout: {stack: {direction: .column, item-gap: 10px}},
         children: [updatePromoCard, div, navSet],
 
-        updatePromoCard = frame : notice.sidebarPromoCard {
+        updatePromoCard = frame : phase71UpdatePromoCard {
           left: 0px,
           top: 0px,
           width: 100%,
@@ -1003,7 +1362,7 @@ export aboutDownloading = frame {
         layout: {stack: {direction: .column, item-gap: 10px}},
         children: [downloadingCard, div, navSet],
 
-        downloadingCard = frame : notice.sidebarTaskDownloadingCard {
+        downloadingCard = frame : phase71UpdateDownloadingCard {
           left: 0px,
           top: 0px,
           width: 100%,
@@ -1299,7 +1658,7 @@ export aboutDownloadComplete = frame {
         layout: {stack: {direction: .column, item-gap: 10px}},
         children: [downloadCompleteCard, div, navSet],
 
-        downloadCompleteCard = frame : notice.sidebarTaskCompleteCard {
+        downloadCompleteCard = frame : phase71UpdateCompleteCard {
           left: 0px,
           top: 0px,
           width: 100%
