@@ -6,8 +6,6 @@ import ReadingCore
 struct SettingsView: View {
     let appState: AppState
 
-    @State private var showLicenses: Bool = false
-    @State private var loadedLicenses: [LicenseAttribution] = []
     @State private var pendingImportURL: URL? = nil
     @State private var showImportConfirmation: Bool = false
 
@@ -62,94 +60,13 @@ struct SettingsView: View {
         )
     ]
 
-    private static let fallbackLicenses: [LicenseAttribution] = [
-        LicenseAttribution(
-            name: "Kaikki.org (English Wiktionary)",
-            license: "CC BY-SA 4.0",
-            url: "https://kaikki.org/dictionary/English/",
-            note: "核心英文詞條、IPA 音標、英文／繁體中文釋義、例句與片語。"
-        ),
-        LicenseAttribution(
-            name: "Kaikki.org (Chinese Wiktionary / 中文維基詞典)",
-            license: "CC BY-SA 4.0",
-            url: "https://kaikki.org/dictionary/rawdata.html",
-            note: "英文詞條之台灣繁體中文釋義補齊來源。"
-        ),
-        LicenseAttribution(
-            name: "Open English Wordnet (OEWN)",
-            license: "CC BY 4.0",
-            url: "https://en-word.net/",
-            note: "衍生詞性詞族與精選同義字關聯。"
-        ),
-        LicenseAttribution(
-            name: "Chinese Open Wordnet (Open Multilingual Wordnet / omw-cmn)",
-            license: "Princeton WordNet License",
-            url: "https://bond-lab.github.io/cow/",
-            note: "開源中文詞網（透過 OEWN 跨語言同義詞集補齊台灣繁體中文釋義）。"
-        ),
-        LicenseAttribution(
-            name: "lemminflect",
-            license: "MIT",
-            url: "https://github.com/bjascob/lemminflect",
-            note: "英文詞形變化表與原型反查索引。"
-        ),
-        LicenseAttribution(
-            name: "wordfreq",
-            license: "Apache-2.0 / CC BY-SA 4.0",
-            url: "https://github.com/rspeer/wordfreq",
-            note: "英文詞頻分級與核心常用詞篩選。"
-        ),
-        LicenseAttribution(
-            name: "OpenCC",
-            license: "Apache-2.0",
-            url: "https://github.com/BYVoid/OpenCC",
-            note: "繁體中文與台灣常用詞彙轉換。"
-        ),
-        LicenseAttribution(
-            name: "colingoldberg/morphemes",
-            license: "MIT",
-            url: "https://github.com/colingoldberg/morphemes",
-            note: "開源英文字根、同源變體與字綴標準母表。"
-        )
-    ]
-
-    /// 本機離線 TTS 朗讀所引入之開源套件、模型與資源授權鳴謝（#125 / ADR-0009）。
-    static let localTTSSpeechLicenses: [LicenseAttribution] = [
-        LicenseAttribution(
-            name: "FluidAudio (v0.18.7+)",
-            license: "Apache-2.0",
-            url: "https://github.com/FluidInference/FluidAudio",
-            note: "Apple Silicon 本機離線 CoreML / ANE 神經語音推理框架（KokoroAneManager ANE-v3）。"
-        ),
-        LicenseAttribution(
-            name: "NemoTextProcessing (text-processing-rs v0.3.4)",
-            license: "Apache-2.0 / MIT",
-            url: "https://github.com/FluidInference/text-processing-rs/releases/tag/v0.3.4",
-            note: "對應原始碼公開於 FluidInference/text-processing-rs（含 NVIDIA NeMo Text Processing、rustfst、flate2 英文文字正規化引擎）。"
-        ),
-        LicenseAttribution(
-            name: "Kokoro-82M 模型、CoreML ANE-v3 與 Misaki / BART G2P",
-            license: "Apache-2.0",
-            url: "https://huggingface.co/FluidInference/kokoro-82m-coreml",
-            note: "底層模型權重源自 hexgrad/Kokoro-82M，CoreML 最佳化圖源自 mattmireles/kokoro-coreml（保留上游 NOTICE 與 mattmireles-LICENSE），搭配 Misaki 美式／英式詞庫與 BART G2P。"
-        ),
-        LicenseAttribution(
-            name: "FastClusterWrapper",
-            license: "BSD-2-Clause",
-            url: "https://danifold.net",
-            note: "FluidAudio 內附之階層分群函式庫（Copyright © 2011 Daniel Müllner / Google Inc.）。"
-        ),
-        LicenseAttribution(
-            name: "LuxTtsG2pResources",
-            license: "GPL-3.0-or-later / CC-BY-SA-4.0 / Unlicense",
-            url: "https://github.com/FluidInference/FluidAudio/blob/main/ThirdPartyLicenses/LuxTtsEnglishG2P-LICENSE.md",
-            note: "FluidAudio TTS 套件隨附詞庫資源：eSpeak NG（GPL-3.0-or-later）、FrequencyWords（CC-BY-SA-4.0）、dwyl/english-words（Unlicense），完整聲明詳見根目錄 THIRD-PARTY-NOTICES.md。"
-        )
-    ]
+    /// 本機離線 TTS 朗讀所引入之開源套件、模型與資源授權鳴謝（#125 / ADR-0009，與「關於」分頁清冊共用）。
+    static var localTTSSpeechLicenses: [LicenseAttribution] {
+        AboutLicenseCatalog.localTTSLicenses.map(\.asLicenseAttribution)
+    }
 
     static func combinedLicenses(dictionaryLicenses: [LicenseAttribution]) -> [LicenseAttribution] {
-        let baseDict = dictionaryLicenses.isEmpty ? fallbackLicenses : dictionaryLicenses
-        return baseDict + localTTSSpeechLicenses
+        AboutLicenseCatalog.allAttributions(dictionaryLicenses: dictionaryLicenses)
     }
 
     var body: some View {
@@ -244,8 +161,9 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 22) {
                 onboardingReplaySection
                 shortcutsSection
-                licensesSection
             }
+        case .about:
+            AboutSettingsSectionView(appState: appState, palette: palette)
         }
     }
 
@@ -631,101 +549,6 @@ struct SettingsView: View {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .stroke(palette.borderStrong, lineWidth: 1)
             )
-    }
-
-    private var licensesSection: some View {
-        let dictLicenses = loadedLicenses.isEmpty ? Self.fallbackLicenses : loadedLicenses
-        let ttsLicenses = Self.localTTSSpeechLicenses
-        let totalCount = dictLicenses.count + ttsLicenses.count
-
-        return settingsGroup(title: "開源資料、語音引擎與授權鳴謝") {
-            VStack(spacing: 0) {
-                Button {
-                    withAnimation(.easeOut(duration: 0.16)) {
-                        showLicenses.toggle()
-                    }
-                } label: {
-                    HStack(alignment: .center, spacing: 18) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("查看離線詞典與本機 TTS 朗讀授權條款（\(totalCount) 項）")
-                                .font(.system(size: 14.5, weight: .medium))
-                                .foregroundStyle(palette.inkPrimary)
-                            Text("完整記載開源詞典語料、FluidAudio 語音引擎與 Kokoro-82M 模型授權及原始碼連結")
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(palette.inkMuted)
-                        }
-
-                        Spacer(minLength: 12)
-
-                        Text(showLicenses ? "收合" : "展開")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(palette.accent)
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 14)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .pointingHandHover()
-
-                if showLicenses {
-                    VStack(alignment: .leading, spacing: 14) {
-                        licenseSubsection(title: "本機 TTS 朗讀引擎與語音模型（\(ttsLicenses.count) 項）", items: ttsLicenses)
-                        licenseSubsection(title: "離線開源詞典與語料資料（\(dictLicenses.count) 項）", items: dictLicenses)
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 16)
-                }
-            }
-            .onAppear {
-                if loadedLicenses.isEmpty {
-                    loadedLicenses = appState.service.dictionaryLicenses()
-                }
-            }
-        }
-    }
-
-    private func licenseSubsection(title: String, items: [LicenseAttribution]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Rectangle()
-                .fill(palette.borderHairline)
-                .frame(height: 1)
-
-            Text(title)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(palette.inkSecondary)
-                .padding(.top, 2)
-
-            ForEach(items) { item in
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(item.name)
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundStyle(palette.inkPrimary)
-
-                        Spacer(minLength: 4)
-
-                        Text(item.license)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(palette.accent)
-
-                        if let urlStr = item.url, let url = URL(string: urlStr) {
-                            Link("來源", destination: url)
-                                .font(.system(size: 12))
-                                .foregroundStyle(palette.inkMuted)
-                        }
-                    }
-
-                    if let note = item.note, !note.isEmpty {
-                        Text(note)
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(palette.inkMuted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(.vertical, 3)
-            }
-        }
     }
 
     // MARK: - Reusable Layout Chrome

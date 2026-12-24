@@ -2,6 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+APP_VERSION="$(bash "$ROOT_DIR/scripts/read-version.sh")"
 APP_BUNDLE="$ROOT_DIR/.build/Glossa.app"
 BIN_PATH="$ROOT_DIR/.build/debug/ReadingApp"
 
@@ -12,6 +13,8 @@ rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources/OnboardingIcons"
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/ReadingApp"
 chmod +x "$APP_BUNDLE/Contents/MacOS/ReadingApp"
+
+bash "$ROOT_DIR/scripts/embed-sparkle.sh" "$APP_BUNDLE"
 
 if [[ -d "$ROOT_DIR/Resources/AppIconSource" ]]; then
   cp "$ROOT_DIR/Resources/AppIconSource/"*.svg "$APP_BUNDLE/Contents/Resources/OnboardingIcons/"
@@ -47,6 +50,12 @@ elif [[ -d "$ROOT_DIR/Sources/ReadingApp/Resources/WebRenderer" ]]; then
   cp -R "$ROOT_DIR/Sources/ReadingApp/Resources/WebRenderer" "$APP_BUNDLE/Contents/Resources/WebRenderer"
 fi
 
+SU_FEED_URL="${GLOSSA_SU_FEED_URL:-https://raw.githubusercontent.com/LeeMatthewCat/glossa/main/appcast.xml}"
+SPARKLE_PUBLIC_ED_KEY="${GLOSSA_SPARKLE_PUBLIC_ED_KEY:-}"
+if [[ -z "$SPARKLE_PUBLIC_ED_KEY" && -f "$ROOT_DIR/Resources/SparklePublicEDKey.txt" ]]; then
+  SPARKLE_PUBLIC_ED_KEY="$(tr -d '[:space:]' < "$ROOT_DIR/Resources/SparklePublicEDKey.txt")"
+fi
+
 cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -59,12 +68,21 @@ ${ICON_NAME_PLIST_ENTRY}
   <key>CFBundleName</key><string>Glossa</string>
   <key>CFBundleDisplayName</key><string>Glossa</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0.0</string>
+  <key>CFBundleShortVersionString</key><string>${APP_VERSION}</string>
+  <key>CFBundleVersion</key><string>${APP_VERSION}</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>NSHighResolutionCapable</key><string>true</string>
+  <key>SUFeedURL</key><string>${SU_FEED_URL}</string>
+  <key>SUPublicEDKey</key><string>${SPARKLE_PUBLIC_ED_KEY}</string>
+  <key>SUEnableAutomaticChecks</key><false/>
+  <key>SUAutomaticallyUpdate</key><false/>
 </dict>
 </plist>
 PLIST
+
+# install_name_tool 修改 rpath 後須重簽主執行檔與 App Bundle，避免 Apple Silicon 啟動 SIGKILL
+codesign --force --sign - "$APP_BUNDLE/Contents/MacOS/ReadingApp"
+codesign --force --sign - "$APP_BUNDLE"
 
 echo "Built macOS app bundle at: $APP_BUNDLE"
 

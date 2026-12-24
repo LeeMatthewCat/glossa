@@ -8,11 +8,13 @@
 #   scripts/run-dev-sandbox.sh              # 打包並開啟（預設保留沙盒資料，重複啟動不重複塞文章）
 #   scripts/run-dev-sandbox.sh --reset      # 清空沙盒資料後重新初始化並開啟
 #   scripts/run-dev-sandbox.sh --latency 0  # 假 AI 不延遲（預設 350 毫秒）
-#   scripts/run-dev-sandbox.sh --verbose    # 把每次假 AI 請求記到 /tmp/dev-sandbox.log
-#   scripts/run-dev-sandbox.sh --no-open    # 只打包，不開啟（雙擊 .app 同樣以開發沙盒模式啟動）
+#   scripts/run-dev-sandbox.sh --verbose      # 把每次假 AI 請求記到 /tmp/dev-sandbox.log
+#   scripts/run-dev-sandbox.sh --mock-update  # 啟用離線模擬更新模式（完整演練更新小卡與關於頁）
+#   scripts/run-dev-sandbox.sh --no-open      # 只打包，不開啟（雙擊 .app 同樣以開發沙盒模式啟動）
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+APP_VERSION="$(bash "$ROOT_DIR/scripts/read-version.sh")"
 APP_NAME="Glossa 開發沙盒"
 APP_BUNDLE="$ROOT_DIR/.build/DevSandbox/$APP_NAME.app"
 BIN_PATH="$ROOT_DIR/.build/debug/ReadingApp"
@@ -27,9 +29,10 @@ while [[ $# -gt 0 ]]; do
     --keep) ;; # 預設即保留，保留參數相容性
     --latency) OPEN_ARGS+=(--env "READING_SANDBOX_LATENCY_MS=${2:?--latency 需要毫秒數}"); shift ;;
     --verbose) OPEN_ARGS+=(--env READING_SANDBOX_VERBOSE=1 --stderr "$LOG_PATH"); : > "$LOG_PATH" ;;
+    --mock-update) OPEN_ARGS+=(--env READING_SANDBOX_MOCK_UPDATE=1) ;;
     --no-open) DO_OPEN=0 ;;
     --install) SHOULD_INSTALL=true ;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) echo "未知參數：$1" >&2; exit 2 ;;
   esac
   shift
@@ -45,6 +48,8 @@ rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources/OnboardingIcons"
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/ReadingApp"
 chmod +x "$APP_BUNDLE/Contents/MacOS/ReadingApp"
+
+bash "$ROOT_DIR/scripts/embed-sparkle.sh" "$APP_BUNDLE"
 
 if [[ -d "$ROOT_DIR/Resources/AppIconSource" ]]; then
   cp "$ROOT_DIR/Resources/AppIconSource/"*.svg "$APP_BUNDLE/Contents/Resources/OnboardingIcons/"
@@ -81,7 +86,8 @@ ${ICON_NAME_PLIST_ENTRY}
   <key>CFBundleName</key><string>$APP_NAME</string>
   <key>CFBundleDisplayName</key><string>$APP_NAME</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0.0-sandbox</string>
+  <key>CFBundleShortVersionString</key><string>${APP_VERSION}</string>
+  <key>CFBundleVersion</key><string>${APP_VERSION}</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSEnvironment</key>
@@ -92,7 +98,8 @@ ${ICON_NAME_PLIST_ENTRY}
 </plist>
 PLIST
 
-codesign --force --sign - "$APP_BUNDLE" >/dev/null 2>&1 || true
+codesign --force --sign - "$APP_BUNDLE/Contents/MacOS/ReadingApp"
+codesign --force --sign - "$APP_BUNDLE"
 
 echo "已打包：$APP_BUNDLE"
 

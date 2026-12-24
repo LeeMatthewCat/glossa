@@ -11,12 +11,24 @@ import ReadingCore
 enum DevSandbox {
     static let environmentKey = "READING_APP_SANDBOX"
     static let environmentValue = "1"
+    static let mockUpdateEnvironmentKey = "READING_SANDBOX_MOCK_UPDATE"
+    static let mockUpdateArgumentFlag = "--mock-update"
     static let bundleIdentifier = "local.glossa.sandbox"
     static let appDisplayName = "Glossa 開發沙盒"
     static let windowTitle = "Glossa ・ 開發沙盒"
 
     static var isRequested: Bool {
         ProcessInfo.processInfo.environment[environmentKey] == environmentValue
+    }
+
+    static func isMockUpdateRequested(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        arguments: [String] = ProcessInfo.processInfo.arguments
+    ) -> Bool {
+        if environment[mockUpdateEnvironmentKey] == "1" {
+            return true
+        }
+        return arguments.contains(mockUpdateArgumentFlag)
     }
 
     static var directory: URL {
@@ -42,7 +54,8 @@ enum DevSandbox {
 
     @MainActor
     static func makeAppState(
-        environment: [String: String] = ProcessInfo.processInfo.environment
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        arguments: [String] = ProcessInfo.processInfo.arguments
     ) -> AppState {
         let fm = FileManager.default
         let dir = directory
@@ -53,6 +66,7 @@ enum DevSandbox {
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
 
         let latencyMs = environment["READING_SANDBOX_LATENCY_MS"].flatMap(Int.init) ?? 350
+        let mockUpdateEnabled = isMockUpdateRequested(environment: environment, arguments: arguments)
 
         do {
             let userDB = try UserDatabase(path: dir.appendingPathComponent("user.sqlite").path)
@@ -74,7 +88,27 @@ enum DevSandbox {
             let sandboxSpeech = CompositeSpeechService.makeDefault(
                 modelsDirectory: dir.appendingPathComponent("TTSModels", isDirectory: true)
             )
-            let state = AppState(service: service, speechService: sandboxSpeech)
+            let mockDriver: MockSandboxUpdateDriver? = mockUpdateEnabled
+                ? MockSandboxUpdateDriver(failFirstDownloadAttempt: true)
+                : nil
+            let updateController = AppUpdateController(
+                driver: mockDriver ?? NoOpUpdateDriver(),
+                settingsStore: InMemoryUpdateSettingsStore(),
+                // 模擬模式固定於非靜音時段判定，確保任何時間啟動 --mock-update 都能立即預覽更新流程
+                policy: AppUpdateQuietHoursPolicy(startHour: 0, endHour: 0)
+            )
+            let state = AppState(
+                service: service,
+                speechService: sandboxSpeech,
+                updateController: updateController
+            )
+            mockDriver?.onMockRelaunch = { [weak state] release in
+                state?.showToast("（沙盒模擬）\(release.displayVersion) 驗證通過並已模擬重啟，未改動本機執行檔")
+                state?.sidebarNotices.dismiss(id: AppState.appUpdateNoticeId)
+            }
+            if mockUpdateEnabled {
+                state.updateController.startLifecycle()
+            }
             state.openArticle(id: seeded.phase33Article.id, focusIndex: 0)
             return state
         } catch {

@@ -18,7 +18,8 @@ let package = Package(
         )
     ],
     dependencies: [
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.18.7")
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.18.7"),
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.7.0")
     ],
     targets: [
         .target(
@@ -32,7 +33,8 @@ let package = Package(
             name: "ReadingApp",
             dependencies: [
                 "ReadingCore",
-                .product(name: "FluidAudio", package: "FluidAudio")
+                .product(name: "FluidAudio", package: "FluidAudio"),
+                .product(name: "Sparkle", package: "Sparkle")
             ],
             path: "Sources/ReadingApp",
             resources: [

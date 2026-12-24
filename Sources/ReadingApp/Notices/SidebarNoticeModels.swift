@@ -1,0 +1,191 @@
+import Foundation
+import SwiftUI
+
+// @elyx .scratch/components/sidebar-notice-card.elyx
+
+/// 統一動效與堆疊參數（與 `.scratch/components/sidebar-notice-card.elyx#sidebarNoticeMotionTokens` 1:1 對齊）。
+public enum SidebarNoticeMotionTokens {
+    public static let cardWidth: CGFloat = 192
+    public static let anchorBottomSpacing: CGFloat = 10
+    public static let frontCornerRadius: CGFloat = 14
+    public static let depth1CornerRadius: CGFloat = 13
+    public static let depth2CornerRadius: CGFloat = 12
+
+    public static let enterDuration: Double = 0.38
+    public static let enterBounce: Double = 0.18
+    public static let enterOffsetY: CGFloat = 14
+    public static let enterScale: CGFloat = 0.94
+
+    public static let exitDuration: Double = 0.24
+    public static let exitOffsetY: CGFloat = 14
+    public static let exitScale: CGFloat = 0.95
+
+    public static let heightMorphDuration: Double = 0.36
+    public static let promoteDuration: Double = 0.38
+
+    public static let completeWaveDuration: Double = 0.86
+    public static let completeShakeDuration: Double = 0.64
+    public static let badgeFillTransitionDuration: Double = 0.32
+
+    public static let maxVisibleStackedCount: Int = 3
+}
+
+/// 5 種 `18×18` 語意徽章（涵蓋 Phase 7-1 更新與 Phase 7-2 通知語意系統）。
+public enum SidebarNoticeBadgeKind: String, CaseIterable, Equatable, Hashable, Sendable {
+    case download
+    case success
+    case info
+    case warning
+    case error
+
+    public var symbolName: String {
+        switch self {
+        case .download: return "arrow.down"
+        case .success: return "checkmark"
+        case .info: return "bell.fill"
+        case .warning: return "exclamationmark"
+        case .error: return "exclamationmark"
+        }
+    }
+
+    public func backgroundColor(in palette: ThemePalette) -> Color {
+        switch self {
+        case .download: return palette.affixBg
+        case .success: return palette.hlMasteredBg
+        case .info: return palette.hlLearningBg
+        case .warning: return palette.hlLearningBg
+        case .error: return palette.hlUnknownBg
+        }
+    }
+
+    public func foregroundColor(in palette: ThemePalette) -> Color {
+        switch self {
+        case .download: return palette.hlProperDot
+        case .success: return palette.hlMasteredDot
+        case .info: return palette.hlLearningDot
+        case .warning: return palette.hlLearningDot
+        case .error: return palette.hlUnknownDot
+        }
+    }
+}
+
+public enum SidebarNoticePromoVisual: Equatable, Hashable, Sendable {
+    case updateBook
+    case genericSlot(label: String)
+}
+
+public enum SidebarNoticeTaskState: Equatable, Hashable, Sendable {
+    case downloading(progress: Double, remainingText: String?, canPause: Bool)
+    case paused(progress: Double, remainingText: String?)
+    case completed(primaryActionTitle: String?, waveToken: Int)
+    case failed(message: String, retryTitle: String, shakeToken: Int)
+}
+
+public struct SidebarNoticeAction: Equatable, Hashable, Sendable {
+    public let id: String
+    public let title: String
+    public let isPrimary: Bool
+
+    public init(id: String, title: String, isPrimary: Bool = false) {
+        self.id = id
+        self.title = title
+        self.isPrimary = isPrimary
+    }
+}
+
+public enum SidebarNoticePayload: Equatable, Hashable, Sendable {
+    case promo(visual: SidebarNoticePromoVisual, title: String, description: String)
+    case task(title: String, state: SidebarNoticeTaskState)
+    case toast(
+        badge: SidebarNoticeBadgeKind,
+        title: String,
+        description: String,
+        action: SidebarNoticeAction? = nil,
+        autoDismissSeconds: TimeInterval? = nil
+    )
+}
+
+public struct SidebarNoticeItem: Identifiable, Equatable, Hashable, Sendable {
+    public let id: String
+    public var payload: SidebarNoticePayload
+
+    public init(id: String, payload: SidebarNoticePayload) {
+        self.id = id
+        self.payload = payload
+    }
+
+    public var badgeKind: SidebarNoticeBadgeKind? {
+        switch payload {
+        case .promo:
+            return nil
+        case .task(_, let state):
+            switch state {
+            case .downloading, .paused:
+                return .download
+            case .completed:
+                return .success
+            case .failed:
+                return .error
+            }
+        case .toast(let badge, _, _, _, _):
+            return badge
+        }
+    }
+
+    public var isDownloadBadgePulsing: Bool {
+        if case .task(_, .downloading) = payload {
+            return true
+        }
+        return false
+    }
+
+    public var autoDismissSeconds: TimeInterval? {
+        if case .toast(_, _, _, _, let seconds) = payload {
+            return seconds
+        }
+        return nil
+    }
+}
+
+public struct SidebarNoticeActionHandlers {
+    public var onTapPromo: (() -> Void)?
+    public var onPause: (() -> Void)?
+    public var onResume: (() -> Void)?
+    public var onCancel: (() -> Void)?
+    public var onDismiss: (() -> Void)?
+    public var onPrimaryAction: (() -> Void)?
+    public var onSecondaryAction: (() -> Void)?
+    public var onRetry: (() -> Void)?
+
+    public init(
+        onTapPromo: (() -> Void)? = nil,
+        onPause: (() -> Void)? = nil,
+        onResume: (() -> Void)? = nil,
+        onCancel: (() -> Void)? = nil,
+        onDismiss: (() -> Void)? = nil,
+        onPrimaryAction: (() -> Void)? = nil,
+        onSecondaryAction: (() -> Void)? = nil,
+        onRetry: (() -> Void)? = nil
+    ) {
+        self.onTapPromo = onTapPromo
+        self.onPause = onPause
+        self.onResume = onResume
+        self.onCancel = onCancel
+        self.onDismiss = onDismiss
+        self.onPrimaryAction = onPrimaryAction
+        self.onSecondaryAction = onSecondaryAction
+        self.onRetry = onRetry
+    }
+}
+
+public struct StackedNoticeCard: Identifiable, Equatable, Sendable {
+    public let item: SidebarNoticeItem
+    public let depth: Int
+    public let scale: CGFloat
+    public let yOffset: CGFloat
+    public let opacity: Double
+    public let cornerRadius: CGFloat
+
+    public var id: String { item.id }
+    public var isInteractive: Bool { depth == 0 }
+}

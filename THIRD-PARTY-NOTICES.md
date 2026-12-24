@@ -5,6 +5,14 @@ This file documents the open-source datasets, libraries, neural speech models, l
 
 ---
 
+## 0. Software Update Framework
+
+| Project | License | Source | Usage |
+| --- | --- | --- | --- |
+| **Sparkle (2.x)** | MIT | https://github.com/sparkle-project/Sparkle | Native macOS update detection, EdDSA (`ed25519`) signature verification, download, and relaunch framework |
+
+---
+
 ## 1. Offline Reference Dictionary Data & Build Tools
 
 The bundled offline reference dictionary (`reference.sqlite`) is built exclusively from open-source lexical datasets and tools via `tools/dict-builder/`:

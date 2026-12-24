@@ -18,6 +18,7 @@ public enum SettingsTab: String, CaseIterable, Hashable, Sendable, Identifiable 
     case ai
     case dataBackup
     case helpAndGuide
+    case about
 
     public var id: String { rawValue }
 
@@ -28,6 +29,7 @@ public enum SettingsTab: String, CaseIterable, Hashable, Sendable, Identifiable 
         case .ai: return "AI 模型"
         case .dataBackup: return "資料與備份"
         case .helpAndGuide: return "說明與教學"
+        case .about: return "關於"
         }
     }
 }
@@ -69,6 +71,8 @@ public final class AppState {
     public var lastOpenedArticleId: String? = nil
     public var isInArticleFontSizeAdjusting: Bool = false
     public var sidebarCollapsed: Bool = false
+    public let sidebarNotices = SidebarNoticeQueue()
+    public let updateController: AppUpdateController
     public var preferences: AppPreferences
     public var aiSettings: AISettingsConfig = AISettingsConfig()
     public var aiRuntimeRevision: Int = 0
@@ -302,6 +306,10 @@ public final class AppState {
         self.idleHideReleaseDelaySeconds = 45.0
         self.speechService = CompositeSpeechService.makeDefault()
         self.systemDictionarySheetPresenter = systemDictionarySheetPresenter
+        self.updateController = AppUpdateController(
+            driver: SparkleUpdateDriver.makeProductionIfSupported(),
+            settingsStore: UserDefaultsUpdateSettingsStore()
+        )
 
         let sysDict = SystemDictionaryService()
         let webFetcher = URLSessionWebFetcher()
@@ -333,18 +341,25 @@ public final class AppState {
         self.syncSpeechPreferences()
         self.reloadAll()
         self.installMemoryLifecycleObservers()
+        self.bindUpdateControllerToSidebarNotices()
+        self.updateController.startLifecycle()
     }
 
     public init(
         service: ReadingService,
         speechService: any SpeechSynthesizing = CompositeSpeechService.makeDefault(),
         systemDictionarySheetPresenter: (any SystemDictionarySheetPresenting)? = nil,
+        updateController: AppUpdateController? = nil,
         didUserDatabaseExistBeforeLaunch: Bool = false,
         idleHideReleaseDelaySeconds: TimeInterval = 0
     ) {
         self.service = service
         self.speechService = speechService
         self.systemDictionarySheetPresenter = systemDictionarySheetPresenter
+        self.updateController = updateController ?? AppUpdateController(
+            driver: NoOpUpdateDriver(),
+            settingsStore: InMemoryUpdateSettingsStore()
+        )
         self.didUserDatabaseExistBeforeLaunch = didUserDatabaseExistBeforeLaunch
         self.idleHideReleaseDelaySeconds = idleHideReleaseDelaySeconds
         self.preferences = (try? service.getPreferences()) ?? AppPreferences()
@@ -352,6 +367,7 @@ public final class AppState {
         self.syncSpeechPreferences()
         self.reloadAll()
         self.installMemoryLifecycleObservers()
+        self.bindUpdateControllerToSidebarNotices()
     }
 
     public func reloadAll(now: Date = Date()) {

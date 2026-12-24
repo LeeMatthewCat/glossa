@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Glossa Updates</title>
+    <link>https://github.com/LeeMatthewCat/glossa</link>
+    <description>Glossa macOS 自動更新清單（EdDSA 簽章驗證）</description>
+    <language>zh-Hant</language>
+    <!-- 每次發版由 Sparkle generate_appcast 產生簽章項目並推送至此檔案 -->
+  </channel>
+</rss>
