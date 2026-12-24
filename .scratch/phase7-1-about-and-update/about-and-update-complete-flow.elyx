@@ -1,0 +1,3168 @@
+import ".scratch/tokens/colors.elyx" as c
+import ".scratch/assets/glossa-app-icon.png" as glossaIcon
+import ".scratch/components/app-shell.elyx" as shell
+import ".scratch/components/sidebar-notice-card.elyx" as notice
+
+file {
+  draw-connections: .true
+}
+
+// Phase 7-1 定案完整流程（方案 A：原生設定群組風 + 共用「導覽列小卡」）：
+// 1. aboutUpToDate（常態：v0.0.0 已是最新，不顯示導覽列小卡）
+// 2. aboutUpdateAvailable（偵測到 v0.1.0：顯示導覽列小卡橫幅版，頂部 #F5EFE4 放大平面書本橫幅、下方白色文字）
+// 3. aboutDownloading（下載中：導覽列小卡切換為任務進度型，左側藍色下載徽章＋單行標題「下載 v0.1.0 更新」、右側圓形暫停與取消按鈕、圓角進度條、百分比與剩餘時間）
+// 4. aboutDownloadComplete（下載完成：綠色模糊扭曲波浪由左往右掃過並彈性輕抖後回復純白導覽列小卡，進度條與勾選為綠色，下方向上展開「立即重啟」按鈕）
+// 5. aboutLicensesExpanded（開源授權展開態：Glossa 本專案列為第一項，完整列出全部 19 項授權，不省略）
+settingsTabsBar = frame {
+  left: 40px,
+  top: 3200px,
+  width: .auto,
+  height: .auto,
+  layout: {stack: {align-items: .center, item-gap: 4px}},
+  fill: c.colors.bg-surface-soft,
+  border: c.colors.border-hairline,
+  corner-radius: 10px,
+  padding: 4px,
+  children: [t1, t2, t3, t4, t5, t6],
+
+  t1 = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    corner-radius: 7px,
+    padding: [7px, 14px],
+    children: l,
+
+    l = text {
+      fill: c.colors.ink-secondary,
+      contents: "外觀與閱讀",
+      font-size: 13.5
+    }
+  }
+
+  t2 = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    corner-radius: 7px,
+    padding: [7px, 14px],
+    children: l,
+
+    l = text {
+      fill: c.colors.ink-secondary,
+      contents: "朗讀與測驗",
+      font-size: 13.5
+    }
+  }
+
+  t3 = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    corner-radius: 7px,
+    padding: [7px, 14px],
+    children: l,
+
+    l = text {
+      fill: c.colors.ink-secondary,
+      contents: "AI 模型",
+      font-size: 13.5
+    }
+  }
+
+  t4 = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    corner-radius: 7px,
+    padding: [7px, 14px],
+    children: l,
+
+    l = text {
+      fill: c.colors.ink-secondary,
+      contents: "資料與備份",
+      font-size: 13.5
+    }
+  }
+
+  t5 = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    corner-radius: 7px,
+    padding: [7px, 14px],
+    children: l,
+
+    l = text {
+      fill: c.colors.ink-secondary,
+      contents: "說明與教學",
+      font-size: 13.5
+    }
+  }
+
+  t6 = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: c.colors.bg-surface,
+    border: c.colors.border-hairline,
+    corner-radius: 7px,
+    padding: [7px, 14px],
+    children: l,
+
+    l = text {
+      fill: c.colors.ink-primary,
+      contents: "關於",
+      font-size: 13.5,
+      font-style: "Bold"
+    }
+  }
+}
+
+toggleOn = frame {
+  left: 40px,
+  top: 3280px,
+  width: 38px,
+  height: 22px,
+  layout: {stack: {justify-content: .end, align-items: .center}},
+  fill: c.colors.accent,
+  corner-radius: 99px,
+  padding: 2px,
+  children: knob,
+
+  knob = shape {
+    width: 18px,
+    height: 18px,
+    fill: c.colors.bg-surface,
+    type: .ellipse
+  }
+}
+
+toggleOff = frame {
+  left: 100px,
+  top: 3280px,
+  width: 38px,
+  height: 22px,
+  layout: {stack: {align-items: .center}},
+  fill: c.colors.border-strong,
+  corner-radius: 99px,
+  padding: 2px,
+  children: knob,
+
+  knob = shape {
+    width: 18px,
+    height: 18px,
+    fill: c.colors.bg-surface,
+    type: .ellipse
+  }
+}
+
+sidebarNavTop = frame {
+  left: 40px,
+  top: 3340px,
+  width: 100%,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 18px}},
+  children: [brandRow, navList],
+
+  brandRow = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {align-items: .center, item-gap: 9px}},
+    padding: [0px, 6px],
+    children: [mark, name],
+
+    mark = asset {
+      width: 26px,
+      height: 26px,
+      contents: glossaIcon
+    }
+
+    name = text {
+      fill: c.colors.ink-primary,
+      contents: "Glossa",
+      font-size: 15,
+      font-style: "Bold"
+    }
+  }
+
+  navList = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 3px}},
+    children: [nArt, nVoc, nMor, nQuiz],
+
+    nArt = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      corner-radius: 8px,
+      padding: [8px, 10px],
+      children: [l, n],
+
+      l = text {
+        fill: c.colors.ink-secondary,
+        contents: "文章庫",
+        font-size: 14
+      }
+
+      n = text {
+        fill: c.colors.ink-muted,
+        contents: "4",
+        font-size: 12.5
+      }
+    }
+
+    nVoc = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      corner-radius: 8px,
+      padding: [8px, 10px],
+      children: [l, n],
+
+      l = text {
+        fill: c.colors.ink-secondary,
+        contents: "單字庫",
+        font-size: 14
+      }
+
+      n = text {
+        fill: c.colors.ink-muted,
+        contents: "138",
+        font-size: 12.5
+      }
+    }
+
+    nMor = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      corner-radius: 8px,
+      padding: [8px, 10px],
+      children: [l, n],
+
+      l = text {
+        fill: c.colors.ink-secondary,
+        contents: "詞素庫",
+        font-size: 14
+      }
+
+      n = text {
+        fill: c.colors.ink-muted,
+        contents: "2,995",
+        font-size: 12.5
+      }
+    }
+
+    nQuiz = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      corner-radius: 8px,
+      padding: [8px, 10px],
+      children: [l, b],
+
+      l = text {
+        fill: c.colors.ink-secondary,
+        contents: "測驗",
+        font-size: 14
+      }
+
+      b = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        fill: c.colors.unknown-dot,
+        corner-radius: 99px,
+        padding: [2px, 7px],
+        children: num,
+
+        num = text {
+          fill: c.colors.bg-surface,
+          contents: "12",
+          font-size: 11.5,
+          font-style: "Bold"
+        }
+      }
+    }
+  }
+}
+
+appIdentityGroup = frame {
+  left: 660px,
+  top: 3200px,
+  width: 820px,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 10px}},
+  children: [gLabel, card],
+
+  gLabel = text {
+    fill: c.colors.ink-secondary,
+    contents: "關於 Glossa",
+    font-size: 13.5,
+    font-style: "Bold"
+  }
+
+  card = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {direction: .column}},
+    fill: c.colors.bg-surface,
+    border: c.colors.border-hairline,
+    corner-radius: 11px,
+    children: identityRow,
+
+    identityRow = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      padding: [16px, 18px],
+      children: [idLeft, verText],
+
+      idLeft = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 14px}},
+        children: [appIcon, titleCol],
+
+        appIcon = asset {
+          width: 48px,
+          height: 48px,
+          contents: glossaIcon
+        }
+
+        titleCol = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 3px}},
+          children: [appName, appDesc],
+
+          appName = text {
+            fill: c.colors.ink-primary,
+            contents: "Glossa",
+            font-size: 18,
+            font-style: "Bold"
+          }
+
+          appDesc = text {
+            fill: c.colors.ink-muted,
+            contents: "原生 macOS 英文精讀與詞彙記憶工作台",
+            font-size: 12.5
+          }
+        }
+      }
+
+      verText = text {
+        fill: c.colors.ink-secondary,
+        contents: "目前版本 v0.0.0",
+        font-size: 13.5,
+        font-style: "Bold"
+      }
+    }
+  }
+}
+
+autoDetectRow = frame {
+  left: 660px,
+  top: 3360px,
+  width: 820px,
+  height: .auto,
+  layout: {stack: {direction: .column}},
+  children: [relaunchRow, rowDiv, detectRow],
+
+  relaunchRow = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    padding: [14px, 18px],
+    children: [rLabel, rToggle],
+
+    rLabel = text {
+      fill: c.colors.ink-primary,
+      contents: "下載完成後自動重啟",
+      font-size: 14.5,
+      font-style: "Bold"
+    }
+
+    rToggle = frame : toggleOff {
+      left: 0px,
+      top: 0px
+    }
+  }
+
+  rowDiv = frame {
+    width: 100%,
+    height: 1px,
+    fill: c.colors.border-hairline
+  }
+
+  detectRow = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    padding: [14px, 18px],
+    children: [aLabel, aToggle],
+
+    aLabel = text {
+      fill: c.colors.ink-primary,
+      contents: "自動偵測新版本",
+      font-size: 14.5,
+      font-style: "Bold"
+    }
+
+    aToggle = frame : toggleOn {
+      left: 0px,
+      top: 0px
+    }
+  }
+}
+
+export aboutUpToDate = frame {
+  doc: "1. 常態畫面（v0.0.0 目前已是最新）：左側邊欄不顯示更新卡片；右側分頁對齊專案為「AI 模型」，軟體更新移除上次檢查時間、自動偵測新版本移除描述、開源授權標題精簡。",
+  left: 40px,
+  top: 40px,
+  width: 1440px,
+  height: 900px,
+  layout: {stack: {direction: .column}},
+  fill: c.colors.bg-canvas,
+  border: c.colors.border-strong,
+  corner-radius: 12px,
+  children: [chrome, body],
+
+  chrome = frame : shell.windowChrome {
+    left: 0px,
+    top: 0px,
+    width: 100%
+  }
+
+  body = frame {
+    width: 100%,
+    height: 866px,
+    layout: {stack: {}},
+    children: [side, workspace],
+
+    side = frame {
+      width: 216px,
+      height: 100%,
+      layout: {stack: {direction: .column, justify-content: .space-between}},
+      fill: c.colors.bg-sidebar,
+      border: {color: c.colors.border-hairline, sides: .right},
+      padding: [14px, 12px],
+      children: [topNav, sideBottom],
+
+      topNav = frame : sidebarNavTop {
+        left: 0px,
+        top: 0px
+      }
+
+      sideBottom = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 8px}},
+        children: [div, navSet],
+
+        div = frame {
+          width: 100%,
+          height: 1px,
+          fill: c.colors.border-hairline
+        }
+
+        navSet = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.bg-active,
+          corner-radius: 8px,
+          padding: [8px, 10px],
+          children: l,
+
+          l = text {
+            fill: c.colors.accent,
+            contents: "設定",
+            font-size: 14,
+            font-style: "Bold"
+          }
+        }
+      }
+    }
+
+    workspace = frame {
+      width: 1224px,
+      height: 100%,
+      layout: {stack: {direction: .column, align-items: .center}},
+      fill: c.colors.bg-canvas,
+      padding: [32px, 36px],
+      children: container,
+
+      container = frame {
+        width: 820px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 22px}},
+        children: [pageTitle, tabs, appGroup, updateGroup, licenseGroup],
+
+        pageTitle = text {
+          fill: c.colors.ink-primary,
+          contents: "設定",
+          font-size: 24,
+          font-style: "Bold"
+        }
+
+        tabs = frame : settingsTabsBar {
+          left: 0px,
+          top: 0px
+        }
+
+        appGroup = frame : appIdentityGroup {
+          left: 0px,
+          top: 0px
+        }
+
+        updateGroup = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 10px}},
+          children: [gLabel, card],
+
+          gLabel = text {
+            fill: c.colors.ink-secondary,
+            contents: "軟體更新",
+            font-size: 13.5,
+            font-style: "Bold"
+          }
+
+          card = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {direction: .column}},
+            fill: c.colors.bg-surface,
+            border: c.colors.border-hairline,
+            corner-radius: 11px,
+            children: [statusRow, div1, autoRow],
+
+            statusRow = frame {
+              width: 100%,
+              height: .auto,
+              layout: {
+                stack: {justify-content: .space-between, align-items: .center}
+              },
+              padding: [15px, 18px],
+              children: [sLeft, checkBtn],
+
+              sLeft = frame {
+                width: .auto,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 3px}},
+                children: [stTitle, stSub],
+
+                stTitle = text {
+                  fill: c.colors.ink-primary,
+                  contents: "目前已是最新版本（v0.0.0）",
+                  font-size: 14.5,
+                  font-style: "Bold"
+                }
+
+                stSub = text {
+                  fill: c.colors.ink-muted,
+                  contents: "目前尚無新版本釋出",
+                  font-size: 12.5
+                }
+              }
+
+              checkBtn = frame {
+                width: .auto,
+                height: .auto,
+                layout: {
+                  stack: {justify-content: .center, align-items: .center}
+                },
+                fill: c.colors.bg-surface-soft,
+                border: c.colors.border-strong,
+                corner-radius: 7px,
+                padding: [7px, 14px],
+                connections: {
+                  target: aboutUpdateAvailable,
+                  label: "檢查更新 → 偵測到新版本 v0.1.0"
+                },
+                children: l,
+
+                l = text {
+                  fill: c.colors.ink-primary,
+                  contents: "檢查更新",
+                  font-size: 13
+                }
+              }
+            }
+
+            div1 = frame {
+              width: 100%,
+              height: 1px,
+              fill: c.colors.border-hairline
+            }
+
+            autoRow = frame : autoDetectRow {
+              left: 0px,
+              top: 0px,
+              width: 100%
+            }
+          }
+        }
+
+        licenseGroup = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 10px}},
+          children: [gLabel, card],
+
+          gLabel = text {
+            fill: c.colors.ink-secondary,
+            contents: "開源授權",
+            font-size: 13.5,
+            font-style: "Bold"
+          }
+
+          card = frame {
+            width: 100%,
+            height: .auto,
+            layout: {
+              stack: {justify-content: .space-between, align-items: .center}
+            },
+            fill: c.colors.bg-surface,
+            border: c.colors.border-hairline,
+            corner-radius: 11px,
+            padding: [14px, 18px],
+            connections: {
+              target: aboutLicensesExpanded,
+              label: "展開全部 19 項開源授權"
+            },
+            children: [lt, lToggle],
+
+            lt = text {
+              fill: c.colors.ink-primary,
+              contents: "查看開源授權條款（19 項）",
+              font-size: 14.5
+            }
+
+            lToggle = text {
+              fill: c.colors.accent,
+              contents: "展開",
+              font-size: 13,
+              font-style: "Bold"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+export aboutUpdateAvailable = frame {
+  doc: "2. 偵測到新版本 v0.1.0：顯示共用「導覽列小卡」（頂部 #F5EFE4 去白邊放大平面 Glossa 書本圖標並自然裁切下半部、無陰影），點擊直接下載並重啟更新；若想先看改了什麼，可在「設定 → 關於」檢視更新內容再按下載。",
+  left: 1840px,
+  top: 40px,
+  width: 1440px,
+  height: 900px,
+  layout: {stack: {direction: .column}},
+  fill: c.colors.bg-canvas,
+  border: c.colors.border-strong,
+  corner-radius: 12px,
+  children: [chrome, body],
+
+  chrome = frame : shell.windowChrome {
+    left: 0px,
+    top: 0px,
+    width: 100%
+  }
+
+  body = frame {
+    left: 24px,
+    top: 28px,
+    width: 1440px,
+    height: 866px,
+    layout: {stack: {}},
+    children: [side, workspace],
+
+    side = frame {
+      width: 216px,
+      height: 100%,
+      layout: {stack: {direction: .column, justify-content: .space-between}},
+      fill: c.colors.bg-sidebar,
+      border: {color: c.colors.border-hairline, sides: .right},
+      padding: [14px, 12px],
+      children: [topNav, sideBottom],
+
+      topNav = frame : sidebarNavTop {
+        left: 0px,
+        top: 0px
+      }
+
+      sideBottom = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 10px}},
+        children: [updatePromoCard, div, navSet],
+
+        updatePromoCard = frame : notice.sidebarPromoCard {
+          left: 0px,
+          top: 0px,
+          width: 100%,
+          connections[0].label: "點導覽列小卡 → 開始下載並重啟",
+          connections[0].target: aboutDownloading
+        }
+
+        div = frame {
+          width: 100%,
+          height: 1px,
+          fill: c.colors.border-hairline
+        }
+
+        navSet = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.bg-active,
+          corner-radius: 8px,
+          padding: [8px, 10px],
+          children: l,
+
+          l = text {
+            fill: c.colors.accent,
+            contents: "設定",
+            font-size: 14,
+            font-style: "Bold"
+          }
+        }
+      }
+    }
+
+    workspace = frame {
+      width: 1224px,
+      height: 100%,
+      layout: {stack: {direction: .column, align-items: .center}},
+      fill: c.colors.bg-canvas,
+      padding: [32px, 36px],
+      children: container,
+
+      container = frame {
+        width: 820px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 22px}},
+        children: [pageTitle, tabs, appGroup, updateGroup, licenseGroup],
+
+        pageTitle = text {
+          fill: c.colors.ink-primary,
+          contents: "設定",
+          font-size: 24,
+          font-style: "Bold"
+        }
+
+        tabs = frame : settingsTabsBar {
+          left: 0px,
+          top: 0px
+        }
+
+        appGroup = frame : appIdentityGroup {
+          left: 0px,
+          top: 0px
+        }
+
+        updateGroup = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 10px}},
+          children: [gLabel, card],
+
+          gLabel = text {
+            fill: c.colors.ink-secondary,
+            contents: "軟體更新",
+            font-size: 13.5,
+            font-style: "Bold"
+          }
+
+          card = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {direction: .column}},
+            fill: c.colors.bg-surface,
+            border: c.colors.border-hairline,
+            corner-radius: 11px,
+            children: [statusRow, notesBox, div2, autoRow],
+
+            statusRow = frame {
+              width: 100%,
+              height: .auto,
+              layout: {
+                stack: {justify-content: .space-between, align-items: .center}
+              },
+              padding: [15px, 18px],
+              children: [sLeft, sBtns],
+
+              sLeft = frame {
+                width: .auto,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 3px}},
+                children: [stTitle, stSub],
+
+                stTitle = text {
+                  fill: c.colors.ink-primary,
+                  contents: "發現新版本 v0.1.0",
+                  font-size: 14.5,
+                  font-style: "Bold"
+                }
+
+                stSub = text {
+                  fill: c.colors.ink-muted,
+                  contents: "尚未下載安裝檔（約 20.8 MB）",
+                  font-size: 12.5
+                }
+              }
+
+              sBtns = frame {
+                width: .auto,
+                height: .auto,
+                layout: {stack: {align-items: .center, item-gap: 8px}},
+                children: [recheckBtn, updateNowBtn],
+
+                recheckBtn = frame {
+                  width: .auto,
+                  height: .auto,
+                  layout: {
+                    stack: {justify-content: .center, align-items: .center}
+                  },
+                  fill: c.colors.bg-surface-soft,
+                  border: c.colors.border-strong,
+                  corner-radius: 7px,
+                  padding: [7px, 12px],
+                  children: l,
+
+                  l = text {
+                    fill: c.colors.ink-primary,
+                    contents: "重新檢查",
+                    font-size: 13
+                  }
+                }
+
+                updateNowBtn = frame {
+                  width: .auto,
+                  height: .auto,
+                  layout: {
+                    stack: {justify-content: .center, align-items: .center}
+                  },
+                  fill: c.colors.accent,
+                  corner-radius: 7px,
+                  padding: [7px, 14px],
+                  connections: {
+                    target: aboutDownloading,
+                    label: "點關於頁按鈕 → 開始下載並重啟更新"
+                  },
+                  children: l,
+
+                  l = text {
+                    fill: c.colors.accent-ink,
+                    contents: "下載並重啟更新",
+                    font-size: 13,
+                    font-style: "Bold"
+                  }
+                }
+              }
+            }
+
+            notesBox = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {direction: .column, item-gap: 6px}},
+              fill: c.colors.bg-surface-soft,
+              border: {color: c.colors.border-hairline, sides: .top},
+              padding: [13px, 18px],
+              children: [nHead, n1, n2, n3],
+
+              nHead = text {
+                fill: c.colors.ink-secondary,
+                contents: "v0.1.0 更新內容",
+                font-size: 12.5,
+                font-style: "Bold"
+              }
+
+              n1 = text {
+                fill: c.colors.ink-primary,
+                contents: "• 新增「設定 → 關於」分頁與 Sparkle 2 自動偵測更新通道",
+                font-size: 13
+              }
+
+              n2 = text {
+                fill: c.colors.ink-primary,
+                contents: "• 改善離線詞典查詢效能與詞素庫篩選流暢度",
+                font-size: 13
+              }
+
+              n3 = text {
+                fill: c.colors.ink-primary,
+                contents: "• 修正部分長句聚焦捲動定位偏移問題",
+                font-size: 13
+              }
+            }
+
+            div2 = frame {
+              width: 100%,
+              height: 1px,
+              fill: c.colors.border-hairline
+            }
+
+            autoRow = frame : autoDetectRow {
+              left: 0px,
+              top: 0px,
+              width: 100%
+            }
+          }
+        }
+
+        licenseGroup = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 10px}},
+          children: [gLabel, card],
+
+          gLabel = text {
+            fill: c.colors.ink-secondary,
+            contents: "開源授權",
+            font-size: 13.5,
+            font-style: "Bold"
+          }
+
+          card = frame {
+            width: 100%,
+            height: .auto,
+            layout: {
+              stack: {justify-content: .space-between, align-items: .center}
+            },
+            fill: c.colors.bg-surface,
+            border: c.colors.border-hairline,
+            corner-radius: 11px,
+            padding: [14px, 18px],
+            children: [lt, lToggle],
+
+            lt = text {
+              fill: c.colors.ink-primary,
+              contents: "查看開源授權條款（19 項）",
+              font-size: 14.5
+            }
+
+            lToggle = text {
+              fill: c.colors.accent,
+              contents: "展開",
+              font-size: 13,
+              font-style: "Bold"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+export aboutDownloading = frame {
+  doc: "3. 下載更新中（68%）：白色卡片上方左側顯示藍色下載徽章與單行標題「下載 v0.1.0 更新」（無二級狀態字樣；暫停時右側暫停鈕切換為播放三角形），右側為兩個淺色圓形暫停／取消按鈕，下方為平滑增長的圓角進度條（採主題原生 accent）、左百分比與右剩餘時間計時。",
+  left: 1840px,
+  top: 1180px,
+  width: 1440px,
+  height: 900px,
+  layout: {stack: {direction: .column}},
+  fill: c.colors.bg-canvas,
+  border: c.colors.border-strong,
+  corner-radius: 12px,
+  children: [chrome, body],
+
+  chrome = frame : shell.windowChrome {
+    left: 0px,
+    top: 0px,
+    width: 100%
+  }
+
+  body = frame {
+    width: 100%,
+    height: 866px,
+    layout: {stack: {}},
+    children: [side, workspace],
+
+    side = frame {
+      width: 216px,
+      height: 100%,
+      layout: {stack: {direction: .column, justify-content: .space-between}},
+      fill: c.colors.bg-sidebar,
+      border: {color: c.colors.border-hairline, sides: .right},
+      padding: [14px, 12px],
+      children: [topNav, sideBottom],
+
+      topNav = frame : sidebarNavTop {
+        left: 0px,
+        top: 0px
+      }
+
+      sideBottom = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 10px}},
+        children: [downloadingCard, div, navSet],
+
+        downloadingCard = frame : notice.sidebarTaskDownloadingCard {
+          left: 0px,
+          top: 0px,
+          width: 100%,
+          connections[0].label: "下載 100% → 綠色波浪掃過後顯示立即重啟",
+          connections[0].target: aboutDownloadComplete
+        }
+
+        div = frame {
+          width: 100%,
+          height: 1px,
+          fill: c.colors.border-hairline
+        }
+
+        navSet = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.bg-active,
+          corner-radius: 8px,
+          padding: [8px, 10px],
+          children: l,
+
+          l = text {
+            fill: c.colors.accent,
+            contents: "設定",
+            font-size: 14,
+            font-style: "Bold"
+          }
+        }
+      }
+    }
+
+    workspace = frame {
+      width: 1224px,
+      height: 100%,
+      layout: {stack: {direction: .column, align-items: .center}},
+      fill: c.colors.bg-canvas,
+      padding: [32px, 36px],
+      children: container,
+
+      container = frame {
+        width: 820px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 22px}},
+        children: [pageTitle, tabs, appGroup, updateGroup, licenseGroup],
+
+        pageTitle = text {
+          fill: c.colors.ink-primary,
+          contents: "設定",
+          font-size: 24,
+          font-style: "Bold"
+        }
+
+        tabs = frame : settingsTabsBar {
+          left: 0px,
+          top: 0px
+        }
+
+        appGroup = frame : appIdentityGroup {
+          left: 0px,
+          top: 0px
+        }
+
+        updateGroup = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 10px}},
+          children: [gLabel, card],
+
+          gLabel = text {
+            fill: c.colors.ink-secondary,
+            contents: "軟體更新",
+            font-size: 13.5,
+            font-style: "Bold"
+          }
+
+          card = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {direction: .column}},
+            fill: c.colors.bg-surface,
+            border: c.colors.border-hairline,
+            corner-radius: 11px,
+            children: [progressArea, div1, autoRow],
+
+            progressArea = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {direction: .column, item-gap: 12px}},
+              padding: [16px, 18px],
+              children: [topRow, track, footHint],
+
+              topRow = frame {
+                width: 100%,
+                height: .auto,
+                layout: {
+                  stack: {justify-content: .space-between, align-items: .center}
+                },
+                children: [tLeft, tActions],
+
+                tLeft = frame {
+                  width: .auto,
+                  height: .auto,
+                  layout: {stack: {direction: .column, item-gap: 3px}},
+                  children: [tt, ts],
+
+                  tt = text {
+                    fill: c.colors.ink-primary,
+                    contents: "正在下載 Glossa v0.1.0（68%）",
+                    font-size: 14.5,
+                    font-style: "Bold"
+                  }
+
+                  ts = text {
+                    fill: c.colors.ink-muted,
+                    contents: "已用 00:12 · 14.2 MB / 20.8 MB · 下載完成並驗證 EdDSA 簽章後將自動重啟",
+                    font-size: 12.5
+                  }
+                }
+
+                tActions = frame {
+                  width: .auto,
+                  height: .auto,
+                  layout: {stack: {align-items: .center, item-gap: 8px}},
+                  children: [pauseTextBtn, cancelBtn],
+
+                  pauseTextBtn = frame {
+                    width: .auto,
+                    height: .auto,
+                    layout: {
+                      stack: {justify-content: .center, align-items: .center}
+                    },
+                    fill: c.colors.bg-surface-soft,
+                    border: c.colors.border-strong,
+                    corner-radius: 7px,
+                    padding: [7px, 14px],
+                    children: l,
+
+                    l = text {
+                      fill: c.colors.ink-primary,
+                      contents: "暫停",
+                      font-size: 13
+                    }
+                  }
+
+                  cancelBtn = frame {
+                    width: .auto,
+                    height: .auto,
+                    layout: {
+                      stack: {justify-content: .center, align-items: .center}
+                    },
+                    fill: c.colors.bg-surface-soft,
+                    border: c.colors.border-strong,
+                    corner-radius: 7px,
+                    padding: [7px, 14px],
+                    connections: {
+                      target: aboutUpdateAvailable,
+                      label: "取消下載，退回發現新版狀態"
+                    },
+                    children: l,
+
+                    l = text {
+                      fill: c.colors.ink-primary,
+                      contents: "取消",
+                      font-size: 13
+                    }
+                  }
+                }
+              }
+
+              track = frame {
+                width: 100%,
+                height: 6px,
+                layout: {stack: {align-items: .center}},
+                fill: c.colors.bg-surface-soft,
+                corner-radius: 99px,
+                children: barFill,
+
+                barFill = frame {
+                  width: 530px,
+                  height: 6px,
+                  fill: c.colors.accent,
+                  corner-radius: 99px
+                }
+              }
+
+              footHint = text {
+                fill: c.colors.ink-muted,
+                contents: "下載期間仍可正常閱讀與查詞；若未取消，將於驗證完成後自動重新啟動 Glossa。",
+                font-size: 12.5
+              }
+            }
+
+            div1 = frame {
+              width: 100%,
+              height: 1px,
+              fill: c.colors.border-hairline
+            }
+
+            autoRow = frame : autoDetectRow {
+              left: 0px,
+              top: 0px,
+              width: 100%
+            }
+          }
+        }
+
+        licenseGroup = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 10px}},
+          children: [gLabel, card],
+
+          gLabel = text {
+            fill: c.colors.ink-secondary,
+            contents: "開源授權",
+            font-size: 13.5,
+            font-style: "Bold"
+          }
+
+          card = frame {
+            width: 100%,
+            height: .auto,
+            layout: {
+              stack: {justify-content: .space-between, align-items: .center}
+            },
+            fill: c.colors.bg-surface,
+            border: c.colors.border-hairline,
+            corner-radius: 11px,
+            padding: [14px, 18px],
+            children: [lt, lToggle],
+
+            lt = text {
+              fill: c.colors.ink-primary,
+              contents: "查看開源授權條款（19 項）",
+              font-size: 14.5
+            }
+
+            lToggle = text {
+              fill: c.colors.accent,
+              contents: "展開",
+              font-size: 13,
+              font-style: "Bold"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+export aboutDownloadComplete = frame {
+  doc: "4. 下載完成狀態（過場：一道半透明綠色模糊扭曲波浪由左往右掃過卡片，伴隨一次輕微彈性抖動）：波浪掃過後卡片回復原本純白底色（bg-surface）與細框；進度條與 100% 轉綠、暫停與取消消失並顯示綠色勾選，下方平滑展開「立即重啟」按鈕。",
+  left: 3640px,
+  top: 1180px,
+  width: 1440px,
+  height: 900px,
+  layout: {stack: {direction: .column}},
+  fill: c.colors.bg-canvas,
+  border: c.colors.border-strong,
+  corner-radius: 12px,
+  children: [chrome, body],
+
+  chrome = frame : shell.windowChrome {
+    left: 0px,
+    top: 0px,
+    width: 100%
+  }
+
+  body = frame {
+    width: 100%,
+    height: 866px,
+    layout: {stack: {}},
+    children: [side, workspace],
+
+    side = frame {
+      width: 216px,
+      height: 100%,
+      layout: {stack: {direction: .column, justify-content: .space-between}},
+      fill: c.colors.bg-sidebar,
+      border: {color: c.colors.border-hairline, sides: .right},
+      padding: [14px, 12px],
+      children: [topNav, sideBottom],
+
+      topNav = frame : sidebarNavTop {
+        left: 0px,
+        top: 0px
+      }
+
+      sideBottom = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 10px}},
+        children: [downloadCompleteCard, div, navSet],
+
+        downloadCompleteCard = frame : notice.sidebarTaskCompleteCard {
+          left: 0px,
+          top: 0px,
+          width: 100%
+        }
+
+        div = frame {
+          width: 100%,
+          height: 1px,
+          fill: c.colors.border-hairline
+        }
+
+        navSet = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.bg-active,
+          corner-radius: 8px,
+          padding: [8px, 10px],
+          children: l,
+
+          l = text {
+            fill: c.colors.accent,
+            contents: "設定",
+            font-size: 14,
+            font-style: "Bold"
+          }
+        }
+      }
+    }
+
+    workspace = frame {
+      width: 1224px,
+      height: 100%,
+      layout: {stack: {direction: .column, align-items: .center}},
+      fill: c.colors.bg-canvas,
+      padding: [32px, 36px],
+      children: container,
+
+      container = frame {
+        width: 820px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 22px}},
+        children: [pageTitle, tabs, appGroup, updateGroup, licenseGroup],
+
+        pageTitle = text {
+          fill: c.colors.ink-primary,
+          contents: "設定",
+          font-size: 24,
+          font-style: "Bold"
+        }
+
+        tabs = frame : settingsTabsBar {
+          left: 0px,
+          top: 0px
+        }
+
+        appGroup = frame : appIdentityGroup {
+          left: 0px,
+          top: 0px
+        }
+
+        updateGroup = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 10px}},
+          children: [gLabel, card],
+
+          gLabel = text {
+            fill: c.colors.ink-secondary,
+            contents: "軟體更新",
+            font-size: 13.5,
+            font-style: "Bold"
+          }
+
+          card = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {direction: .column}},
+            fill: c.colors.bg-surface,
+            border: c.colors.border-hairline,
+            corner-radius: 11px,
+            children: [doneArea, div1, autoRow],
+
+            doneArea = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {direction: .column, item-gap: 12px}},
+              padding: [16px, 18px],
+              children: [topRow, doneTrack, footHint],
+
+              topRow = frame {
+                width: 100%,
+                height: .auto,
+                layout: {
+                  stack: {justify-content: .space-between, align-items: .center}
+                },
+                children: [tLeft, relaunchBtn],
+
+                tLeft = frame {
+                  width: .auto,
+                  height: .auto,
+                  layout: {stack: {direction: .column, item-gap: 3px}},
+                  children: [tt, ts],
+
+                  tt = text {
+                    fill: c.colors.mastered-ink,
+                    contents: "Glossa v0.1.0 下載完成（100%）",
+                    font-size: 14.5,
+                    font-style: "Bold"
+                  }
+
+                  ts = text {
+                    fill: c.colors.ink-muted,
+                    contents: "總耗時 00:18 · 20.8 MB · EdDSA 簽章驗證通過",
+                    font-size: 12.5
+                  }
+                }
+
+                relaunchBtn = frame {
+                  width: .auto,
+                  height: .auto,
+                  layout: {
+                    stack: {justify-content: .center, align-items: .center}
+                  },
+                  fill: c.colors.mastered-dot,
+                  corner-radius: 7px,
+                  padding: [7px, 14px],
+                  children: l,
+
+                  l = text {
+                    fill: c.colors.bg-surface,
+                    contents: "立即重啟更新",
+                    font-size: 13,
+                    font-style: "Bold"
+                  }
+                }
+              }
+
+              doneTrack = frame {
+                width: 100%,
+                height: 6px,
+                fill: c.colors.mastered-dot,
+                corner-radius: 99px
+              }
+
+              footHint = text {
+                fill: c.colors.ink-muted,
+                contents: "即將自動重新啟動並套用 v0.1.0，或點擊右側按鈕立即重啟。",
+                font-size: 12.5
+              }
+            }
+
+            div1 = frame {
+              width: 100%,
+              height: 1px,
+              fill: c.colors.border-hairline
+            }
+
+            autoRow = frame : autoDetectRow {
+              left: 0px,
+              top: 0px,
+              width: 100%
+            }
+          }
+        }
+
+        licenseGroup = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 10px}},
+          children: [gLabel, card],
+
+          gLabel = text {
+            fill: c.colors.ink-secondary,
+            contents: "開源授權",
+            font-size: 13.5,
+            font-style: "Bold"
+          }
+
+          card = frame {
+            width: 100%,
+            height: .auto,
+            layout: {
+              stack: {justify-content: .space-between, align-items: .center}
+            },
+            fill: c.colors.bg-surface,
+            border: c.colors.border-hairline,
+            corner-radius: 11px,
+            padding: [14px, 18px],
+            children: [lt, lToggle],
+
+            lt = text {
+              fill: c.colors.ink-primary,
+              contents: "查看開源授權條款（19 項）",
+              font-size: 14.5
+            }
+
+            lToggle = text {
+              fill: c.colors.accent,
+              contents: "展開",
+              font-size: 13,
+              font-style: "Bold"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+export aboutLicensesExpanded = frame {
+  doc: "5. 開源授權展開態（完整 19 項，不省略）：將 Glossa 本專案（作者、GNU GPL v3、GitHub 倉庫連結）列為第一項，接續完整呈現軟體更新框架（1）、本機 TTS 朗讀引擎與模型（5）、離線開源詞典與語料（8）及內建網頁渲染與演算法鳴謝（4）；點「收合」返回精簡狀態。",
+  left: 40px,
+  top: 1180px,
+  width: 1440px,
+  height: .auto,
+  layout: {stack: {direction: .column}},
+  fill: c.colors.bg-canvas,
+  border: c.colors.border-strong,
+  corner-radius: 12px,
+  children: [chrome, body],
+
+  chrome = frame : shell.windowChrome {
+    left: 0px,
+    top: 0px,
+    width: 100%
+  }
+
+  body = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {}},
+    children: [side, workspace],
+
+    side = frame {
+      width: 216px,
+      height: 100%,
+      layout: {stack: {direction: .column, justify-content: .space-between}},
+      fill: c.colors.bg-sidebar,
+      border: {color: c.colors.border-hairline, sides: .right},
+      padding: [14px, 12px],
+      children: [topNav, sideBottom],
+
+      topNav = frame : sidebarNavTop {
+        left: 0px,
+        top: 0px
+      }
+
+      sideBottom = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 8px}},
+        children: [div, navSet],
+
+        div = frame {
+          width: 100%,
+          height: 1px,
+          fill: c.colors.border-hairline
+        }
+
+        navSet = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.bg-active,
+          corner-radius: 8px,
+          padding: [8px, 10px],
+          children: l,
+
+          l = text {
+            fill: c.colors.accent,
+            contents: "設定",
+            font-size: 14,
+            font-style: "Bold"
+          }
+        }
+      }
+    }
+
+    workspace = frame {
+      width: 1224px,
+      height: .auto,
+      layout: {stack: {direction: .column, align-items: .center}},
+      fill: c.colors.bg-canvas,
+      padding: [32px, 36px, 48px],
+      children: container,
+
+      container = frame {
+        width: 820px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 22px}},
+        children: [pageTitle, tabs, licenseGroup],
+
+        pageTitle = text {
+          fill: c.colors.ink-primary,
+          contents: "設定",
+          font-size: 24,
+          font-style: "Bold"
+        }
+
+        tabs = frame : settingsTabsBar {
+          left: 0px,
+          top: 0px
+        }
+
+        licenseGroup = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 10px}},
+          children: [gLabel, card],
+
+          gLabel = text {
+            fill: c.colors.ink-secondary,
+            contents: "開源授權",
+            font-size: 13.5,
+            font-style: "Bold"
+          }
+
+          card = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {direction: .column}},
+            fill: c.colors.bg-surface,
+            border: c.colors.border-hairline,
+            corner-radius: 11px,
+            children: [
+              headerRow,
+              secProject,
+              secSparkle,
+              secTts,
+              secDict,
+              secWebAlgo
+            ],
+
+            headerRow = frame {
+              width: 100%,
+              height: .auto,
+              layout: {
+                stack: {justify-content: .space-between, align-items: .center}
+              },
+              padding: [14px, 18px],
+              connections: {
+                target: aboutUpToDate,
+                label: "收合開源授權清單"
+              },
+              children: [lt, lToggle],
+
+              lt = text {
+                fill: c.colors.ink-primary,
+                contents: "查看開源授權條款（19 項）",
+                font-size: 14.5,
+                font-style: "Bold"
+              }
+
+              lToggle = text {
+                fill: c.colors.accent,
+                contents: "收合",
+                font-size: 13,
+                font-style: "Bold"
+              }
+            }
+
+            secProject = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {direction: .column, item-gap: 8px}},
+              border: {color: c.colors.border-hairline, sides: .top},
+              padding: [14px, 18px],
+              children: [sHead, itemGlossa],
+
+              sHead = text {
+                fill: c.colors.ink-secondary,
+                contents: "本專案（1 項）",
+                font-size: 12,
+                font-style: "Bold"
+              }
+
+              itemGlossa = frame {
+                width: 100%,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 3px}},
+                children: [row, note],
+
+                row = frame {
+                  width: 100%,
+                  height: .auto,
+                  layout: {
+                    stack: {
+                      justify-content: .space-between,
+                      align-items: .center
+                    }
+                  },
+                  children: [name, rightMeta],
+
+                  name = text {
+                    fill: c.colors.ink-primary,
+                    contents: "Glossa",
+                    font-size: 13.5,
+                    font-style: "Bold"
+                  }
+
+                  rightMeta = text {
+                    fill: c.colors.accent,
+                    contents: "GNU GPL v3   ·   GitHub 倉庫 ↗",
+                    font-size: 12,
+                    font-style: "Bold"
+                  }
+                }
+
+                note = text {
+                  width: 100%,
+                  fill: c.colors.ink-muted,
+                  contents: "作者：LeeMatthewCat · 原生 macOS 英文精讀與詞彙記憶工作台（LeeMatthewCat/glossa）。",
+                  font-size: 12.5
+                }
+              }
+            }
+
+            secSparkle = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {direction: .column, item-gap: 8px}},
+              border: {color: c.colors.border-hairline, sides: .top},
+              padding: [14px, 18px],
+              children: [sHead, itemSparkle],
+
+              sHead = text {
+                fill: c.colors.ink-secondary,
+                contents: "軟體更新框架（1 項）",
+                font-size: 12,
+                font-style: "Bold"
+              }
+
+              itemSparkle = frame {
+                width: 100%,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 3px}},
+                children: [row, note],
+
+                row = frame {
+                  width: 100%,
+                  height: .auto,
+                  layout: {
+                    stack: {
+                      justify-content: .space-between,
+                      align-items: .center
+                    }
+                  },
+                  children: [name, rightMeta],
+
+                  name = text {
+                    fill: c.colors.ink-primary,
+                    contents: "Sparkle (2.x)",
+                    font-size: 13.5,
+                    font-style: "Bold"
+                  }
+
+                  rightMeta = text {
+                    fill: c.colors.accent,
+                    contents: "MIT   ·   來源 ↗",
+                    font-size: 12
+                  }
+                }
+
+                note = text {
+                  width: 100%,
+                  fill: c.colors.ink-muted,
+                  contents: "macOS 原生自動偵測、EdDSA 簽章驗證與下載重啟更新框架。",
+                  font-size: 12.5
+                }
+              }
+            }
+
+            secTts = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {direction: .column, item-gap: 10px}},
+              border: {color: c.colors.border-hairline, sides: .top},
+              padding: [14px, 18px],
+              children: [sHead, i1, i2, i3, i4, i5],
+
+              sHead = text {
+                fill: c.colors.ink-secondary,
+                contents: "本機 TTS 朗讀引擎與語音模型（5 項）",
+                font-size: 12,
+                font-style: "Bold"
+              }
+
+              i1 = frame {
+                width: 100%,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 2px}},
+                children: [row, note],
+
+                row = frame {
+                  width: 100%,
+                  height: .auto,
+                  layout: {
+                    stack: {
+                      justify-content: .space-between,
+                      align-items: .center
+                    }
+                  },
+                  children: [name, rightMeta],
+
+                  name = text {
+                    fill: c.colors.ink-primary,
+                    contents: "FluidAudio (v0.18.7+)",
+                    font-size: 13.5,
+                    font-style: "Bold"
+                  }
+
+                  rightMeta = text {
+                    fill: c.colors.accent,
+                    contents: "Apache-2.0   ·   來源 ↗",
+                    font-size: 12
+                  }
+                }
+
+                note = text {
+                  width: 100%,
+                  fill: c.colors.ink-muted,
+                  contents: "Apple Silicon 本機離線 CoreML / ANE 神經語音推理框架（KokoroAneManager ANE-v3）。",
+                  font-size: 12.5
+                }
+              }
+
+              i2 = frame {
+                width: 100%,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 2px}},
+                children: [row, note],
+
+                row = frame {
+                  width: 100%,
+                  height: .auto,
+                  layout: {
+                    stack: {
+                      justify-content: .space-between,
+                      align-items: .center
+                    }
+                  },
+                  children: [name, rightMeta],
+
+                  name = text {
+                    fill: c.colors.ink-primary,
+                    contents: "NemoTextProcessing (text-processing-rs v0.3.4)",
+                    font-size: 13.5,
+                    font-style: "Bold"
+                  }
+
+                  rightMeta = text {
+                    fill: c.colors.accent,
+                    contents: "Apache-2.0 / MIT   ·   來源 ↗",
+                    font-size: 12
+                  }
+                }
+
+                note = text {
+                  width: 100%,
+                  fill: c.colors.ink-muted,
+                  contents: "含 NVIDIA NeMo Text Processing、rustfst、flate2 英文文字正規化引擎。",
+                  font-size: 12.5
+                }
+              }
+
+              i3 = frame {
+                width: 100%,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 2px}},
+                children: [row, note],
+
+                row = frame {
+                  width: 100%,
+                  height: .auto,
+                  layout: {
+                    stack: {
+                      justify-content: .space-between,
+                      align-items: .center
+                    }
+                  },
+                  children: [name, rightMeta],
+
+                  name = text {
+                    fill: c.colors.ink-primary,
+                    contents: "Kokoro-82M 模型、CoreML ANE-v3 與 Misaki / BART G2P",
+                    font-size: 13.5,
+                    font-style: "Bold"
+                  }
+
+                  rightMeta = text {
+                    fill: c.colors.accent,
+                    contents: "Apache-2.0   ·   來源 ↗",
+                    font-size: 12
+                  }
+                }
+
+                note = text {
+                  width: 100%,
+                  fill: c.colors.ink-muted,
+                  contents: "底層權重源自 hexgrad/Kokoro-82M，CoreML 最佳化圖源自 mattmireles/kokoro-coreml（保留上游 NOTICE）。",
+                  font-size: 12.5
+                }
+              }
+
+              i4 = frame {
+                width: 100%,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 2px}},
+                children: [row, note],
+
+                row = frame {
+                  width: 100%,
+                  height: .auto,
+                  layout: {
+                    stack: {
+                      justify-content: .space-between,
+                      align-items: .center
+                    }
+                  },
+                  children: [name, rightMeta],
+
+                  name = text {
+                    fill: c.colors.ink-primary,
+                    contents: "FastClusterWrapper",
+                    font-size: 13.5,
+                    font-style: "Bold"
+                  }
+
+                  rightMeta = text {
+                    fill: c.colors.accent,
+                    contents: "BSD-2-Clause   ·   來源 ↗",
+                    font-size: 12
+                  }
+                }
+
+                note = text {
+                  width: 100%,
+                  fill: c.colors.ink-muted,
+                  contents: "FluidAudio 內附之階層分群函式庫（Copyright © 2011 Daniel Müllner / Google Inc.）。",
+                  font-size: 12.5
+                }
+              }
+
+              i5 = frame {
+                width: 100%,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 2px}},
+                children: [row, note],
+
+                row = frame {
+                  width: 100%,
+                  height: .auto,
+                  layout: {
+                    stack: {
+                      justify-content: .space-between,
+                      align-items: .center
+                    }
+                  },
+                  children: [name, rightMeta],
+
+                  name = text {
+                    fill: c.colors.ink-primary,
+                    contents: "LuxTtsG2pResources",
+                    font-size: 13.5,
+                    font-style: "Bold"
+                  }
+
+                  rightMeta = text {
+                    fill: c.colors.accent,
+                    contents: "GPL-3.0 / CC BY-SA 4.0 / Unlicense   ·   來源 ↗",
+                    font-size: 12
+                  }
+                }
+
+                note = text {
+                  width: 100%,
+                  fill: c.colors.ink-muted,
+                  contents: "FluidAudio 隨附詞庫資源：eSpeak NG、FrequencyWords、dwyl/english-words。",
+                  font-size: 12.5
+                }
+              }
+            }
+
+            secDict = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {direction: .column, item-gap: 10px}},
+              border: {color: c.colors.border-hairline, sides: .top},
+              padding: [14px, 18px],
+              children: [sHead, d1, d2, d3, d4, d5, d6, d7, d8],
+
+              sHead = text {
+                fill: c.colors.ink-secondary,
+                contents: "離線開源詞典與語料資料（8 項）",
+                font-size: 12,
+                font-style: "Bold"
+              }
+
+              d1 = frame {
+                width: 100%,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 2px}},
+                children: [row, note],
+
+                row = frame {
+                  width: 100%,
+                  height: .auto,
+                  layout: {
+                    stack: {
+                      justify-content: .space-between,
+                      align-items: .center
+                    }
+                  },
+                  children: [name, rightMeta],
+
+                  name = text {
+                    fill: c.colors.ink-primary,
+                    contents: "Kaikki.org (English Wiktionary)",
+                    font-size: 13.5,
+                    font-style: "Bold"
+                  }
+
+                  rightMeta = text {
+                    fill: c.colors.accent,
+                    contents: "CC BY-SA 4.0   ·   來源 ↗",
+                    font-size: 12
+                  }
+                }
+
+                note = text {
+                  width: 100%,
+                  fill: c.colors.ink-muted,
+                  contents: "核心英文詞條、IPA 音標、英文／繁體中文釋義、例句與片語。",
+                  font-size: 12.5
+                }
+              }
+
+              d2 = frame {
+                width: 100%,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 2px}},
+                children: [row, note],
+
+                row = frame {
+                  width: 100%,
+                  height: .auto,
+                  layout: {
+                    stack: {
+                      justify-content: .space-between,
+                      align-items: .center
+                    }
+                  },
+                  children: [name, rightMeta],
+
+                  name = text {
+                    fill: c.colors.ink-primary,
+                    contents: "Kaikki.org (Chinese Wiktionary / 中文維基詞典)",
+                    font-size: 13.5,
+                    font-style: "Bold"
+                  }
+
+                  rightMeta = text {
+                    fill: c.colors.accent,
+                    contents: "CC BY-SA 4.0   ·   來源 ↗",
+                    font-size: 12
+                  }
+                }
+
+                note = text {
+                  width: 100%,
+                  fill: c.colors.ink-muted,
+                  contents: "英文詞條之台灣繁體中文釋義補齊來源。",
+                  font-size: 12.5
+                }
+              }
+
+              d3 = frame {
+                width: 100%,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 2px}},
+                children: [row, note],
+
+                row = frame {
+                  width: 100%,
+                  height: .auto,
+                  layout: {
+                    stack: {
+                      justify-content: .space-between,
+                      align-items: .center
+                    }
+                  },
+                  children: [name, rightMeta],
+
+                  name = text {
+                    fill: c.colors.ink-primary,
+                    contents: "Open English Wordnet (OEWN)",
+                    font-size: 13.5,
+                    font-style: "Bold"
+                  }
+
+                  rightMeta = text {
+                    fill: c.colors.accent,
+                    contents: "CC BY 4.0   ·   來源 ↗",
+                    font-size: 12
+                  }
+                }
+
+                note = text {
+                  width: 100%,
+                  fill: c.colors.ink-muted,
+                  contents: "衍生詞性詞族與精選同義字關聯。",
+                  font-size: 12.5
+                }
+              }
+
+              d4 = frame {
+                width: 100%,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 2px}},
+                children: [row, note],
+
+                row = frame {
+                  width: 100%,
+                  height: .auto,
+                  layout: {
+                    stack: {
+                      justify-content: .space-between,
+                      align-items: .center
+                    }
+                  },
+                  children: [name, rightMeta],
+
+                  name = text {
+                    fill: c.colors.ink-primary,
+                    contents: "Chinese Open Wordnet (omw-cmn)",
+                    font-size: 13.5,
+                    font-style: "Bold"
+                  }
+
+                  rightMeta = text {
+                    fill: c.colors.accent,
+                    contents: "Princeton WordNet License   ·   來源 ↗",
+                    font-size: 12
+                  }
+                }
+
+                note = text {
+                  width: 100%,
+                  fill: c.colors.ink-muted,
+                  contents: "開源中文詞網（透過 OEWN 跨語言同義詞集補齊台灣繁體中文釋義）。",
+                  font-size: 12.5
+                }
+              }
+
+              d5 = frame {
+                width: 100%,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 2px}},
+                children: [row, note],
+
+                row = frame {
+                  width: 100%,
+                  height: .auto,
+                  layout: {
+                    stack: {
+                      justify-content: .space-between,
+                      align-items: .center
+                    }
+                  },
+                  children: [name, rightMeta],
+
+                  name = text {
+                    fill: c.colors.ink-primary,
+                    contents: "colingoldberg/morphemes",
+                    font-size: 13.5,
+                    font-style: "Bold"
+                  }
+
+                  rightMeta = text {
+                    fill: c.colors.accent,
+                    contents: "MIT   ·   來源 ↗",
+                    font-size: 12
+                  }
+                }
+
+                note = text {
+                  width: 100%,
+                  fill: c.colors.ink-muted,
+                  contents: "開源英文字根、同源變體與字綴標準母表。",
+                  font-size: 12.5
+                }
+              }
+
+              d6 = frame {
+                width: 100%,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 2px}},
+                children: [row, note],
+
+                row = frame {
+                  width: 100%,
+                  height: .auto,
+                  layout: {
+                    stack: {
+                      justify-content: .space-between,
+                      align-items: .center
+                    }
+                  },
+                  children: [name, rightMeta],
+
+                  name = text {
+                    fill: c.colors.ink-primary,
+                    contents: "lemminflect",
+                    font-size: 13.5,
+                    font-style: "Bold"
+                  }
+
+                  rightMeta = text {
+                    fill: c.colors.accent,
+                    contents: "MIT   ·   來源 ↗",
+                    font-size: 12
+                  }
+                }
+
+                note = text {
+                  width: 100%,
+                  fill: c.colors.ink-muted,
+                  contents: "英文詞形變化表與原型反查索引。",
+                  font-size: 12.5
+                }
+              }
+
+              d7 = frame {
+                width: 100%,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 2px}},
+                children: [row, note],
+
+                row = frame {
+                  width: 100%,
+                  height: .auto,
+                  layout: {
+                    stack: {
+                      justify-content: .space-between,
+                      align-items: .center
+                    }
+                  },
+                  children: [name, rightMeta],
+
+                  name = text {
+                    fill: c.colors.ink-primary,
+                    contents: "wordfreq",
+                    font-size: 13.5,
+                    font-style: "Bold"
+                  }
+
+                  rightMeta = text {
+                    fill: c.colors.accent,
+                    contents: "Apache-2.0 / CC BY-SA 4.0   ·   來源 ↗",
+                    font-size: 12
+                  }
+                }
+
+                note = text {
+                  width: 100%,
+                  fill: c.colors.ink-muted,
+                  contents: "英文詞頻分級與核心常用詞篩選。",
+                  font-size: 12.5
+                }
+              }
+
+              d8 = frame {
+                width: 100%,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 2px}},
+                children: [row, note],
+
+                row = frame {
+                  width: 100%,
+                  height: .auto,
+                  layout: {
+                    stack: {
+                      justify-content: .space-between,
+                      align-items: .center
+                    }
+                  },
+                  children: [name, rightMeta],
+
+                  name = text {
+                    fill: c.colors.ink-primary,
+                    contents: "OpenCC",
+                    font-size: 13.5,
+                    font-style: "Bold"
+                  }
+
+                  rightMeta = text {
+                    fill: c.colors.accent,
+                    contents: "Apache-2.0   ·   來源 ↗",
+                    font-size: 12
+                  }
+                }
+
+                note = text {
+                  width: 100%,
+                  fill: c.colors.ink-muted,
+                  contents: "繁體中文與台灣常用詞彙轉換（s2twp）。",
+                  font-size: 12.5
+                }
+              }
+            }
+
+            secWebAlgo = frame {
+              width: 100%,
+              height: .auto,
+              layout: {stack: {direction: .column, item-gap: 10px}},
+              border: {color: c.colors.border-hairline, sides: .top},
+              padding: [14px, 18px],
+              children: [sHead, w1, w2, w3, w4],
+
+              sHead = text {
+                fill: c.colors.ink-secondary,
+                contents: "內建離線網頁渲染套件與演算法鳴謝（4 項）",
+                font-size: 12,
+                font-style: "Bold"
+              }
+
+              w1 = frame {
+                width: 100%,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 2px}},
+                children: [row, note],
+
+                row = frame {
+                  width: 100%,
+                  height: .auto,
+                  layout: {
+                    stack: {
+                      justify-content: .space-between,
+                      align-items: .center
+                    }
+                  },
+                  children: [name, rightMeta],
+
+                  name = text {
+                    fill: c.colors.ink-primary,
+                    contents: "KaTeX",
+                    font-size: 13.5,
+                    font-style: "Bold"
+                  }
+
+                  rightMeta = text {
+                    fill: c.colors.accent,
+                    contents: "MIT   ·   來源 ↗",
+                    font-size: 12
+                  }
+                }
+
+                note = text {
+                  width: 100%,
+                  fill: c.colors.ink-muted,
+                  contents: "文章內離線 LaTeX 數學公式渲染引擎。",
+                  font-size: 12.5
+                }
+              }
+
+              w2 = frame {
+                width: 100%,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 2px}},
+                children: [row, note],
+
+                row = frame {
+                  width: 100%,
+                  height: .auto,
+                  layout: {
+                    stack: {
+                      justify-content: .space-between,
+                      align-items: .center
+                    }
+                  },
+                  children: [name, rightMeta],
+
+                  name = text {
+                    fill: c.colors.ink-primary,
+                    contents: "Mermaid",
+                    font-size: 13.5,
+                    font-style: "Bold"
+                  }
+
+                  rightMeta = text {
+                    fill: c.colors.accent,
+                    contents: "MIT   ·   來源 ↗",
+                    font-size: 12
+                  }
+                }
+
+                note = text {
+                  width: 100%,
+                  fill: c.colors.ink-muted,
+                  contents: "文章內離線流程圖與架構圖表渲染引擎。",
+                  font-size: 12.5
+                }
+              }
+
+              w3 = frame {
+                width: 100%,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 2px}},
+                children: [row, note],
+
+                row = frame {
+                  width: 100%,
+                  height: .auto,
+                  layout: {
+                    stack: {
+                      justify-content: .space-between,
+                      align-items: .center
+                    }
+                  },
+                  children: [name, rightMeta],
+
+                  name = text {
+                    fill: c.colors.ink-primary,
+                    contents: "FSRS (FSRS-6)",
+                    font-size: 13.5,
+                    font-style: "Bold"
+                  }
+
+                  rightMeta = text {
+                    fill: c.colors.accent,
+                    contents: "MIT   ·   來源 ↗",
+                    font-size: 12
+                  }
+                }
+
+                note = text {
+                  width: 100%,
+                  fill: c.colors.ink-muted,
+                  contents: "間隔重複記憶排程演算法與預設權重（純 Swift 實作於 FSRSEngine.swift）。",
+                  font-size: 12.5
+                }
+              }
+
+              w4 = frame {
+                width: 100%,
+                height: .auto,
+                layout: {stack: {direction: .column, item-gap: 2px}},
+                children: [row, note],
+
+                row = frame {
+                  width: 100%,
+                  height: .auto,
+                  layout: {
+                    stack: {
+                      justify-content: .space-between,
+                      align-items: .center
+                    }
+                  },
+                  children: [name, rightMeta],
+
+                  name = text {
+                    fill: c.colors.ink-primary,
+                    contents: "FxTwitter",
+                    font-size: 13.5,
+                    font-style: "Bold"
+                  }
+
+                  rightMeta = text {
+                    fill: c.colors.accent,
+                    contents: "MIT   ·   來源 ↗",
+                    font-size: 12
+                  }
+                }
+
+                note = text {
+                  width: 100%,
+                  fill: c.colors.ink-muted,
+                  contents: "匯入 X（Twitter）串文與長文章所使用之公開 API 專案。",
+                  font-size: 12.5
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+export updateCardMotionSpec = frame {
+  doc: "導覽列小卡動畫細節分鏡：Elyx 為靜態畫布，此處單獨放大拉出 4 個關鍵影格（開始下載中 → 已暫停 → 完成瞬間綠色波浪掃過與彈性抖動 → 回復純白並向上展開「立即重啟」按鈕），對應 SwiftUI 動效規格。",
+  left: 1840px,
+  top: 2240px,
+  width: .auto,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 24px}},
+  fill: c.colors.bg-sidebar,
+  border: c.colors.border-strong,
+  corner-radius: 16px,
+  padding: [28px, 32px],
+  children: [specHeader, stepsRow],
+
+  specHeader = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 6px}},
+    children: [specTitle, specSub],
+
+    specTitle = text {
+      fill: c.colors.ink-primary,
+      contents: "導覽列小卡（下載進度）· 動畫分鏡細節",
+      font-size: 18,
+      font-style: "Bold"
+    }
+
+    specSub = text {
+      fill: c.colors.ink-secondary,
+      contents: "依時間軸拆解 4 個關鍵影格：開始下載 → 暫停切換 → 綠色模糊扭曲波浪由左往右掃過並彈性輕抖 → 回復純白卡片並展開「立即重啟」。",
+      font-size: 13
+    }
+  }
+
+  stepsRow = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 16px}},
+    children: [step1, arrow1, step2, arrow2, step3, arrow3, step4],
+
+    step1 = frame {
+      width: 280px,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 10px}},
+      children: [s1Head, card1, s1Note],
+
+      s1Head = text {
+        fill: c.colors.ink-secondary,
+        contents: "01 · 開始下載中",
+        font-size: 12.5,
+        font-style: "Bold"
+      }
+
+      card1 = frame {
+        width: 280px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 16px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 18px,
+        padding: [18px, 18px, 16px],
+        children: [c1Top, c1Prog],
+
+        c1Top = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: [c1Left, c1Btns],
+
+          c1Left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 8px}},
+            children: [badge, t],
+
+            badge = frame {
+              width: 24px,
+              height: 24px,
+              layout: {stack: {justify-content: .center, align-items: .center}},
+              fill: c.colors.affix-bg,
+              corner-radius: 99px,
+              children: g,
+
+              g = text {
+                fill: c.colors.proper-dot,
+                contents: "↓",
+                font-size: 13,
+                font-style: "Bold"
+              }
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "下載 v0.1.0 更新",
+              font-size: 14.5,
+              font-style: "Bold"
+            }
+          }
+
+          c1Btns = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 7px}},
+            children: [pBtn, xBtn],
+
+            pBtn = frame {
+              width: 30px,
+              height: 30px,
+              layout: {
+                stack: {
+                  justify-content: .center,
+                  align-items: .center,
+                  item-gap: 3px
+                }
+              },
+              fill: c.colors.bg-surface-soft,
+              corner-radius: 99px,
+              children: [b1, b2],
+
+              b1 = shape {
+                width: 2.5px,
+                height: 10px,
+                fill: c.colors.ink-secondary,
+                type: .rect,
+                corner-radius: 1px
+              }
+
+              b2 = shape {
+                width: 2.5px,
+                height: 10px,
+                fill: c.colors.ink-secondary,
+                type: .rect,
+                corner-radius: 1px
+              }
+            }
+
+            xBtn = frame {
+              width: 30px,
+              height: 30px,
+              layout: {stack: {justify-content: .center, align-items: .center}},
+              fill: c.colors.bg-surface-soft,
+              corner-radius: 99px,
+              children: x,
+
+              x = text {
+                fill: c.colors.ink-secondary,
+                contents: "×",
+                font-size: 16,
+                font-style: "Bold"
+              }
+            }
+          }
+        }
+
+        c1Prog = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 9px}},
+          children: [track, meta],
+
+          track = frame {
+            width: 100%,
+            height: 7px,
+            layout: {stack: {align-items: .center}},
+            fill: c.colors.bg-surface-soft,
+            corner-radius: 99px,
+            children: bar,
+
+            bar = frame {
+              width: 54px,
+              height: 7px,
+              fill: c.colors.accent,
+              corner-radius: 99px
+            }
+          }
+
+          meta = frame {
+            width: 100%,
+            height: .auto,
+            layout: {
+              stack: {justify-content: .space-between, align-items: .center}
+            },
+            children: [pct, rem],
+
+            pct = text {
+              fill: c.colors.ink-primary,
+              contents: "22%",
+              font-size: 12.5,
+              font-style: "Bold"
+            }
+
+            rem = text {
+              fill: c.colors.ink-muted,
+              contents: "剩餘 00:08",
+              font-size: 12
+            }
+          }
+        }
+      }
+
+      s1Note = text {
+        width: 280px,
+        fill: c.colors.ink-muted,
+        contents: "進度條採各主題原生 accent 連續平滑增長；百分比與剩餘時間即時同步，按「×」則平滑淡出消失。",
+        font-size: 11.5
+      }
+    }
+
+    arrow1 = frame {
+      width: .auto,
+      height: 160px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      children: a,
+
+      a = text {
+        fill: c.colors.ink-muted,
+        contents: "→",
+        font-size: 16,
+        font-style: "Bold"
+      }
+    }
+
+    step2 = frame {
+      width: 280px,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 10px}},
+      children: [s2Head, card2, s2Note],
+
+      s2Head = text {
+        fill: c.colors.ink-secondary,
+        contents: "02 · 暫停狀態",
+        font-size: 12.5,
+        font-style: "Bold"
+      }
+
+      card2 = frame {
+        width: 280px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 16px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 18px,
+        padding: [18px, 18px, 16px],
+        children: [c2Top, c2Prog],
+
+        c2Top = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: [c2Left, c2Btns],
+
+          c2Left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 8px}},
+            children: [badge, t],
+
+            badge = frame {
+              width: 24px,
+              height: 24px,
+              layout: {stack: {justify-content: .center, align-items: .center}},
+              fill: c.colors.affix-bg,
+              corner-radius: 99px,
+              children: g,
+
+              g = text {
+                fill: c.colors.proper-dot,
+                contents: "↓",
+                font-size: 13,
+                font-style: "Bold"
+              }
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "下載 v0.1.0 更新",
+              font-size: 14.5,
+              font-style: "Bold"
+            }
+          }
+
+          c2Btns = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 7px}},
+            children: [playBtn, xBtn],
+
+            playBtn = frame {
+              width: 30px,
+              height: 30px,
+              layout: {stack: {justify-content: .center, align-items: .center}},
+              fill: c.colors.bg-surface-soft,
+              corner-radius: 99px,
+              children: p,
+
+              p = text {
+                fill: c.colors.ink-primary,
+                contents: "▶",
+                font-size: 11
+              }
+            }
+
+            xBtn = frame {
+              width: 30px,
+              height: 30px,
+              layout: {stack: {justify-content: .center, align-items: .center}},
+              fill: c.colors.bg-surface-soft,
+              corner-radius: 99px,
+              children: x,
+
+              x = text {
+                fill: c.colors.ink-secondary,
+                contents: "×",
+                font-size: 16,
+                font-style: "Bold"
+              }
+            }
+          }
+        }
+
+        c2Prog = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 9px}},
+          children: [track, meta],
+
+          track = frame {
+            width: 100%,
+            height: 7px,
+            layout: {stack: {align-items: .center}},
+            fill: c.colors.bg-surface-soft,
+            corner-radius: 99px,
+            children: bar,
+
+            bar = frame {
+              width: 166px,
+              height: 7px,
+              fill: c.colors.accent,
+              corner-radius: 99px
+            }
+          }
+
+          meta = frame {
+            width: 100%,
+            height: .auto,
+            layout: {
+              stack: {justify-content: .space-between, align-items: .center}
+            },
+            children: [pct, rem],
+
+            pct = text {
+              fill: c.colors.ink-primary,
+              contents: "68%",
+              font-size: 12.5,
+              font-style: "Bold"
+            }
+
+            rem = text {
+              fill: c.colors.ink-muted,
+              contents: "剩餘 00:04",
+              font-size: 12
+            }
+          }
+        }
+      }
+
+      s2Note = text {
+        width: 280px,
+        fill: c.colors.ink-muted,
+        contents: "按下暫停時進度條與計時同步定格，暫停鈕切換為播放三角形；再按一次即從原進度續跑。",
+        font-size: 11.5
+      }
+    }
+
+    arrow2 = frame {
+      width: .auto,
+      height: 160px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      children: a,
+
+      a = text {
+        fill: c.colors.ink-muted,
+        contents: "→",
+        font-size: 16,
+        font-style: "Bold"
+      }
+    }
+
+    step3 = frame {
+      width: 280px,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 10px}},
+      children: [s3Head, card3, s3Note],
+
+      s3Head = text {
+        fill: c.colors.mastered-ink,
+        contents: "03 · 完成瞬間：綠波掃過（0.9s）",
+        font-size: 12.5,
+        font-style: "Bold"
+      }
+
+      card3 = frame {
+        width: 280px,
+        height: 108px,
+        fill: c.colors.bg-surface,
+        border: c.colors.mastered-dot,
+        corner-radius: 18px,
+        overflow: .clip,
+        children: [c3Content, c3WaveLayer],
+
+        c3Content = frame {
+          left: 0px,
+          top: 0px,
+          width: 280px,
+          height: 108px,
+          layout: {stack: {direction: .column, item-gap: 16px}},
+          padding: [18px, 18px, 16px],
+          children: [c3Top, c3Prog],
+
+          c3Top = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 8px}},
+            children: [c3Chk, t],
+
+            c3Chk = frame {
+              width: 24px,
+              height: 24px,
+              layout: {stack: {justify-content: .center, align-items: .center}},
+              fill: c.colors.mastered-bg,
+              corner-radius: 99px,
+              children: ch,
+
+              ch = text {
+                fill: c.colors.mastered-dot,
+                contents: "✓",
+                font-size: 13,
+                font-style: "Bold"
+              }
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "下載 v0.1.0 更新",
+              font-size: 14.5,
+              font-style: "Bold"
+            }
+          }
+
+          c3Prog = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {direction: .column, item-gap: 9px}},
+            children: [track, meta],
+
+            track = frame {
+              width: 100%,
+              height: 7px,
+              fill: c.colors.mastered-dot,
+              corner-radius: 99px
+            }
+
+            meta = frame {
+              width: 100%,
+              height: .auto,
+              layout: {
+                stack: {justify-content: .space-between, align-items: .center}
+              },
+              children: [pct, rem],
+
+              pct = text {
+                fill: c.colors.mastered-dot,
+                contents: "100%",
+                font-size: 12.5,
+                font-style: "Bold"
+              }
+
+              rem = text {
+                fill: c.colors.mastered-ink,
+                contents: "已完成",
+                font-size: 12
+              }
+            }
+          }
+        }
+
+        c3WaveLayer = frame {
+          left: 0px,
+          top: 0px,
+          width: 280px,
+          height: 108px,
+          overflow: .clip,
+          children: [waveTrail, waveCore, waveCrestTop, waveCrestBot],
+
+          waveTrail = shape {
+            left: 52px,
+            top: -24px,
+            width: 150px,
+            height: 156px,
+            opacity: 0.14,
+            fill: c.colors.mastered-dot,
+            type: .ellipse
+          }
+
+          waveCore = shape {
+            left: 96px,
+            top: -18px,
+            width: 96px,
+            height: 144px,
+            opacity: 0.24,
+            fill: c.colors.mastered-dot,
+            type: .ellipse
+          }
+
+          waveCrestTop = shape {
+            left: 138px,
+            top: -10px,
+            width: 56px,
+            height: 74px,
+            opacity: 0.18,
+            fill: c.colors.mastered-dot,
+            type: .ellipse
+          }
+
+          waveCrestBot = shape {
+            left: 124px,
+            top: 48px,
+            width: 64px,
+            height: 74px,
+            opacity: 0.18,
+            fill: c.colors.mastered-dot,
+            type: .ellipse
+          }
+        }
+      }
+
+      s3Note = text {
+        width: 280px,
+        fill: c.colors.ink-muted,
+        contents: "半透明綠色波浪由左往右掃過整張卡片（掃過處局部模糊扭曲），卡片同時輕微彈性抖動一次（~760ms），左側藍色下載符號換成綠色打勾、右側暫停與取消鈕淡出。",
+        font-size: 11.5
+      }
+    }
+
+    arrow3 = frame {
+      width: .auto,
+      height: 160px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      children: a,
+
+      a = text {
+        fill: c.colors.ink-muted,
+        contents: "→",
+        font-size: 16,
+        font-style: "Bold"
+      }
+    }
+
+    step4 = frame {
+      width: 280px,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 10px}},
+      children: [s4Head, card4, s4Note],
+
+      s4Head = text {
+        fill: c.colors.ink-secondary,
+        contents: "04 · 穩定完成：回復純白＋重啟",
+        font-size: 12.5,
+        font-style: "Bold"
+      }
+
+      card4 = frame {
+        width: 280px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 14px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 18px,
+        padding: [18px, 18px, 16px],
+        children: [c4Top, c4Prog, c4Btn],
+
+        c4Top = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 8px}},
+          children: [c4Chk, t],
+
+          c4Chk = frame {
+            width: 24px,
+            height: 24px,
+            layout: {stack: {justify-content: .center, align-items: .center}},
+            fill: c.colors.mastered-bg,
+            corner-radius: 99px,
+            children: ch,
+
+            ch = text {
+              fill: c.colors.mastered-dot,
+              contents: "✓",
+              font-size: 13,
+              font-style: "Bold"
+            }
+          }
+
+          t = text {
+            fill: c.colors.ink-primary,
+            contents: "下載 v0.1.0 更新",
+            font-size: 14.5,
+            font-style: "Bold"
+          }
+        }
+
+        c4Prog = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 9px}},
+          children: [track, meta],
+
+          track = frame {
+            width: 100%,
+            height: 7px,
+            fill: c.colors.mastered-dot,
+            corner-radius: 99px
+          }
+
+          meta = frame {
+            width: 100%,
+            height: .auto,
+            layout: {
+              stack: {justify-content: .space-between, align-items: .center}
+            },
+            children: [pct, rem],
+
+            pct = text {
+              fill: c.colors.mastered-dot,
+              contents: "100%",
+              font-size: 12.5,
+              font-style: "Bold"
+            }
+
+            rem = text {
+              fill: c.colors.mastered-ink,
+              contents: "已完成",
+              font-size: 12
+            }
+          }
+        }
+
+        c4Btn = frame {
+          width: 100%,
+          height: 36px,
+          layout: {stack: {justify-content: .center, align-items: .center}},
+          fill: c.colors.accent,
+          corner-radius: 10px,
+          children: l,
+
+          l = text {
+            fill: c.colors.accent-ink,
+            contents: "立即重啟",
+            font-size: 13,
+            font-style: "Bold"
+          }
+        }
+      }
+
+      s4Note = text {
+        width: 280px,
+        fill: c.colors.ink-muted,
+        contents: "綠波散去後卡片回復原本純白底色與細框，進度條與勾選維持綠色，底部平滑展開「立即重啟」按鈕。",
+        font-size: 11.5
+      }
+    }
+  }
+}

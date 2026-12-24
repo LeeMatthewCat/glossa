@@ -1,0 +1,991 @@
+import ".scratch/tokens/colors.elyx" as c
+
+// Glossa 導覽列小卡共用模板庫（Unified Sidebar Notice Card System）
+// 適用情境：版本更新通知與下載、離線語音模型下載、資料備份／匯入提示、系統輕量通知。
+// 所有變體共用：192px 寬度、14px 圓角、bg-surface 純白底、border-hairline 細框、無陰影、全套 c.colors.* 自動適配 Paper / Light / Dark，並以主卡底邊錨定於「設定」分隔線上方 10px、向上增高。
+export noticeCirclePauseBtn = frame {
+  doc: "統一 24x24 圓形暫停鈕（bg-surface-soft、雙豎線）",
+  left: 280px,
+  top: 40px,
+  width: 24px,
+  height: 24px,
+  layout: {
+    stack: {justify-content: .center, align-items: .center, item-gap: 2.5px}
+  },
+  fill: c.colors.bg-surface-soft,
+  corner-radius: 99px,
+  children: [bar1, bar2],
+
+  bar1 = shape {
+    width: 2px,
+    height: 8px,
+    fill: c.colors.ink-secondary,
+    type: .rect,
+    corner-radius: 1px
+  }
+
+  bar2 = shape {
+    width: 2px,
+    height: 8px,
+    fill: c.colors.ink-secondary,
+    type: .rect,
+    corner-radius: 1px
+  }
+}
+
+export noticeCirclePlayBtn = frame {
+  doc: "統一 24x24 圓形繼續鈕（暫停時由暫停鈕切換而來）",
+  left: 280px,
+  top: 100px,
+  width: 24px,
+  height: 24px,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: c.colors.bg-surface-soft,
+  corner-radius: 99px,
+  children: glyph,
+
+  glyph = text {
+    fill: c.colors.ink-primary,
+    contents: "▶",
+    font-size: 9.5
+  }
+}
+
+export noticeCircleCloseBtn = frame {
+  doc: "統一 24x24 圓形取消／關閉鈕（bg-surface-soft、×）",
+  left: 280px,
+  top: 160px,
+  width: 24px,
+  height: 24px,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: c.colors.bg-surface-soft,
+  corner-radius: 99px,
+  children: glyph,
+
+  glyph = text {
+    fill: c.colors.ink-secondary,
+    contents: "×",
+    font-size: 14,
+    font-style: "Bold"
+  }
+}
+
+export noticeBadgeDownload = frame {
+  doc: "統一 18x18 下載中語意徽章（對齊 7-2 符號系統：affix-bg 淡藍圓底＋proper-dot 藍色下載符號）",
+  left: 280px,
+  top: 220px,
+  width: 18px,
+  height: 18px,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: c.colors.affix-bg,
+  corner-radius: 99px,
+  children: glyph,
+
+  glyph = text {
+    fill: c.colors.proper-dot,
+    contents: "↓",
+    font-size: 11,
+    font-style: "Bold"
+  }
+}
+
+export noticeCheckBadge = frame {
+  doc: "統一 18x18 完成語意徽章（對齊 7-2 符號系統：mastered-bg 淡綠圓底＋mastered-dot 綠色打勾）",
+  left: 280px,
+  top: 285px,
+  width: 18px,
+  height: 18px,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: c.colors.mastered-bg,
+  corner-radius: 99px,
+  children: glyph,
+
+  glyph = text {
+    fill: c.colors.mastered-dot,
+    contents: "✓",
+    font-size: 10.5,
+    font-style: "Bold"
+  }
+}
+
+export noticeBadgeError = frame {
+  doc: "統一 18x18 失敗語意徽章（對齊 7-2 符號系統：unknown-bg 淡紅圓底＋unknown-dot 紅色驚嘆號）",
+  left: 280px,
+  top: 350px,
+  width: 18px,
+  height: 18px,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: c.colors.unknown-bg,
+  corner-radius: 99px,
+  children: glyph,
+
+  glyph = text {
+    fill: c.colors.unknown-dot,
+    contents: "!",
+    font-size: 11,
+    font-style: "Bold"
+  }
+}
+
+export noticeProgressTrack = frame {
+  doc: "統一 6px 圓角膠囊進度條（進行中：主題原生 accent 連續平滑增長）",
+  left: 280px,
+  top: 420px,
+  width: 168px,
+  height: 6px,
+  layout: {stack: {align-items: .center}},
+  fill: c.colors.bg-surface-soft,
+  corner-radius: 99px,
+  children: barFill,
+
+  barFill = frame {
+    width: 114px,
+    height: 6px,
+    fill: c.colors.accent,
+    corner-radius: 99px
+  }
+}
+
+export noticeProgressTrackDone = frame {
+  doc: "統一 6px 圓角膠囊進度條（完成態：100% 轉為 mastered-dot 綠色）",
+  left: 280px,
+  top: 475px,
+  width: 168px,
+  height: 6px,
+  fill: c.colors.mastered-dot,
+  corner-radius: 99px
+}
+
+export noticePrimaryCtaBtn = frame {
+  doc: "統一卡片主行動按鈕（全寬 30px、8px 圓角、accent 底色）",
+  left: 280px,
+  top: 535px,
+  width: 168px,
+  height: 30px,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: c.colors.accent,
+  corner-radius: 8px,
+  children: label,
+
+  label = text {
+    fill: c.colors.accent-ink,
+    contents: "立即重啟",
+    font-size: 12,
+    font-style: "Bold"
+  }
+}
+
+export noticeSecondaryCtaBtn = frame {
+  doc: "統一卡片次要行動按鈕（全寬 30px、8px 圓角、bg-surface-soft＋border-strong）",
+  left: 280px,
+  top: 595px,
+  width: 168px,
+  height: 30px,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: c.colors.bg-surface-soft,
+  border: c.colors.border-strong,
+  corner-radius: 8px,
+  children: label,
+
+  label = text {
+    fill: c.colors.ink-primary,
+    contents: "稍後處理",
+    font-size: 12
+  }
+}
+
+export sidebarPromoCard = frame {
+  doc: "模板 A｜橫幅通知型（適用新版本釋出、重大公告）：頂部 #F5EFE4（bg-surface-soft）視覺橫幅＋下方純白標題與說明。",
+  left: 800px,
+  top: 40px,
+  width: 192px,
+  height: .auto,
+  layout: {stack: {direction: .column}},
+  fill: c.colors.bg-surface,
+  border: c.colors.border-hairline,
+  corner-radius: 14px,
+  overflow: .clip,
+  children: [banner, bannerDiv, cardBody],
+
+  banner = frame {
+    width: 192px,
+    height: 76px,
+    fill: c.colors.bg-surface-soft,
+    overflow: .clip,
+    children: flatBook,
+
+    flatBook = frame {
+      left: 34px,
+      top: 15px,
+      width: 124px,
+      height: 86px,
+      fill: c.colors.accent,
+      corner-radius: 10px,
+      children: [leftPage, rightPage, spine],
+
+      leftPage = frame {
+        left: 6px,
+        top: 6px,
+        width: 55px,
+        height: 74px,
+        fill: c.colors.bg-canvas,
+        corner-radius: [5px, 2px, 2px, 5px],
+        children: [aaText, l1, l2],
+
+        aaText = text {
+          left: 10px,
+          top: 11px,
+          fill: c.colors.ink-primary,
+          contents: "Aa",
+          font-size: 24,
+          font-style: "Bold"
+        }
+
+        l1 = shape {
+          left: 11px,
+          top: 45px,
+          width: 32px,
+          height: 3px,
+          fill: c.colors.border-strong,
+          type: .rect,
+          corner-radius: 1.5px
+        }
+
+        l2 = shape {
+          left: 11px,
+          top: 53px,
+          width: 22px,
+          height: 3px,
+          fill: c.colors.border-strong,
+          type: .rect,
+          corner-radius: 1.5px
+        }
+      }
+
+      rightPage = frame {
+        left: 63px,
+        top: 6px,
+        width: 55px,
+        height: 74px,
+        fill: c.colors.bg-canvas,
+        corner-radius: [2px, 5px, 5px, 2px],
+        children: [r1, r2, r3, r4, r5],
+
+        r1 = shape {
+          left: 16px,
+          top: 13px,
+          width: 28px,
+          height: 7px,
+          fill: c.colors.unknown-dot,
+          type: .rect,
+          corner-radius: 3.5px
+        }
+
+        r2 = shape {
+          left: 10px,
+          top: 25px,
+          width: 35px,
+          height: 3px,
+          fill: c.colors.border-strong,
+          type: .rect,
+          corner-radius: 1.5px
+        }
+
+        r3 = shape {
+          left: 12px,
+          top: 33px,
+          width: 28px,
+          height: 7px,
+          fill: c.colors.learning-dot,
+          type: .rect,
+          corner-radius: 3.5px
+        }
+
+        r4 = shape {
+          left: 10px,
+          top: 45px,
+          width: 35px,
+          height: 3px,
+          fill: c.colors.border-strong,
+          type: .rect,
+          corner-radius: 1.5px
+        }
+
+        r5 = shape {
+          left: 10px,
+          top: 53px,
+          width: 26px,
+          height: 7px,
+          fill: c.colors.mastered-dot,
+          type: .rect,
+          corner-radius: 3.5px
+        }
+      }
+
+      spine = shape {
+        left: 61px,
+        top: 6px,
+        width: 2px,
+        height: 74px,
+        fill: c.colors.border-hairline,
+        type: .rect
+      }
+    }
+  }
+
+  bannerDiv = frame {
+    width: 100%,
+    height: 1px,
+    fill: c.colors.border-hairline
+  }
+
+  cardBody = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 5px}},
+    fill: c.colors.bg-surface,
+    padding: [11px, 13px],
+    children: [titleRow, descText],
+
+    titleRow = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [ct, arrow],
+
+      ct = text {
+        fill: c.colors.ink-primary,
+        contents: "新版本 v0.1.0",
+        font-size: 13.5,
+        font-style: "Bold"
+      }
+
+      arrow = text {
+        fill: c.colors.accent,
+        contents: "↗",
+        font-size: 13,
+        font-style: "Bold"
+      }
+    }
+
+    descText = text {
+      width: 100%,
+      fill: c.colors.ink-muted,
+      contents: "點擊直接下載並重啟套用，更新內容請見「關於」。",
+      font-size: 11.5
+    }
+  }
+}
+
+export sidebarTaskDownloadingCard = frame {
+  doc: "模板 B-1｜任務進度型（進行中）：對齊 7-2 符號系統，左側置入藍色下載徽章（noticeBadgeDownload），搭配標題、狀態、圓形暫停／取消、平滑進度條與剩餘時間。",
+  left: 800px,
+  top: 270px,
+  width: 192px,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 11px}},
+  fill: c.colors.bg-surface,
+  border: c.colors.border-hairline,
+  corner-radius: 14px,
+  overflow: .clip,
+  padding: 11px,
+  children: [dlHeader, dlProgressWrap],
+
+  dlHeader = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    children: [dlLeft, dlBtns],
+
+    dlLeft = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 6px}},
+      children: [dlBadge, dlTitle],
+
+      dlBadge = frame : noticeBadgeDownload {
+        left: 0px,
+        top: 0px
+      }
+
+      dlTitle = text {
+        fill: c.colors.ink-primary,
+        contents: "下載 v0.1.0 更新",
+        font-size: 11.5,
+        font-style: "Bold"
+      }
+    }
+
+    dlBtns = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 4px}},
+      children: [pauseBtn, cancelBtn],
+
+      pauseBtn = frame : noticeCirclePauseBtn {
+        left: 0px,
+        top: 0px,
+        width: 22px,
+        height: 22px
+      }
+
+      cancelBtn = frame : noticeCircleCloseBtn {
+        left: 0px,
+        top: 0px,
+        width: 22px,
+        height: 22px
+      }
+    }
+  }
+
+  dlProgressWrap = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 7px}},
+    children: [dlTrack, dlMetaRow],
+
+    dlTrack = frame : noticeProgressTrack {
+      left: 0px,
+      top: 0px,
+      width: 100%
+    }
+
+    dlMetaRow = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [dlPct, dlRemain],
+
+      dlPct = text {
+        fill: c.colors.ink-primary,
+        contents: "68%",
+        font-size: 11.5,
+        font-style: "Bold"
+      }
+
+      dlRemain = text {
+        fill: c.colors.ink-muted,
+        contents: "剩餘 00:04",
+        font-size: 11
+      }
+    }
+  }
+}
+
+export sidebarTaskPausedCard = frame {
+  doc: "模板 B-2｜任務進度型（已暫停）：保留左側藍色下載徽章，進度條與倒數定格，暫停鈕切換為播放三角形，再按一次即從原進度繼續。",
+  left: 800px,
+  top: 430px,
+  width: 192px,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 11px}},
+  fill: c.colors.bg-surface,
+  border: c.colors.border-hairline,
+  corner-radius: 14px,
+  overflow: .clip,
+  padding: 11px,
+  children: [dlHeader, dlProgressWrap],
+
+  dlHeader = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    children: [dlLeft, dlBtns],
+
+    dlLeft = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 6px}},
+      children: [dlBadge, dlTitle],
+
+      dlBadge = frame : noticeBadgeDownload {
+        left: 0px,
+        top: 0px
+      }
+
+      dlTitle = text {
+        fill: c.colors.ink-primary,
+        contents: "下載 v0.1.0 更新",
+        font-size: 11.5,
+        font-style: "Bold"
+      }
+    }
+
+    dlBtns = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 4px}},
+      children: [playBtn, cancelBtn],
+
+      playBtn = frame : noticeCirclePlayBtn {
+        left: 0px,
+        top: 0px,
+        width: 22px,
+        height: 22px
+      }
+
+      cancelBtn = frame : noticeCircleCloseBtn {
+        left: 0px,
+        top: 0px,
+        width: 22px,
+        height: 22px
+      }
+    }
+  }
+
+  dlProgressWrap = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 7px}},
+    children: [dlTrack, dlMetaRow],
+
+    dlTrack = frame : noticeProgressTrack {
+      left: 0px,
+      top: 0px,
+      width: 100%
+    }
+
+    dlMetaRow = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [dlPct, dlRemain],
+
+      dlPct = text {
+        fill: c.colors.ink-primary,
+        contents: "68%",
+        font-size: 11.5,
+        font-style: "Bold"
+      }
+
+      dlRemain = text {
+        fill: c.colors.ink-muted,
+        contents: "剩餘 00:04",
+        font-size: 11
+      }
+    }
+  }
+}
+
+export sidebarTaskCompleteCard = frame {
+  doc: "模板 B-3｜任務進度型（完成態）：半透明綠波由左往右掃過＋彈性輕抖後，卡片回復純白底色與細框；左側徽章切換為綠色打勾（noticeCheckBadge），右側暫停與取消消失，進度條轉綠並平滑展開「立即重啟」。",
+  left: 800px,
+  top: 590px,
+  width: 192px,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 11px}},
+  fill: c.colors.bg-surface,
+  border: c.colors.border-hairline,
+  corner-radius: 14px,
+  overflow: .clip,
+  padding: 11px,
+  children: [doneHeader, doneProgressWrap, ctaBtn],
+
+  doneHeader = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {align-items: .center, item-gap: 6px}},
+    children: [checkBadge, doneTitle],
+
+    checkBadge = frame : noticeCheckBadge {
+      left: 0px,
+      top: 0px
+    }
+
+    doneTitle = text {
+      fill: c.colors.ink-primary,
+      contents: "下載 v0.1.0 更新",
+      font-size: 11.5,
+      font-style: "Bold"
+    }
+  }
+
+  doneProgressWrap = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 7px}},
+    children: [doneTrack, doneMetaRow],
+
+    doneTrack = frame : noticeProgressTrackDone {
+      left: 0px,
+      top: 0px,
+      width: 100%
+    }
+
+    doneMetaRow = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [donePct, doneLabel],
+
+      donePct = text {
+        fill: c.colors.mastered-dot,
+        contents: "100%",
+        font-size: 11.5,
+        font-style: "Bold"
+      }
+
+      doneLabel = text {
+        fill: c.colors.mastered-ink,
+        contents: "已完成",
+        font-size: 11
+      }
+    }
+  }
+
+  ctaBtn = frame : noticePrimaryCtaBtn {
+    left: 0px,
+    top: 0px,
+    width: 100%
+  }
+}
+
+export sidebarTaskFailedCard = frame {
+  doc: "模板 B-4｜任務進度型（失敗態）：對齊 7-2 錯誤符號系統，左側顯示紅色驚嘆號徽章（noticeBadgeError），右上保留關閉鈕，下方提供失敗說明與「重新下載」次要行動按鈕。",
+  left: 800px,
+  top: 790px,
+  width: 192px,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 9px}},
+  fill: c.colors.bg-surface,
+  border: c.colors.border-hairline,
+  corner-radius: 14px,
+  overflow: .clip,
+  padding: 11px,
+  children: [failHeader, failDesc, retryBtn],
+
+  failHeader = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    children: [failLeft, closeBtn],
+
+    failLeft = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 6px}},
+      children: [errBadge, failTitle],
+
+      errBadge = frame : noticeBadgeError {
+        left: 0px,
+        top: 0px
+      }
+
+      failTitle = text {
+        fill: c.colors.ink-primary,
+        contents: "下載 v0.1.0 失敗",
+        font-size: 11.5,
+        font-style: "Bold"
+      }
+    }
+
+    closeBtn = frame : noticeCircleCloseBtn {
+      left: 0px,
+      top: 0px,
+      width: 22px,
+      height: 22px
+    }
+  }
+
+  failDesc = text {
+    width: 100%,
+    fill: c.colors.ink-muted,
+    contents: "連線中斷或簽章驗證未通過，請稍後重試。",
+    font-size: 11
+  }
+
+  retryBtn = frame {
+    width: 100%,
+    height: 30px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: c.colors.bg-surface-soft,
+    border: c.colors.border-strong,
+    corner-radius: 8px,
+    children: retryLabel,
+
+    retryLabel = text {
+      fill: c.colors.ink-primary,
+      contents: "重新下載",
+      font-size: 12
+    }
+  }
+}
+
+export sidebarToastCard = frame {
+  doc: "模板 C｜輕量訊息型（適用備份完成、文章匯入成功、一般系統提醒）：同容器圓角與細框，複用 18x18 左側語意徽章，支援自動倒數收合或按 × 立即關閉。",
+  left: 800px,
+  top: 970px,
+  width: 192px,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 6px}},
+  fill: c.colors.bg-surface,
+  border: c.colors.border-hairline,
+  corner-radius: 14px,
+  overflow: .clip,
+  padding: 11px,
+  children: [toastHead, toastDesc],
+
+  toastHead = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    children: [toastLeft, closeBtn],
+
+    toastLeft = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 6px}},
+      children: [dot, title],
+
+      dot = frame : noticeCheckBadge {
+        left: 0px,
+        top: 0px
+      }
+
+      title = text {
+        fill: c.colors.ink-primary,
+        contents: "資料備份完成",
+        font-size: 12,
+        font-style: "Bold"
+      }
+    }
+
+    closeBtn = frame : noticeCircleCloseBtn {
+      left: 0px,
+      top: 0px,
+      width: 22px,
+      height: 22px
+    }
+  }
+
+  toastDesc = text {
+    width: 100%,
+    fill: c.colors.ink-muted,
+    contents: "已將 4 篇文章與 138 筆單字匯出至本機備份檔。",
+    font-size: 11
+  }
+}
+
+export sidebarNoticeStackShowcase = frame {
+  doc: "導覽列小卡：多卡向上錯層堆疊與「不同高度卡片」適配規範。主卡底邊永遠錨定於「設定」分隔線上方 10px、高度變化一律向上增高；後方卡片以頂邊對齊主卡向上錯開 10px／19px、寬度縮放 93%／86%、顏色漸淡，並裁切高度不超過主卡，避免異高卡片從底部外露；前卡離開後，後卡前移放大並平滑過渡至自身實際高度。",
+  left: 1320px,
+  top: 40px,
+  width: .auto,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 18px}},
+  fill: c.colors.bg-sidebar,
+  border: c.colors.border-strong,
+  corner-radius: 16px,
+  padding: [22px, 24px],
+  children: [header, row],
+
+  header = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 4px}},
+    children: [t, s],
+
+    t = text {
+      fill: c.colors.ink-primary,
+      contents: "導覽列小卡 · 多卡向上錯層堆疊與異高適配",
+      font-size: 15,
+      font-style: "Bold"
+    }
+
+    s = text {
+      fill: c.colors.ink-secondary,
+      contents: "主卡底邊錨定於「設定」分隔線上方 10px 一律向上增高；後方最多露 2 層頂邊（93% / -10px；86% / -19px），異高卡片排隊時裁切不露底，補位時平滑展開。",
+      font-size: 12
+    }
+  }
+
+  row = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {align-items: .end, item-gap: 20px}},
+    children: [col1, arrow, col2],
+
+    col1 = frame {
+      width: 192px,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 8px}},
+      children: [c1Label, stackBefore, c1Caption],
+
+      c1Label = text {
+        fill: c.colors.ink-secondary,
+        contents: "3 張堆疊（異高混排）",
+        font-size: 11.5,
+        font-style: "Bold"
+      }
+
+      stackBefore = frame {
+        width: 192px,
+        height: 124px,
+        children: [back2, back1, frontCard],
+
+        back2 = frame {
+          left: 13px,
+          top: 0px,
+          width: 166px,
+          height: 92px,
+          opacity: 0.52,
+          fill: c.colors.bg-surface,
+          border: c.colors.border-hairline,
+          corner-radius: 12px
+        }
+
+        back1 = frame {
+          left: 7px,
+          top: 9px,
+          width: 178px,
+          height: 98px,
+          opacity: 0.78,
+          fill: c.colors.bg-surface,
+          border: c.colors.border-hairline,
+          corner-radius: 13px
+        }
+
+        frontCard = frame : sidebarTaskDownloadingCard {
+          left: 0px,
+          top: 19px,
+          width: 192px
+        }
+      }
+
+      c1Caption = text {
+        width: 192px,
+        fill: c.colors.ink-muted,
+        contents: "主卡（104px）前方運行；後方即使排著較高的橫幅卡或較矮的訊息卡，都只整齊露出頂邊。",
+        font-size: 11
+      }
+    }
+
+    arrow = frame {
+      width: .auto,
+      height: 120px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      children: a,
+
+      a = text {
+        fill: c.colors.ink-muted,
+        contents: "→",
+        font-size: 16,
+        font-style: "Bold"
+      }
+    }
+
+    col2 = frame {
+      width: 192px,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 8px}},
+      children: [c2Label, stackAfter, c2Caption],
+
+      c2Label = text {
+        fill: c.colors.ink-secondary,
+        contents: "前卡離開 → 後卡補位展開",
+        font-size: 11.5,
+        font-style: "Bold"
+      }
+
+      stackAfter = frame {
+        width: 192px,
+        height: 176px,
+        children: [back1Promoted, frontPromo],
+
+        back1Promoted = frame {
+          left: 7px,
+          top: 0px,
+          width: 178px,
+          height: 150px,
+          opacity: 0.78,
+          fill: c.colors.bg-surface,
+          border: c.colors.border-hairline,
+          corner-radius: 13px
+        }
+
+        frontPromo = frame : sidebarPromoCard {
+          left: 0px,
+          top: 10px,
+          width: 192px
+        }
+      }
+
+      c2Caption = text {
+        width: 192px,
+        fill: c.colors.ink-muted,
+        contents: "前卡淡出後，原本第 2 張（較高的橫幅卡）平滑前移放大並解鎖完整高度，剩餘卡片依序補位。",
+        font-size: 11
+      }
+    }
+  }
+}
+
+export sidebarNoticeMotionTokens = frame {
+  doc: "導覽列小卡統一動效與佈局參數表（SwiftUI 實作單一規格依據）：所有導覽列小卡共用此組底邊錨定、時間、曲線與完成特效。",
+  left: 1320px,
+  top: 440px,
+  width: 540px,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 10px}},
+  fill: c.colors.bg-surface,
+  border: c.colors.border-hairline,
+  corner-radius: 14px,
+  padding: [16px, 18px],
+  children: [title, m0, m1, m2, m3, m4, m5, m6],
+
+  title = text {
+    fill: c.colors.ink-primary,
+    contents: "導覽列小卡 · 統一動效與佈局規格（SwiftUI Spec）",
+    font-size: 14,
+    font-style: "Bold"
+  }
+
+  m0 = text {
+    width: 100%,
+    fill: c.colors.ink-secondary,
+    contents: "• 底邊錨定防壓底（Anchor）：主卡底邊固定對齊「設定」分隔線上方 10px，標題折行或展開按鈕皆向上增高，絕不壓到分隔線或設定。",
+    font-size: 12
+  }
+
+  m1 = text {
+    width: 100%,
+    fill: c.colors.ink-secondary,
+    contents: "• 彈出進場（Enter）：380ms 輕彈滑入 spring(0.38, bounce: 0.18)，由下方 +14px、scale 0.94、opacity 0 平滑進入。",
+    font-size: 12
+  }
+
+  m2 = text {
+    width: 100%,
+    fill: c.colors.ink-secondary,
+    contents: "• 取消／關閉退場（Exit）：240ms easeIn，向下 +14px、scale 0.95 淡出消失；單卡時容器收合至 0px 不佔位。",
+    font-size: 12
+  }
+
+  m3 = text {
+    width: 100%,
+    fill: c.colors.ink-secondary,
+    contents: "• 高度自適應（Height Morph）：360ms easeOut，不同高度卡片補位或展開「立即重啟」按鈕時平滑過渡容器高度。",
+    font-size: 12
+  }
+
+  m4 = text {
+    width: 100%,
+    fill: c.colors.ink-secondary,
+    contents: "• 錯層堆疊（Stack Queue）：最多露 2 層（depth 1：93% / -10px / 淡化 24%；depth 2：86% / -19px / 淡化 46%），補位 380ms。",
+    font-size: 12
+  }
+
+  m5 = text {
+    width: 100%,
+    fill: c.colors.ink-secondary,
+    contents: "• 完成波浪（Complete Wave）：860ms 半透明綠波（mastered-dot）左→右掃過並局部微模糊扭曲，伴隨 640ms 彈性輕抖一次後回復純白。",
+    font-size: 12
+  }
+
+  m6 = text {
+    width: 100%,
+    fill: c.colors.ink-secondary,
+    contents: "• 圖示轉換（Icon Transitions）：左側 18×18 語意徽章採 SF Replace（.symbolEffect(.replace.downUp.byLayer)）＋底色圓盤 320ms 平滑漸變（藍 ↓ → 綠 ✓ ／ 紅 !），下載中藍箭頭微幅向下脈動；右側暫停／繼續鈕以 .symbolEffect(.replace) 切換。",
+    font-size: 12
+  }
+}
