@@ -156,13 +156,25 @@ final class Phase32AppStateEdgeCaseTests: XCTestCase {
             rawBody: "In light of tight deadlines, engineers prepared carefully."
         )
 
-        // Stage 2 failure shows deferred retry toast
+        // Stage 2 failure shows deferred retry sidebar notice
         _ = await appState.scanPhrasesForProgressIfNeeded(articleId: article.id, focusIndex: 1)
-        XCTAssertTrue(appState.toastMessage?.contains("重試") == true)
+        if case .toast(let badge, _, let description, nil, let seconds) = appState.sidebarNotices.items.first?.payload {
+            XCTAssertEqual(badge, .warning)
+            XCTAssertTrue(description.contains("重試"))
+            XCTAssertEqual(seconds, SidebarNoticeAutoDismissDuration.long.seconds)
+        } else {
+            XCTFail("Expected warning sidebar notice for phrase scan retry")
+        }
 
-        // Stage 3 failure after cooldown shows session-abandon toast
+        // Stage 3 failure after cooldown shows session-abandon sidebar notice
         clock.advance(by: 15)
         _ = await appState.scanPhrasesForProgressIfNeeded(articleId: article.id, focusIndex: 1)
-        XCTAssertTrue(appState.toastMessage?.contains("略過") == true)
+        if case .toast(let badge, _, let description, nil, let seconds) = appState.sidebarNotices.items.first?.payload {
+            XCTAssertEqual(badge, .warning)
+            XCTAssertTrue(description.contains("略過"))
+            XCTAssertEqual(seconds, SidebarNoticeAutoDismissDuration.long.seconds)
+        } else {
+            XCTFail("Expected warning sidebar notice for phrase scan skip")
+        }
     }
 }

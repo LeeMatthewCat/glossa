@@ -99,9 +99,19 @@ extension AppState {
             if plan.isEmpty {
                 if mode == .dueReview {
                     let scopeLabel = scope == .all ? "詞素" : scope.displayTitle
-                    showToast("今日暫無到期\(scopeLabel)，可改抽考高頻新詞素")
+                    showSidebarToast(
+                        badge: .info,
+                        title: "暫無到期詞素",
+                        description: "今日暫無到期\(scopeLabel)，可改抽考高頻新詞素。",
+                        duration: .long
+                    )
                 } else {
-                    showToast("目前詞素庫尚無可抽考的題目")
+                    showSidebarToast(
+                        badge: .info,
+                        title: "暫無可抽考詞素",
+                        description: "目前詞素庫尚無可抽考的題目。",
+                        duration: .long
+                    )
                 }
                 syncMorphemeQuizSummaries(now: now)
                 return false
@@ -111,7 +121,12 @@ extension AppState {
             destination = .quiz
             return true
         } catch {
-            showToast("載入詞素測驗失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "載入詞素測驗失敗",
+                description: "無法載入詞素測驗題目，請稍後再試。",
+                duration: .long
+            )
             return false
         }
     }
@@ -128,7 +143,12 @@ extension AppState {
                   !plan.isEmpty else {
                 try? service.clearUnfinishedMorphemeQuizSession()
                 syncMorphemeQuizSummaries(now: now)
-                showToast("此未完成詞素測驗進度已過期或已全數完成")
+                showSidebarToast(
+                    badge: .warning,
+                    title: "進度已過期",
+                    description: "此未完成詞素測驗進度已過期或已全數完成。",
+                    duration: .long
+                )
                 return false
             }
 
@@ -136,7 +156,12 @@ extension AppState {
             destination = .quiz
             return true
         } catch {
-            showToast("載入未完成詞素測驗失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "載入進度失敗",
+                description: "無法載入未完成詞素測驗，請稍後再試。",
+                duration: .long
+            )
             return false
         }
     }
@@ -174,7 +199,12 @@ extension AppState {
             syncMorphemeQuizSummaries(now: now)
             return result
         } catch {
-            showToast("記錄詞素測驗作答失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "記錄作答失敗",
+                description: "無法寫入詞素測驗作答，請再試一次。",
+                duration: .long
+            )
             return nil
         }
     }

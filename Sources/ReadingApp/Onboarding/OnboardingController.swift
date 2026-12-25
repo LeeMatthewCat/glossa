@@ -1423,8 +1423,8 @@ public extension AppTheme {
     var onboardingSubtitle: String {
         switch self {
         case .paper: return "預設溫潤書房"
-        case .light: return "純白清透紙面"
-        case .dark: return "夜間低眩光"
+        case .light: return "瑞士冷灰紙面"
+        case .dark: return "石墨極簡夜讀"
         }
     }
 }

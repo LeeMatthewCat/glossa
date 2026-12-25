@@ -88,7 +88,8 @@ final class ArchitectureGuardTests: XCTestCase {
             "root_quiz_sessions",
             "morpheme_fsrs_states",
             "morpheme_recent_visits",
-            "morpheme_quiz_sessions"
+            "morpheme_quiz_sessions",
+            "formal_quiz_sessions"
         ]
         let requiredSyncColumns = ["id", "updated_at", "deleted_at"]
 

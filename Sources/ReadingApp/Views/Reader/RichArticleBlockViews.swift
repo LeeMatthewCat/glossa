@@ -9,24 +9,24 @@ extension AppTheme {
     var richCodeBackground: Color {
         switch self {
         case .paper: return Color(red: 239/255, green: 232/255, blue: 219/255)
-        case .light: return Color(red: 242/255, green: 243/255, blue: 246/255)
-        case .dark:  return Color(red: 34/255, green: 39/255, blue: 50/255)
+        case .light: return Color(red: 241/255, green: 243/255, blue: 245/255)
+        case .dark:  return Color(red: 37/255, green: 37/255, blue: 41/255)
         }
     }
 
     var richLinkColor: Color {
         switch self {
         case .paper: return Color(red: 125/255, green: 68/255, blue: 35/255)
-        case .light: return Color(red: 29/255, green: 78/255, blue: 216/255)
-        case .dark:  return Color(red: 147/255, green: 197/255, blue: 253/255)
+        case .light: return Color(red: 41/255, green: 82/255, blue: 138/255)
+        case .dark:  return Color(red: 150/255, green: 187/255, blue: 233/255)
         }
     }
 
     var richQuoteBarColor: Color {
         switch self {
         case .paper: return Color(red: 140/255, green: 74/255, blue: 39/255, opacity: 0.42)
-        case .light: return Color(red: 37/255, green: 99/255, blue: 235/255, opacity: 0.36)
-        case .dark:  return Color(red: 96/255, green: 165/255, blue: 250/255, opacity: 0.48)
+        case .light: return Color(red: 30/255, green: 41/255, blue: 59/255, opacity: 0.36)
+        case .dark:  return Color(red: 123/255, green: 167/255, blue: 225/255, opacity: 0.48)
         }
     }
 }

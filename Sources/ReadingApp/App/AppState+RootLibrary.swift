@@ -271,7 +271,12 @@ extension AppState {
             }
             return saved
         } catch {
-            showToast("更新詞素熟悉度失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "更新熟悉度失敗",
+                description: "無法寫入詞素熟悉度，請稍後再試。",
+                duration: .long
+            )
             return nil
         }
     }
@@ -293,13 +298,28 @@ extension AppState {
             if let affix = service.affixInfo(forAffixId: affixId) {
                 refreshAffixAtlas(kind: affix.kind, now: now)
                 let label = affix.kind.formattedSurface(affix.canonicalForm)
-                showToast("已將「\(saved.displayForm)」加入單字庫（詞素庫 · \(label)）")
+                showSidebarToast(
+                    badge: .success,
+                    title: "已加入單字庫",
+                    description: "已將「\(saved.displayForm)」加入單字庫（詞素庫 · \(label)）。",
+                    duration: .short
+                )
             } else {
-                showToast("已將「\(saved.displayForm)」加入單字庫")
+                showSidebarToast(
+                    badge: .success,
+                    title: "已加入單字庫",
+                    description: "已將「\(saved.displayForm)」加入單字庫。",
+                    duration: .short
+                )
             }
             return saved
         } catch {
-            showToast("加入單字庫失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "加入單字庫失敗",
+                description: "無法加入此詞條，請稍後再試。",
+                duration: .long
+            )
             return nil
         }
     }
@@ -561,7 +581,12 @@ extension AppState {
             refreshRootCardMorphemeDetailIfOpen()
             return saved
         } catch {
-            showToast("更新熟悉度失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "更新熟悉度失敗",
+                description: "無法寫入詞條熟悉度，請稍後再試。",
+                duration: .long
+            )
             return nil
         }
     }
@@ -590,10 +615,20 @@ extension AppState {
             reloadVocabState(includeTags: false, includeQuizSummary: true, now: now)
             refreshRootLibrary()
             refreshRootCardMorphemeDetailIfOpen()
-            showToast("已將「\(saved.displayForm)」加入單字庫")
+            showSidebarToast(
+                badge: .success,
+                title: "已加入單字庫",
+                description: "已將「\(saved.displayForm)」加入單字庫。",
+                duration: .short
+            )
             return saved
         } catch {
-            showToast("加入單字庫失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "加入單字庫失敗",
+                description: "無法加入此詞條，請稍後再試。",
+                duration: .long
+            )
             return nil
         }
     }
@@ -613,7 +648,12 @@ extension AppState {
         stopSpeaking()
         guard let detail = try? service.rootLibraryDetail(forAllomorphId: allomorphId),
               detail.summary.isQuizUnlocked else {
-            showToast("請先看完此字根的全部常用字以解鎖字根測驗")
+            showSidebarToast(
+                badge: .warning,
+                title: "尚未解鎖測驗",
+                description: "請先看完此字根的全部常用字以解鎖字根測驗。",
+                duration: .long
+            )
             return
         }
         let started = startRootQuiz(

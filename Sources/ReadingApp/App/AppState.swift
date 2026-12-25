@@ -136,7 +136,6 @@ public final class AppState {
     public var pendingVocabTarget: PendingVocabTarget? = nil
     public var pendingVocabRestoreSnapshot: VocabLibraryReturnSnapshot? = nil
     public var dataRevision: Int = 0
-    public var toastMessage: String? = nil
     public var pendingReaderFocusIndex: Int? = nil
     public var webImportPreview: ArticleImportPreview? = nil
     public var isFetchingWebPreview: Bool = false
@@ -183,7 +182,16 @@ public final class AppState {
     public var quizActiveRootAllWordsCount: Int = 0
     public var quizActiveRootExcludedByDailyCount: Int = 0
     public var quizActiveRootPriorAnsweredCount: Int = 0
-    public var showRootQuizExitConfirmModal: Bool = false
+    public var quizActivePriorAnsweredCount: Int = 0
+    public var showQuizExitConfirmModal: Bool = false
+    public var pendingQuizExitDestination: MainDestination? = nil
+    public var pendingQuizExitSettingsTab: SettingsTab? = nil
+    @ObservationIgnored var activeInvalidAPIKeyProviders: [AIProviderKind] = []
+    @ObservationIgnored var lastInvalidAPIKeyDegradedToOffline: Bool = false
+    public var showRootQuizExitConfirmModal: Bool {
+        get { showQuizExitConfirmModal && isRootQuizMode }
+        set { showQuizExitConfirmModal = newValue }
+    }
     var quizSessionHandedOffCramCount: Int = 0
     public var quizRoundWrongLemmas: [String] = []
     public var quizAccumulatedWrongLemmas: [String] = []
@@ -225,7 +233,6 @@ public final class AppState {
         compositeSpeechService?.effectiveEngine ?? .system
     }
 
-    private var toastTask: Task<Void, Never>?
     @ObservationIgnored private let idleHideReleaseDelaySeconds: TimeInterval
     @ObservationIgnored private var pendingHideReleaseTask: Task<Void, Never>? = nil
     @ObservationIgnored private nonisolated(unsafe) var didHideObserver: (any NSObjectProtocol)? = nil
@@ -452,7 +459,12 @@ public final class AppState {
     @discardableResult
     public func openInArticleFontSizeAdjustment() -> Bool {
         guard !articles.isEmpty else {
-            showToast("文章庫尚未匯入任何文章，請先匯入文章後再調整")
+            showSidebarToast(
+                badge: .warning,
+                title: "尚未匯入文章",
+                description: "文章庫尚未匯入任何文章，請先匯入文章後再調整。",
+                duration: .long
+            )
             return false
         }
         let targetArticleId: String
@@ -479,7 +491,12 @@ public final class AppState {
         let currentSize = preferences.fontSize
         updatePreferences { $0.fontSize = currentSize }
         isInArticleFontSizeAdjusting = false
-        showToast("已套用「\(currentSize.labelZh)」文字大小，可直接繼續閱讀")
+        showSidebarToast(
+            badge: .info,
+            title: "文字大小已套用",
+            description: "已套用「\(currentSize.labelZh)」文字大小，可直接繼續閱讀。",
+            duration: .short
+        )
     }
 
     public func speakLookupWordIfAutoEnabled(_ text: String) {
@@ -502,7 +519,12 @@ public final class AppState {
         if let onReplayOnboarding {
             onReplayOnboarding()
         } else {
-            showToast("導覽預覽將於正式整合後於主程式內開啟")
+            showSidebarToast(
+                badge: .info,
+                title: "導覽預覽提示",
+                description: "導覽預覽將於正式整合後於主程式內開啟。",
+                duration: .long
+            )
         }
     }
 
@@ -599,7 +621,12 @@ public final class AppState {
         composite.startModelDownload { [weak self] in
             guard let self else { return }
             self.updatePreferences { $0.speechEngine = .localNeural }
-            self.showToast("TTS 朗讀模型已就緒，已自動切換為 TTS 朗讀")
+            self.showSidebarToast(
+                badge: .success,
+                title: "TTS 模型已就緒",
+                description: "本機 TTS 朗讀模型已就緒，已自動切換為 TTS 朗讀。",
+                duration: .long
+            )
         }
     }
 
@@ -612,7 +639,12 @@ public final class AppState {
         composite.deleteDownloadedModel { [weak self] in
             guard let self else { return }
             self.updatePreferences { $0.speechEngine = .system }
-            self.showToast("已刪除本機 TTS 朗讀模型並切回系統朗讀")
+            self.showSidebarToast(
+                badge: .info,
+                title: "已刪除 TTS 模型",
+                description: "已刪除本機 TTS 朗讀模型並切回系統朗讀。",
+                duration: .long
+            )
         }
     }
 
@@ -649,14 +681,71 @@ public final class AppState {
         compositeSpeechService?.cleanupTemporaryNeuralVoices(stopActivePreview: stopActivePreview)
     }
 
-    public func showToast(_ message: String) {
-        toastTask?.cancel()
-        toastMessage = message
-        toastTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 2_600_000_000)
-            guard !Task.isCancelled else { return }
-            self?.toastMessage = nil
+    // MARK: - Unified Sidebar Notice Toasts (Phase 7-2, #164)
+
+    public static let invalidAPIKeyNoticeId = "glossa.ai.invalidKey"
+
+    /// Presents an auto-dismissing toast card in the shared left-sidebar notice container (no `×` button).
+    public func showSidebarToast(
+        badge: SidebarNoticeBadgeKind,
+        title: String,
+        description: String,
+        duration: SidebarNoticeAutoDismissDuration = .short
+    ) {
+        sidebarNotices.presentEphemeralToast(
+            badge: badge,
+            title: title,
+            description: description,
+            duration: duration
+        )
+    }
+
+    /// Jumps directly to "設定 → AI 模型" (respects unfinished quiz exit protection, #160, #164).
+    public func openAISettings() {
+        if destination == .quiz && hasUnfinishedActiveQuizProgress {
+            pendingQuizExitSettingsTab = .ai
+            requestExitActiveQuiz(targetDestination: .settings)
+            return
         }
+        clearCrossPageReturnStack()
+        stopSpeaking()
+        selectedSettingsTab = .ai
+        destination = .settings
+    }
+
+    /// Presents a persistent error notice with `×` and a "前往設定" CTA button for invalid AI API keys (#164).
+    public func presentInvalidAPIKeyNotice(providerNames: String, degradedToOffline: Bool) {
+        lastInvalidAPIKeyDegradedToOffline = degradedToOffline
+        let description = degradedToOffline
+            ? "\(providerNames) 金鑰無效，已暫停呼叫並切換為離線模式。"
+            : "\(providerNames) 金鑰無效，已暫停呼叫並自動切換至下一供應商。"
+        let item = SidebarNoticeItem(
+            id: Self.invalidAPIKeyNoticeId,
+            payload: .toast(
+                badge: .error,
+                title: "API 金鑰無效",
+                description: description,
+                action: SidebarNoticeAction(id: "open-ai-settings", title: "前往設定", isPrimary: false),
+                autoDismissSeconds: nil
+            )
+        )
+        sidebarNotices.upsert(
+            item,
+            handlers: SidebarNoticeActionHandlers(
+                onDismiss: { [weak self] in
+                    self?.activeInvalidAPIKeyProviders.removeAll()
+                },
+                onSecondaryAction: { [weak self] in
+                    self?.openAISettings()
+                }
+            ),
+            atFront: true
+        )
+    }
+
+    public func dismissInvalidAPIKeyNotice() {
+        activeInvalidAPIKeyProviders.removeAll()
+        sidebarNotices.dismiss(id: Self.invalidAPIKeyNoticeId, notify: false)
     }
 
     public func speak(_ text: String) {

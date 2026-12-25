@@ -1169,7 +1169,12 @@ struct FocusedReaderView: View {
                 scheduleContextualSenseIfNeeded(for: result, unitIndex: unitIndex, skipModelId: nil, forceRefresh: false)
             }
         } catch {
-            appState.showToast("查詞失敗")
+            appState.showSidebarToast(
+                badge: .error,
+                title: "查詞失敗",
+                description: "無法讀取此詞條釋義，請稍後再試。",
+                duration: .long
+            )
         }
     }
 
@@ -1192,7 +1197,12 @@ struct FocusedReaderView: View {
             contextualSenseTask?.cancel()
             loadingContextualSenseKey = nil
         } catch {
-            appState.showToast("查詞失敗")
+            appState.showSidebarToast(
+                badge: .error,
+                title: "查詞失敗",
+                description: "無法讀取此詞條釋義，請稍後再試。",
+                duration: .long
+            )
         }
     }
 

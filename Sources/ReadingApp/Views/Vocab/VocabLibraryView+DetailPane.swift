@@ -201,7 +201,11 @@ extension VocabLibraryView {
         Menu {
             if detail.isProperNoun {
                 Button("取消專有名詞") {
-                    performMutation(toast: "已取消「\(detail.displayForm)」的專有名詞標記") {
+                    performMutation(
+                        badge: .info,
+                        title: "已取消專有名詞",
+                        description: "已取消「\(detail.displayForm)」的專有名詞標記。"
+                    ) {
                         try appState.service.removeProperNoun(lemma: detail.lemma)
                         if let general = try? appState.service.vocabDetail(lemma: detail.lemma, isProperNoun: false),
                            general.entry != nil {
@@ -214,7 +218,11 @@ extension VocabLibraryView {
             } else {
                 Button("標為專有名詞") {
                     let properDisplay = capitalizedDisplayForm(for: detail.displayForm)
-                    performMutation(toast: "已將「\(properDisplay)」標為專有名詞") {
+                    performMutation(
+                        badge: .info,
+                        title: "已標記專有名詞",
+                        description: "已將「\(properDisplay)」標記為專有名詞。"
+                    ) {
                         try appState.service.markAsProperNoun(lemma: detail.lemma, displayForm: properDisplay)
                         selectedTarget = VocabTarget(lemma: detail.lemma, isProperNoun: true)
                     }
@@ -225,13 +233,21 @@ extension VocabLibraryView {
 
             if detail.entry?.entryKind == .ignored {
                 Button("取消已忽略") {
-                    performMutation(toast: "已取消忽略「\(detail.displayForm)」") {
+                    performMutation(
+                        badge: .info,
+                        title: "已取消忽略",
+                        description: "已取消忽略「\(detail.displayForm)」。"
+                    ) {
                         try appState.service.unignore(lemma: detail.lemma)
                     }
                 }
             } else {
                 Button("標為已忽略") {
-                    performMutation(toast: "已將「\(detail.displayForm)」標為已忽略") {
+                    performMutation(
+                        badge: .info,
+                        title: "已標記為已忽略",
+                        description: "已將「\(detail.displayForm)」標記為已忽略。"
+                    ) {
                         try appState.service.markAsIgnored(lemma: detail.lemma)
                         if navStack.isEmpty {
                             selectedTarget = nil
@@ -243,7 +259,11 @@ extension VocabLibraryView {
             if detail.entry != nil && !detail.isProperNoun {
                 Divider()
                 Button("移出單字庫", role: .destructive) {
-                    performMutation(toast: "已將「\(detail.displayForm)」移出單字庫") {
+                    performMutation(
+                        badge: .info,
+                        title: "已移出單字庫",
+                        description: "已將「\(detail.displayForm)」移出單字庫。"
+                    ) {
                         try appState.service.removeGeneralEntry(lemma: detail.lemma)
                         if navStack.isEmpty {
                             selectedTarget = nil
@@ -327,7 +347,11 @@ extension VocabLibraryView {
                         .font(.system(size: 13))
                         .foregroundStyle(palette.inkMuted)
                     Button("取消忽略") {
-                        performMutation(toast: "已取消忽略「\(detail.displayForm)」") {
+                        performMutation(
+                            badge: .info,
+                            title: "已取消忽略",
+                            description: "已取消忽略「\(detail.displayForm)」。"
+                        ) {
                             try appState.service.unignore(lemma: detail.lemma)
                         }
                     }
@@ -352,7 +376,11 @@ extension VocabLibraryView {
 
     private func addToVocabHeaderButton(_ detail: VocabDetail) -> some View {
         Button {
-            performMutation(toast: "已將「\(detail.displayForm)」加入單字庫") {
+            performMutation(
+                badge: .success,
+                title: "已加入單字庫",
+                description: "已將「\(detail.displayForm)」加入單字庫。"
+            ) {
                 try appState.service.collectActiveWord(
                     lemma: detail.lemma,
                     displayForm: detail.displayForm
@@ -372,7 +400,11 @@ extension VocabLibraryView {
     private func familiaritySegmentedControl(lemma: String, current: Familiarity) -> some View {
         FamiliaritySegmentedControl(current: current, palette: palette) { level in
             guard level != current else { return }
-            performMutation(toast: "熟悉度已更新為「\(level.displayTitle)」") {
+            performMutation(
+                badge: .success,
+                title: "熟悉度已更新",
+                description: "已將「\(lemma)」設為「\(level.displayTitle)」。"
+            ) {
                 try appState.service.setFamiliarity(lemma: lemma, familiarity: level)
             }
         }

@@ -40,8 +40,42 @@ extension ReadingService {
     }
 
     public func listTagsWithCounts() throws -> [VocabTagSummary] { try userDB.fetchTagsWithCounts() }
-    public func renameTag(from oldName: String, to newName: String, now: Date = Date()) throws { try userDB.renameTag(from: oldName, to: newName, now: now) }
-    public func deleteTag(named name: String) throws { try userDB.deleteTag(named: name) }
+    public func renameTag(from oldName: String, to newName: String, now: Date = Date()) throws {
+        let oldKey = FormalQuizSessionRecord.tagCramSessionKey(tagName: oldName)
+        let normalizedNew = Self.normalizeTagName(newName)
+        let newKey = FormalQuizSessionRecord.tagCramSessionKey(tagName: normalizedNew)
+        try userDB.renameTag(from: oldName, to: newName, now: now)
+        if oldKey != newKey, let existing = try userDB.fetchFormalQuizSession(sessionKey: oldKey, now: now) {
+            try userDB.deleteFormalQuizSession(sessionKey: oldKey)
+            let migrated = FormalQuizSessionRecord(
+                sessionKey: newKey,
+                kind: .tagCram,
+                tagName: normalizedNew,
+                isEarlyPractice: false,
+                stage: existing.stage,
+                scope: existing.scope,
+                roundNumber: existing.roundNumber,
+                totalCount: existing.totalCount,
+                answeredCount: existing.answeredCount,
+                againCount: existing.againCount,
+                goodCount: existing.goodCount,
+                totalReviewed: existing.totalReviewed,
+                handedOffCramCount: existing.handedOffCramCount,
+                remainingSlots: existing.remainingSlots,
+                roundWrongLemmas: existing.roundWrongLemmas,
+                accumulatedWrongLemmas: existing.accumulatedWrongLemmas,
+                sessionGoodLemmas: existing.sessionGoodLemmas,
+                expiresAt: existing.expiresAt,
+                createdAt: existing.createdAt,
+                updatedAt: now
+            )
+            try userDB.upsertFormalQuizSession(migrated)
+        }
+    }
+    public func deleteTag(named name: String) throws {
+        try userDB.deleteTag(named: name)
+        try? userDB.deleteFormalQuizSession(sessionKey: FormalQuizSessionRecord.tagCramSessionKey(tagName: name))
+    }
 
     // MARK: - Batch Import & Cram Staging (#50)
 

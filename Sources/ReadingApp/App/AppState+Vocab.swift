@@ -82,7 +82,12 @@ extension AppState {
             reloadVocabState(now: now)
             return updated
         } catch {
-            showToast(error.localizedDescription)
+            showSidebarToast(
+                badge: .error,
+                title: "新增標籤失敗",
+                description: error.localizedDescription,
+                duration: .long
+            )
             return (try? service.tags(forLemma: lemma, isProperNoun: isProperNoun)) ?? []
         }
     }
@@ -99,7 +104,12 @@ extension AppState {
             reloadVocabState(now: now)
             return updated
         } catch {
-            showToast("移除標籤失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "移除標籤失敗",
+                description: "無法移除詞條標籤，請稍後再試。",
+                duration: .long
+            )
             return (try? service.tags(forLemma: lemma, isProperNoun: isProperNoun)) ?? []
         }
     }
@@ -108,9 +118,19 @@ extension AppState {
         do {
             try service.renameTag(from: oldName, to: newName, now: now)
             reloadVocabState(now: now)
-            showToast("已將標籤「\(oldName)」更名為「\(ReadingService.normalizeTagName(newName))」")
+            showSidebarToast(
+                badge: .success,
+                title: "標籤已更名",
+                description: "已將「#\(oldName)」更名為「#\(ReadingService.normalizeTagName(newName))」。",
+                duration: .short
+            )
         } catch {
-            showToast("更名標籤失敗：\(error.localizedDescription)")
+            showSidebarToast(
+                badge: .error,
+                title: "更名標籤失敗",
+                description: error.localizedDescription,
+                duration: .long
+            )
         }
     }
 
@@ -118,9 +138,19 @@ extension AppState {
         do {
             try service.deleteTag(named: name)
             reloadVocabState(now: now)
-            showToast("已刪除標籤「\(name)」")
+            showSidebarToast(
+                badge: .info,
+                title: "標籤已刪除",
+                description: "已刪除標籤「#\(name)」。",
+                duration: .short
+            )
         } catch {
-            showToast("刪除標籤失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "刪除標籤失敗",
+                description: "無法刪除該標籤，請稍後再試。",
+                duration: .long
+            )
         }
     }
 
@@ -137,11 +167,21 @@ extension AppState {
             reloadVocabState(now: now)
             if result.totalCount > 0 {
                 let tagSuffix = result.tagName.map { "（#\($0)）" } ?? ""
-                showToast("已批次處理 \(result.totalCount) 詞：新增 \(result.newEntries.count) 詞、補貼標籤 \(result.existingTaggedEntries.count) 詞\(tagSuffix)")
+                showSidebarToast(
+                    badge: .success,
+                    title: "批次加入完成",
+                    description: "已處理 \(result.totalCount) 詞：新增 \(result.newEntries.count) 詞、補貼標籤 \(result.existingTaggedEntries.count) 詞\(tagSuffix)。",
+                    duration: .long
+                )
             }
             return result
         } catch {
-            showToast("批次加入失敗：\(error.localizedDescription)")
+            showSidebarToast(
+                badge: .error,
+                title: "批次加入失敗",
+                description: error.localizedDescription,
+                duration: .long
+            )
             return nil
         }
     }
@@ -165,17 +205,42 @@ extension AppState {
             reloadVocabState(now: now)
             switch stage {
             case .cramStaged:
-                showToast("已退回「考前暫存」")
+                showSidebarToast(
+                    badge: .info,
+                    title: "已退回考前暫存",
+                    description: "詞條已退回「考前暫存」。",
+                    duration: .short
+                )
             case .unknown:
-                showToast("已轉正為主動單字「不會」（排於明天複習）")
+                showSidebarToast(
+                    badge: .info,
+                    title: "已轉為主動單字",
+                    description: "考前暫存已轉正為「不會」（排於明天複習）。",
+                    duration: .long
+                )
             case .learning:
-                showToast("已轉正為主動單字「不熟」")
+                showSidebarToast(
+                    badge: .info,
+                    title: "已轉為主動單字",
+                    description: "考前暫存已轉正為「不熟」。",
+                    duration: .long
+                )
             case .mastered:
-                showToast("已轉正為主動單字「已掌握」")
+                showSidebarToast(
+                    badge: .info,
+                    title: "已轉為主動單字",
+                    description: "考前暫存已轉正為「已掌握」。",
+                    duration: .long
+                )
             }
             return saved
         } catch {
-            showToast("更新詞條狀態失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "更新詞條狀態失敗",
+                description: "無法更新詞條狀態，請稍後再試。",
+                duration: .long
+            )
             return nil
         }
     }
@@ -256,10 +321,20 @@ extension AppState {
             session.items[session.currentIndex].isCollectedInVocab = true
             session.items[session.currentIndex].stage = VocabStatusStage(familiarity: saved.familiarity ?? .unknown)
             quickPreviewSession = session
-            showToast("已將「\(saved.displayForm)」加入單字庫")
+            showSidebarToast(
+                badge: .success,
+                title: "已加入單字庫",
+                description: "已將「\(saved.displayForm)」加入單字庫。",
+                duration: .short
+            )
             return saved
         } catch {
-            showToast("加入單字庫失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "加入單字庫失敗",
+                description: "無法加入此詞條，請稍後再試。",
+                duration: .long
+            )
             return nil
         }
     }
@@ -322,13 +397,28 @@ extension AppState {
             )
             reloadVocabState(now: now)
             if wasActive {
-                showToast("已將「\(display)」設為「\(familiarity.displayTitle)」")
+                showSidebarToast(
+                    badge: .success,
+                    title: "熟悉度已更新",
+                    description: "已將「\(display)」設為「\(familiarity.displayTitle)」。",
+                    duration: .short
+                )
             } else {
-                showToast("已收錄「\(display)」並設為「\(familiarity.displayTitle)」")
+                showSidebarToast(
+                    badge: .success,
+                    title: "熟悉度已更新",
+                    description: "已收錄「\(display)」並設為「\(familiarity.displayTitle)」。",
+                    duration: .short
+                )
             }
             return try service.lookupWord(surfaceForm: lookup.surfaceForm, preferProperNoun: false)
         } catch {
-            showToast("更新熟悉度失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "更新熟悉度失敗",
+                description: "無法寫入詞條熟悉度，請稍後再試。",
+                duration: .long
+            )
             return nil
         }
     }
@@ -340,19 +430,39 @@ extension AppState {
             if lookup.showingProperNoun, lookup.properNounEntry != nil {
                 try service.removeProperNoun(lemma: lookup.lemma)
                 reloadVocabState()
-                showToast("已移除專有名詞「\(lookup.properNounEntry?.displayForm ?? display)」")
+                showSidebarToast(
+                    badge: .info,
+                    title: "已取消專有名詞",
+                    description: "已移除專有名詞「\(lookup.properNounEntry?.displayForm ?? display)」。",
+                    duration: .short
+                )
                 return try service.lookupWord(surfaceForm: lookup.surfaceForm, preferProperNoun: false)
             } else if lookup.generalEntry != nil {
                 try service.removeGeneralEntry(lemma: lookup.lemma)
                 reloadVocabState()
-                showToast("已從單字庫移除「\(display)」")
+                showSidebarToast(
+                    badge: .info,
+                    title: "已移出單字庫",
+                    description: "已從單字庫移除「\(display)」。",
+                    duration: .short
+                )
                 return try service.lookupWord(surfaceForm: lookup.surfaceForm, preferProperNoun: false)
             } else {
-                showToast("「\(display)」尚未加入單字庫")
+                showSidebarToast(
+                    badge: .info,
+                    title: "尚未加入單字庫",
+                    description: "「\(display)」尚未加入單字庫。",
+                    duration: .short
+                )
                 return lookup
             }
         } catch {
-            showToast("移除失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "移除失敗",
+                description: "無法移出此詞條，請稍後再試。",
+                duration: .long
+            )
             return nil
         }
     }

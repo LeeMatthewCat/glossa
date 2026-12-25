@@ -166,8 +166,7 @@ struct ThemedActionButton: View {
 
     private var foregroundColor: Color {
         switch role {
-        case .primary: return palette.accentInk
-        case .success: return palette.bgSurface
+        case .primary, .success: return palette.accentInk
         case .secondary: return palette.inkPrimary
         }
     }
@@ -301,7 +300,7 @@ struct SkippedVisualBlockContainer<Content: View>: View {
                 Spacer()
                 Text(statusText)
                     .font(.system(size: 12))
-                    .foregroundStyle(isErrorStatus ? palette.hlUnknownDot : palette.inkMuted)
+                    .foregroundStyle(isErrorStatus ? palette.hlUnknownInk : palette.inkMuted)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)

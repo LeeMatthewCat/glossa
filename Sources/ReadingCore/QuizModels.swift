@@ -28,6 +28,8 @@ public struct QuizHomeSummary: Hashable, Sendable {
     public let relatedAvailableCount: Int
     public let nextRoundCount: Int
     public let earlyPracticeAvailableCount: Int
+    public let inProgressDailySession: FormalQuizSessionRecord?
+    public let inProgressTagCramSessions: [FormalQuizSessionRecord]
 
     /// Total daily due count shared by the sidebar badge and Quiz Home daily review card
     /// (due active words + capped handed-off cram words, with identical same-day Root Quiz dedup).
@@ -41,7 +43,9 @@ public struct QuizHomeSummary: Hashable, Sendable {
         posFamilyAvailableCount: Int = 0,
         relatedAvailableCount: Int = 0,
         nextRoundCount: Int = 0,
-        earlyPracticeAvailableCount: Int = 0
+        earlyPracticeAvailableCount: Int = 0,
+        inProgressDailySession: FormalQuizSessionRecord? = nil,
+        inProgressTagCramSessions: [FormalQuizSessionRecord] = []
     ) {
         self.dueActiveCount = dueActiveCount
         self.handedOffCramCount = handedOffCramCount
@@ -49,6 +53,113 @@ public struct QuizHomeSummary: Hashable, Sendable {
         self.relatedAvailableCount = relatedAvailableCount
         self.nextRoundCount = nextRoundCount
         self.earlyPracticeAvailableCount = earlyPracticeAvailableCount
+        self.inProgressDailySession = inProgressDailySession
+        self.inProgressTagCramSessions = inProgressTagCramSessions
+    }
+}
+
+/// Session mode for persisted unfinished formal flashcard quizzes (Daily Quiz & Tag Cram, Phase 7-2 #160).
+public enum FormalQuizSessionKind: String, Codable, Hashable, Sendable {
+    case daily = "daily"
+    case tagCram = "tag_cram"
+}
+
+/// One remaining unanswered card slot in a persisted formal quiz session.
+public struct FormalQuizRemainingSlot: Codable, Hashable, Sendable {
+    public let lemma: String
+    public let isAnchor: Bool
+
+    public init(lemma: String, isAnchor: Bool = false) {
+        self.lemma = lemma
+        self.isAnchor = isAnchor
+    }
+}
+
+/// Persisted unfinished session for Daily Quiz (`字卡測驗`) or Tag Cram Quiz (`標籤刷題`) (#160).
+/// Uses the same expiry policy as Root Quiz: `max(endOfLocalDay, exitedAt + 1 hour)`.
+public struct FormalQuizSessionRecord: Identifiable, Hashable, Sendable {
+    public static let dailySessionKey = "daily"
+
+    public static func tagCramSessionKey(tagName: String) -> String {
+        "tag:\(ReadingService.normalizeTagName(tagName).lowercased())"
+    }
+
+    public let id: String
+    public let sessionKey: String
+    public let kind: FormalQuizSessionKind
+    public let tagName: String?
+    public let isEarlyPractice: Bool
+    public let stage: QuizStage
+    public let scope: QuizScopeOptions
+    public let roundNumber: Int
+    public let totalCount: Int
+    public let answeredCount: Int
+    public let againCount: Int
+    public let goodCount: Int
+    public let totalReviewed: Int
+    public let handedOffCramCount: Int
+    public let remainingSlots: [FormalQuizRemainingSlot]
+    public let roundWrongLemmas: [String]
+    public let accumulatedWrongLemmas: [String]
+    public let sessionGoodLemmas: [String]
+    public let expiresAt: Date
+    public let createdAt: Date
+    public let updatedAt: Date
+
+    public var remainingCount: Int { remainingSlots.count }
+
+    public func isMidnightGrace(calendar: Calendar = .current) -> Bool {
+        RootQuizSessionPolicy.isMidnightGrace(savedAt: updatedAt, expiresAt: expiresAt, calendar: calendar)
+    }
+
+    public func expiryClockHHmm(calendar: Calendar = .current) -> String {
+        RootQuizSessionPolicy.formatClockHHmm(expiresAt, calendar: calendar)
+    }
+
+    public init(
+        id: String? = nil,
+        sessionKey: String,
+        kind: FormalQuizSessionKind,
+        tagName: String? = nil,
+        isEarlyPractice: Bool = false,
+        stage: QuizStage = .card,
+        scope: QuizScopeOptions = .init(),
+        roundNumber: Int = 1,
+        totalCount: Int,
+        answeredCount: Int,
+        againCount: Int = 0,
+        goodCount: Int = 0,
+        totalReviewed: Int = 0,
+        handedOffCramCount: Int = 0,
+        remainingSlots: [FormalQuizRemainingSlot],
+        roundWrongLemmas: [String] = [],
+        accumulatedWrongLemmas: [String] = [],
+        sessionGoodLemmas: [String] = [],
+        expiresAt: Date,
+        createdAt: Date = Date(),
+        updatedAt: Date = Date()
+    ) {
+        self.id = id ?? sessionKey
+        self.sessionKey = sessionKey
+        self.kind = kind
+        self.tagName = tagName
+        self.isEarlyPractice = isEarlyPractice
+        self.stage = stage
+        self.scope = scope
+        self.roundNumber = roundNumber
+        self.totalCount = totalCount
+        self.answeredCount = answeredCount
+        self.againCount = againCount
+        self.goodCount = goodCount
+        self.totalReviewed = totalReviewed
+        self.handedOffCramCount = handedOffCramCount
+        self.remainingSlots = remainingSlots
+        self.roundWrongLemmas = roundWrongLemmas
+        self.accumulatedWrongLemmas = accumulatedWrongLemmas
+        self.sessionGoodLemmas = sessionGoodLemmas
+        self.expiresAt = expiresAt
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
     }
 }
 

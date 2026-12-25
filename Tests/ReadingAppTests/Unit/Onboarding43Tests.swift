@@ -350,10 +350,10 @@ final class Onboarding43Tests: XCTestCase {
         XCTAssertFalse(hostA.controller.didSkip)
         XCTAssertFalse(hostA.didSyncToSandbox)
 
-        // 若未掛載外層宿主（單獨使用 AppState），呼叫 triggerReplayOnboarding 安全回退並顯示提示不崩潰
+        // 若未掛載外層宿主（單獨使用 AppState），呼叫 triggerReplayOnboarding 安全回退並顯示導覽列小卡不崩潰
         hostA.sandboxAppState.onReplayOnboarding = nil
         hostA.sandboxAppState.triggerReplayOnboarding()
-        XCTAssertNotNil(hostA.sandboxAppState.toastMessage)
+        XCTAssertFalse(hostA.sandboxAppState.sidebarNotices.items.isEmpty)
     }
 
     // MARK: - #106 真實零生成額度 AI 驗證器（Mock HTTP 全 5 家供應商）與沙盒設定頁連動

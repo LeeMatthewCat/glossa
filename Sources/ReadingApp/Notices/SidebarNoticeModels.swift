@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 
 // @elyx .scratch/components/sidebar-notice-card.elyx
+// @elyx .scratch/phase7-2-toast-redesign/sidebar-toast-gallery.elyx#sidebarToastAllScenarios
 
 /// 統一動效與堆疊參數（與 `.scratch/components/sidebar-notice-card.elyx#sidebarNoticeMotionTokens` 1:1 對齊）。
 public enum SidebarNoticeMotionTokens {
@@ -93,6 +94,16 @@ public struct SidebarNoticeAction: Equatable, Hashable, Sendable {
     }
 }
 
+/// 自動消失型輕量訊息的停留秒數規格（與 ADR-0014「停留生命週期與關閉鍵規則」對齊）。
+public enum SidebarNoticeAutoDismissDuration: TimeInterval, CaseIterable, Equatable, Hashable, Sendable {
+    /// 高頻短句確認（約 3 秒）。
+    case short = 3.0
+    /// 較長說明或單次操作失敗（約 5 秒）。
+    case long = 5.0
+
+    public var seconds: TimeInterval { rawValue }
+}
+
 public enum SidebarNoticePayload: Equatable, Hashable, Sendable {
     case promo(
         visual: SidebarNoticePromoVisual,
@@ -108,6 +119,22 @@ public enum SidebarNoticePayload: Equatable, Hashable, Sendable {
         action: SidebarNoticeAction? = nil,
         autoDismissSeconds: TimeInterval? = nil
     )
+
+    /// 便利工廠：建立未附行動鈕、依規範秒數自動消失的輕量訊息（不顯示右上角 `×`）。
+    public static func toast(
+        badge: SidebarNoticeBadgeKind,
+        title: String,
+        description: String,
+        autoDismiss: SidebarNoticeAutoDismissDuration
+    ) -> SidebarNoticePayload {
+        .toast(
+            badge: badge,
+            title: title,
+            description: description,
+            action: nil,
+            autoDismissSeconds: autoDismiss.seconds
+        )
+    }
 }
 
 public struct SidebarNoticeItem: Identifiable, Equatable, Hashable, Sendable {
@@ -144,11 +171,41 @@ public struct SidebarNoticeItem: Identifiable, Equatable, Hashable, Sendable {
         return false
     }
 
+    /// 僅未附行動鈕且具正秒數的 `.toast` 屬自動消失型；附行動鈕或 `nil` 秒數一律常駐停留。
     public var autoDismissSeconds: TimeInterval? {
-        if case .toast(_, _, _, _, let seconds) = payload {
-            return seconds
+        guard case .toast(_, _, _, let action, let seconds) = payload,
+              action == nil,
+              let seconds,
+              seconds > 0
+        else {
+            return nil
         }
-        return nil
+        return seconds
+    }
+
+    public var isAutoDismissing: Bool {
+        autoDismissSeconds != nil
+    }
+
+    public var isPersistent: Bool {
+        !isAutoDismissing
+    }
+
+    /// 以有無右上角 `×` 作為生命週期視覺暗號：自動消失型隱藏 `×`，常駐停留／含 CTA 型顯示 `×`。
+    public var showsCloseButton: Bool {
+        switch payload {
+        case .promo:
+            return true
+        case .task(_, let state):
+            switch state {
+            case .completed:
+                return false
+            case .downloading, .paused, .failed:
+                return true
+            }
+        case .toast:
+            return !isAutoDismissing
+        }
     }
 }
 

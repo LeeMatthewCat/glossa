@@ -101,15 +101,32 @@ final class Phase51SettingsFlowsTests: XCTestCase {
         XCTAssertEqual(appState.preferences.fontSize, .xlarge)
         XCTAssertEqual(try service.getPreferences().fontSize, .xlarge)
 
-        // 4. Confirm -> closes capsule AND stays in article A (does NOT jump back to Settings)
+        // 4. Confirm -> closes capsule, stays in article A, and shows 3s amber-bell sidebar notice without × (#164, #165)
         appState.confirmInArticleFontSizeAdjustment()
         XCTAssertFalse(appState.isInArticleFontSizeAdjusting)
         XCTAssertEqual(appState.destination, .reader(articleId: articleA.id))
         XCTAssertEqual(appState.preferences.fontSize, .xlarge)
+        if let notice = appState.sidebarNotices.items.first,
+           case .toast(let badge, let title, _, nil, let seconds) = notice.payload {
+            XCTAssertEqual(badge, .info)
+            XCTAssertEqual(badge.symbolName, "bell.fill")
+            XCTAssertEqual(title, "文字大小已套用")
+            XCTAssertEqual(seconds, SidebarNoticeAutoDismissDuration.short.seconds)
+            XCTAssertFalse(notice.showsCloseButton)
+        } else {
+            XCTFail("Expected 3s amber-bell sidebar notice after confirming in-article font size")
+        }
 
-        // 5. Returning to Settings reflects the latest font size
+        // 5. Returning to Settings reflects the latest font size and renders primary "在文章中調整" button across all 3 themes
         appState.destination = .settings
         XCTAssertEqual(appState.preferences.fontSize, .xlarge)
+        for theme in AppTheme.allCases {
+            appState.preferences.theme = theme
+            let hosting = NSHostingView(rootView: SettingsView(appState: appState))
+            hosting.frame = NSRect(x: 0, y: 0, width: 920, height: 720)
+            hosting.layoutSubtreeIfNeeded()
+            XCTAssertGreaterThan(hosting.fittingSize.width, 0)
+        }
 
         // 6. If lastOpenedArticleId was deleted, falls back to remaining article B
         try service.deleteArticle(id: articleA.id)

@@ -19,9 +19,11 @@ struct OnboardingOfflineBlunderCard: View {
     ]
 
     private var alertRed: Color {
-        palette.colorScheme == .dark
-            ? Color(red: 1.0, green: 0.35, blue: 0.36)
-            : Color(red: 0.86, green: 0.14, blue: 0.17)
+        palette.hlUnknownDot
+    }
+
+    private var alertInk: Color {
+        palette.hlUnknownInk
     }
 
     private var displayedGarbledText: String {
@@ -36,15 +38,15 @@ struct OnboardingOfflineBlunderCard: View {
             HStack(spacing: 6) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(alertRed)
+                    .foregroundStyle(alertInk)
 
                 Text("離線翻譯異常 · 語境解析失敗")
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(alertRed)
+                    .foregroundStyle(alertInk)
 
                 Text("ERR")
                     .font(.system(size: 10, weight: .heavy, design: .monospaced))
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(palette.accentInk)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1.5)
                     .background(alertRed, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
@@ -52,14 +54,14 @@ struct OnboardingOfflineBlunderCard: View {
 
             Text(displayedGarbledText)
                 .font(.system(size: max(14, transSize - 0.5), weight: .semibold, design: .monospaced))
-                .foregroundStyle(alertRed.opacity(0.92))
+                .foregroundStyle(alertInk)
                 .lineSpacing(4)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 13)
         .padding(.vertical, 11)
         .background(
-            alertRed.opacity(palette.colorScheme == .dark ? 0.16 : 0.085),
+            palette.hlUnknownBg,
             in: RoundedRectangle(cornerRadius: 9, style: .continuous)
         )
         .overlay(

@@ -46,6 +46,12 @@ extension AppState {
     public var hasUnfinishedRootQuizProgress: Bool {
         isRootQuizMode && quizStage == .card && quizActiveIndex < quizRoundCards.count
     }
+    public var hasUnfinishedFormalQuizProgress: Bool {
+        !isRootQuizMode && (quizStage == .card || quizStage == .wrapup) && quizActiveIndex < quizRoundCards.count
+    }
+    public var hasUnfinishedActiveQuizProgress: Bool {
+        hasUnfinishedRootQuizProgress || hasUnfinishedFormalQuizProgress
+    }
     public var rootQuizOverallAnsweredCount: Int {
         quizActiveRootPriorAnsweredCount + quizActiveIndex
     }
@@ -53,6 +59,15 @@ extension AppState {
         quizActiveRootPriorAnsweredCount + quizRoundCards.count
     }
     public var rootQuizRemainingCount: Int {
+        max(0, quizRoundCards.count - quizActiveIndex)
+    }
+    public var activeQuizOverallAnsweredCount: Int {
+        isRootQuizMode ? rootQuizOverallAnsweredCount : (quizActivePriorAnsweredCount + quizActiveIndex)
+    }
+    public var activeQuizOverallTotalCount: Int {
+        isRootQuizMode ? rootQuizOverallTotalCount : (quizActivePriorAnsweredCount + quizRoundCards.count)
+    }
+    public var activeQuizRemainingCount: Int {
         max(0, quizRoundCards.count - quizActiveIndex)
     }
 
@@ -117,50 +132,93 @@ extension AppState {
         refreshQuizSummary(now: now)
     }
 
-    public func startQuiz(now: Date = Date()) {
+    public func startQuiz(now: Date = Date(), calendar: Calendar = .current) {
         stopSpeaking()
         do {
-            let cards = try service.buildQuizRound(scope: quizScope, now: now)
+            let cards = try service.buildQuizRound(scope: quizScope, now: now, calendar: calendar)
+            try? service.deleteFormalQuizSession(sessionKey: FormalQuizSessionRecord.dailySessionKey)
             resetSessionStateForNewStart(cards: cards, isEarlyPractice: false)
             if cards.isEmpty {
-                showToast("今日待複習已完成")
-                refreshQuizSummary(now: now)
+                showSidebarToast(
+                    badge: .success,
+                    title: "今日複習已完成",
+                    description: "今日待複習單字已全部完成，可改開提前複習。",
+                    duration: .long
+                )
+                refreshQuizSummary(now: now, calendar: calendar)
             }
         } catch {
-            showToast("載入測驗題目失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "載入測驗失敗",
+                description: "無法載入測驗題目，請稍後再試。",
+                duration: .long
+            )
         }
     }
 
-    public func startEarlyPracticeQuiz(now: Date = Date()) {
+    public func startEarlyPracticeQuiz(now: Date = Date(), calendar: Calendar = .current) {
         stopSpeaking()
         do {
-            let cards = try service.buildEarlyPracticeRound(scope: quizScope, now: now)
+            let cards = try service.buildEarlyPracticeRound(scope: quizScope, now: now, calendar: calendar)
             if cards.isEmpty {
-                showToast("目前單字庫還沒有可提前複習的單字")
-                refreshQuizSummary(now: now)
+                showSidebarToast(
+                    badge: .info,
+                    title: "暫無可複習單字",
+                    description: "目前單字庫還沒有可提前複習的單字。",
+                    duration: .long
+                )
+                refreshQuizSummary(now: now, calendar: calendar)
                 return
             }
+            try? service.deleteFormalQuizSession(sessionKey: FormalQuizSessionRecord.dailySessionKey)
             resetSessionStateForNewStart(cards: cards, isEarlyPractice: true, activeTagName: nil)
-            showToast("已開啟提前複習（抽出最近快到期的 \(cards.count) 題）")
+            showSidebarToast(
+                badge: .info,
+                title: "已開啟提前複習",
+                description: "已抽出最近快到期的 \(cards.count) 題。",
+                duration: .short
+            )
         } catch {
-            showToast("載入提前複習題目失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "載入提前複習失敗",
+                description: "無法載入提前複習題目，請稍後再試。",
+                duration: .long
+            )
         }
     }
 
-    public func startTagCramQuiz(tagName: String, now: Date = Date()) {
+    public func startTagCramQuiz(tagName: String, now: Date = Date(), calendar: Calendar = .current) {
         stopSpeaking()
         do {
             let cards = try service.buildTagCramRound(tagName: tagName, now: now)
             if cards.isEmpty {
-                showToast("標籤「#\(tagName)」目前沒有可刷題的詞條")
-                refreshQuizSummary(now: now)
+                showSidebarToast(
+                    badge: .info,
+                    title: "標籤尚無詞條",
+                    description: "標籤「#\(tagName)」目前沒有可刷題的詞條。",
+                    duration: .long
+                )
+                refreshQuizSummary(now: now, calendar: calendar)
                 return
             }
+            try? service.deleteFormalQuizSession(sessionKey: FormalQuizSessionRecord.tagCramSessionKey(tagName: tagName))
             resetSessionStateForNewStart(cards: cards, isEarlyPractice: false, activeTagName: tagName)
             refreshVocabTags()
-            showToast("已開啟「#\(tagName)」標籤刷題（共 \(cards.count) 題）")
+            showSidebarToast(
+                badge: .info,
+                title: "已開啟標籤刷題",
+                description: "「#\(tagName)」共 \(cards.count) 題。",
+                duration: .short
+            )
         } catch {
-            showToast("載入標籤刷題失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "載入標籤刷題失敗",
+                description: "無法載入標籤刷題，請稍後再試。",
+                duration: .long
+            )
         }
     }
 
@@ -186,7 +244,12 @@ extension AppState {
                 now: now,
                 calendar: calendar
             ) else {
-                showToast("請先看完此字根的全部常用字以解鎖字根測驗")
+                showSidebarToast(
+                    badge: .warning,
+                    title: "尚未解鎖測驗",
+                    description: "請先看完此字根的全部常用字以解鎖字根測驗。",
+                    duration: .long
+                )
                 refreshQuizSummary(now: now, calendar: calendar)
                 return false
             }
@@ -205,7 +268,12 @@ extension AppState {
             }
 
             if plan.cards.isEmpty {
-                showToast("「\(plan.surfaceForm)」目前沒有可測驗的單字（可能今日皆已複習）")
+                showSidebarToast(
+                    badge: .info,
+                    title: "暫無可測驗單字",
+                    description: "「\(plan.surfaceForm)」目前沒有可測驗的單字（可能今日皆已複習）。",
+                    duration: .long
+                )
                 refreshQuizSummary(now: now, calendar: calendar)
                 return false
             }
@@ -213,7 +281,12 @@ extension AppState {
             applyRootQuizPlan(plan)
             return true
         } catch {
-            showToast("載入字根測驗失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "載入字根測驗失敗",
+                description: "無法載入字根測驗，請稍後再試。",
+                duration: .long
+            )
             return false
         }
     }
@@ -236,14 +309,24 @@ extension AppState {
             ) else { return }
 
             if plan.cards.isEmpty {
-                showToast(mode == .collectedOnly
-                          ? "「\(plan.surfaceForm)」目前沒有可測驗的單字庫詞條"
-                          : "「\(plan.surfaceForm)」目前沒有可測驗的單字")
+                showSidebarToast(
+                    badge: .info,
+                    title: "暫無可測驗單字",
+                    description: mode == .collectedOnly
+                        ? "「\(plan.surfaceForm)」目前沒有可測驗的單字庫詞條。"
+                        : "「\(plan.surfaceForm)」目前沒有可測驗的單字。",
+                    duration: .long
+                )
                 return
             }
             applyRootQuizPlan(plan)
         } catch {
-            showToast("切換出題範圍失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "切換範圍失敗",
+                description: "無法切換出題範圍，請稍後再試。",
+                duration: .long
+            )
         }
     }
 
@@ -296,7 +379,12 @@ extension AppState {
                     quizActiveRootCollectedCount = max(0, quizActiveRootCollectedCount - 1)
                 }
             } catch {
-                showToast("回滾作答快照失敗")
+                showSidebarToast(
+                    badge: .error,
+                    title: "回滾快照失敗",
+                    description: "無法回滾前次作答快照，請再試一次。",
+                    duration: .long
+                )
                 return nil
             }
             if record.chosenRating.isWrong {
@@ -372,9 +460,12 @@ extension AppState {
             )
 
             reloadVocabState(includeTags: false, includeQuizSummary: false, now: now)
-            showToast(revising
-                      ? "已修正並加入「\(card.displayWord)」為「\(rating.displayTitle)」（\(result.intervalLabel)）"
-                      : "已加入「\(card.displayWord)」為「\(rating.displayTitle)」（\(result.intervalLabel)）")
+            showSidebarToast(
+                badge: revising ? .warning : .success,
+                title: revising ? "已修正並加入單字庫" : "已加入單字庫",
+                description: "「\(card.displayWord)」設為「\(rating.displayTitle)」（\(result.intervalLabel)）。",
+                duration: revising ? .long : .short
+            )
 
             if !revising {
                 quizActiveIndex += 1
@@ -394,7 +485,12 @@ extension AppState {
 
             return feedback
         } catch {
-            showToast("加入單字庫並定級失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "加入並定級失敗",
+                description: "無法加入單字庫並寫入定級，請稍後再試。",
+                duration: .long
+            )
             return nil
         }
     }
@@ -418,19 +514,93 @@ extension AppState {
     }
 
     public func requestExitRootQuiz(now: Date = Date()) {
-        if hasUnfinishedRootQuizProgress {
-            showRootQuizExitConfirmModal = true
+        requestExitActiveQuiz(now: now)
+    }
+
+    public func cancelExitRootQuiz() {
+        cancelExitActiveQuiz()
+    }
+
+    /// Unified exit request for Daily Quiz, Tag Cram Quiz, and Root Quiz (#160).
+    /// Prompts exit confirmation when unfinished progress exists; otherwise exits cleanly.
+    public func requestExitActiveQuiz(
+        targetDestination: MainDestination? = nil,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) {
+        if hasUnfinishedActiveQuizProgress {
+            pendingQuizExitDestination = targetDestination
+            showQuizExitConfirmModal = true
             return
         }
-        let returnToRoot = hasRootLibraryReturnEntry
-        returnToQuizHome(now: now)
-        if returnToRoot {
+        pendingQuizExitDestination = nil
+        let returnToRoot = isRootQuizMode && hasRootLibraryReturnEntry && targetDestination == nil
+        returnToQuizHome(now: now, calendar: calendar)
+        if let targetDestination {
+            performSidebarNavigation(to: targetDestination, now: now, calendar: calendar)
+        } else if returnToRoot {
             _ = popCrossPageReturn()
         }
     }
 
-    public func cancelExitRootQuiz() {
-        showRootQuizExitConfirmModal = false
+    /// Sidebar tab navigation seam that protects unfinished quizzes with an exit confirmation prompt (#160).
+    public func requestNavigateFromSidebar(
+        to target: MainDestination,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) {
+        if destination == .quiz && target != .quiz {
+            if isMorphemeQuizActive {
+                requestExitMorphemeQuiz()
+                return
+            }
+            if hasUnfinishedActiveQuizProgress {
+                requestExitActiveQuiz(targetDestination: target, now: now, calendar: calendar)
+                return
+            }
+        }
+        performSidebarNavigation(to: target, now: now, calendar: calendar)
+    }
+
+    private func performSidebarNavigation(
+        to target: MainDestination,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) {
+        clearCrossPageReturnStack()
+        switch target {
+        case .articles:
+            stopSpeaking()
+            destination = .articles
+        case .reader:
+            stopSpeaking()
+            destination = target
+        case .vocab:
+            openVocabLibrary()
+        case .rootLibrary:
+            openMorphemeLibrary()
+        case .quiz:
+            stopSpeaking()
+            if quizStage == .done {
+                returnToQuizHome(now: now, calendar: calendar)
+            } else if destination == .quiz {
+                refreshQuizSummary(now: now, calendar: calendar)
+            }
+            destination = .quiz
+        case .settings:
+            stopSpeaking()
+            if let tab = pendingQuizExitSettingsTab {
+                selectedSettingsTab = tab
+                pendingQuizExitSettingsTab = nil
+            }
+            destination = .settings
+        }
+    }
+
+    public func cancelExitActiveQuiz() {
+        showQuizExitConfirmModal = false
+        pendingQuizExitDestination = nil
+        pendingQuizExitSettingsTab = nil
     }
 
     @discardableResult
@@ -438,7 +608,11 @@ extension AppState {
         now: Date = Date(),
         calendar: Calendar = .current
     ) -> RootQuizSessionRecord? {
-        showRootQuizExitConfirmModal = false
+        let pendingDest = pendingQuizExitDestination
+        let pendingSettingsTab = pendingQuizExitSettingsTab
+        showQuizExitConfirmModal = false
+        pendingQuizExitDestination = nil
+        pendingQuizExitSettingsTab = nil
         var savedSession: RootQuizSessionRecord? = nil
 
         if isRootQuizMode,
@@ -461,12 +635,178 @@ extension AppState {
             )
         }
 
-        let returnToRoot = hasRootLibraryReturnEntry
+        let returnToRoot = hasRootLibraryReturnEntry && pendingDest == nil
         returnToQuizHome(now: now, calendar: calendar)
-        if returnToRoot {
+        if let pendingDest {
+            pendingQuizExitSettingsTab = pendingSettingsTab
+            performSidebarNavigation(to: pendingDest, now: now, calendar: calendar)
+        } else if returnToRoot {
             _ = popCrossPageReturn()
         }
         return savedSession
+    }
+
+    /// Confirms exiting an unfinished Daily Quiz, Tag Cram Quiz, or Root Quiz and persists remaining progress (#160).
+    @discardableResult
+    public func confirmExitActiveQuizAndSaveProgress(
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> FormalQuizSessionRecord? {
+        if isRootQuizMode {
+            _ = confirmExitRootQuizAndSaveProgress(now: now, calendar: calendar)
+            return nil
+        }
+
+        let pendingDest = pendingQuizExitDestination
+        let pendingSettingsTab = pendingQuizExitSettingsTab
+        showQuizExitConfirmModal = false
+        pendingQuizExitDestination = nil
+        pendingQuizExitSettingsTab = nil
+        var savedSession: FormalQuizSessionRecord? = nil
+
+        if (quizStage == .card || quizStage == .wrapup), quizActiveIndex < quizRoundCards.count {
+            let remainingSlots = quizRoundCards[quizActiveIndex...].map {
+                FormalQuizRemainingSlot(lemma: $0.lemma, isAnchor: $0.isAnchor)
+            }
+            if let tagName = quizActiveTagName {
+                savedSession = try? service.saveUnfinishedTagCramQuizSession(
+                    tagName: tagName,
+                    totalCount: activeQuizOverallTotalCount,
+                    answeredCount: activeQuizOverallAnsweredCount,
+                    againCount: quizRoundAgainCount,
+                    goodCount: quizRoundGoodCount,
+                    remainingSlots: remainingSlots,
+                    now: now,
+                    calendar: calendar
+                )
+            } else {
+                savedSession = try? service.saveUnfinishedDailyQuizSession(
+                    isEarlyPractice: quizIsEarlyPractice,
+                    stage: quizStage,
+                    scope: quizScope,
+                    roundNumber: quizRoundNumber,
+                    totalCount: activeQuizOverallTotalCount,
+                    answeredCount: activeQuizOverallAnsweredCount,
+                    againCount: quizRoundAgainCount,
+                    goodCount: quizRoundGoodCount,
+                    totalReviewed: quizTotalReviewed,
+                    handedOffCramCount: quizSessionHandedOffCramCount,
+                    remainingSlots: remainingSlots,
+                    roundWrongLemmas: quizRoundWrongLemmas,
+                    accumulatedWrongLemmas: quizAccumulatedWrongLemmas,
+                    sessionGoodLemmas: quizSessionGoodLemmas,
+                    now: now,
+                    calendar: calendar
+                )
+            }
+        }
+
+        returnToQuizHome(now: now, calendar: calendar)
+        if let pendingDest {
+            pendingQuizExitSettingsTab = pendingSettingsTab
+            performSidebarNavigation(to: pendingDest, now: now, calendar: calendar)
+        }
+        return savedSession
+    }
+
+    @discardableResult
+    public func resumeDailyQuizSession(
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> Bool {
+        stopSpeaking()
+        do {
+            guard let resumed = try service.resumeFormalQuizSession(
+                sessionKey: FormalQuizSessionRecord.dailySessionKey,
+                now: now,
+                calendar: calendar
+            ), !resumed.cards.isEmpty else {
+                try? service.deleteFormalQuizSession(sessionKey: FormalQuizSessionRecord.dailySessionKey)
+                refreshQuizSummary(now: now, calendar: calendar)
+                showSidebarToast(
+                    badge: .warning,
+                    title: "進度已過期",
+                    description: "此未完成測驗進度已過期或已全數完成。",
+                    duration: .long
+                )
+                return false
+            }
+            let session = resumed.session
+            clearRootQuizState()
+            quizActiveTagName = nil
+            quizScope = session.scope
+            quizIsEarlyPractice = session.isEarlyPractice
+            quizRoundNumber = max(1, session.roundNumber)
+            quizActivePriorAnsweredCount = session.answeredCount
+            quizRoundAnswered = session.answeredCount
+            quizRoundAgainCount = session.againCount
+            quizRoundGoodCount = session.goodCount
+            quizTotalReviewed = session.totalReviewed
+            quizSessionHandedOffCramCount = session.handedOffCramCount
+            quizRoundWrongLemmas = session.roundWrongLemmas
+            quizAccumulatedWrongLemmas = session.accumulatedWrongLemmas
+            quizSessionGoodLemmas = session.sessionGoodLemmas
+            resetRoundCards(resumed.cards, stage: session.stage == .wrapup ? .wrapup : .card)
+            return true
+        } catch {
+            showSidebarToast(
+                badge: .error,
+                title: "載入進度失敗",
+                description: "無法載入未完成測驗進度，請稍後再試。",
+                duration: .long
+            )
+            return false
+        }
+    }
+
+    @discardableResult
+    public func resumeTagCramQuizSession(
+        tagName: String,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> Bool {
+        stopSpeaking()
+        let key = FormalQuizSessionRecord.tagCramSessionKey(tagName: tagName)
+        do {
+            guard let resumed = try service.resumeFormalQuizSession(
+                sessionKey: key,
+                now: now
+            ), !resumed.cards.isEmpty else {
+                try? service.deleteFormalQuizSession(sessionKey: key)
+                refreshQuizSummary(now: now, calendar: calendar)
+                showSidebarToast(
+                    badge: .warning,
+                    title: "進度已過期",
+                    description: "此未完成標籤刷題進度已過期或已全數完成。",
+                    duration: .long
+                )
+                return false
+            }
+            let session = resumed.session
+            clearRootQuizState()
+            quizIsEarlyPractice = false
+            quizActiveTagName = session.tagName ?? tagName
+            quizRoundNumber = 1
+            quizActivePriorAnsweredCount = session.answeredCount
+            quizRoundAnswered = session.answeredCount
+            quizRoundAgainCount = session.againCount
+            quizRoundGoodCount = session.goodCount
+            quizTotalReviewed = session.totalReviewed
+            quizSessionHandedOffCramCount = 0
+            quizRoundWrongLemmas = []
+            quizAccumulatedWrongLemmas = []
+            quizSessionGoodLemmas = []
+            resetRoundCards(resumed.cards, stage: .card)
+            return true
+        } catch {
+            showSidebarToast(
+                badge: .error,
+                title: "載入進度失敗",
+                description: "無法載入未完成標籤刷題，請稍後再試。",
+                duration: .long
+            )
+            return false
+        }
     }
 
     @discardableResult
@@ -484,13 +824,23 @@ extension AppState {
             ), !resumed.plan.cards.isEmpty else {
                 try? service.deleteRootQuizSession(allomorphId: allomorphId)
                 refreshQuizSummary(now: now, calendar: calendar)
-                showToast("此未完成測驗進度已過期或已全數完成")
+                showSidebarToast(
+                    badge: .warning,
+                    title: "進度已過期",
+                    description: "此未完成測驗進度已過期或已全數完成。",
+                    duration: .long
+                )
                 return false
             }
             applyRootQuizPlan(resumed.plan, priorAnsweredCount: resumed.session.answeredCount)
             return true
         } catch {
-            showToast("載入未完成字根測驗失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "載入進度失敗",
+                description: "無法載入未完成字根測驗，請稍後再試。",
+                duration: .long
+            )
             return false
         }
     }
@@ -499,9 +849,19 @@ extension AppState {
         do {
             try service.handOffTagToLongTermReview(tagName: tagName, now: now)
             reloadVocabState(now: now)
-            showToast("已將「#\(tagName)」的考前暫存詞條轉入長期複習池（每日至多帶入 2 題）")
+            showSidebarToast(
+                badge: .success,
+                title: "已轉入長期複習",
+                description: "已將「#\(tagName)」的考前暫存詞條轉入長期複習池（每日至多帶入 2 題）。",
+                duration: .long
+            )
         } catch {
-            showToast("轉入長期複習失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "轉入長期複習失敗",
+                description: "無法轉入長期複習池，請稍後再試。",
+                duration: .long
+            )
         }
     }
 
@@ -722,35 +1082,47 @@ extension AppState {
     }
 
     @discardableResult
-    public func rateCurrentQuizCard(_ rating: FSRSRating, now: Date = Date()) -> QuizRatingFeedback? {
+    public func rateCurrentQuizCard(
+        _ rating: FSRSRating,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> QuizRatingFeedback? {
         guard let card = currentQuizCard else { return nil }
         if !isTagCramMode && !isRootQuizMode && card.usesThreeKeyInitialRating {
             let mapped: QuizRating = (rating == .again) ? .again : .extendedLearning
-            return rateCurrentQuizCard(quizRating: mapped, now: now)
+            return rateCurrentQuizCard(quizRating: mapped, now: now, calendar: calendar)
         }
-        return rateCurrentQuizCard(quizRating: rating == .again ? QuizRating.again : .good, now: now)
+        return rateCurrentQuizCard(quizRating: rating == .again ? QuizRating.again : .good, now: now, calendar: calendar)
     }
 
     @discardableResult
-    public func rateCurrentExtendedQuizCard(_ rating: ExtendedInitialRating, now: Date = Date()) -> QuizRatingFeedback? {
+    public func rateCurrentExtendedQuizCard(
+        _ rating: ExtendedInitialRating,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> QuizRatingFeedback? {
         let mapped: QuizRating
         switch rating {
         case .unknown: mapped = .again
         case .learning: mapped = .extendedLearning
         case .mastered: mapped = .extendedMastered
         }
-        return rateCurrentQuizCard(quizRating: mapped, now: now)
+        return rateCurrentQuizCard(quizRating: mapped, now: now, calendar: calendar)
     }
 
     @discardableResult
-    public func rateCurrentQuizCard(quizRating rating: QuizRating, now: Date = Date()) -> QuizRatingFeedback? {
+    public func rateCurrentQuizCard(
+        quizRating rating: QuizRating,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> QuizRatingFeedback? {
         guard (quizStage == .card || quizStage == .wrapup), let card = currentQuizCard else {
             return nil
         }
         stopSpeaking()
 
         if isRevisingQuizCard {
-            return reviseViewedQuizCard(with: rating, now: now)
+            return reviseViewedQuizCard(with: rating, now: now, calendar: calendar)
         }
 
         let slotIndex = quizActiveIndex
@@ -770,38 +1142,80 @@ extension AppState {
                 allomorphId: allomorphId,
                 rating: rating,
                 countTowardsTotal: true,
-                now: now
+                now: now,
+                calendar: calendar
             ) else {
-                showToast("儲存字根測驗結果失敗")
+                showSidebarToast(
+                    badge: .error,
+                    title: "記錄作答失敗",
+                    description: "無法儲存字根測驗結果，請再試一次。",
+                    duration: .long
+                )
                 return nil
             }
             appendedWrapupSlotIndex = rootOutcome.appendedSlotIndex
             feedback = rootOutcome.feedback
             reloadVocabState(includeTags: false, includeQuizSummary: false, now: now)
-            showToast("字根測驗「\(card.displayWord)」：\(rootOutcome.feedback.intervalLabel)")
+            showSidebarToast(
+                badge: .success,
+                title: "已評「\(rating.displayTitle)」",
+                description: "字根測驗「\(card.displayWord)」：\(rootOutcome.feedback.intervalLabel)。",
+                duration: .short
+            )
         } else if isTagCramMode {
-            guard let cramOutcome = applyTagCramRating(card: card, rating: rating, countTowardsTotal: true, now: now) else {
-                showToast("儲存標籤刷題結果失敗")
+            guard let cramOutcome = applyTagCramRating(
+                card: card,
+                rating: rating,
+                countTowardsTotal: true,
+                now: now,
+                calendar: calendar
+            ) else {
+                showSidebarToast(
+                    badge: .error,
+                    title: "記錄作答失敗",
+                    description: "無法儲存標籤刷題結果，請再試一次。",
+                    duration: .long
+                )
                 return nil
             }
             appendedWrapupSlotIndex = cramOutcome.appendedSlotIndex
             feedback = cramOutcome.feedback
             reloadVocabState(includeTags: false, includeQuizSummary: false, now: now)
-            showToast("標籤刷題「\(card.displayWord)」：\(cramOutcome.feedback.intervalLabel)")
+            showSidebarToast(
+                badge: .success,
+                title: "已評「\(rating.displayTitle)」",
+                description: "標籤刷題「\(card.displayWord)」：\(cramOutcome.feedback.intervalLabel)。",
+                duration: .short
+            )
         } else if card.isAnchor && rating == .good {
             quizTotalReviewed += 1
             feedback = QuizRatingFeedback(
                 lemma: lemma, rating: .good, quizRating: .good, wasExtended: false, wasAnchor: true,
                 updatedEntry: nil, outcome: nil, intervalLabel: "熟詞陪考（不變動排程）"
             )
-            showToast("熟詞陪考通過（不重複延長 FSRS 間隔）")
+            showSidebarToast(
+                badge: .info,
+                title: "熟詞陪考通過",
+                description: "不重複延長 FSRS 複習間隔。",
+                duration: .short
+            )
         } else {
-            let failedBeforeToday = hasFailedSameDay(entry: preEntry ?? card.entry, preFailedDate: preFailedDate, now: now)
+            let failedBeforeToday = hasFailedSameDay(
+                entry: preEntry ?? card.entry,
+                preFailedDate: preFailedDate,
+                now: now,
+                calendar: calendar
+            )
             guard let applied = applyStandardOrExtendedQuizRating(
                 card: card, rating: rating, wasExtended: wasExtended,
-                failedBeforeToday: failedBeforeToday, countTowardsTotal: true, now: now
+                failedBeforeToday: failedBeforeToday, countTowardsTotal: true, now: now, calendar: calendar
             ) else {
-                showToast("儲存測驗結果失敗")
+                showSidebarToast(
+                    badge: .error,
+                    title: "記錄作答失敗",
+                    description: "無法儲存測驗結果，請再試一次。",
+                    duration: .long
+                )
                 return nil
             }
             appendedWrapupSlotIndex = applied.appendedSlotIndex
@@ -810,9 +1224,19 @@ extension AppState {
 
             let famTitle = applied.familiarity.displayTitle
             if wasExtended {
-                showToast("「\(card.displayWord)」轉為主動單字（\(famTitle) · \(feedback.intervalLabel)）")
+                showSidebarToast(
+                    badge: .info,
+                    title: "已轉為主動單字",
+                    description: "「\(card.displayWord)」設為「\(famTitle)」（\(feedback.intervalLabel)）。",
+                    duration: .long
+                )
             } else {
-                showToast("已評「\(rating.displayTitle)」→ 單字庫：\(famTitle)（\(feedback.intervalLabel)）")
+                showSidebarToast(
+                    badge: .success,
+                    title: "已評「\(rating.displayTitle)」",
+                    description: "單字庫：\(famTitle)（\(feedback.intervalLabel)）。",
+                    duration: .short
+                )
             }
         }
 
@@ -835,14 +1259,22 @@ extension AppState {
                     try? service.deleteRootQuizSession(allomorphId: alloId)
                 }
                 quizStage = .done
-                refreshQuizSummary(now: now)
-            } else if isTagCramMode || quizStage == .wrapup {
+                refreshQuizSummary(now: now, calendar: calendar)
+            } else if isTagCramMode {
+                if let activeTag = quizActiveTagName {
+                    try? service.deleteFormalQuizSession(sessionKey: FormalQuizSessionRecord.tagCramSessionKey(tagName: activeTag))
+                }
                 quizStage = .done
-                refreshQuizSummary(now: now)
+                refreshQuizSummary(now: now, calendar: calendar)
+            } else if quizStage == .wrapup {
+                try? service.deleteFormalQuizSession(sessionKey: FormalQuizSessionRecord.dailySessionKey)
+                quizStage = .done
+                refreshQuizSummary(now: now, calendar: calendar)
             } else if quizStage == .card {
+                try? service.deleteFormalQuizSession(sessionKey: FormalQuizSessionRecord.dailySessionKey)
                 cachedCheckpointPlan = nil
                 quizStage = .checkpoint
-                refreshQuizSummary(now: now)
+                refreshQuizSummary(now: now, calendar: calendar)
             }
         } else {
             speakCurrentQuizCardIfAutoEnabled()
@@ -857,7 +1289,8 @@ extension AppState {
         wasExtended: Bool,
         failedBeforeToday: Bool,
         countTowardsTotal: Bool,
-        now: Date
+        now: Date,
+        calendar: Calendar
     ) -> (feedback: QuizRatingFeedback, familiarity: Familiarity, appendedSlotIndex: Int?)? {
         let lemma = card.lemma
         if rating.isWrong { quizFailedDates[lemma] = now }
@@ -870,11 +1303,20 @@ extension AppState {
                 case .extendedLearning, .good: .learning
                 case .extendedMastered: .mastered
                 }
-                (saved, outcome) = try service.recordExtendedQuizReview(lemma: lemma, rating: extRating, now: now)
+                (saved, outcome) = try service.recordExtendedQuizReview(
+                    lemma: lemma,
+                    rating: extRating,
+                    now: now,
+                    calendar: calendar
+                )
                 intervalLabel = service.previewExtendedIntervalLabel(for: extRating)
             } else {
                 (saved, outcome) = try service.recordQuizReview(
-                    lemma: lemma, rating: rating.fsrsRating, failedToday: failedBeforeToday, now: now
+                    lemma: lemma,
+                    rating: rating.fsrsRating,
+                    failedToday: failedBeforeToday,
+                    now: now,
+                    calendar: calendar
                 )
                 if rating == .again {
                     intervalLabel = "留待重考"
@@ -926,7 +1368,7 @@ extension AppState {
         }
     }
 
-    private func reviseViewedQuizCard(with newRating: QuizRating, now: Date) -> QuizRatingFeedback? {
+    private func reviseViewedQuizCard(with newRating: QuizRating, now: Date, calendar: Calendar) -> QuizRatingFeedback? {
         let slotIndex = quizViewIndex
         guard let record = quizRoundHistory[slotIndex] else { return nil }
         let card = record.card
@@ -937,13 +1379,18 @@ extension AppState {
             try service.restoreVocabEntrySnapshot(record.preEntry, lemma: lemma)
             if isRootQuizMode && record.card.isUncollectedInRootQuiz && record.preEntry == nil {
                 // Reversing a quick-collected uncollected card back to pure practice clears its daily dedup log.
-                try? service.deleteDailyQuizReviewLog(lemma: lemma, channel: .rootQuiz, now: record.answeredAt)
+                try? service.deleteDailyQuizReviewLog(lemma: lemma, channel: .rootQuiz, now: record.answeredAt, calendar: calendar)
                 if record.chosenRating == .extendedLearning || record.chosenRating == .extendedMastered || (record.chosenRating == .again && record.appendedWrapupSlotIndex != nil) {
                     quizActiveRootCollectedCount = max(0, quizActiveRootCollectedCount - 1)
                 }
             }
         } catch {
-            showToast("回滾作答快照失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "回滾快照失敗",
+                description: "無法回滾前次作答快照，請再試一次。",
+                duration: .long
+            )
             return nil
         }
 
@@ -986,16 +1433,33 @@ extension AppState {
                 allomorphId: allomorphId,
                 rating: newRating,
                 countTowardsTotal: false,
-                now: now
+                now: now,
+                calendar: calendar
             ) else {
-                showToast("修正字根測驗結果失敗")
+                showSidebarToast(
+                    badge: .error,
+                    title: "修正作答失敗",
+                    description: "無法修正字根測驗結果，請再試一次。",
+                    duration: .long
+                )
                 return nil
             }
             newAppendedWrapupIdx = rootOutcome.appendedSlotIndex
             feedback = rootOutcome.feedback
         } else if isTagCramMode {
-            guard let cramOutcome = applyTagCramRating(card: card, rating: newRating, countTowardsTotal: false, now: now) else {
-                showToast("修正標籤刷題結果失敗")
+            guard let cramOutcome = applyTagCramRating(
+                card: card,
+                rating: newRating,
+                countTowardsTotal: false,
+                now: now,
+                calendar: calendar
+            ) else {
+                showSidebarToast(
+                    badge: .error,
+                    title: "修正作答失敗",
+                    description: "無法修正標籤刷題結果，請再試一次。",
+                    duration: .long
+                )
                 return nil
             }
             newAppendedWrapupIdx = cramOutcome.appendedSlotIndex
@@ -1006,12 +1470,22 @@ extension AppState {
                 updatedEntry: nil, outcome: nil, intervalLabel: "熟詞陪考（不變動排程）"
             )
         } else {
-            let failedBeforeToday = hasFailedSameDay(entry: record.preEntry ?? card.entry, preFailedDate: record.preFailedDate, now: now)
+            let failedBeforeToday = hasFailedSameDay(
+                entry: record.preEntry ?? card.entry,
+                preFailedDate: record.preFailedDate,
+                now: now,
+                calendar: calendar
+            )
             guard let applied = applyStandardOrExtendedQuizRating(
                 card: card, rating: newRating, wasExtended: wasExtended,
-                failedBeforeToday: failedBeforeToday, countTowardsTotal: false, now: now
+                failedBeforeToday: failedBeforeToday, countTowardsTotal: false, now: now, calendar: calendar
             ) else {
-                showToast("修正測驗結果失敗")
+                showSidebarToast(
+                    badge: .error,
+                    title: "修正作答失敗",
+                    description: "無法修正測驗結果，請再試一次。",
+                    duration: .long
+                )
                 return nil
             }
             newAppendedWrapupIdx = applied.appendedSlotIndex
@@ -1026,7 +1500,13 @@ extension AppState {
         )
         cachedCheckpointPlan = nil
         reloadVocabState(includeTags: false, includeQuizSummary: false, now: now)
-        showToast("已回滾快照並修正第 \(slotIndex + 1) 題「\(card.displayWord)」為「\(newRating.displayTitle)」")
+        let priorOffset = isRootQuizMode ? quizActiveRootPriorAnsweredCount : quizActivePriorAnsweredCount
+        showSidebarToast(
+            badge: .warning,
+            title: "已回滾並修正",
+            description: "已修正第 \(priorOffset + slotIndex + 1) 題「\(card.displayWord)」為「\(newRating.displayTitle)」。",
+            duration: .long
+        )
         return feedback
     }
 
@@ -1035,7 +1515,8 @@ extension AppState {
         allomorphId: String,
         rating: QuizRating,
         countTowardsTotal: Bool,
-        now: Date
+        now: Date,
+        calendar: Calendar
     ) -> (feedback: QuizRatingFeedback, appendedSlotIndex: Int?)? {
         do {
             let result = try service.recordRootQuizReview(
@@ -1043,7 +1524,8 @@ extension AppState {
                 allomorphId: allomorphId,
                 isUncollected: card.isUncollectedInRootQuiz,
                 rating: rating.fsrsRating,
-                now: now
+                now: now,
+                calendar: calendar
             )
             if countTowardsTotal {
                 quizTotalReviewed += 1
@@ -1088,14 +1570,16 @@ extension AppState {
         card: QuizCardItem,
         rating: QuizRating,
         countTowardsTotal: Bool,
-        now: Date
+        now: Date,
+        calendar: Calendar
     ) -> (feedback: QuizRatingFeedback, appendedSlotIndex: Int?)? {
         do {
             let result = try service.recordTagCramReview(
                 lemma: card.lemma,
                 isProperNoun: card.entry.isProperNoun,
                 rating: rating.fsrsRating,
-                now: now
+                now: now,
+                calendar: calendar
             )
             if countTowardsTotal {
                 quizTotalReviewed += 1
@@ -1146,6 +1630,7 @@ extension AppState {
     public func returnToQuizHome(now: Date = Date(), calendar: Calendar = .current) {
         stopSpeaking()
         quizRoundNumber = 1
+        quizActivePriorAnsweredCount = 0
         quizRoundAnswered = 0
         quizRoundAgainCount = 0
         quizRoundGoodCount = 0
@@ -1153,6 +1638,9 @@ extension AppState {
         quizIsEarlyPractice = false
         quizActiveTagName = nil
         clearRootQuizState()
+        showQuizExitConfirmModal = false
+        pendingQuizExitDestination = nil
+        pendingQuizExitSettingsTab = nil
         quizSessionHandedOffCramCount = 0
         quizRoundWrongLemmas = []
         quizAccumulatedWrongLemmas = []
@@ -1172,17 +1660,23 @@ extension AppState {
         quizActiveRootAllWordsCount = 0
         quizActiveRootExcludedByDailyCount = 0
         quizActiveRootPriorAnsweredCount = 0
-        showRootQuizExitConfirmModal = false
+        showQuizExitConfirmModal = false
+        pendingQuizExitDestination = nil
+        pendingQuizExitSettingsTab = nil
     }
 
-    private func hasFailedSameDay(entry: VocabEntry, preFailedDate: Date? = nil, now: Date) -> Bool {
-        let cal = Calendar.current
-        if let failedAt = preFailedDate ?? quizFailedDates[entry.lemma], cal.isDate(failedAt, inSameDayAs: now) {
+    private func hasFailedSameDay(
+        entry: VocabEntry,
+        preFailedDate: Date? = nil,
+        now: Date,
+        calendar: Calendar = .current
+    ) -> Bool {
+        if let failedAt = preFailedDate ?? quizFailedDates[entry.lemma], calendar.isDate(failedAt, inSameDayAs: now) {
             return true
         }
         if entry.fsrsLapses > 0,
            let lastReview = entry.fsrsLastReviewAt,
-           cal.isDate(lastReview, inSameDayAs: now),
+           calendar.isDate(lastReview, inSameDayAs: now),
            entry.familiarity != .mastered
         {
             if let dueAt = entry.fsrsDueAt, dueAt <= now { return true }
@@ -1212,7 +1706,7 @@ extension AppState {
         return plan
     }
 
-    public func continueNextQuizRound(now: Date = Date()) {
+    public func continueNextQuizRound(now: Date = Date(), calendar: Calendar = .current) {
         stopSpeaking()
         do {
             let remainingCramBudget = max(0, ReadingService.maxHandedOffCramPerDailyRound - quizSessionHandedOffCramCount)
@@ -1226,28 +1720,39 @@ extension AppState {
             )
             guard !plan.cards.isEmpty else {
                 quizStage = .done
-                refreshQuizSummary(now: now)
+                refreshQuizSummary(now: now, calendar: calendar)
                 return
             }
             quizSessionHandedOffCramCount += plan.cards.filter { $0.entry.entryKind == .cramStaged }.count
             quizRoundNumber += 1
+            quizActivePriorAnsweredCount = 0
             quizRoundAnswered = 0
             quizRoundAgainCount = 0
             quizRoundGoodCount = 0
             quizIsEarlyPractice = false
             quizRoundWrongLemmas = []
             resetRoundCards(plan.cards, stage: .card)
-            showToast("進入第 \(quizRoundNumber) 輪：\(plan.freshDueLemmas.count) 題新到期＋\(plan.carryOverLemmas.count) 題上輪不會")
+            showSidebarToast(
+                badge: .info,
+                title: "進入第 \(quizRoundNumber) 輪",
+                description: "\(plan.freshDueLemmas.count) 題新到期＋\(plan.carryOverLemmas.count) 題上輪不會。",
+                duration: .short
+            )
         } catch {
-            showToast("載入下一輪失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "載入下一輪失敗",
+                description: "無法載入下一輪測驗，請稍後再試。",
+                duration: .long
+            )
         }
     }
 
-    public func stopAndWrapupQuiz(now: Date = Date()) {
+    public func stopAndWrapupQuiz(now: Date = Date(), calendar: Calendar = .current) {
         stopSpeaking()
         guard !quizAccumulatedWrongLemmas.isEmpty else {
             resetRoundCards([], stage: .done)
-            refreshQuizSummary(now: now)
+            refreshQuizSummary(now: now, calendar: calendar)
             return
         }
         do {
@@ -1257,51 +1762,83 @@ extension AppState {
             )
             guard !wrapupQueue.isEmpty else {
                 quizStage = .done
-                refreshQuizSummary(now: now)
+                refreshQuizSummary(now: now, calendar: calendar)
                 return
             }
             let wrongCount = wrapupQueue.filter { !$0.isAnchor }.count
             let anchorCount = wrapupQueue.filter(\.isAnchor).count
+            quizActivePriorAnsweredCount = 0
             resetRoundCards(wrapupQueue, stage: .wrapup)
-            showToast("進入錯題收尾模式：重考 \(wrongCount) 個不會單字（穿插 \(anchorCount) 個熟詞緩衝）")
+            showSidebarToast(
+                badge: .info,
+                title: "進入錯題收尾",
+                description: "重考 \(wrongCount) 個不會單字（穿插 \(anchorCount) 個熟詞緩衝）。",
+                duration: .short
+            )
         } catch {
-            showToast("載入錯題收尾模式失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "載入錯題收尾失敗",
+                description: "無法進入錯題收尾模式，請稍後再試。",
+                duration: .long
+            )
         }
     }
 
-    public func restartQuizFromDone(now: Date = Date()) {
+    public func restartQuizFromDone(now: Date = Date(), calendar: Calendar = .current) {
         if let activeRootAllo = quizActiveRootAllomorphId {
             _ = startRootQuiz(
                 allomorphId: activeRootAllo,
                 scopeMode: quizActiveRootScopeMode,
                 browseWordLimit: quizActiveRootFromLibrary ? quizActiveRootScopeWordLimit : nil,
                 launchedFromRootLibrary: quizActiveRootFromLibrary,
-                now: now
+                now: now,
+                calendar: calendar
             )
             return
         }
         if let activeTag = quizActiveTagName {
-            startTagCramQuiz(tagName: activeTag, now: now)
+            startTagCramQuiz(tagName: activeTag, now: now, calendar: calendar)
             return
         }
         stopSpeaking()
         do {
-            let dueCards = try service.buildQuizRound(scope: quizScope, now: now)
+            let dueCards = try service.buildQuizRound(scope: quizScope, now: now, calendar: calendar)
             if !dueCards.isEmpty {
                 resetSessionStateForNewStart(cards: dueCards, isEarlyPractice: false)
-                showToast("已再次開始測驗（本輪 \(dueCards.count) 題）")
+                showSidebarToast(
+                    badge: .info,
+                    title: "已再次開始測驗",
+                    description: "本輪共 \(dueCards.count) 題。",
+                    duration: .short
+                )
                 return
             }
-            let earlyCards = try service.buildEarlyPracticeRound(scope: quizScope, now: now)
+            let earlyCards = try service.buildEarlyPracticeRound(scope: quizScope, now: now, calendar: calendar)
             if !earlyCards.isEmpty {
                 resetSessionStateForNewStart(cards: earlyCards, isEarlyPractice: true)
-                showToast("已再次開始測驗（提前複習 \(earlyCards.count) 題）")
+                showSidebarToast(
+                    badge: .info,
+                    title: "已開啟提前複習",
+                    description: "提前複習共 \(earlyCards.count) 題。",
+                    duration: .short
+                )
                 return
             }
-            returnToQuizHome(now: now)
-            showToast("目前單字庫還沒有可測驗的單字")
+            returnToQuizHome(now: now, calendar: calendar)
+            showSidebarToast(
+                badge: .info,
+                title: "暫無可測驗單字",
+                description: "目前單字庫還沒有可測驗的單字。",
+                duration: .long
+            )
         } catch {
-            showToast("重新開始測驗失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "重新開始失敗",
+                description: "無法重新開始測驗，請稍後再試。",
+                duration: .long
+            )
         }
     }
 
@@ -1311,6 +1848,7 @@ extension AppState {
         activeTagName: String? = nil
     ) {
         quizRoundNumber = 1
+        quizActivePriorAnsweredCount = 0
         quizRoundAnswered = 0
         quizRoundAgainCount = 0
         quizRoundGoodCount = 0

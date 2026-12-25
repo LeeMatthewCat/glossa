@@ -103,8 +103,13 @@ enum DevSandbox {
                 updateController: updateController
             )
             mockDriver?.onMockRelaunch = { [weak state] release in
-                state?.showToast("（沙盒模擬）\(release.displayVersion) 驗證通過並已模擬重啟，未改動本機執行檔")
                 state?.sidebarNotices.dismiss(id: AppState.appUpdateNoticeId)
+                state?.showSidebarToast(
+                    badge: .info,
+                    title: "沙盒模擬重啟",
+                    description: "（沙盒模擬）\(release.displayVersion) 驗證通過並已模擬重啟，未改動本機執行檔。",
+                    duration: .long
+                )
             }
             if mockUpdateEnabled {
                 state.updateController.startLifecycle()

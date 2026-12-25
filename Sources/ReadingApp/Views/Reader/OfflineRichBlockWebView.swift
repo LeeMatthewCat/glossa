@@ -157,39 +157,39 @@ public struct OfflineRichRendererTheme: Sendable, Equatable {
             return OfflineRichRendererTheme(
                 themeName: "light",
                 isDark: false,
-                textPrimary: "#1D1D1F",
-                textSecondary: "#515156",
-                textMuted: "#6E6E73",
+                textPrimary: "#111827",
+                textSecondary: "#4B5563",
+                textMuted: "#6B7280",
                 cardBackground: "#FFFFFF",
-                surfaceSoft: "#F7F7F9",
-                borderColor: "#D6D8DE",
-                accentColor: "#2563EB",
-                mermaidNodeBackground: "#F1F5F9",
-                mermaidNodeBorder: "#2563EB",
-                mermaidLineColor: "#475569",
-                mermaidClusterBackground: "#F8FAFC",
-                errorBackground: "#FEF2F2",
-                errorBorder: "#DC2626",
-                errorText: "#B91C1C"
+                surfaceSoft: "#F4F6F8",
+                borderColor: "#CBD2DB",
+                accentColor: "#1E293B",
+                mermaidNodeBackground: "#F4F6F8",
+                mermaidNodeBorder: "#1E293B",
+                mermaidLineColor: "#4B5563",
+                mermaidClusterBackground: "#F9FAFB",
+                errorBackground: "#F8E8E8",
+                errorBorder: "#B84242",
+                errorText: "#8E2828"
             )
         case .dark:
             return OfflineRichRendererTheme(
                 themeName: "dark",
                 isDark: true,
-                textPrimary: "#ECEEF2",
-                textSecondary: "#B7BDC9",
-                textMuted: "#8E95A4",
-                cardBackground: "#1F2229",
-                surfaceSoft: "#252932",
-                borderColor: "#3A404D",
-                accentColor: "#60A5FA",
-                mermaidNodeBackground: "#252932",
-                mermaidNodeBorder: "#60A5FA",
-                mermaidLineColor: "#B7BDC9",
-                mermaidClusterBackground: "#181B21",
-                errorBackground: "#2F1E22",
-                errorBorder: "#F87171",
-                errorText: "#FCA5A5"
+                textPrimary: "#ECECEF",
+                textSecondary: "#A8A8B3",
+                textMuted: "#7C7C87",
+                cardBackground: "#1E1E21",
+                surfaceSoft: "#252529",
+                borderColor: "#3E3E45",
+                accentColor: "#7BA7E1",
+                mermaidNodeBackground: "#252529",
+                mermaidNodeBorder: "#7BA7E1",
+                mermaidLineColor: "#A8A8B3",
+                mermaidClusterBackground: "#18181A",
+                errorBackground: "#382124",
+                errorBorder: "#DF6B6B",
+                errorText: "#F29999"
             )
         }
     }
@@ -876,7 +876,7 @@ struct OfflineRichBlockWebView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(OfflineRichHTMLBuilder.fallbackNotice(for: mode, detail: "找不到本機離線渲染資源"))
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(palette.hlUnknownDot)
+                .foregroundStyle(palette.hlUnknownInk)
             Text(source)
                 .font(.system(size: max(13, baseBodySize * 0.72), design: .monospaced))
                 .foregroundStyle(palette.inkPrimary)

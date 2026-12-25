@@ -166,13 +166,13 @@ struct OnboardingFlatIconView: View {
             )
         case .light:
             return LinearGradient(
-                colors: [Color(red: 0.973, green: 0.965, blue: 0.949), Color(red: 0.937, green: 0.925, blue: 0.898)],
+                colors: [Color(red: 0.976, green: 0.980, blue: 0.984), Color(red: 0.918, green: 0.933, blue: 0.949)],
                 startPoint: .top,
                 endPoint: .bottom
             )
         case .dark:
             return LinearGradient(
-                colors: [Color(red: 0.153, green: 0.141, blue: 0.129), Color(red: 0.110, green: 0.102, blue: 0.094)],
+                colors: [Color(red: 0.145, green: 0.145, blue: 0.161), Color(red: 0.094, green: 0.094, blue: 0.102)],
                 startPoint: .top,
                 endPoint: .bottom
             )
@@ -195,7 +195,11 @@ struct OnboardingFlatIconView: View {
             if showSquircleTile {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .stroke(
-                        isDark ? Color.white.opacity(0.11) : Color(red: 0.141, green: 0.122, blue: 0.106).opacity(0.10),
+                        isDark
+                            ? Color.white.opacity(0.11)
+                            : (theme == .light
+                                ? ThemePalette.forTheme(.light).borderHairline
+                                : Color(red: 0.141, green: 0.122, blue: 0.106).opacity(0.10)),
                         lineWidth: 1
                     )
             }

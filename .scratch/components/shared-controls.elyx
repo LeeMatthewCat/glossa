@@ -257,23 +257,3 @@ export surfaceCard = frame {
     font-size: 12.5
   }
 }
-
-export toastBanner = frame {
-  doc: "底部浮動提示條，對應 RootShellView toastMessage",
-  left: 40px,
-  top: 685px,
-  width: .auto,
-  height: .auto,
-  layout: {stack: {align-items: .center}},
-  fill: c.colors.ink-primary,
-  corner-radius: 99px,
-  padding: [9px, 16px],
-  children: message,
-
-  message = text {
-    fill: c.colors.accent-ink,
-    contents: "已加入單字庫",
-    font-size: 13.5,
-    font-style: "Bold"
-  }
-}

@@ -196,29 +196,33 @@ struct SettingsView: View {
                     HStack(spacing: 10) {
                         fontSizeSelector
 
+                        // @elyx .scratch/components/shared-controls.elyx#primaryButton
                         Button {
                             _ = appState.openInArticleFontSizeAdjustment()
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: "book")
-                                    .font(.system(size: 12, weight: .semibold))
+                                    .font(.system(size: 12, weight: .bold))
                                 Text("在文章中調整")
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(.system(size: 13, weight: .bold))
                             }
-                            .foregroundStyle(canAdjustInArticle ? palette.accent : palette.inkMuted)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
+                            .foregroundStyle(canAdjustInArticle ? palette.accentInk : palette.inkMuted)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
                             .background(
-                                canAdjustInArticle ? palette.accentSoft : palette.bgSurfaceSoft,
-                                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                canAdjustInArticle ? palette.accent : palette.bgSurfaceSoft,
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
                             )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .stroke(canAdjustInArticle ? palette.accent : palette.borderHairline, lineWidth: 1)
-                            )
+                            .overlay {
+                                if !canAdjustInArticle {
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .stroke(palette.borderHairline, lineWidth: 1)
+                                }
+                            }
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .pointingHandHover()
                         .disabled(!canAdjustInArticle)
                         .opacity(canAdjustInArticle ? 1.0 : 0.45)
                         .help(canAdjustInArticle ? "跳轉至目前閱讀中（或上次閱讀）的文章即時預覽字級" : "文章庫尚未匯入文章，匯入後即可在文章中即時調整字級")
@@ -620,9 +624,19 @@ struct SettingsView: View {
 
         do {
             try appState.service.exportBackup(to: destinationURL)
-            appState.showToast("已匯出資料庫備份：\(destinationURL.lastPathComponent)")
+            appState.showSidebarToast(
+                badge: .success,
+                title: "資料備份完成",
+                description: "已匯出備份檔 \(destinationURL.lastPathComponent)。",
+                duration: .long
+            )
         } catch {
-            appState.showToast("匯出備份失敗：\(error.localizedDescription)")
+            appState.showSidebarToast(
+                badge: .error,
+                title: "匯出備份失敗",
+                description: error.localizedDescription,
+                duration: .long
+            )
         }
     }
 
@@ -646,9 +660,19 @@ struct SettingsView: View {
         do {
             try appState.service.importBackup(from: url)
             appState.reloadAll()
-            appState.showToast("已成功還原資料庫備份")
+            appState.showSidebarToast(
+                badge: .success,
+                title: "資料還原完成",
+                description: "已成功還原資料庫備份。",
+                duration: .long
+            )
         } catch {
-            appState.showToast("匯入還原失敗：\(error.localizedDescription)")
+            appState.showSidebarToast(
+                badge: .error,
+                title: "匯入還原失敗",
+                description: error.localizedDescription,
+                duration: .long
+            )
         }
     }
 }

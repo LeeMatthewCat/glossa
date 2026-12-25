@@ -39,7 +39,7 @@ public final class UserDatabase: @unchecked Sendable {
         }
     }
 
-    private static let currentSchemaVersion = 7
+    private static let currentSchemaVersion = 9
 
     private static let articleSelectColumns = """
         id, title, raw_body, paragraphs_json, sentence_count,
@@ -373,6 +373,34 @@ public final class UserDatabase: @unchecked Sendable {
             );
             CREATE INDEX IF NOT EXISTS idx_morpheme_quiz_sessions_expires
                 ON morpheme_quiz_sessions(expires_at) WHERE deleted_at IS NULL;
+
+            CREATE TABLE IF NOT EXISTS formal_quiz_sessions (
+                id TEXT PRIMARY KEY,
+                session_key TEXT NOT NULL UNIQUE,
+                kind TEXT NOT NULL,
+                tag_name TEXT,
+                is_early_practice INTEGER NOT NULL DEFAULT 0,
+                stage TEXT NOT NULL DEFAULT 'card',
+                include_pos_family INTEGER NOT NULL DEFAULT 0,
+                include_related INTEGER NOT NULL DEFAULT 0,
+                round_number INTEGER NOT NULL DEFAULT 1,
+                total_count INTEGER NOT NULL DEFAULT 0,
+                answered_count INTEGER NOT NULL DEFAULT 0,
+                again_count INTEGER NOT NULL DEFAULT 0,
+                good_count INTEGER NOT NULL DEFAULT 0,
+                total_reviewed INTEGER NOT NULL DEFAULT 0,
+                handed_off_cram_count INTEGER NOT NULL DEFAULT 0,
+                remaining_slots_json TEXT NOT NULL DEFAULT '[]',
+                round_wrong_lemmas_json TEXT NOT NULL DEFAULT '[]',
+                accumulated_wrong_lemmas_json TEXT NOT NULL DEFAULT '[]',
+                session_good_lemmas_json TEXT NOT NULL DEFAULT '[]',
+                expires_at REAL NOT NULL,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                deleted_at REAL
+            );
+            CREATE INDEX IF NOT EXISTS idx_formal_quiz_sessions_expires
+                ON formal_quiz_sessions(expires_at) WHERE deleted_at IS NULL;
             """
         )
 
@@ -2015,6 +2043,149 @@ public final class UserDatabase: @unchecked Sendable {
         let key = allomorphId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return }
         try db.execute("DELETE FROM root_quiz_sessions WHERE allomorph_id = ?;", bindings: [.text(key)])
+    }
+
+    // MARK: - Formal Quiz Unfinished Sessions (Daily & Tag Cram, Phase 7-2 #160)
+
+    private static let formalQuizSessionSelectColumns = """
+        id, session_key, kind, tag_name, is_early_practice, stage,
+        include_pos_family, include_related, round_number,
+        total_count, answered_count, again_count, good_count,
+        total_reviewed, handed_off_cram_count, remaining_slots_json,
+        round_wrong_lemmas_json, accumulated_wrong_lemmas_json, session_good_lemmas_json,
+        expires_at, created_at, updated_at
+        """
+
+    public func purgeExpiredFormalQuizSessions(now: Date = Date()) throws {
+        try db.execute(
+            "DELETE FROM formal_quiz_sessions WHERE deleted_at IS NOT NULL OR expires_at <= ?;",
+            bindings: [.real(now.timeIntervalSince1970)]
+        )
+    }
+
+    public func fetchActiveFormalQuizSessions(now: Date = Date()) throws -> [FormalQuizSessionRecord] {
+        let rows = try db.query(
+            """
+            SELECT \(Self.formalQuizSessionSelectColumns)
+            FROM formal_quiz_sessions
+            WHERE deleted_at IS NULL AND expires_at > ?
+            ORDER BY updated_at DESC;
+            """,
+            bindings: [.real(now.timeIntervalSince1970)]
+        )
+        return rows.map(mapFormalQuizSession)
+    }
+
+    public func fetchFormalQuizSession(sessionKey: String, now: Date = Date()) throws -> FormalQuizSessionRecord? {
+        let key = sessionKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return nil }
+        return try db.query(
+            """
+            SELECT \(Self.formalQuizSessionSelectColumns)
+            FROM formal_quiz_sessions
+            WHERE session_key = ? AND deleted_at IS NULL AND expires_at > ?
+            LIMIT 1;
+            """,
+            bindings: [.text(key), .real(now.timeIntervalSince1970)]
+        ).first.map(mapFormalQuizSession)
+    }
+
+    @discardableResult
+    public func upsertFormalQuizSession(_ session: FormalQuizSessionRecord) throws -> FormalQuizSessionRecord {
+        let remainingJSON = try encodeJSON(session.remainingSlots)
+        let roundWrongJSON = try encodeJSON(session.roundWrongLemmas)
+        let accumWrongJSON = try encodeJSON(session.accumulatedWrongLemmas)
+        let goodJSON = try encodeJSON(session.sessionGoodLemmas)
+        try db.execute(
+            """
+            INSERT INTO formal_quiz_sessions (
+                id, session_key, kind, tag_name, is_early_practice, stage,
+                include_pos_family, include_related, round_number,
+                total_count, answered_count, again_count, good_count,
+                total_reviewed, handed_off_cram_count, remaining_slots_json,
+                round_wrong_lemmas_json, accumulated_wrong_lemmas_json, session_good_lemmas_json,
+                expires_at, created_at, updated_at, deleted_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+            ON CONFLICT(session_key) DO UPDATE SET
+                kind = excluded.kind,
+                tag_name = excluded.tag_name,
+                is_early_practice = excluded.is_early_practice,
+                stage = excluded.stage,
+                include_pos_family = excluded.include_pos_family,
+                include_related = excluded.include_related,
+                round_number = excluded.round_number,
+                total_count = excluded.total_count,
+                answered_count = excluded.answered_count,
+                again_count = excluded.again_count,
+                good_count = excluded.good_count,
+                total_reviewed = excluded.total_reviewed,
+                handed_off_cram_count = excluded.handed_off_cram_count,
+                remaining_slots_json = excluded.remaining_slots_json,
+                round_wrong_lemmas_json = excluded.round_wrong_lemmas_json,
+                accumulated_wrong_lemmas_json = excluded.accumulated_wrong_lemmas_json,
+                session_good_lemmas_json = excluded.session_good_lemmas_json,
+                expires_at = excluded.expires_at,
+                updated_at = excluded.updated_at,
+                deleted_at = NULL;
+            """,
+            bindings: [
+                .text(session.id),
+                .text(session.sessionKey),
+                .text(session.kind.rawValue),
+                session.tagName.map { .text($0) } ?? .null,
+                .bool(session.isEarlyPractice),
+                .text(session.stage.rawValue),
+                .bool(session.scope.includePosFamily),
+                .bool(session.scope.includeRelated),
+                .int(session.roundNumber),
+                .int(session.totalCount),
+                .int(session.answeredCount),
+                .int(session.againCount),
+                .int(session.goodCount),
+                .int(session.totalReviewed),
+                .int(session.handedOffCramCount),
+                .text(remainingJSON),
+                .text(roundWrongJSON),
+                .text(accumWrongJSON),
+                .text(goodJSON),
+                .real(session.expiresAt.timeIntervalSince1970),
+                .real(session.createdAt.timeIntervalSince1970),
+                .real(session.updatedAt.timeIntervalSince1970)
+            ]
+        )
+        return session
+    }
+
+    public func deleteFormalQuizSession(sessionKey: String) throws {
+        let key = sessionKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return }
+        try db.execute("DELETE FROM formal_quiz_sessions WHERE session_key = ?;", bindings: [.text(key)])
+    }
+
+    private func mapFormalQuizSession(_ row: SQLiteRow) -> FormalQuizSessionRecord {
+        FormalQuizSessionRecord(
+            id: row.text(0),
+            sessionKey: row.text(1),
+            kind: FormalQuizSessionKind(rawValue: row.text(2)) ?? .daily,
+            tagName: row.optionalText(3),
+            isEarlyPractice: row.bool(4),
+            stage: QuizStage(rawValue: row.text(5)) ?? .card,
+            scope: QuizScopeOptions(includePosFamily: row.bool(6), includeRelated: row.bool(7)),
+            roundNumber: max(1, row.int(8)),
+            totalCount: row.int(9),
+            answeredCount: row.int(10),
+            againCount: row.int(11),
+            goodCount: row.int(12),
+            totalReviewed: row.int(13),
+            handedOffCramCount: row.int(14),
+            remainingSlots: decodeJSON([FormalQuizRemainingSlot].self, from: row.text(15)) ?? [],
+            roundWrongLemmas: decodeJSON([String].self, from: row.text(16)) ?? [],
+            accumulatedWrongLemmas: decodeJSON([String].self, from: row.text(17)) ?? [],
+            sessionGoodLemmas: decodeJSON([String].self, from: row.text(18)) ?? [],
+            expiresAt: row.date(19),
+            createdAt: row.date(20),
+            updatedAt: row.date(21)
+        )
     }
 
     private func mapRootQuizSession(_ row: SQLiteRow) -> RootQuizSessionRecord {

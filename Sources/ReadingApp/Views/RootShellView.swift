@@ -39,20 +39,7 @@ public struct RootShellView: View {
             .background(palette.bgCanvas)
             .animation(.easeOut(duration: 0.2), value: appState.sidebarCollapsed)
             .animation(.easeOut(duration: 0.2), value: isDistractionFreeMorphemeQuiz)
-
-            if let toast = appState.toastMessage {
-                Text(toast)
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundStyle(palette.accentInk)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 9)
-                    .background(palette.inkPrimary.opacity(0.92), in: Capsule())
-                    .shadow(color: Color.black.opacity(0.18), radius: 12, x: 0, y: 4)
-                    .padding(.bottom, 24)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
         }
-        .animation(.easeOut(duration: 0.2), value: appState.toastMessage)
         .background(WindowThemeAccessor(palette: palette))
         .toolbarBackground(palette.windowTitlebarColor, for: .windowToolbar)
         .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
@@ -102,9 +89,7 @@ public struct RootShellView: View {
                     count: appState.articles.count,
                     isActive: isArticlesActive
                 ) {
-                    appState.clearCrossPageReturnStack()
-                    appState.stopSpeaking()
-                    appState.destination = .articles
+                    appState.requestNavigateFromSidebar(to: .articles)
                 }
 
                 sidebarNavButton(
@@ -113,8 +98,7 @@ public struct RootShellView: View {
                     count: appState.vocabCounts.all,
                     isActive: appState.destination == .vocab
                 ) {
-                    appState.clearCrossPageReturnStack()
-                    appState.openVocabLibrary()
+                    appState.requestNavigateFromSidebar(to: .vocab)
                 }
 
                 sidebarNavButton(
@@ -123,8 +107,7 @@ public struct RootShellView: View {
                     count: appState.morphemeLibraryTotalCount > 0 ? appState.morphemeLibraryTotalCount : nil,
                     isActive: appState.destination == .rootLibrary
                 ) {
-                    appState.clearCrossPageReturnStack()
-                    appState.openMorphemeLibrary()
+                    appState.requestNavigateFromSidebar(to: .rootLibrary)
                 }
 
                 sidebarNavButton(
@@ -134,14 +117,7 @@ public struct RootShellView: View {
                     isDueBadge: true,
                     isActive: appState.destination == .quiz
                 ) {
-                    appState.clearCrossPageReturnStack()
-                    appState.stopSpeaking()
-                    if appState.quizStage == .done {
-                        appState.returnToQuizHome()
-                    } else if appState.destination == .quiz {
-                        appState.refreshQuizSummary()
-                    }
-                    appState.destination = .quiz
+                    appState.requestNavigateFromSidebar(to: .quiz)
                 }
             }
 
@@ -166,9 +142,7 @@ public struct RootShellView: View {
                 count: nil,
                 isActive: appState.destination == .settings
             ) {
-                appState.clearCrossPageReturnStack()
-                appState.stopSpeaking()
-                appState.destination = .settings
+                appState.requestNavigateFromSidebar(to: .settings)
             }
         }
         .padding(.horizontal, 12)
@@ -210,7 +184,7 @@ public struct RootShellView: View {
                         Text("\(count)")
                             .font(.system(size: 11.5, weight: .semibold))
                             .monospacedDigit()
-                            .foregroundStyle(.white)
+                            .foregroundStyle(palette.accentInk)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .background(palette.hlUnknownDot, in: Capsule())

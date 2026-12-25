@@ -204,7 +204,12 @@ public final class AIProviderConfigSheetModel {
             hasFetchedOnce = true
             fetchErrorMessage = nil
             if !isAuto {
-                appState.showToast("已連線並讀取 \(provider.displayName) 可用模型（\(searchResult.eligibleModelCount) 個）")
+                appState.showSidebarToast(
+                    badge: .success,
+                    title: "AI 連線成功",
+                    description: "已讀取 \(provider.displayName) 可用模型（\(searchResult.eligibleModelCount) 個）。",
+                    duration: .short
+                )
             }
         } catch is CancellationError {
             return
@@ -232,7 +237,12 @@ public final class AIProviderConfigSheetModel {
             capability: resolvedCapability
         )
         if targetQueue == .text && (config.isGoogleNativeDecisionModel || resolvedCapability == .decisionOnly) {
-            appState.showToast("「\(cleaned)」為專用決策模型，請加入「決策模型」清單")
+            appState.showSidebarToast(
+                badge: .warning,
+                title: "請加入決策模型",
+                description: "「\(cleaned)」為專用決策模型，請加入「決策模型」清單。",
+                duration: .long
+            )
             return
         }
         if !apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || provider.supportsCustomBaseURL {
@@ -244,7 +254,12 @@ public final class AIProviderConfigSheetModel {
         }
         appState.addModelToAIQueue(config, queue: targetQueue)
         searchQuery = ""
-        appState.showToast("已加入「\(targetQueue.displayTitle)」：\(cleaned)")
+        appState.showSidebarToast(
+            badge: .success,
+            title: "已加入模型",
+            description: "已加入「\(targetQueue.displayTitle)」：\(cleaned)。",
+            duration: .short
+        )
     }
 
     public func saveProviderConfiguration() {
@@ -253,7 +268,12 @@ public final class AIProviderConfigSheetModel {
             apiKey: apiKeyDraft,
             customBaseURL: selectedProvider.supportsCustomBaseURL ? customBaseURLDraft : nil
         )
-        appState.showToast("已更新 \(selectedProvider.displayName) 設定")
+        appState.showSidebarToast(
+            badge: .success,
+            title: "已更新 AI 設定",
+            description: "已更新 \(selectedProvider.displayName) 設定。",
+            duration: .short
+        )
     }
 
     private func syncDraftsFromAppState() {
@@ -320,7 +340,12 @@ extension AppState {
         do {
             return try service.apiKey(for: provider) ?? ""
         } catch {
-            showToast("讀取金鑰失敗：\(error.localizedDescription)")
+            showSidebarToast(
+                badge: .error,
+                title: "讀取金鑰失敗",
+                description: error.localizedDescription,
+                duration: .long
+            )
             return ""
         }
     }
@@ -328,9 +353,15 @@ extension AppState {
     public func saveAPIKey(_ key: String?, for provider: AIProviderKind) {
         do {
             try service.setAPIKey(key, for: provider)
+            reconcileInvalidAPIKeyNoticeAfterKeyUpdate(clearedProvider: provider)
             aiRuntimeRevision += 1
         } catch {
-            showToast("儲存金鑰失敗：\(error.localizedDescription)")
+            showSidebarToast(
+                badge: .error,
+                title: "儲存金鑰失敗",
+                description: error.localizedDescription,
+                duration: .long
+            )
         }
     }
 
@@ -352,6 +383,7 @@ extension AppState {
         )
         // Persist key & clear any prior invalid-key pause once verified by successful discovery.
         try? service.setAPIKey(apiKeyDraft, for: provider)
+        reconcileInvalidAPIKeyNoticeAfterKeyUpdate(clearedProvider: provider)
         if provider.supportsCustomBaseURL {
             var updated = aiSettings
             updated.customOpenAIEnabled = true
@@ -474,13 +506,30 @@ extension AppState {
 
     public func notifyInvalidAIProvidersIfNeeded(_ providers: [AIProviderKind], degradedToOffline: Bool = false) {
         guard !providers.isEmpty else { return }
-        let names = providers.map(\.displayName).joined(separator: "、")
-        if degradedToOffline {
-            showToast("\(names) 金鑰無效，已暫停呼叫並切換為離線模式，請至設定頁更新")
-        } else {
-            showToast("\(names) 金鑰無效，已暫停呼叫並自動切換至下一供應商")
+        let hasActiveNotice = sidebarNotices.items.contains { $0.id == Self.invalidAPIKeyNoticeId }
+        if !hasActiveNotice {
+            activeInvalidAPIKeyProviders = []
         }
+        for provider in providers where !activeInvalidAPIKeyProviders.contains(provider) {
+            activeInvalidAPIKeyProviders.append(provider)
+        }
+        let names = activeInvalidAPIKeyProviders.map(\.displayName).joined(separator: "、")
+        presentInvalidAPIKeyNotice(providerNames: names, degradedToOffline: degradedToOffline)
         aiRuntimeRevision += 1
+    }
+
+    private func reconcileInvalidAPIKeyNoticeAfterKeyUpdate(clearedProvider: AIProviderKind) {
+        activeInvalidAPIKeyProviders.removeAll { $0 == clearedProvider }
+        guard sidebarNotices.items.contains(where: { $0.id == Self.invalidAPIKeyNoticeId }) else { return }
+        if activeInvalidAPIKeyProviders.isEmpty {
+            dismissInvalidAPIKeyNotice()
+        } else {
+            let names = activeInvalidAPIKeyProviders.map(\.displayName).joined(separator: "、")
+            presentInvalidAPIKeyNotice(
+                providerNames: names,
+                degradedToOffline: lastInvalidAPIKeyDegradedToOffline
+            )
+        }
     }
 
     func runAITask<T>(
@@ -501,7 +550,12 @@ extension AppState {
             return fallback
         } catch let error as ReadingCoreError {
             if case .ioError(let message) = error {
-                showToast("讀取金鑰失敗：\(message)")
+                showSidebarToast(
+                    badge: .error,
+                    title: "讀取金鑰失敗",
+                    description: message,
+                    duration: .long
+                )
             }
             aiRuntimeRevision += 1
             return fallback

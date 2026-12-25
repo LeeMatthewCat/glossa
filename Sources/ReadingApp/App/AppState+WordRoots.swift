@@ -344,10 +344,20 @@ extension AppState {
             )
             reloadVocabState(now: now)
             refreshVisibleWordRootDrawers()
-            showToast("已將「\(saved.displayForm)」加入單字庫")
+            showSidebarToast(
+                badge: .success,
+                title: "已加入單字庫",
+                description: "已將「\(saved.displayForm)」加入單字庫。",
+                duration: .short
+            )
             return saved
         } catch {
-            showToast("加入單字庫失敗")
+            showSidebarToast(
+                badge: .error,
+                title: "加入單字庫失敗",
+                description: "無法加入此詞條，請稍後再試。",
+                duration: .long
+            )
             return nil
         }
     }

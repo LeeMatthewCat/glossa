@@ -59,19 +59,29 @@ final class Phase31AIAppStateTests: XCTestCase {
         XCTAssertNil(appState.aiSettings.queue[0].tpmLimit)
         XCTAssertEqual(appState.aiSettings.queue[0].rpdLimit, 1500)
 
-        // 2. Invalid key during reading pauses provider, degrades quietly to offline, and shows ONE toast
+        // 2. Invalid key during reading pauses provider, degrades quietly to offline, and shows ONE persistent sidebar notice with CTA
         appState.saveAPIKey("AIza-invalid", for: .google)
         let failedFirst = await appState.translateFocusUnitWithAI(articleId: article.id, focusIndex: 1)
         XCTAssertNil(failedFirst)
         XCTAssertTrue(service.isProviderAuthInvalid(.google))
-        XCTAssertNotNil(appState.toastMessage)
-        XCTAssertTrue(appState.toastMessage?.contains("金鑰無效") == true)
+        let invalidNotice = appState.sidebarNotices.items.first { $0.id == AppState.invalidAPIKeyNoticeId }
+        XCTAssertNotNil(invalidNotice)
+        XCTAssertEqual(invalidNotice?.showsCloseButton, true)
+        XCTAssertEqual(invalidNotice?.isAutoDismissing, false)
+        if case .toast(let badge, let title, let desc, let action, _) = invalidNotice?.payload {
+            XCTAssertEqual(badge, .error)
+            XCTAssertEqual(title, "API 金鑰無效")
+            XCTAssertTrue(desc.contains("金鑰無效"))
+            XCTAssertEqual(action?.title, "前往設定")
+        } else {
+            XCTFail("Expected persistent invalid API key sidebar notice")
+        }
 
-        // Second reading attempt must NOT re-toast the already-paused provider
-        appState.toastMessage = nil
+        // Second reading attempt must NOT re-emit the already-paused provider notice after user dismisses it
+        appState.sidebarNotices.dismiss(id: AppState.invalidAPIKeyNoticeId)
         let failedSecond = await appState.translateFocusUnitWithAI(articleId: article.id, focusIndex: 1)
         XCTAssertNil(failedSecond)
-        XCTAssertNil(appState.toastMessage, "Already-paused invalid provider must not spam repeated toasts")
+        XCTAssertTrue(appState.sidebarNotices.items.isEmpty, "Already-paused invalid provider must not spam repeated notices")
 
         // 3. Updating API key automatically resumes queue participation
         appState.saveAPIKey("AIza-valid", for: .google)
@@ -184,7 +194,7 @@ final class Phase31AIAppStateTests: XCTestCase {
         XCTAssertTrue(detected.isEmpty)
         let backfilled = await appState.backfillDictionaryEntryWithAI(lemma: "quantization")
         XCTAssertFalse(backfilled)
-        XCTAssertNil(appState.toastMessage)
+        XCTAssertTrue(appState.sidebarNotices.items.isEmpty)
     }
 
     func testSentenceTranslationAutoRecoversFromTransient503WithoutReopening() async throws {
@@ -235,6 +245,6 @@ final class Phase31AIAppStateTests: XCTestCase {
         XCTAssertEqual(upgraded?.modelId, "gemma-4-26b-a4b-it")
         XCTAssertEqual(upgraded?.translatedZh, "因為多數人改變生活的方式完全錯了。")
         XCTAssertEqual(transport.totalAttempts, 2, "Must automatically retry past transient 503 and upgrade offline cache")
-        XCTAssertNil(appState.toastMessage, "Transient 503 recovery must not falsely toast invalid key")
+        XCTAssertTrue(appState.sidebarNotices.items.isEmpty, "Transient 503 recovery must not falsely show invalid key notice")
     }
 }

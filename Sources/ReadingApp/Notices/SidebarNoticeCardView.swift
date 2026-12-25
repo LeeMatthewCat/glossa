@@ -4,6 +4,7 @@ import SwiftUI
 
 // @elyx .scratch/components/sidebar-notice-card.elyx
 // @elyx .scratch/phase7-1-about-and-update/about-and-update-complete-flow.elyx#updateCardMotionSpec
+// @elyx .scratch/phase7-2-toast-redesign/sidebar-toast-gallery.elyx#sidebarToastAllScenarios
 
 /// 左側導覽列「設定」分隔線上方 10px 處的共用「導覽列小卡」堆疊容器。
 struct SidebarNoticeStackContainerView: View {
@@ -106,9 +107,15 @@ struct SidebarNoticeStackContainerView: View {
             promoVisualBuilder: promoVisualBuilder
         )
 
-        if layer.depth == 0 {
+        if layer.isInteractive {
             card
                 .frame(maxWidth: .infinity)
+                .onHover { hovering in
+                    queue.setHovering(hovering, id: layer.item.id)
+                }
+                .onDisappear {
+                    queue.setHovering(false, id: layer.item.id)
+                }
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.height
                 } action: { newHeight in
@@ -663,6 +670,7 @@ struct SidebarNoticeCardView: View {
     }
 
     // MARK: - Template C: Lightweight Toast Card
+    // @elyx .scratch/phase7-2-toast-redesign/sidebar-toast-gallery.elyx#sidebarToastAllScenarios
 
     private func toastBody(
         badge: SidebarNoticeBadgeKind,
@@ -670,7 +678,8 @@ struct SidebarNoticeCardView: View {
         description: String,
         action: SidebarNoticeAction?
     ) -> some View {
-        VStack(alignment: .leading, spacing: action == nil ? 6 : 8) {
+        let showsCloseButton = item.showsCloseButton
+        return VStack(alignment: .leading, spacing: action == nil ? 6 : 8) {
             HStack(alignment: .center, spacing: 6) {
                 SidebarNoticeBadgeView(kind: badge, isPulsing: false, palette: palette)
                 Text(title)
@@ -678,19 +687,21 @@ struct SidebarNoticeCardView: View {
                     .foregroundStyle(palette.inkPrimary)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                Spacer(minLength: 4)
-                SidebarNoticeCircleButton(
-                    symbolName: "xmark",
-                    symbolSize: 9.5,
-                    foreground: palette.inkSecondary,
-                    palette: palette,
-                    accessibilityLabel: "關閉"
-                ) {
-                    guard isInteractive else { return }
-                    queue.dismiss(id: item.id)
+                Spacer(minLength: showsCloseButton ? 4 : 0)
+                if showsCloseButton {
+                    SidebarNoticeCircleButton(
+                        symbolName: "xmark",
+                        symbolSize: 9.5,
+                        foreground: palette.inkSecondary,
+                        palette: palette,
+                        accessibilityLabel: "關閉"
+                    ) {
+                        guard isInteractive else { return }
+                        queue.dismiss(id: item.id)
+                    }
                 }
             }
-            .frame(minHeight: 22)
+            .frame(minHeight: showsCloseButton ? 22 : 18)
 
             if !description.isEmpty {
                 Text(description)
@@ -765,7 +776,7 @@ struct SidebarNoticeBadgeView: View {
                 )
 
             Image(systemName: kind.symbolName)
-                .font(.system(size: kind == .info ? 9.5 : 10, weight: .bold))
+                .font(.system(size: 10, weight: kind == .info ? .semibold : .bold))
                 .foregroundStyle(kind.foregroundColor(in: palette))
                 .contentTransition(.symbolEffect(.replace.downUp.byLayer))
                 .offset(y: (kind == .download && isPulsing && pulseDown) ? 1.5 : 0)

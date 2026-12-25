@@ -272,9 +272,16 @@ final class Phase515SettingsAndSidebarFlowsTests: XCTestCase {
         XCTAssertEqual(sheetModel.searchResult.eligibleModelCount, 2)
         XCTAssertEqual(sheetModel.searchResult.hiddenDecisionOnlyCount, 0)
 
-        // Manual fetch toast on decision tab reports queue-eligible count (2), not unfiltered discovered count (4)
+        // Manual fetch notice on decision tab reports queue-eligible count (2), not unfiltered discovered count (4)
         await sheetModel.fetchModels(isAuto: false)
-        XCTAssertEqual(appState.toastMessage, "已連線並讀取 Google AI Studio 可用模型（2 個）")
+        if case .toast(let badge, let title, let desc, nil, let seconds) = appState.sidebarNotices.items.first?.payload {
+            XCTAssertEqual(badge, .success)
+            XCTAssertEqual(title, "AI 連線成功")
+            XCTAssertEqual(desc, "已讀取 Google AI Studio 可用模型（2 個）。")
+            XCTAssertEqual(seconds, SidebarNoticeAutoDismissDuration.short.seconds)
+        } else {
+            XCTFail("Expected AI connection success sidebar notice")
+        }
 
         // Advanced user manually enters a general text model ID on Decision tab -> direct-add allowed & keeps JSON mode + context limit
         sheetModel.searchQuery = "gemini-2.5-flash"

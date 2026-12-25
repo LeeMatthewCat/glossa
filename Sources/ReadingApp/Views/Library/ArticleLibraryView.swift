@@ -178,9 +178,19 @@ struct ArticleLibraryView: View {
             try appState.service.deleteArticle(id: article.id)
             pendingDeleteArticle = nil
             appState.reloadAll()
-            appState.showToast("已刪除文章")
+            appState.showSidebarToast(
+                badge: .success,
+                title: "已刪除文章",
+                description: "已從文章庫移除「\(article.title)」。",
+                duration: .short
+            )
         } catch {
-            appState.showToast("刪除失敗：\(error.localizedDescription)")
+            appState.showSidebarToast(
+                badge: .error,
+                title: "刪除文章失敗",
+                description: error.localizedDescription,
+                duration: .long
+            )
         }
     }
 
@@ -193,7 +203,12 @@ struct ArticleLibraryView: View {
             appState.reloadAll()
             appState.openArticle(id: article.id, focusIndex: 0)
         } catch {
-            appState.showToast("載入範例文章失敗")
+            appState.showSidebarToast(
+                badge: .error,
+                title: "載入範例文章失敗",
+                description: "無法建立範例文章，請稍後再試。",
+                duration: .long
+            )
         }
     }
 

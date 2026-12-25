@@ -325,9 +325,9 @@ struct OnboardingPaperGlowVeilView: View {
         case .paper:
             return Color(red: 0.98, green: 0.93, blue: 0.84)
         case .light:
-            return Color(red: 0.98, green: 0.97, blue: 0.94)
+            return Color(red: 0.945, green: 0.953, blue: 0.961)
         case .dark:
-            return Color(red: 0.24, green: 0.22, blue: 0.20)
+            return Color(red: 0.145, green: 0.145, blue: 0.161)
         }
     }
 

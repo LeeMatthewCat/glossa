@@ -100,7 +100,12 @@ extension AppState {
             try await service.scanPhrasesForProgressIfNeeded(articleId: articleId, focusIndex: focusIndex)
         }
         if let notice = outcome?.userNotice, !notice.isEmpty {
-            showToast(notice)
+            showSidebarToast(
+                badge: .warning,
+                title: "片語掃描提醒",
+                description: notice,
+                duration: .long
+            )
         }
         return outcome?.phrases ?? []
     }

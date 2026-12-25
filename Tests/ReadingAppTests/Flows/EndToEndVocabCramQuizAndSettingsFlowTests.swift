@@ -639,7 +639,7 @@ final class EndToEndVocabCramQuizAndSettingsFlowTests: XCTestCase {
         appState.setPhraseDetectionEnabled(true)
 
         // 3. 模擬斷網無縫降級（並發驗證所有 AI 動作皆靜默降級且不誤判金鑰無效；本機離線詞典照常可用；網頁抓取顯示友善中文提示）
-        appState.toastMessage = nil
+        appState.sidebarNotices.clear()
         async let offlineTransTask = appState.translateFocusUnitWithAI(articleId: article.id, focusIndex: 1)
         async let offlineSenseTask = appState.lookupContextualWordSenseWithAI(articleId: article.id, focusIndex: 1, surfaceForm: "adapt", lemma: "adapt")
         async let offlinePhrasesTask = appState.scanPhrasesForProgressIfNeeded(articleId: article.id, focusIndex: 1)
@@ -664,7 +664,7 @@ final class EndToEndVocabCramQuizAndSettingsFlowTests: XCTestCase {
         let offlineLocalDictHit = await appState.backfillDictionaryEntryWithAI(lemma: "adapt")
         XCTAssertTrue(offlineLocalDictHit, "離線詞典既有詞條即使斷網仍可直接回傳")
         XCTAssertFalse(service.isProviderAuthInvalid(.google), "斷網屬於暫時性網路錯誤，不可誤判 API 金鑰無效")
-        XCTAssertNil(appState.toastMessage, "斷網降級應靜默退回離線模式而不彈金鑰錯誤提示")
+        XCTAssertTrue(appState.sidebarNotices.items.isEmpty, "斷網降級應靜默退回離線模式而不彈金鑰錯誤提示")
 
         let offlineWebPreview = await appState.fetchWebPreview(urlString: "https://example.com/offline-article")
         XCTAssertNil(offlineWebPreview)

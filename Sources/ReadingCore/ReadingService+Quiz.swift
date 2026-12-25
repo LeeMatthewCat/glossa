@@ -63,14 +63,184 @@ extension ReadingService {
             precomputedFreqMap: freqMap, precomputedRelationMap: relationMap, precomputedHandedOffCram: []
         )
 
+        try? userDB.purgeExpiredFormalQuizSessions(now: now)
+        let activeSessions = (try? userDB.fetchActiveFormalQuizSessions(now: now)) ?? []
+        let existingTagKeys = Set(((try? userDB.fetchTagsWithCounts()) ?? []).map {
+            FormalQuizSessionRecord.tagCramSessionKey(tagName: $0.name)
+        })
+        let dailySession = activeSessions.first {
+            $0.kind == .daily && $0.sessionKey == FormalQuizSessionRecord.dailySessionKey && !$0.remainingSlots.isEmpty
+        }
+        let tagSessions = activeSessions.filter {
+            $0.kind == .tagCram && !$0.remainingSlots.isEmpty && existingTagKeys.contains($0.sessionKey)
+        }
+
         return QuizHomeSummary(
             dueActiveCount: dueActive,
             handedOffCramCount: min(Self.maxHandedOffCramPerDailyRound, handedOffCram.count),
             posFamilyAvailableCount: posCount,
             relatedAvailableCount: relCount,
             nextRoundCount: nextRound.count,
-            earlyPracticeAvailableCount: earlyRound.count
+            earlyPracticeAvailableCount: earlyRound.count,
+            inProgressDailySession: dailySession,
+            inProgressTagCramSessions: tagSessions
         )
+    }
+
+    // MARK: - Formal Quiz Unfinished Session Persistence & Cross-Midnight Grace (#160)
+
+    /// Saves an unfinished Daily Quiz (`字卡測驗`) session with expiry `max(endOfLocalDay, exitedAt + 1 hour)`.
+    @discardableResult
+    public func saveUnfinishedDailyQuizSession(
+        isEarlyPractice: Bool,
+        stage: QuizStage,
+        scope: QuizScopeOptions,
+        roundNumber: Int,
+        totalCount: Int,
+        answeredCount: Int,
+        againCount: Int,
+        goodCount: Int,
+        totalReviewed: Int,
+        handedOffCramCount: Int,
+        remainingSlots: [FormalQuizRemainingSlot],
+        roundWrongLemmas: [String],
+        accumulatedWrongLemmas: [String],
+        sessionGoodLemmas: [String],
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) throws -> FormalQuizSessionRecord {
+        let (expiresAt, _) = RootQuizSessionPolicy.computeExpiry(exitedAt: now, calendar: calendar)
+        let record = FormalQuizSessionRecord(
+            sessionKey: FormalQuizSessionRecord.dailySessionKey,
+            kind: .daily,
+            tagName: nil,
+            isEarlyPractice: isEarlyPractice,
+            stage: stage == .wrapup ? .wrapup : .card,
+            scope: scope,
+            roundNumber: max(1, roundNumber),
+            totalCount: totalCount,
+            answeredCount: answeredCount,
+            againCount: againCount,
+            goodCount: goodCount,
+            totalReviewed: totalReviewed,
+            handedOffCramCount: handedOffCramCount,
+            remainingSlots: remainingSlots,
+            roundWrongLemmas: roundWrongLemmas,
+            accumulatedWrongLemmas: accumulatedWrongLemmas,
+            sessionGoodLemmas: sessionGoodLemmas,
+            expiresAt: expiresAt,
+            createdAt: now,
+            updatedAt: now
+        )
+        return try userDB.upsertFormalQuizSession(record)
+    }
+
+    /// Saves an unfinished Tag Cram Quiz (`標籤刷題`) session with expiry `max(endOfLocalDay, exitedAt + 1 hour)`.
+    @discardableResult
+    public func saveUnfinishedTagCramQuizSession(
+        tagName: String,
+        totalCount: Int,
+        answeredCount: Int,
+        againCount: Int,
+        goodCount: Int,
+        remainingSlots: [FormalQuizRemainingSlot],
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) throws -> FormalQuizSessionRecord {
+        let normalizedTag = Self.normalizeTagName(tagName)
+        let key = FormalQuizSessionRecord.tagCramSessionKey(tagName: normalizedTag)
+        let (expiresAt, _) = RootQuizSessionPolicy.computeExpiry(exitedAt: now, calendar: calendar)
+        let record = FormalQuizSessionRecord(
+            sessionKey: key,
+            kind: .tagCram,
+            tagName: normalizedTag,
+            isEarlyPractice: false,
+            stage: .card,
+            scope: .init(),
+            roundNumber: 1,
+            totalCount: totalCount,
+            answeredCount: answeredCount,
+            againCount: againCount,
+            goodCount: goodCount,
+            totalReviewed: answeredCount,
+            handedOffCramCount: 0,
+            remainingSlots: remainingSlots,
+            roundWrongLemmas: [],
+            accumulatedWrongLemmas: [],
+            sessionGoodLemmas: [],
+            expiresAt: expiresAt,
+            createdAt: now,
+            updatedAt: now
+        )
+        return try userDB.upsertFormalQuizSession(record)
+    }
+
+    /// Purges expired formal quiz sessions and returns all currently valid sessions.
+    public func activeFormalQuizSessions(now: Date = Date()) throws -> [FormalQuizSessionRecord] {
+        try userDB.purgeExpiredFormalQuizSessions(now: now)
+        return try userDB.fetchActiveFormalQuizSessions(now: now)
+    }
+
+    /// Loads an active unfinished Daily Quiz or Tag Cram session and hydrates its remaining cards.
+    /// Automatically cleans up expired or empty sessions without throwing, and enforces same-day Root Quiz dedup for Daily Quiz.
+    public func resumeFormalQuizSession(
+        sessionKey: String,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) throws -> (session: FormalQuizSessionRecord, cards: [QuizCardItem])? {
+        try userDB.purgeExpiredFormalQuizSessions(now: now)
+        guard let session = try userDB.fetchFormalQuizSession(sessionKey: sessionKey, now: now),
+              !session.remainingSlots.isEmpty else {
+            return nil
+        }
+
+        let entriesByLemma: [String: VocabEntry]
+        let rootReviewedToday: Set<String>
+        switch session.kind {
+        case .daily:
+            rootReviewedToday = session.isEarlyPractice
+                ? []
+                : (try dailyReviewedLemmas(channel: .rootQuiz, now: now, calendar: calendar))
+            let uniqueLemmas = Array(Set(session.remainingSlots.map { $0.lemma.lowercased() }))
+            let fetched = try userDB.fetchVocabEntries(forLemmas: uniqueLemmas)
+                .filter { !$0.isProperNoun && $0.entryKind != .ignored }
+            entriesByLemma = Dictionary(
+                fetched.map { ($0.lemma.lowercased(), $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
+        case .tagCram:
+            rootReviewedToday = []
+            guard let tagName = session.tagName, !tagName.isEmpty else {
+                try? userDB.deleteFormalQuizSession(sessionKey: sessionKey)
+                return nil
+            }
+            let tagged = try userDB.fetchVocabEntries(forTagName: tagName)
+                .filter { !$0.isProperNoun && $0.entryKind != .ignored }
+            entriesByLemma = Dictionary(
+                tagged.map { ($0.lemma.lowercased(), $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
+        }
+
+        let pairs: [(entry: VocabEntry, isAnchor: Bool)] = session.remainingSlots.compactMap { slot in
+            let norm = slot.lemma.lowercased()
+            if !rootReviewedToday.isEmpty && rootReviewedToday.contains(norm) {
+                return nil
+            }
+            guard let entry = entriesByLemma[norm] else { return nil }
+            return (entry, slot.isAnchor)
+        }
+        guard !pairs.isEmpty else {
+            try? userDB.deleteFormalQuizSession(sessionKey: sessionKey)
+            return nil
+        }
+
+        let cards = try makeQuizCards(for: pairs)
+        return (session, cards)
+    }
+
+    public func deleteFormalQuizSession(sessionKey: String) throws {
+        try userDB.deleteFormalQuizSession(sessionKey: sessionKey)
     }
 
     public func buildQuizRound(

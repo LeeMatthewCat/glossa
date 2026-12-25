@@ -1035,7 +1035,7 @@ struct LookupTrayView: View {
                 if noteSavedFeedback {
                     Text("已儲存")
                         .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(palette.hlMasteredDot)
+                        .foregroundStyle(palette.hlMasteredInk)
                 }
             }
 
@@ -1256,48 +1256,82 @@ struct LookupTrayView: View {
 
     private func performLookupMutation(
         preferProperNoun: Bool,
-        successToast: String? = nil,
-        errorToast: String,
+        successNotice: (badge: SidebarNoticeBadgeKind, title: String, description: String)? = nil,
+        errorTitle: String,
+        errorDescription: String = "無法完成此操作，請稍後再試。",
         action: () throws -> Void
     ) {
         do {
             try action()
             appState.reloadVocabState()
             onRefreshLookup(preferProperNoun)
-            if let successToast { appState.showToast(successToast) }
+            if let successNotice {
+                appState.showSidebarToast(
+                    badge: successNotice.badge,
+                    title: successNotice.title,
+                    description: successNotice.description,
+                    duration: .short
+                )
+            }
         } catch {
-            appState.showToast(errorToast)
+            appState.showSidebarToast(
+                badge: .error,
+                title: errorTitle,
+                description: errorDescription,
+                duration: .long
+            )
         }
     }
 
     private func collectActiveWord() {
         let display = result.dictionaryEntry?.lemma ?? result.lemma
-        performLookupMutation(preferProperNoun: false, successToast: "已將 \(display) 加入單字庫", errorToast: "加入單字庫失敗") {
+        performLookupMutation(
+            preferProperNoun: false,
+            successNotice: (.success, "已加入單字庫", "已將「\(display)」加入單字庫。"),
+            errorTitle: "加入單字庫失敗"
+        ) {
             try appState.service.collectActiveWord(lemma: result.lemma, displayForm: display, origin: currentCollectionOrigin)
         }
     }
 
     private func setFamiliarity(_ familiarity: Familiarity) {
-        performLookupMutation(preferProperNoun: false, errorToast: "更新熟練度失敗") {
+        performLookupMutation(
+            preferProperNoun: false,
+            errorTitle: "更新熟悉度失敗",
+            errorDescription: "無法寫入詞條熟悉度，請稍後再試。"
+        ) {
             try appState.service.setFamiliarity(lemma: result.lemma, familiarity: familiarity, origin: currentCollectionOrigin)
         }
     }
 
     private func markAsProperNoun() {
         let display = result.surfaceForm.isEmpty ? result.lemma : result.surfaceForm
-        performLookupMutation(preferProperNoun: true, successToast: "已標記為專有名詞", errorToast: "標記專有名詞失敗") {
+        performLookupMutation(
+            preferProperNoun: true,
+            successNotice: (.info, "已標記專有名詞", "已將「\(display)」標記為專有名詞。"),
+            errorTitle: "標記專有名詞失敗"
+        ) {
             try appState.service.markAsProperNoun(lemma: result.lemma, displayForm: display, origin: currentCollectionOrigin)
         }
     }
 
     private func removeProperNoun() {
-        performLookupMutation(preferProperNoun: false, successToast: "已取消專有名詞", errorToast: "取消專有名詞失敗") {
+        let display = result.surfaceForm.isEmpty ? result.lemma : result.surfaceForm
+        performLookupMutation(
+            preferProperNoun: false,
+            successNotice: (.info, "已取消專有名詞", "已取消「\(display)」的專有名詞標記。"),
+            errorTitle: "取消專有名詞失敗"
+        ) {
             try appState.service.removeProperNoun(lemma: result.lemma)
         }
     }
 
     private func saveProperNote() {
-        performLookupMutation(preferProperNoun: true, errorToast: "儲存專有名詞筆記失敗") {
+        performLookupMutation(
+            preferProperNoun: true,
+            errorTitle: "儲存筆記失敗",
+            errorDescription: "無法儲存專有名詞筆記，請稍後再試。"
+        ) {
             try appState.service.updateProperNounNote(lemma: result.lemma, note: properNoteDraft)
             noteSavedFeedback = true
             Task { @MainActor in
@@ -1308,19 +1342,34 @@ struct LookupTrayView: View {
     }
 
     private func markAsIgnored() {
-        performLookupMutation(preferProperNoun: false, successToast: "已標記為已忽略", errorToast: "標記已忽略失敗") {
+        let display = result.dictionaryEntry?.lemma ?? result.lemma
+        performLookupMutation(
+            preferProperNoun: false,
+            successNotice: (.info, "已標記為已忽略", "已將「\(display)」標記為已忽略。"),
+            errorTitle: "標記已忽略失敗"
+        ) {
             try appState.service.markAsIgnored(lemma: result.lemma)
         }
     }
 
     private func unignoreWord() {
-        performLookupMutation(preferProperNoun: false, successToast: "已取消忽略", errorToast: "取消忽略失敗") {
+        let display = result.dictionaryEntry?.lemma ?? result.lemma
+        performLookupMutation(
+            preferProperNoun: false,
+            successNotice: (.info, "已取消忽略", "已取消忽略「\(display)」。"),
+            errorTitle: "取消忽略失敗"
+        ) {
             try appState.service.unignore(lemma: result.lemma)
         }
     }
 
     private func removeGeneralEntry() {
-        performLookupMutation(preferProperNoun: false, successToast: "已移出單字庫", errorToast: "移出單字庫失敗") {
+        let display = result.dictionaryEntry?.lemma ?? result.lemma
+        performLookupMutation(
+            preferProperNoun: false,
+            successNotice: (.info, "已移出單字庫", "已將「\(display)」移出單字庫。"),
+            errorTitle: "移出單字庫失敗"
+        ) {
             try appState.service.removeGeneralEntry(lemma: result.lemma)
         }
     }

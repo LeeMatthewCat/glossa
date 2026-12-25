@@ -14,6 +14,9 @@ public enum QuizKeyboardAction: Equatable {
     case rateAgain
     case rateGood
     case rateThird
+    case requestExit
+    case dismissExitModal
+    case swallowWhileModalOpen
     case passthrough
 }
 
@@ -29,7 +32,8 @@ public enum QuizKeyboardRouter {
         isExtendedCard: Bool = false,
         canRewind: Bool = false,
         canJumpToActive: Bool = false,
-        isEditingTextInput: Bool = false
+        isEditingTextInput: Bool = false,
+        isExitModalPresented: Bool = false
     ) -> QuizKeyboardAction {
         guard (stage == .card || stage == .wrapup), hasCurrentCard, !isEditingTextInput else {
             return .passthrough
@@ -38,6 +42,15 @@ public enum QuizKeyboardRouter {
         let relevantModifiers = modifiers.intersection([.command, .option, .control, .shift])
         guard relevantModifiers.isEmpty else {
             return .passthrough
+        }
+
+        if isExitModalPresented {
+            return keyCode == 53 ? .dismissExitModal : .swallowWhileModalOpen
+        }
+
+        // `Esc` -> Request exit (opens confirmation modal when unfinished)
+        if keyCode == 53 {
+            return .requestExit
         }
 
         let lower = charactersIgnoringModifiers?.lowercased() ?? ""
@@ -151,8 +164,8 @@ public struct QuizView: View {
         }
         .background(palette.bgCanvas)
         .overlay {
-            if appState.showRootQuizExitConfirmModal {
-                rootQuizExitConfirmModalOverlay
+            if appState.showQuizExitConfirmModal {
+                quizExitConfirmModalOverlay
             }
         }
         .onAppear {
@@ -187,7 +200,7 @@ public struct QuizView: View {
                 .foregroundStyle(palette.inkPrimary)
                 .padding(.leading, appState.sidebarCollapsed ? 24 : 0)
 
-            dailyReviewHeroCard
+            dailyReviewSection
 
             rootQuizSection
 
@@ -246,6 +259,70 @@ public struct QuizView: View {
         }
         guard excludedByDailyCount > 0 else { return nil }
         return "已排除今日複習 \(excludedByDailyCount) 字"
+    }
+
+    private var dailyReviewSection: some View {
+        VStack(spacing: 12) {
+            if let inProgressDaily = appState.quizHomeSummary.inProgressDailySession {
+                inProgressDailyQuizCard(inProgressDaily)
+            }
+            dailyReviewHeroCard
+        }
+    }
+
+    private func inProgressQuizBanner(
+        title: String,
+        retentionText: String,
+        buttonTitle: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(palette.inkPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text(retentionText)
+                    .font(.system(size: 12.5))
+                    .monospacedDigit()
+                    .foregroundStyle(palette.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 16)
+
+            QuizHomePrimaryButton(title: buttonTitle, palette: palette, action: action)
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.hlLearningBg.opacity(0.45), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .stroke(palette.hlLearningDot.opacity(0.6), lineWidth: 1)
+        )
+    }
+
+    private func inProgressDailyQuizCard(_ session: FormalQuizSessionRecord) -> some View {
+        let expiryLabel = session.expiryClockHHmm()
+        let isMidnightGrace = session.isMidnightGrace()
+        let modeTitle: String = {
+            if session.stage == .wrapup { return "錯題收尾" }
+            if session.isEarlyPractice { return "提前複習" }
+            return "每日複習（第 \(session.roundNumber) 輪）"
+        }()
+        let retentionText = isMidnightGrace
+            ? "已作答題目已即時寫入 FSRS，跨午夜緩衝保留至 \(expiryLabel)"
+            : "已作答題目已即時寫入 FSRS，保留至今日結束（\(expiryLabel)）"
+
+        return inProgressQuizBanner(
+            title: "未完成進度：\(modeTitle)（已完成 \(session.answeredCount) / \(session.totalCount) 題，剩餘 \(session.remainingCount) 題）",
+            retentionText: retentionText,
+            buttonTitle: "繼續未完成測驗"
+        ) {
+            _ = appState.resumeDailyQuizSession(now: currentNow)
+        }
     }
 
     private var dailyReviewHeroCard: some View {
@@ -380,34 +457,13 @@ public struct QuizView: View {
             ? "已作答題目已即時寫入 FSRS，跨午夜緩衝保留至 \(expiryLabel)"
             : "已作答題目已即時寫入 FSRS，保留至今日結束（\(expiryLabel)）"
 
-        return HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text("未完成進度：\(session.surfaceForm) 字根測驗（已完成 \(session.answeredCount) / \(session.totalCount) 題，剩餘 \(session.remainingCount) 題）")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(palette.inkPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text(retentionText)
-                    .font(.system(size: 12.5))
-                    .monospacedDigit()
-                    .foregroundStyle(palette.inkSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: 16)
-
-            QuizHomePrimaryButton(title: "繼續未完成測驗", palette: palette) {
-                _ = appState.resumeRootQuizSession(allomorphId: session.allomorphId, now: currentNow)
-            }
+        return inProgressQuizBanner(
+            title: "未完成進度：\(session.surfaceForm) 字根測驗（已完成 \(session.answeredCount) / \(session.totalCount) 題，剩餘 \(session.remainingCount) 題）",
+            retentionText: retentionText,
+            buttonTitle: "繼續未完成測驗"
+        ) {
+            _ = appState.resumeRootQuizSession(allomorphId: session.allomorphId, now: currentNow)
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.hlLearningBg.opacity(0.45), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .stroke(palette.hlLearningDot.opacity(0.6), lineWidth: 1)
-        )
     }
 
     private func unlockedRootQuizDeckCard(_ deck: RootQuizDeckItem, isPrimary: Bool) -> some View {
@@ -649,10 +705,20 @@ public struct QuizView: View {
     }
 
     private var tagCramSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let inProgressTagSessions = appState.quizHomeSummary.inProgressTagCramSessions
+
+        return VStack(alignment: .leading, spacing: 12) {
             Text("標籤刷題")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(palette.inkSecondary)
+
+            if !inProgressTagSessions.isEmpty {
+                VStack(spacing: 10) {
+                    ForEach(inProgressTagSessions) { session in
+                        inProgressTagCramQuizCard(session)
+                    }
+                }
+            }
 
             if appState.vocabTags.isEmpty {
                 tagEmptyCard
@@ -663,6 +729,23 @@ public struct QuizView: View {
                     }
                 }
             }
+        }
+    }
+
+    private func inProgressTagCramQuizCard(_ session: FormalQuizSessionRecord) -> some View {
+        let tagName = session.tagName ?? ""
+        let expiryLabel = session.expiryClockHHmm()
+        let isMidnightGrace = session.isMidnightGrace()
+        let retentionText = isMidnightGrace
+            ? "已作答題目已即時同步，跨午夜緩衝保留至 \(expiryLabel)"
+            : "已作答題目已即時同步，保留至今日結束（\(expiryLabel)）"
+
+        return inProgressQuizBanner(
+            title: "未完成進度：標籤刷題 #\(tagName)（已完成 \(session.answeredCount) / \(session.totalCount) 題，剩餘 \(session.remainingCount) 題）",
+            retentionText: retentionText,
+            buttonTitle: "繼續未完成刷題"
+        ) {
+            _ = appState.resumeTagCramQuizSession(tagName: tagName, now: currentNow)
         }
     }
 
@@ -746,24 +829,28 @@ public struct QuizView: View {
 
     // MARK: - Flashcard Stage (Layout B: side arrows + revision banner, no keycaps)
 
+    // @elyx .scratch/phase6-2-root-library-quiz/root-quiz-complete-flow.elyx#quizCardFront
     private func quizCardStage(card: QuizCardItem) -> some View {
+        let priorOffset = appState.isRootQuizMode
+            ? appState.quizActiveRootPriorAnsweredCount
+            : appState.quizActivePriorAnsweredCount
         let progressText: String = {
             if let rootSurface = appState.quizActiveRootSurfaceForm {
                 let currentNum = min(appState.quizActiveRootPriorAnsweredCount + appState.quizViewIndex + 1, max(1, appState.rootQuizOverallTotalCount))
                 return "字根測驗 \(rootSurface) · \(currentNum) / \(appState.rootQuizOverallTotalCount)"
             }
             if let tagName = appState.quizActiveTagName {
-                let currentNum = min(appState.quizViewIndex + 1, max(1, appState.quizRoundTotal))
-                return "標籤刷題 #\(tagName) · \(currentNum) / \(appState.quizRoundTotal)"
+                let currentNum = min(appState.quizActivePriorAnsweredCount + appState.quizViewIndex + 1, max(1, appState.activeQuizOverallTotalCount))
+                return "標籤刷題 #\(tagName) · \(currentNum) / \(appState.activeQuizOverallTotalCount)"
             }
             if appState.quizStage == .wrapup {
                 if appState.isRevisingQuizCard {
-                    return "錯題收尾 · 檢視第 \(appState.quizViewIndex + 1) 題"
+                    return "錯題收尾 · 檢視第 \(appState.quizActivePriorAnsweredCount + appState.quizViewIndex + 1) 題"
                 }
                 return "錯題收尾 · 剩餘 \(appState.quizQueue.count) 題"
             }
-            let currentNum = min(appState.quizViewIndex + 1, max(1, appState.quizRoundTotal))
-            return "第 \(appState.quizRoundNumber) 輪 · \(currentNum) / \(appState.quizRoundTotal)"
+            let currentNum = min(appState.quizActivePriorAnsweredCount + appState.quizViewIndex + 1, max(1, appState.activeQuizOverallTotalCount))
+            return "第 \(appState.quizRoundNumber) 輪 · \(currentNum) / \(appState.activeQuizOverallTotalCount)"
         }()
 
         let isFromRootReturn = appState.isRootQuizMode && appState.hasRootLibraryReturnEntry
@@ -772,14 +859,7 @@ public struct QuizView: View {
             // Top bar
             HStack(spacing: 10) {
                 Button {
-                    if appState.isRootQuizMode {
-                        appState.requestExitRootQuiz(now: currentNow)
-                    } else if isFromRootReturn {
-                        appState.returnToQuizHome(now: currentNow)
-                        _ = appState.popCrossPageReturn()
-                    } else {
-                        appState.returnToQuizHome(now: currentNow)
-                    }
+                    appState.requestExitActiveQuiz(now: currentNow)
                 } label: {
                     if isFromRootReturn, let returnEntry = appState.activeCrossPageReturnEntry {
                         Text(returnEntry.quizBackButtonLabel)
@@ -806,6 +886,7 @@ public struct QuizView: View {
                     }
                 }
                 .buttonStyle(.plain)
+                .pointingHandHover()
 
                 Spacer()
 
@@ -833,7 +914,7 @@ public struct QuizView: View {
 
                 VStack(spacing: 10) {
                     if appState.isRevisingQuizCard, let hist = appState.currentQuizCardHistory {
-                        revisionBanner(record: hist)
+                        revisionBanner(record: hist, priorOffset: priorOffset)
                     }
 
                     // Centered flashcard surface
@@ -856,25 +937,26 @@ public struct QuizView: View {
                                     )
                             }
                             .buttonStyle(.plain)
+                            .pointingHandHover()
                             .help("朗讀單字發音（R）")
                         }
 
-                        // Centered English headword + IPA
-                        VStack(spacing: 8) {
+                        // Centered English headword + IPA (aligns front 42pt vs flipped 38pt hierarchy with Root Quiz #163)
+                        VStack(spacing: appState.quizFlipped ? 6 : 8) {
                             Text(card.displayWord)
-                                .font(.custom("Georgia", size: 42).weight(.semibold))
+                                .font(.custom("Georgia", size: appState.quizFlipped ? 38 : 42).weight(.semibold))
                                 .foregroundStyle(palette.inkPrimary)
                                 .multilineTextAlignment(.center)
                                 .textSelection(.enabled)
 
                             if !card.ipa.isEmpty {
                                 Text(card.ipa)
-                                    .font(.system(size: 15))
+                                    .font(.system(size: appState.quizFlipped ? 14 : 15))
                                     .foregroundStyle(palette.inkMuted)
                             }
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.top, 22)
+                        .padding(.top, appState.quizFlipped ? 16 : 22)
 
                         // Hint actions & cloze/revealed example box (persists across Space reveal)
                         hintSection(card: card)
@@ -892,7 +974,7 @@ public struct QuizView: View {
                                     appState.revealQuizAnswer()
                                 } label: {
                                     Text("顯示答案")
-                                        .font(.system(size: 14.5, weight: .medium))
+                                        .font(.system(size: 14.5, weight: .semibold))
                                         .foregroundStyle(palette.inkPrimary)
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 10)
@@ -903,6 +985,7 @@ public struct QuizView: View {
                                         )
                                 }
                                 .buttonStyle(.plain)
+                                .pointingHandHover()
                             }
 
                             ratingButtonRow(for: card)
@@ -938,7 +1021,7 @@ public struct QuizView: View {
                     symbol: "arrow.right",
                     enabled: appState.canJumpToActiveQuizCard,
                     highlighted: appState.isRevisingQuizCard,
-                    helpText: "回到第 \(appState.quizActiveIndex + 1) 題（→）"
+                    helpText: "回到第 \(priorOffset + appState.quizActiveIndex + 1) 題（→）"
                 ) {
                     appState.jumpToActiveQuizCard()
                 }
@@ -1008,14 +1091,18 @@ public struct QuizView: View {
                 .shadow(color: enabled ? palette.cardShadow : .clear, radius: 8, x: 0, y: 3)
         }
         .buttonStyle(.plain)
+        .pointingHandHover()
         .disabled(!enabled)
         .opacity(enabled ? 1.0 : 0.45)
         .help(helpText)
     }
 
-    private func revisionBanner(record: QuizAnswerRecord) -> some View {
-        HStack(spacing: 12) {
-            Text("正在檢視／修正第 \(appState.quizViewIndex + 1) 題（原評為「\(record.chosenRating.displayTitle)」）")
+    private func revisionBanner(record: QuizAnswerRecord, priorOffset: Int) -> some View {
+        let viewingNumber = priorOffset + appState.quizViewIndex + 1
+        let activeNumber = priorOffset + appState.quizActiveIndex + 1
+
+        return HStack(spacing: 12) {
+            Text("正在檢視／修正第 \(viewingNumber) 題（原評為「\(record.chosenRating.displayTitle)」）")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(palette.inkPrimary)
 
@@ -1024,7 +1111,7 @@ public struct QuizView: View {
             Button {
                 appState.jumpToActiveQuizCard()
             } label: {
-                Text("回到第 \(appState.quizActiveIndex + 1) 題")
+                Text("回到第 \(activeNumber) 題")
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(palette.accent)
                     .padding(.horizontal, 10)
@@ -1036,6 +1123,7 @@ public struct QuizView: View {
                     )
             }
             .buttonStyle(.plain)
+            .pointingHandHover()
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
@@ -1047,68 +1135,130 @@ public struct QuizView: View {
         )
     }
 
-    private func sourceBadge(for card: QuizCardItem) -> some View {
-        let (dotColor, label): (Color, String) = {
-            if appState.isRootQuizMode {
-                let surface = appState.quizActiveRootSurfaceForm ?? ""
-                if card.isUncollectedInRootQuiz {
-                    return (
-                        palette.inkMuted.opacity(0.65),
-                        appState.quizFlipped
-                            ? "未加入單字庫 · 純練習不進入演算法"
-                            : "字根測驗 · 未加入單字庫（純練習）"
-                    )
-                }
-                let fam = card.entry.familiarity ?? .unknown
-                let color: Color = {
-                    switch fam {
-                    case .unknown: return palette.hlUnknownDot
-                    case .learning: return palette.hlLearningDot
-                    case .mastered: return palette.hlMasteredDot
-                    }
-                }()
-                let text = appState.quizFlipped
-                    ? "主動單字 · \(fam.displayTitle)（直接進 FSRS，無冷卻期）"
-                    : "字根測驗 \(surface) · 已在單字庫（\(fam.displayTitle) · 直接進 FSRS）"
-                return (color, text)
+    /// Unified front-vs-flipped status badge text across Daily Quiz, Tag Cram Quiz, and Root Quiz (#163).
+    static func sourceBadgeText(
+        card: QuizCardItem,
+        isFlipped: Bool,
+        isRootQuizMode: Bool,
+        rootSurfaceForm: String? = nil,
+        isTagCramMode: Bool = false,
+        tagName: String? = nil,
+        quizStage: QuizStage = .card,
+        isEarlyPractice: Bool = false
+    ) -> String {
+        if isRootQuizMode {
+            let surface = rootSurfaceForm ?? ""
+            if card.isUncollectedInRootQuiz {
+                return isFlipped
+                    ? "未加入單字庫 · 純練習不進入演算法"
+                    : "字根測驗 · 未加入單字庫（純練習）"
             }
-            if card.isAnchor {
-                return (palette.hlMasteredDot, "錯題收尾 · 熟詞穿插緩衝")
-            }
-            if appState.quizStage == .wrapup {
-                return (palette.hlUnknownDot, "錯題收尾 · 重考前面答不會的單字")
-            }
+            let fam = card.entry.familiarity ?? .unknown
+            return isFlipped
+                ? "主動單字 · \(fam.displayTitle)（直接進 FSRS，無冷卻期）"
+                : "字根測驗 \(surface) · 已在單字庫（\(fam.displayTitle) · 直接進 FSRS）"
+        }
+
+        if isTagCramMode {
+            let tagPrefix = tagName.map { "#\($0)" } ?? "標籤"
             switch card.entry.entryKind {
-            case .posFamily:
-                let src = card.entry.extendedSourceLemma.map { " · 來自 \($0)" } ?? ""
-                return (palette.hlPosFamilyDot, "其他詞性\(src)（評分後轉主動）")
-            case .related:
-                let src = card.entry.extendedSourceLemma.map { " · 來自 \($0)" } ?? ""
-                return (palette.hlRelatedDot, "關聯字\(src)（評分後轉主動）")
+            case .cramStaged:
+                return isFlipped
+                    ? "考前暫存 · 不寫入 FSRS（可於首頁轉入長期複習）"
+                    : "標籤刷題 \(tagPrefix) · 考前暫存（不寫入 FSRS）"
             case .active:
                 let fam = card.entry.familiarity ?? .unknown
-                let color: Color = {
-                    switch fam {
-                    case .unknown: return palette.hlUnknownDot
-                    case .learning: return palette.hlLearningDot
-                    case .mastered: return palette.hlMasteredDot
-                    }
-                }()
-                let earlyTag = appState.quizIsEarlyPractice ? " · 提前複習" : ""
-                return (color, "主動單字 · \(fam.displayTitle)\(earlyTag)")
-            case .cramStaged:
-                return (
-                    palette.hlCramDot,
-                    appState.isTagCramMode
-                        ? "考前暫存 · 標籤刷題（不寫入 FSRS）"
-                        : "考前暫存（評分後轉主動）"
-                )
+                return isFlipped
+                    ? "主動單字 · \(fam.displayTitle)（\(tagPrefix) 標籤刷題 · 同步進 FSRS）"
+                    : "標籤刷題 \(tagPrefix) · 主動單字（\(fam.displayTitle) · 同步進 FSRS）"
+            case .posFamily:
+                let src = card.entry.extendedSourceLemma.map { " · 來自 \($0)" } ?? ""
+                return isFlipped
+                    ? "其他詞性\(src) · 標籤刷題（不寫入 FSRS）"
+                    : "標籤刷題 \(tagPrefix) · 其他詞性\(src)"
+            case .related:
+                let src = card.entry.extendedSourceLemma.map { " · 來自 \($0)" } ?? ""
+                return isFlipped
+                    ? "關聯字\(src) · 標籤刷題（不寫入 FSRS）"
+                    : "標籤刷題 \(tagPrefix) · 關聯字\(src)"
             case .properNoun:
-                return (palette.hlProperDot, "專有名詞")
+                return "專有名詞"
             case .ignored:
-                return (palette.inkMuted, "已忽略")
+                return "已忽略"
             }
+        }
+
+        if card.isAnchor {
+            let fam = card.entry.familiarity ?? .mastered
+            return isFlipped
+                ? "主動單字 · \(fam.displayTitle)（熟詞緩衝 · 答會不改 FSRS）"
+                : "錯題收尾 · 熟詞穿插緩衝"
+        }
+        if quizStage == .wrapup {
+            let fam = card.entry.familiarity ?? .unknown
+            return isFlipped
+                ? "主動單字 · \(fam.displayTitle)（錯題重考 · 寫入 FSRS）"
+                : "錯題收尾 · 重考前面答不會的單字"
+        }
+
+        switch card.entry.entryKind {
+        case .posFamily:
+            let src = card.entry.extendedSourceLemma.map { " · 來自 \($0)" } ?? ""
+            return isFlipped
+                ? "其他詞性\(src) · 評分後轉為主動單字進 FSRS"
+                : "每日複習 · 其他詞性\(src)（評分後轉主動）"
+        case .related:
+            let src = card.entry.extendedSourceLemma.map { " · 來自 \($0)" } ?? ""
+            return isFlipped
+                ? "關聯字\(src) · 評分後轉為主動單字進 FSRS"
+                : "每日複習 · 關聯字\(src)（評分後轉主動）"
+        case .active:
+            let fam = card.entry.familiarity ?? .unknown
+            let earlyTag = isEarlyPractice ? " · 提前複習" : ""
+            if isFlipped {
+                return "主動單字 · \(fam.displayTitle)（直接進 FSRS\(earlyTag)）"
+            }
+            return isEarlyPractice
+                ? "提前複習 · 主動單字（\(fam.displayTitle)）"
+                : "每日複習 · 主動單字（\(fam.displayTitle)）"
+        case .cramStaged:
+            return isFlipped
+                ? "考前暫存 · 評分後轉為主動單字進 FSRS"
+                : "每日複習 · 考前暫存（評分後轉主動）"
+        case .properNoun:
+            return "專有名詞"
+        case .ignored:
+            return "已忽略"
+        }
+    }
+
+    private func sourceBadge(for card: QuizCardItem) -> some View {
+        let dotColor: Color = {
+            if appState.isRootQuizMode && card.isUncollectedInRootQuiz {
+                return palette.inkMuted.opacity(0.65)
+            }
+            if card.isAnchor {
+                return palette.hlMasteredDot
+            }
+            if appState.quizStage == .wrapup {
+                return palette.hlUnknownDot
+            }
+            return palette.vocabStatusDotColor(
+                entryKind: card.entry.entryKind,
+                familiarity: card.entry.familiarity
+            )
         }()
+
+        let label = Self.sourceBadgeText(
+            card: card,
+            isFlipped: appState.quizFlipped,
+            isRootQuizMode: appState.isRootQuizMode,
+            rootSurfaceForm: appState.quizActiveRootSurfaceForm,
+            isTagCramMode: appState.isTagCramMode,
+            tagName: appState.quizActiveTagName,
+            quizStage: appState.quizStage,
+            isEarlyPractice: appState.quizIsEarlyPractice
+        )
 
         return HStack(spacing: 6) {
             Circle()
@@ -1538,7 +1688,8 @@ public struct QuizView: View {
                     rateButton(
                         title: "不會",
                         subtitle: againSub,
-                        accentColor: palette.hlUnknownDot,
+                        accentColor: palette.hlUnknownInk,
+                        borderColor: palette.hlUnknownDot,
                         tintBackground: palette.hlUnknownBg,
                         isPrevChoice: prevChoice == .again
                     ) {
@@ -1548,8 +1699,9 @@ public struct QuizView: View {
                     rateButton(
                         title: "會",
                         subtitle: goodSub,
-                        accentColor: palette.hlMasteredDot,
-                        tintBackground: palette.hlMasteredDot.opacity(0.12),
+                        accentColor: palette.hlMasteredInk,
+                        borderColor: palette.hlMasteredDot,
+                        tintBackground: palette.hlMasteredBg,
                         isPrevChoice: prevChoice == .good
                     ) {
                         _ = appState.rateCurrentQuizCard(.good, now: currentNow)
@@ -1561,31 +1713,34 @@ public struct QuizView: View {
                 rateButton(
                     title: "不會",
                     subtitle: appState.service.previewExtendedIntervalLabel(for: .unknown),
-                    accentColor: palette.hlUnknownDot,
+                    accentColor: palette.hlUnknownInk,
+                    borderColor: palette.hlUnknownDot,
                     tintBackground: palette.hlUnknownBg,
                     isPrevChoice: prevChoice == .again
                 ) {
-                    _ = appState.rateCurrentExtendedQuizCard(.unknown)
+                    _ = appState.rateCurrentExtendedQuizCard(.unknown, now: currentNow)
                 }
 
                 rateButton(
                     title: "不熟",
                     subtitle: appState.service.previewExtendedIntervalLabel(for: .learning),
-                    accentColor: palette.hlLearningDot,
+                    accentColor: palette.hlLearningInk,
+                    borderColor: palette.hlLearningDot,
                     tintBackground: palette.hlLearningBg,
                     isPrevChoice: prevChoice == .extendedLearning
                 ) {
-                    _ = appState.rateCurrentExtendedQuizCard(.learning)
+                    _ = appState.rateCurrentExtendedQuizCard(.learning, now: currentNow)
                 }
 
                 rateButton(
                     title: "已掌握",
                     subtitle: appState.service.previewExtendedIntervalLabel(for: .mastered),
-                    accentColor: palette.hlMasteredDot,
-                    tintBackground: palette.hlMasteredDot.opacity(0.12),
+                    accentColor: palette.hlMasteredInk,
+                    borderColor: palette.hlMasteredDot,
+                    tintBackground: palette.hlMasteredBg,
                     isPrevChoice: prevChoice == .extendedMastered
                 ) {
-                    _ = appState.rateCurrentExtendedQuizCard(.mastered)
+                    _ = appState.rateCurrentExtendedQuizCard(.mastered, now: currentNow)
                 }
             }
         } else if appState.isTagCramMode {
@@ -1596,21 +1751,23 @@ public struct QuizView: View {
                 rateButton(
                     title: "不會",
                     subtitle: againSub,
-                    accentColor: palette.hlUnknownDot,
+                    accentColor: palette.hlUnknownInk,
+                    borderColor: palette.hlUnknownDot,
                     tintBackground: palette.hlUnknownBg,
                     isPrevChoice: prevChoice == .again
                 ) {
-                    _ = appState.rateCurrentQuizCard(.again)
+                    _ = appState.rateCurrentQuizCard(.again, now: currentNow)
                 }
 
                 rateButton(
                     title: "會",
                     subtitle: goodSub,
-                    accentColor: palette.hlMasteredDot,
-                    tintBackground: palette.hlMasteredDot.opacity(0.12),
+                    accentColor: palette.hlMasteredInk,
+                    borderColor: palette.hlMasteredDot,
+                    tintBackground: palette.hlMasteredBg,
                     isPrevChoice: prevChoice == .good
                 ) {
-                    _ = appState.rateCurrentQuizCard(.good)
+                    _ = appState.rateCurrentQuizCard(.good, now: currentNow)
                 }
             }
         } else {
@@ -1632,21 +1789,23 @@ public struct QuizView: View {
                 rateButton(
                     title: "不會",
                     subtitle: againSub,
-                    accentColor: palette.hlUnknownDot,
+                    accentColor: palette.hlUnknownInk,
+                    borderColor: palette.hlUnknownDot,
                     tintBackground: palette.hlUnknownBg,
                     isPrevChoice: prevChoice == .again
                 ) {
-                    _ = appState.rateCurrentQuizCard(.again)
+                    _ = appState.rateCurrentQuizCard(.again, now: currentNow)
                 }
 
                 rateButton(
                     title: "會",
                     subtitle: goodSub,
-                    accentColor: palette.hlMasteredDot,
-                    tintBackground: palette.hlMasteredDot.opacity(0.12),
+                    accentColor: palette.hlMasteredInk,
+                    borderColor: palette.hlMasteredDot,
+                    tintBackground: palette.hlMasteredBg,
                     isPrevChoice: prevChoice == .good
                 ) {
-                    _ = appState.rateCurrentQuizCard(.good)
+                    _ = appState.rateCurrentQuizCard(.good, now: currentNow)
                 }
             }
         }
@@ -1656,11 +1815,13 @@ public struct QuizView: View {
         title: String,
         subtitle: String,
         accentColor: Color,
+        borderColor: Color? = nil,
         tintBackground: Color,
         isPrevChoice: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        let strokeBase = borderColor ?? accentColor
+        return Button(action: action) {
             VStack(spacing: 4) {
                 Text(title)
                     .font(.system(size: 15.5, weight: .semibold))
@@ -1671,14 +1832,15 @@ public struct QuizView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
-            .background(tintBackground.opacity(isPrevChoice ? 0.72 : 0.45), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .background(tintBackground.opacity(isPrevChoice ? 0.85 : 0.62), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .stroke(isPrevChoice ? accentColor : accentColor.opacity(0.35), lineWidth: isPrevChoice ? 2 : 1)
+                    .stroke(isPrevChoice ? strokeBase : strokeBase.opacity(0.35), lineWidth: isPrevChoice ? 2 : 1)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointingHandHover()
     }
 
     // MARK: - Uncollected 3-Level Quick Collect & Exit Confirm Modal (#139)
@@ -1694,7 +1856,8 @@ public struct QuizView: View {
                 rateButton(
                     title: "+ 不會",
                     subtitle: "本輪重考 · 明天到期",
-                    accentColor: palette.hlUnknownDot,
+                    accentColor: palette.hlUnknownInk,
+                    borderColor: palette.hlUnknownDot,
                     tintBackground: palette.hlUnknownBg
                 ) {
                     _ = appState.collectAndRateUncollectedRootQuizCard(.unknown, now: currentNow)
@@ -1703,7 +1866,8 @@ public struct QuizView: View {
                 rateButton(
                     title: "+ 不熟",
                     subtitle: "1~3 天後到期",
-                    accentColor: palette.hlLearningDot,
+                    accentColor: palette.hlLearningInk,
+                    borderColor: palette.hlLearningDot,
                     tintBackground: palette.hlLearningBg
                 ) {
                     _ = appState.collectAndRateUncollectedRootQuizCard(.learning, now: currentNow)
@@ -1712,8 +1876,9 @@ public struct QuizView: View {
                 rateButton(
                     title: "+ 已掌握",
                     subtitle: "30 天後到期",
-                    accentColor: palette.hlMasteredDot,
-                    tintBackground: palette.hlMasteredDot.opacity(0.12)
+                    accentColor: palette.hlMasteredInk,
+                    borderColor: palette.hlMasteredDot,
+                    tintBackground: palette.hlMasteredBg
                 ) {
                     _ = appState.collectAndRateUncollectedRootQuizCard(.mastered, now: currentNow)
                 }
@@ -1729,27 +1894,50 @@ public struct QuizView: View {
     }
 
     // @elyx .scratch/phase6-2-root-library-quiz/root-quiz-complete-flow.elyx#quizExitConfirm
-    private var rootQuizExitConfirmModalOverlay: some View {
-        let answered = appState.rootQuizOverallAnsweredCount
-        let total = appState.rootQuizOverallTotalCount
-        let remaining = appState.rootQuizRemainingCount
+    private var quizExitConfirmModalOverlay: some View {
+        let answered = appState.activeQuizOverallAnsweredCount
+        let total = appState.activeQuizOverallTotalCount
+        let remaining = appState.activeQuizRemainingCount
         let (expiresAt, isMidnightGrace) = RootQuizSessionPolicy.computeExpiry(exitedAt: currentNow)
         let nowClock = RootQuizSessionPolicy.formatClockHHmm(currentNow)
         let expiryClock = RootQuizSessionPolicy.formatClockHHmm(expiresAt)
+
+        let titleText: String = {
+            if appState.isRootQuizMode {
+                return "字根測驗尚未完成（已完成 \(answered) / \(total) 題）"
+            }
+            if let tagName = appState.quizActiveTagName {
+                return "標籤刷題 #\(tagName) 尚未完成（已完成 \(answered) / \(total) 題）"
+            }
+            if appState.quizStage == .wrapup {
+                return "錯題收尾尚未完成（已完成 \(answered) / \(total) 題）"
+            }
+            if appState.quizIsEarlyPractice {
+                return "提前複習尚未完成（已完成 \(answered) / \(total) 題）"
+            }
+            return "每日字卡測驗尚未完成（已完成 \(answered) / \(total) 題）"
+        }()
+
+        let bodyText: String = {
+            if appState.isTagCramMode {
+                return "確定要暫時離開嗎？已作答的 \(answered) 題會立刻寫入紀錄（主動單字同步進 FSRS），剩餘 \(remaining) 題將保留讓你稍後繼續刷題。"
+            }
+            return "確定要暫時離開嗎？已作答的 \(answered) 題會立刻寫入 FSRS 排程，剩餘 \(remaining) 題將保留讓你稍後繼續作答。"
+        }()
 
         return ZStack {
             Color.black.opacity(0.32)
                 .ignoresSafeArea()
                 .onTapGesture {
-                    appState.cancelExitRootQuiz()
+                    appState.cancelExitActiveQuiz()
                 }
 
             VStack(alignment: .leading, spacing: 16) {
-                Text("字根測驗尚未完成（已完成 \(answered) / \(total) 題）")
+                Text(titleText)
                     .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(palette.inkPrimary)
 
-                Text("確定要暫時離開嗎？已作答的 \(answered) 題會立刻寫入 FSRS 排程，剩餘 \(remaining) 題將保留讓你稍後繼續作答。")
+                Text(bodyText)
                     .font(.system(size: 14))
                     .foregroundStyle(palette.inkSecondary)
                     .lineSpacing(4)
@@ -1779,11 +1967,11 @@ public struct QuizView: View {
                     Spacer()
 
                     QuizHomeSecondaryButton(title: "暫時退出並保留進度", palette: palette) {
-                        _ = appState.confirmExitRootQuizAndSaveProgress(now: currentNow)
+                        _ = appState.confirmExitActiveQuizAndSaveProgress(now: currentNow)
                     }
 
                     QuizHomePrimaryButton(title: "繼續作答", palette: palette) {
-                        appState.cancelExitRootQuiz()
+                        appState.cancelExitActiveQuiz()
                     }
                 }
                 .padding(.top, 4)
@@ -2060,7 +2248,8 @@ public struct QuizView: View {
                 isExtendedCard: isExtended,
                 canRewind: appState.canRewindQuizCard,
                 canJumpToActive: appState.canJumpToActiveQuizCard,
-                isEditingTextInput: isEditing
+                isEditingTextInput: isEditing,
+                isExitModalPresented: appState.showQuizExitConfirmModal
             )
 
             switch action {
@@ -2087,13 +2276,21 @@ public struct QuizView: View {
                 appState.jumpToActiveQuizCard()
                 return nil
             case .rateAgain:
-                _ = appState.rateCurrentQuizCard(.again)
+                _ = appState.rateCurrentQuizCard(.again, now: currentNow)
                 return nil
             case .rateGood:
-                _ = appState.rateCurrentQuizCard(.good)
+                _ = appState.rateCurrentQuizCard(.good, now: currentNow)
                 return nil
             case .rateThird:
-                _ = appState.rateCurrentExtendedQuizCard(.mastered)
+                _ = appState.rateCurrentExtendedQuizCard(.mastered, now: currentNow)
+                return nil
+            case .requestExit:
+                appState.requestExitActiveQuiz(now: currentNow)
+                return nil
+            case .dismissExitModal:
+                appState.cancelExitActiveQuiz()
+                return nil
+            case .swallowWhileModalOpen:
                 return nil
             case .passthrough:
                 return event

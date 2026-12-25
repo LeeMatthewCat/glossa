@@ -382,7 +382,7 @@ final class MainViewsAndSheetsRenderFlowTests: XCTestCase {
         let appState = AppState(service: service)
         _ = appState.addTag("核心片語", toLemma: "take ... for granted", now: now)
         appState.reloadAll(now: now)
-        appState.showToast("測試訊息提示列")
+        appState.showSidebarToast(badge: .info, title: "測試訊息提示", description: "測試導覽列小卡呈現。")
 
         // LookupTrayView: 不連續片語模式（含頂部切換膠囊）
         let phraseLookup = try service.lookupWord(surfaceForm: "take ... for granted", preferProperNoun: false)

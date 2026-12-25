@@ -720,17 +720,38 @@ struct VocabLibraryView: View {
             appState.reloadVocabState(includeTags: false, includeQuizSummary: false)
         } catch {
             noteSaveState = .idle
-            appState.showToast("儲存筆記失敗：\(error.localizedDescription)")
+            appState.showSidebarToast(
+                badge: .error,
+                title: "儲存筆記失敗",
+                description: error.localizedDescription,
+                duration: .long
+            )
         }
     }
 
-    func performMutation(toast: String, _ operation: () throws -> Void) {
+    func performMutation(
+        badge: SidebarNoticeBadgeKind = .success,
+        title: String,
+        description: String,
+        duration: SidebarNoticeAutoDismissDuration = .short,
+        _ operation: () throws -> Void
+    ) {
         do {
             try operation()
             appState.reloadVocabState()
-            appState.showToast(toast)
+            appState.showSidebarToast(
+                badge: badge,
+                title: title,
+                description: description,
+                duration: duration
+            )
         } catch {
-            appState.showToast("操作失敗：\(error.localizedDescription)")
+            appState.showSidebarToast(
+                badge: .error,
+                title: "操作失敗",
+                description: error.localizedDescription,
+                duration: .long
+            )
         }
     }
 

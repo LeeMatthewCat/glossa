@@ -194,7 +194,7 @@ final class CacheVersionSchemaV5EdgeCaseTests: XCTestCase {
                     deleted_at REAL,
                     lang TEXT NOT NULL DEFAULT 'en'
                 );
-                PRAGMA user_version = 7;
+                PRAGMA user_version = 9;
                 """
             )
         }

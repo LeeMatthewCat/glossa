@@ -553,22 +553,22 @@ final class ReaderPerfAndUITests: XCTestCase {
         XCTAssertEqual(paperColor.blueComponent, 224.0 / 255.0, accuracy: 0.01)
         XCTAssertEqual(window.appearance?.name, .aqua)
 
-        // Switch to Dark theme -> updates live without restarting
+        // Switch to Dark theme (Graphite Studio: #18181A) -> updates live without restarting
         appState.updatePreferences { $0.theme = .dark }
         Self.pumpRunLoop(0.08)
         let darkColor = try XCTUnwrap(window.backgroundColor.usingColorSpace(.sRGB))
-        XCTAssertEqual(darkColor.redComponent, 28.0 / 255.0, accuracy: 0.01)
-        XCTAssertEqual(darkColor.greenComponent, 31.0 / 255.0, accuracy: 0.01)
-        XCTAssertEqual(darkColor.blueComponent, 37.0 / 255.0, accuracy: 0.01)
+        XCTAssertEqual(darkColor.redComponent, 24.0 / 255.0, accuracy: 0.01)
+        XCTAssertEqual(darkColor.greenComponent, 24.0 / 255.0, accuracy: 0.01)
+        XCTAssertEqual(darkColor.blueComponent, 26.0 / 255.0, accuracy: 0.01)
         XCTAssertEqual(window.appearance?.name, .darkAqua)
 
-        // Switch to Light theme -> updates live
+        // Switch to Light theme (Swiss Ink & Slate: #F1F3F5) -> updates live
         appState.updatePreferences { $0.theme = .light }
         Self.pumpRunLoop(0.08)
         let lightColor = try XCTUnwrap(window.backgroundColor.usingColorSpace(.sRGB))
-        XCTAssertEqual(lightColor.redComponent, 245.0 / 255.0, accuracy: 0.01)
-        XCTAssertEqual(lightColor.greenComponent, 245.0 / 255.0, accuracy: 0.01)
-        XCTAssertEqual(lightColor.blueComponent, 247.0 / 255.0, accuracy: 0.01)
+        XCTAssertEqual(lightColor.redComponent, 241.0 / 255.0, accuracy: 0.01)
+        XCTAssertEqual(lightColor.greenComponent, 243.0 / 255.0, accuracy: 0.01)
+        XCTAssertEqual(lightColor.blueComponent, 245.0 / 255.0, accuracy: 0.01)
         XCTAssertEqual(window.appearance?.name, .aqua)
 
         window.orderOut(nil)
