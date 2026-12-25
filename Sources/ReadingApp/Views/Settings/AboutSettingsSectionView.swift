@@ -112,7 +112,7 @@ struct AboutSettingsSectionView: View {
 
                 Spacer(minLength: 12)
 
-                secondaryButton(title: "檢查更新") {
+                ThemedActionButton(title: "檢查更新", role: .secondary, palette: palette) {
                     updateController.checkForUpdatesManually()
                 }
             }
@@ -169,10 +169,15 @@ struct AboutSettingsSectionView: View {
                     Spacer(minLength: 12)
 
                     HStack(spacing: 8) {
-                        secondaryButton(title: "重新檢查", horizontalPadding: 12) {
+                        ThemedActionButton(
+                            title: "重新檢查",
+                            role: .secondary,
+                            layout: .inline(horizontalPadding: 12),
+                            palette: palette
+                        ) {
                             updateController.checkForUpdatesManually()
                         }
-                        primaryButton(title: "下載並重啟更新") {
+                        ThemedActionButton(title: "下載並重啟更新", role: .primary, palette: palette) {
                             updateController.startDownload()
                         }
                     }
@@ -223,17 +228,17 @@ struct AboutSettingsSectionView: View {
 
                     HStack(spacing: 8) {
                         if canPause {
-                            secondaryButton(title: "暫停") {
+                            ThemedActionButton(title: "暫停", role: .secondary, palette: palette) {
                                 updateController.pauseDownload()
                             }
                         }
-                        secondaryButton(title: "取消") {
+                        ThemedActionButton(title: "取消", role: .secondary, palette: palette) {
                             updateController.cancelDownload()
                         }
                     }
                 }
 
-                progressTrack(fraction: progress.fractionCompleted, fill: palette.accent)
+                CapsuleProgressBar(fraction: progress.fractionCompleted, fill: palette.accent, palette: palette)
 
                 Text(
                     updateController.autoRestartAfterDownload
@@ -263,16 +268,16 @@ struct AboutSettingsSectionView: View {
                     Spacer(minLength: 12)
 
                     HStack(spacing: 8) {
-                        primaryButton(title: "繼續下載") {
+                        ThemedActionButton(title: "繼續下載", role: .primary, palette: palette) {
                             updateController.resumeDownload()
                         }
-                        secondaryButton(title: "取消") {
+                        ThemedActionButton(title: "取消", role: .secondary, palette: palette) {
                             updateController.cancelDownload()
                         }
                     }
                 }
 
-                progressTrack(fraction: progress.fractionCompleted, fill: palette.accent)
+                CapsuleProgressBar(fraction: progress.fractionCompleted, fill: palette.accent, palette: palette)
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 16)
@@ -293,24 +298,12 @@ struct AboutSettingsSectionView: View {
 
                     Spacer(minLength: 12)
 
-                    Button {
+                    ThemedActionButton(title: "立即重啟更新", role: .success, palette: palette) {
                         updateController.relaunchAndInstall()
-                    } label: {
-                        Text("立即重啟更新")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(palette.bgSurface)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(palette.hlMasteredDot)
-                            )
                     }
-                    .buttonStyle(.plain)
-                    .pointingHandHover()
                 }
 
-                progressTrack(fraction: 1.0, fill: palette.hlMasteredDot)
+                CapsuleProgressBar(fraction: 1.0, fill: palette.hlMasteredDot, palette: palette)
 
                 Text(
                     updateController.autoRestartAfterDownload
@@ -333,16 +326,16 @@ struct AboutSettingsSectionView: View {
                         .font(.system(size: 12.5))
                         .foregroundStyle(palette.inkMuted)
                 }
-                progressTrack(fraction: 1.0, fill: palette.hlMasteredDot)
+                CapsuleProgressBar(fraction: 1.0, fill: palette.hlMasteredDot, palette: palette)
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 16)
 
         case .failed(let release, let message, let retryable):
+            let presentation = updateController.state.presentation
             HStack(alignment: .center, spacing: 18) {
                 VStack(alignment: .leading, spacing: 3) {
-                    let heading = release.map { "下載 Glossa \($0.displayVersion) 失敗" } ?? "檢查更新失敗"
-                    Text(heading)
+                    Text(presentation.failedAboutHeading ?? "檢查更新失敗")
                         .font(.system(size: 14.5, weight: .bold))
                         .foregroundStyle(palette.hlUnknownDot)
                     Text(message)
@@ -355,11 +348,15 @@ struct AboutSettingsSectionView: View {
 
                 HStack(spacing: 8) {
                     if release != nil {
-                        secondaryButton(title: "取消") {
+                        ThemedActionButton(title: "取消", role: .secondary, palette: palette) {
                             updateController.cancelDownload()
                         }
                     }
-                    secondaryButton(title: retryable ? "重新下載" : "重新檢查") {
+                    ThemedActionButton(
+                        title: presentation.retryActionTitle ?? "重新檢查",
+                        role: .secondary,
+                        palette: palette
+                    ) {
                         if retryable {
                             updateController.retryDownload()
                         } else {
@@ -371,61 +368,6 @@ struct AboutSettingsSectionView: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 15)
         }
-    }
-
-    private func progressTrack(fraction: Double, fill: Color) -> some View {
-        let clamped = min(1.0, max(0.0, fraction))
-        return GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(palette.bgSurfaceSoft)
-                Capsule()
-                    .fill(fill)
-                    .frame(width: max(clamped > 0 ? 6 : 0, geo.size.width * clamped))
-                    .animation(.easeOut(duration: 0.25), value: clamped)
-            }
-        }
-        .frame(height: 6)
-    }
-
-    private func primaryButton(title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(palette.accentInk)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(palette.accent)
-                )
-        }
-        .buttonStyle(.plain)
-        .pointingHandHover()
-    }
-
-    private func secondaryButton(
-        title: String,
-        horizontalPadding: CGFloat = 14,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 13, weight: .regular))
-                .foregroundStyle(palette.inkPrimary)
-                .padding(.horizontal, horizontalPadding)
-                .padding(.vertical, 7)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(palette.bgSurfaceSoft)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .stroke(palette.borderStrong, lineWidth: 1)
-                )
-        }
-        .buttonStyle(.plain)
-        .pointingHandHover()
     }
 
     private func toggleRow(title: String, isOn: Binding<Bool>) -> some View {

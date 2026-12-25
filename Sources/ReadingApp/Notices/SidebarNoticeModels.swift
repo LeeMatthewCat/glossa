@@ -70,7 +70,7 @@ public enum SidebarNoticeBadgeKind: String, CaseIterable, Equatable, Hashable, S
 }
 
 public enum SidebarNoticePromoVisual: Equatable, Hashable, Sendable {
-    case updateBook
+    case custom(id: String)
     case genericSlot(label: String)
 }
 
@@ -94,7 +94,12 @@ public struct SidebarNoticeAction: Equatable, Hashable, Sendable {
 }
 
 public enum SidebarNoticePayload: Equatable, Hashable, Sendable {
-    case promo(visual: SidebarNoticePromoVisual, title: String, description: String)
+    case promo(
+        visual: SidebarNoticePromoVisual,
+        title: String,
+        description: String,
+        primaryActionTitle: String = "立即查看"
+    )
     case task(title: String, state: SidebarNoticeTaskState)
     case toast(
         badge: SidebarNoticeBadgeKind,

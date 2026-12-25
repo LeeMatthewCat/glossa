@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import SwiftUI
 
 // @elyx .scratch/components/sidebar-notice-card.elyx
@@ -8,11 +9,26 @@ import SwiftUI
 struct SidebarNoticeStackContainerView: View {
     let queue: SidebarNoticeQueue
     let palette: ThemePalette
+    var promoVisualBuilder: ((String, ThemePalette) -> AnyView?)? = nil
 
     @State private var frontCardHeight: CGFloat = 0
 
     private var reduceMotion: Bool {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    /// 首幀尚未量得前卡高度前隱藏後方排隊卡片，避免異高卡片從底部露餡閃爍。
+    static func backCardLayout(
+        for layer: StackedNoticeCard,
+        frontCardHeight: CGFloat
+    ) -> (isVisible: Bool, clippedHeight: CGFloat) {
+        if layer.depth == 0 {
+            return (true, frontCardHeight)
+        }
+        guard frontCardHeight > 0 else {
+            return (false, 0)
+        }
+        return (true, frontCardHeight)
     }
 
     var body: some View {
@@ -21,13 +37,20 @@ struct SidebarNoticeStackContainerView: View {
             if !layers.isEmpty {
                 ZStack(alignment: .bottom) {
                     ForEach(Array(layers.reversed())) { layer in
-                        stackedCardView(for: layer)
-                            .zIndex(Double(SidebarNoticeMotionTokens.maxVisibleStackedCount - layer.depth))
+                        if Self.backCardLayout(for: layer, frontCardHeight: frontCardHeight).isVisible {
+                            stackedCardView(for: layer)
+                                .zIndex(Double(SidebarNoticeMotionTokens.maxVisibleStackedCount - layer.depth))
+                        }
                     }
                 }
                 .padding(.top, queue.topPeekPadding)
                 .padding(.bottom, SidebarNoticeMotionTokens.anchorBottomSpacing)
                 .transition(cardContainerTransition)
+            }
+        }
+        .onChange(of: layers.isEmpty) { _, isEmpty in
+            if isEmpty {
+                frontCardHeight = 0
             }
         }
         .animation(
@@ -79,7 +102,8 @@ struct SidebarNoticeStackContainerView: View {
             queue: queue,
             palette: palette,
             cornerRadius: layer.cornerRadius,
-            isInteractive: layer.isInteractive
+            isInteractive: layer.isInteractive,
+            promoVisualBuilder: promoVisualBuilder
         )
 
         if layer.depth == 0 {
@@ -93,13 +117,11 @@ struct SidebarNoticeStackContainerView: View {
                     }
                 }
         } else {
+            let layout = Self.backCardLayout(for: layer, frontCardHeight: frontCardHeight)
             // 後方卡片以頂邊對齊主卡向上錯開 10px/19px，並裁切高度不超過主卡底邊，絕不露底。
             card
                 .frame(width: SidebarNoticeMotionTokens.cardWidth * layer.scale, alignment: .top)
-                .frame(
-                    height: frontCardHeight > 0 ? frontCardHeight : nil,
-                    alignment: .top
-                )
+                .frame(height: layout.clippedHeight, alignment: .top)
                 .clipShape(RoundedRectangle(cornerRadius: layer.cornerRadius, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: layer.cornerRadius, style: .continuous)
@@ -107,9 +129,169 @@ struct SidebarNoticeStackContainerView: View {
                 )
                 .opacity(layer.opacity)
                 .offset(y: layer.yOffset)
+                .transition(.opacity)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
+    }
+}
+
+// MARK: - Cancellable Motion Task Coordinator
+
+/// 保存完成綠波與失敗震動的延遲動畫 Task handle，避免重觸發或退場時舊計時器覆寫狀態。
+@MainActor @Observable
+final class SidebarNoticeCardMotionController {
+    typealias SleepHandler = @Sendable (UInt64) async throws -> Void
+
+    var waveProgress: CGFloat = -0.45
+    var isWaveActive: Bool = false
+    var hasSettledCompletionCTA: Bool = true
+    var elasticShakeOffset: CGFloat = 0
+    var failShakeOffset: CGFloat = 0
+
+    @ObservationIgnored var lastWaveToken: Int = -1
+    @ObservationIgnored var lastShakeToken: Int = -1
+    @ObservationIgnored private var completionGeneration: Int = 0
+    @ObservationIgnored private var failureGeneration: Int = 0
+    @ObservationIgnored private var completionWaveTask: Task<Void, Never>?
+    @ObservationIgnored private var completionShakeTask: Task<Void, Never>?
+    @ObservationIgnored private var failureShakeTask: Task<Void, Never>?
+    @ObservationIgnored private let sleep: SleepHandler
+
+    init(sleep: @escaping SleepHandler = { try await Task.sleep(nanoseconds: $0) }) {
+        self.sleep = sleep
+    }
+
+    var hasActiveTasks: Bool {
+        completionWaveTask != nil || completionShakeTask != nil || failureShakeTask != nil
+    }
+
+    func triggerCompletionWave(reduceMotion: Bool) {
+        cancelCompletionWave(resetState: false)
+        guard !reduceMotion else {
+            isWaveActive = false
+            elasticShakeOffset = 0
+            hasSettledCompletionCTA = true
+            return
+        }
+
+        completionGeneration += 1
+        let gen = completionGeneration
+
+        waveProgress = -0.65
+        isWaveActive = true
+        hasSettledCompletionCTA = false
+        elasticShakeOffset = 0
+
+        withAnimation(.easeInOut(duration: SidebarNoticeMotionTokens.completeWaveDuration)) {
+            waveProgress = 0.85
+        }
+
+        let stepDuration = SidebarNoticeMotionTokens.completeShakeDuration / 5.0
+        let stepNanos = UInt64(stepDuration * 1_000_000_000)
+        let sleep = self.sleep
+
+        completionShakeTask = Task { @MainActor [weak self] in
+            defer {
+                if self?.completionGeneration == gen {
+                    self?.completionShakeTask = nil
+                }
+            }
+            let offsets: [CGFloat] = [2.4, -2.0, 1.1, -0.5, 0]
+            for offset in offsets {
+                guard !Task.isCancelled, let self, self.completionGeneration == gen else { return }
+                withAnimation(.easeInOut(duration: stepDuration)) {
+                    self.elasticShakeOffset = offset
+                }
+                do {
+                    try await sleep(stepNanos)
+                } catch {
+                    return
+                }
+            }
+        }
+
+        let waveNanos = UInt64(SidebarNoticeMotionTokens.completeWaveDuration * 1_000_000_000)
+        completionWaveTask = Task { @MainActor [weak self] in
+            defer {
+                if self?.completionGeneration == gen {
+                    self?.completionWaveTask = nil
+                }
+            }
+            do {
+                try await sleep(waveNanos)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, let self, self.completionGeneration == gen else { return }
+            withAnimation(.easeOut(duration: SidebarNoticeMotionTokens.heightMorphDuration)) {
+                self.isWaveActive = false
+                self.hasSettledCompletionCTA = true
+            }
+        }
+    }
+
+    func triggerFailureShake(reduceMotion: Bool) {
+        cancelFailureShake(resetOffset: true)
+        guard !reduceMotion else { return }
+
+        failureGeneration += 1
+        let gen = failureGeneration
+        let sleep = self.sleep
+
+        failureShakeTask = Task { @MainActor [weak self] in
+            defer {
+                if self?.failureGeneration == gen {
+                    self?.failureShakeTask = nil
+                }
+            }
+            let steps: [(CGFloat, UInt64)] = [
+                (-4.5, 65_000_000),
+                (4.5, 65_000_000),
+                (-3.0, 65_000_000),
+                (2.5, 65_000_000),
+                (-1.0, 60_000_000),
+                (0, 60_000_000)
+            ]
+            for (offset, delay) in steps {
+                guard !Task.isCancelled, let self, self.failureGeneration == gen else { return }
+                withAnimation(.easeInOut(duration: 0.06)) {
+                    self.failShakeOffset = offset
+                }
+                do {
+                    try await sleep(delay)
+                } catch {
+                    return
+                }
+            }
+        }
+    }
+
+    func cancelCompletionWave(resetState: Bool) {
+        completionGeneration += 1
+        completionWaveTask?.cancel()
+        completionWaveTask = nil
+        completionShakeTask?.cancel()
+        completionShakeTask = nil
+        if resetState {
+            isWaveActive = false
+            elasticShakeOffset = 0
+            hasSettledCompletionCTA = true
+        }
+    }
+
+    func cancelFailureShake(resetOffset: Bool) {
+        failureGeneration += 1
+        failureShakeTask?.cancel()
+        failureShakeTask = nil
+        if resetOffset {
+            failShakeOffset = 0
+        }
+    }
+
+    func cancelAll() {
+        cancelCompletionWave(resetState: true)
+        cancelFailureShake(resetOffset: true)
     }
 }
 
@@ -121,14 +303,9 @@ struct SidebarNoticeCardView: View {
     let palette: ThemePalette
     let cornerRadius: CGFloat
     let isInteractive: Bool
+    var promoVisualBuilder: ((String, ThemePalette) -> AnyView?)? = nil
 
-    @State private var waveProgress: CGFloat = -0.45
-    @State private var isWaveActive: Bool = false
-    @State private var hasSettledCompletionCTA: Bool = true
-    @State private var elasticShakeOffset: CGFloat = 0
-    @State private var failShakeOffset: CGFloat = 0
-    @State private var lastWaveToken: Int = -1
-    @State private var lastShakeToken: Int = -1
+    @State private var motion = SidebarNoticeCardMotionController()
 
     private var reduceMotion: Bool {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -154,51 +331,67 @@ struct SidebarNoticeCardView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(palette.bgSurface)
             .overlay {
-                if isWaveActive {
+                if motion.isWaveActive {
                     completionWaveOverlay
                 }
             }
             .clipShape(shape)
             .overlay(
                 shape.strokeBorder(
-                    isWaveActive ? palette.hlMasteredDot : palette.borderHairline,
+                    motion.isWaveActive ? palette.hlMasteredDot : palette.borderHairline,
                     lineWidth: 1
                 )
             )
-            .offset(x: elasticShakeOffset + failShakeOffset)
+            .offset(x: motion.elasticShakeOffset + motion.failShakeOffset)
             .animation(
                 .easeOut(duration: SidebarNoticeMotionTokens.heightMorphDuration),
                 value: item.payload
             )
             .onAppear {
-                if let token = waveToken, token != lastWaveToken {
-                    lastWaveToken = token
-                    triggerCompletionWave()
+                if let token = waveToken, token != motion.lastWaveToken {
+                    motion.lastWaveToken = token
+                    motion.triggerCompletionWave(reduceMotion: reduceMotion)
                 }
-                if let token = shakeToken, token != lastShakeToken {
-                    lastShakeToken = token
-                    triggerFailureShake()
+                if let token = shakeToken, token != motion.lastShakeToken {
+                    motion.lastShakeToken = token
+                    motion.triggerFailureShake(reduceMotion: reduceMotion)
                 }
             }
             .onChange(of: waveToken) { _, newValue in
-                if let token = newValue, token != lastWaveToken {
-                    lastWaveToken = token
-                    triggerCompletionWave()
+                if let token = newValue {
+                    if token != motion.lastWaveToken {
+                        motion.lastWaveToken = token
+                        motion.triggerCompletionWave(reduceMotion: reduceMotion)
+                    }
+                } else {
+                    motion.cancelCompletionWave(resetState: true)
                 }
             }
             .onChange(of: shakeToken) { _, newValue in
-                if let token = newValue, token != lastShakeToken {
-                    lastShakeToken = token
-                    triggerFailureShake()
+                if let token = newValue {
+                    if token != motion.lastShakeToken {
+                        motion.lastShakeToken = token
+                        motion.triggerFailureShake(reduceMotion: reduceMotion)
+                    }
+                } else {
+                    motion.cancelFailureShake(resetOffset: true)
                 }
+            }
+            .onDisappear {
+                motion.cancelAll()
             }
     }
 
     @ViewBuilder
     private var cardContent: some View {
         switch item.payload {
-        case .promo(let visual, let title, let description):
-            promoBody(visual: visual, title: title, description: description)
+        case .promo(let visual, let title, let description, let primaryActionTitle):
+            promoBody(
+                visual: visual,
+                title: title,
+                description: description,
+                primaryActionTitle: primaryActionTitle
+            )
         case .task(let title, let state):
             taskBody(title: title, state: state)
         case .toast(let badge, let title, let description, let action, _):
@@ -206,42 +399,67 @@ struct SidebarNoticeCardView: View {
         }
     }
 
-    // MARK: - Template A: Promo Card
+    // MARK: - Template A: Promo Card (方案 A)
 
-    private func promoBody(visual: SidebarNoticePromoVisual, title: String, description: String) -> some View {
-        Button {
-            guard isInteractive else { return }
-            queue.handlePromoTap(id: item.id)
-        } label: {
-            VStack(alignment: .leading, spacing: 0) {
-                promoBanner(visual: visual)
-                Rectangle()
-                    .fill(palette.borderHairline)
-                    .frame(height: 1)
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(alignment: .center, spacing: 6) {
-                        Text(title)
-                            .font(.system(size: 13.5, weight: .bold))
-                            .foregroundStyle(palette.inkPrimary)
-                            .lineLimit(1)
-                        Spacer(minLength: 4)
-                        Image(systemName: "arrow.up.right")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(palette.accent)
+    private func promoBody(
+        visual: SidebarNoticePromoVisual,
+        title: String,
+        description: String,
+        primaryActionTitle: String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            promoBanner(visual: visual)
+            Rectangle()
+                .fill(palette.borderHairline)
+                .frame(height: 1)
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(alignment: .center, spacing: 6) {
+                    Text(title)
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundStyle(palette.inkPrimary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    SidebarNoticeCircleButton(
+                        symbolName: "xmark",
+                        symbolSize: 9.5,
+                        foreground: palette.inkSecondary,
+                        palette: palette,
+                        accessibilityLabel: "關閉"
+                    ) {
+                        guard isInteractive else { return }
+                        queue.dismiss(id: item.id)
                     }
+                }
+
+                Button {
+                    guard isInteractive else { return }
+                    queue.handlePromoTap(id: item.id)
+                } label: {
                     Text(description)
                         .font(.system(size: 11.5))
                         .foregroundStyle(palette.inkMuted)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
-                .padding(.horizontal, 13)
-                .padding(.vertical, 11)
+                .buttonStyle(.plain)
+                .pointingHandHover()
+
+                ThemedActionButton(
+                    title: primaryActionTitle,
+                    role: .primary,
+                    layout: .fullWidthCard,
+                    palette: palette
+                ) {
+                    guard isInteractive else { return }
+                    queue.handlePrimaryAction(id: item.id)
+                }
             }
-            .contentShape(Rectangle())
+            .padding(.top, 10)
+            .padding(.horizontal, 11)
+            .padding(.bottom, 11)
         }
-        .buttonStyle(.plain)
-        .pointingHandHover()
     }
 
     @ViewBuilder
@@ -249,28 +467,35 @@ struct SidebarNoticeCardView: View {
         ZStack(alignment: .top) {
             palette.bgSurfaceSoft
             switch visual {
-            case .updateBook:
-                UpdateFlatBookBannerGraphic(palette: palette)
-                    .padding(.top, 15)
+            case .custom(let id):
+                if let customView = promoVisualBuilder?(id, palette) {
+                    customView
+                } else {
+                    genericPromoSlot(label: id)
+                }
             case .genericSlot(let label):
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(palette.bgCanvas)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(palette.borderStrong, lineWidth: 1)
-                    )
-                    .overlay(
-                        Text(label)
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(palette.inkMuted)
-                    )
-                    .frame(width: 124, height: 48)
-                    .padding(.top, 14)
+                genericPromoSlot(label: label)
             }
         }
         .frame(maxWidth: .infinity)
         .frame(height: 76)
         .clipped()
+    }
+
+    private func genericPromoSlot(label: String) -> some View {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(palette.bgCanvas)
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(palette.borderStrong, lineWidth: 1)
+            )
+            .overlay(
+                Text(label)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(palette.inkMuted)
+            )
+            .frame(width: 124, height: 48)
+            .padding(.top, 14)
     }
 
     // MARK: - Template B: Task Progress Card
@@ -318,8 +543,14 @@ struct SidebarNoticeCardView: View {
                     isCompleted: true,
                     rightText: "已完成"
                 )
-                if let primaryActionTitle, !primaryActionTitle.isEmpty, hasSettledCompletionCTA {
-                    primaryCTAButton(title: primaryActionTitle) {
+                if let primaryActionTitle, !primaryActionTitle.isEmpty, motion.hasSettledCompletionCTA {
+                    ThemedActionButton(
+                        title: primaryActionTitle,
+                        role: .primary,
+                        layout: .fullWidthCard,
+                        palette: palette
+                    ) {
+                        guard isInteractive else { return }
                         queue.handlePrimaryAction(id: item.id)
                     }
                     .transition(.opacity.combined(with: .move(edge: .top)))
@@ -329,7 +560,13 @@ struct SidebarNoticeCardView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(palette.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
-                secondaryCTAButton(title: retryTitle) {
+                ThemedActionButton(
+                    title: retryTitle,
+                    role: .secondary,
+                    layout: .fullWidthCard,
+                    palette: palette
+                ) {
+                    guard isInteractive else { return }
                     queue.handleRetry(id: item.id)
                 }
             }
@@ -362,6 +599,7 @@ struct SidebarNoticeCardView: View {
                         palette: palette,
                         accessibilityLabel: isPaused ? "繼續" : "暫停"
                     ) {
+                        guard isInteractive else { return }
                         if isPaused {
                             queue.handleResume(id: item.id)
                         } else {
@@ -376,6 +614,7 @@ struct SidebarNoticeCardView: View {
                     palette: palette,
                     accessibilityLabel: "取消"
                 ) {
+                    guard isInteractive else { return }
                     queue.handleCancel(id: item.id)
                 }
             }
@@ -390,6 +629,7 @@ struct SidebarNoticeCardView: View {
                 palette: palette,
                 accessibilityLabel: "關閉"
             ) {
+                guard isInteractive else { return }
                 queue.handleCancel(id: item.id)
             }
         }
@@ -400,17 +640,11 @@ struct SidebarNoticeCardView: View {
         let pct = Int((clamped * 100).rounded())
 
         return VStack(alignment: .leading, spacing: 7) {
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(palette.bgSurfaceSoft)
-                    Capsule()
-                        .fill(isCompleted ? palette.hlMasteredDot : palette.accent)
-                        .frame(width: max(clamped > 0 ? 6 : 0, geo.size.width * clamped))
-                        .animation(.easeOut(duration: 0.25), value: clamped)
-                }
-            }
-            .frame(height: 6)
+            CapsuleProgressBar(
+                fraction: clamped,
+                fill: isCompleted ? palette.hlMasteredDot : palette.accent,
+                palette: palette
+            )
 
             HStack(alignment: .center) {
                 Text("\(pct)%")
@@ -452,6 +686,7 @@ struct SidebarNoticeCardView: View {
                     palette: palette,
                     accessibilityLabel: "關閉"
                 ) {
+                    guard isInteractive else { return }
                     queue.dismiss(id: item.id)
                 }
             }
@@ -465,12 +700,16 @@ struct SidebarNoticeCardView: View {
             }
 
             if let action {
-                if action.isPrimary {
-                    primaryCTAButton(title: action.title) {
+                ThemedActionButton(
+                    title: action.title,
+                    role: action.isPrimary ? .primary : .secondary,
+                    layout: .fullWidthCard,
+                    palette: palette
+                ) {
+                    guard isInteractive else { return }
+                    if action.isPrimary {
                         queue.handlePrimaryAction(id: item.id)
-                    }
-                } else {
-                    secondaryCTAButton(title: action.title) {
+                    } else {
                         queue.handleSecondaryAction(id: item.id)
                     }
                 }
@@ -479,51 +718,7 @@ struct SidebarNoticeCardView: View {
         .padding(12)
     }
 
-    // MARK: - Unified 30pt Full-Width CTA Buttons
-
-    private func primaryCTAButton(title: String, action: @escaping () -> Void) -> some View {
-        Button {
-            guard isInteractive else { return }
-            action()
-        } label: {
-            Text(title)
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(palette.accentInk)
-                .frame(maxWidth: .infinity)
-                .frame(height: 30)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(palette.accent)
-                )
-        }
-        .buttonStyle(.plain)
-        .pointingHandHover()
-    }
-
-    private func secondaryCTAButton(title: String, action: @escaping () -> Void) -> some View {
-        Button {
-            guard isInteractive else { return }
-            action()
-        } label: {
-            Text(title)
-                .font(.system(size: 12, weight: .regular))
-                .foregroundStyle(palette.inkPrimary)
-                .frame(maxWidth: .infinity)
-                .frame(height: 30)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(palette.bgSurfaceSoft)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(palette.borderStrong, lineWidth: 1)
-                )
-        }
-        .buttonStyle(.plain)
-        .pointingHandHover()
-    }
-
-    // MARK: - Complete Wave Overlay & Micro-Shake Animations
+    // MARK: - Complete Wave Overlay
 
     private var completionWaveOverlay: some View {
         GeometryReader { geo in
@@ -533,77 +728,20 @@ struct SidebarNoticeCardView: View {
                     .fill(palette.hlMasteredDot.opacity(0.16))
                     .frame(width: width * 0.72, height: geo.size.height * 1.45)
                     .blur(radius: 10)
-                    .offset(x: (waveProgress - 0.14) * width)
+                    .offset(x: (motion.waveProgress - 0.14) * width)
                 Ellipse()
                     .fill(palette.hlMasteredDot.opacity(0.24))
                     .frame(width: width * 0.42, height: geo.size.height * 1.35)
                     .blur(radius: 6)
-                    .offset(x: waveProgress * width)
+                    .offset(x: motion.waveProgress * width)
                 Ellipse()
                     .fill(palette.hlMasteredDot.opacity(0.18))
                     .frame(width: width * 0.24, height: geo.size.height * 1.2)
                     .blur(radius: 4)
-                    .offset(x: (waveProgress + 0.12) * width)
+                    .offset(x: (motion.waveProgress + 0.12) * width)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .allowsHitTesting(false)
-        }
-    }
-
-    private func triggerCompletionWave() {
-        guard !reduceMotion else {
-            hasSettledCompletionCTA = true
-            return
-        }
-        waveProgress = -0.65
-        isWaveActive = true
-        hasSettledCompletionCTA = false
-
-        withAnimation(.easeInOut(duration: SidebarNoticeMotionTokens.completeWaveDuration)) {
-            waveProgress = 0.85
-        }
-
-        // 依 SidebarNoticeMotionTokens.completeShakeDuration (640ms) 分配 5 段輕微彈性抖動
-        let stepDuration = SidebarNoticeMotionTokens.completeShakeDuration / 5.0
-        let stepNanos = UInt64(stepDuration * 1_000_000_000)
-        Task { @MainActor in
-            let offsets: [CGFloat] = [2.4, -2.0, 1.1, -0.5, 0]
-            for offset in offsets {
-                withAnimation(.easeInOut(duration: stepDuration)) {
-                    elasticShakeOffset = offset
-                }
-                try? await Task.sleep(nanoseconds: stepNanos)
-            }
-        }
-
-        // 綠波散去後回復原本純白底色與細框，再平滑向上展開「立即重啟」按鈕
-        Task { @MainActor in
-            let waveNanos = UInt64(SidebarNoticeMotionTokens.completeWaveDuration * 1_000_000_000)
-            try? await Task.sleep(nanoseconds: waveNanos)
-            withAnimation(.easeOut(duration: SidebarNoticeMotionTokens.heightMorphDuration)) {
-                isWaveActive = false
-                hasSettledCompletionCTA = true
-            }
-        }
-    }
-
-    private func triggerFailureShake() {
-        guard !reduceMotion else { return }
-        Task { @MainActor in
-            let steps: [(CGFloat, UInt64)] = [
-                (-4.5, 65_000_000),
-                (4.5, 65_000_000),
-                (-3.0, 65_000_000),
-                (2.5, 65_000_000),
-                (-1.0, 60_000_000),
-                (0, 60_000_000)
-            ]
-            for (offset, delay) in steps {
-                withAnimation(.easeInOut(duration: 0.06)) {
-                    failShakeOffset = offset
-                }
-                try? await Task.sleep(nanoseconds: delay)
-            }
         }
     }
 }
@@ -684,93 +822,5 @@ struct SidebarNoticeCircleButton: View {
         .buttonStyle(.plain)
         .pointingHandHover()
         .accessibilityLabel(accessibilityLabel)
-    }
-}
-
-// MARK: - Phase 7-1 Flat Book Update Banner Graphic (124×86)
-
-struct UpdateFlatBookBannerGraphic: View {
-    let palette: ThemePalette
-
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(palette.accent)
-                .frame(width: 124, height: 86)
-
-            // Left Page (55×74 at x:6, y:6)
-            ZStack(alignment: .topLeading) {
-                UnevenRoundedRectangle(
-                    topLeadingRadius: 5,
-                    bottomLeadingRadius: 5,
-                    bottomTrailingRadius: 2,
-                    topTrailingRadius: 2
-                )
-                .fill(palette.bgCanvas)
-                .frame(width: 55, height: 74)
-
-                Text("Aa")
-                    .font(.system(size: 24, weight: .bold))
-                    .foregroundStyle(palette.inkPrimary)
-                    .offset(x: 10, y: 11)
-
-                Capsule()
-                    .fill(palette.borderStrong)
-                    .frame(width: 32, height: 3)
-                    .offset(x: 11, y: 45)
-
-                Capsule()
-                    .fill(palette.borderStrong)
-                    .frame(width: 22, height: 3)
-                    .offset(x: 11, y: 53)
-            }
-            .offset(x: 6, y: 6)
-
-            // Spine (2×74 at x:61, y:6)
-            Rectangle()
-                .fill(palette.borderHairline)
-                .frame(width: 2, height: 74)
-                .offset(x: 61, y: 6)
-
-            // Right Page (55×74 at x:63, y:6)
-            ZStack(alignment: .topLeading) {
-                UnevenRoundedRectangle(
-                    topLeadingRadius: 2,
-                    bottomLeadingRadius: 2,
-                    bottomTrailingRadius: 5,
-                    topTrailingRadius: 5
-                )
-                .fill(palette.bgCanvas)
-                .frame(width: 55, height: 74)
-
-                Capsule()
-                    .fill(palette.hlUnknownDot)
-                    .frame(width: 28, height: 7)
-                    .offset(x: 16, y: 13)
-
-                Capsule()
-                    .fill(palette.borderStrong)
-                    .frame(width: 35, height: 3)
-                    .offset(x: 10, y: 25)
-
-                Capsule()
-                    .fill(palette.hlLearningDot)
-                    .frame(width: 28, height: 7)
-                    .offset(x: 12, y: 33)
-
-                Capsule()
-                    .fill(palette.borderStrong)
-                    .frame(width: 35, height: 3)
-                    .offset(x: 10, y: 45)
-
-                Capsule()
-                    .fill(palette.hlMasteredDot)
-                    .frame(width: 26, height: 7)
-                    .offset(x: 10, y: 53)
-            }
-            .offset(x: 63, y: 6)
-        }
-        .frame(width: 124, height: 86)
-        .accessibilityHidden(true)
     }
 }

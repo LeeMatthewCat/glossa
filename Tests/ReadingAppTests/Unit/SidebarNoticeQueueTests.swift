@@ -12,7 +12,12 @@ final class SidebarNoticeQueueTests: XCTestCase {
         let queue = SidebarNoticeQueue()
         queue.enqueue(SidebarNoticeItem(
             id: "n1",
-            payload: .promo(visual: .updateBook, title: "新版本 v0.1.0", description: "點擊下載")
+            payload: .promo(
+                visual: .custom(id: UpdateFlatBookBannerGraphic.promoVisualId),
+                title: "新版本 v0.1.0",
+                description: "更新內容請見「設定 - 關於」。",
+                primaryActionTitle: "↓ 下載更新"
+            )
         ))
         queue.enqueue(SidebarNoticeItem(
             id: "n2",
@@ -234,9 +239,10 @@ final class SidebarNoticeQueueTests: XCTestCase {
         queue.enqueue(SidebarNoticeItem(
             id: "promo",
             payload: .promo(
-                visual: .updateBook,
+                visual: .custom(id: UpdateFlatBookBannerGraphic.promoVisualId),
                 title: "新版本 v0.1.0",
-                description: "點擊直接下載並重啟套用，更新內容請見「關於」。"
+                description: "更新內容請見「設定 - 關於」。",
+                primaryActionTitle: "↓ 下載更新"
             )
         ))
         queue.enqueue(SidebarNoticeItem(
@@ -260,7 +266,14 @@ final class SidebarNoticeQueueTests: XCTestCase {
         for theme in [AppTheme.paper, AppTheme.light, AppTheme.dark] {
             let palette = ThemePalette.forTheme(theme)
             let hosting = NSHostingView(
-                rootView: SidebarNoticeStackContainerView(queue: queue, palette: palette)
+                rootView: SidebarNoticeStackContainerView(
+                    queue: queue,
+                    palette: palette,
+                    promoVisualBuilder: { visualId, palette in
+                        guard visualId == UpdateFlatBookBannerGraphic.promoVisualId else { return nil }
+                        return AnyView(UpdateFlatBookBannerGraphic(palette: palette).padding(.top, 15))
+                    }
+                )
                     .frame(width: 192)
                     .preferredColorScheme(palette.colorScheme)
             )
@@ -270,5 +283,92 @@ final class SidebarNoticeQueueTests: XCTestCase {
             XCTAssertGreaterThan(hosting.fittingSize.width, 0)
             XCTAssertGreaterThan(hosting.fittingSize.height, 0)
         }
+    }
+
+    func testMotionControllerCancelsTasksOnRetriggerAndDisappearWithoutResidualState() async {
+        let controller = SidebarNoticeCardMotionController(sleep: { _ in
+            try await Task.sleep(nanoseconds: 5_000_000_000)
+        })
+
+        // 啟動完成綠波後立即退場取消：不應殘留波浪、位移或活動 Task
+        controller.triggerCompletionWave(reduceMotion: false)
+        XCTAssertTrue(controller.isWaveActive)
+        XCTAssertFalse(controller.hasSettledCompletionCTA)
+        XCTAssertTrue(controller.hasActiveTasks)
+
+        await Task.yield()
+        controller.cancelAll()
+        await Task.yield()
+
+        XCTAssertFalse(controller.isWaveActive)
+        XCTAssertTrue(controller.hasSettledCompletionCTA)
+        XCTAssertEqual(controller.elasticShakeOffset, 0, accuracy: 0.001)
+        XCTAssertEqual(controller.failShakeOffset, 0, accuracy: 0.001)
+        XCTAssertFalse(controller.hasActiveTasks)
+
+        // 連續重觸發失敗震動再取消：位移歸零、舊 Task 不覆寫
+        controller.triggerFailureShake(reduceMotion: false)
+        await Task.yield()
+        controller.triggerFailureShake(reduceMotion: false)
+        await Task.yield()
+        controller.cancelFailureShake(resetOffset: true)
+        await Task.yield()
+
+        XCTAssertEqual(controller.failShakeOffset, 0, accuracy: 0.001)
+        XCTAssertFalse(controller.hasActiveTasks)
+    }
+
+    func testMixedHeightStackHidesBackCardsUntilFrontHeightIsMeasured() {
+        let queue = SidebarNoticeQueue()
+        // 前方較矮任務卡、後方較高橫幅卡
+        queue.enqueue(SidebarNoticeItem(
+            id: "front-task",
+            payload: .task(title: "下載中", state: .downloading(progress: 0.5, remainingText: "剩餘 00:05", canPause: false))
+        ))
+        queue.enqueue(SidebarNoticeItem(
+            id: "back-promo",
+            payload: .promo(
+                visual: .genericSlot(label: "橫幅"),
+                title: "較高橫幅卡",
+                description: "更新內容請見「設定 - 關於」。",
+                primaryActionTitle: "↓ 下載更新"
+            )
+        ))
+
+        let stack = queue.visibleStack
+        XCTAssertEqual(stack.count, 2)
+
+        // 首幀尚未量得前卡高度（0）-> 前卡可見、後方卡片隱藏且裁切高度為 0，絕不露底
+        let frontUnmeasured = SidebarNoticeStackContainerView.backCardLayout(for: stack[0], frontCardHeight: 0)
+        let backUnmeasured = SidebarNoticeStackContainerView.backCardLayout(for: stack[1], frontCardHeight: 0)
+        XCTAssertTrue(frontUnmeasured.isVisible)
+        XCTAssertFalse(backUnmeasured.isVisible)
+        XCTAssertEqual(backUnmeasured.clippedHeight, 0, accuracy: 0.001)
+
+        // 量得前卡高度後 -> 後方卡片顯示並嚴格裁切至前卡高度
+        let backMeasured = SidebarNoticeStackContainerView.backCardLayout(for: stack[1], frontCardHeight: 84)
+        XCTAssertTrue(backMeasured.isVisible)
+        XCTAssertEqual(backMeasured.clippedHeight, 84, accuracy: 0.001)
+    }
+
+    func testNoticesDirectoryDoesNotContainPhase71UpdateGraphic() throws {
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // Unit
+            .deletingLastPathComponent() // ReadingAppTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // repo root
+        let noticesDir = repoRoot.appendingPathComponent("Sources/ReadingApp/Notices", isDirectory: true)
+        let files = try FileManager.default.contentsOfDirectory(at: noticesDir, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" }
+        XCTAssertFalse(files.isEmpty)
+        for file in files {
+            let content = try String(contentsOf: file, encoding: .utf8)
+            XCTAssertFalse(
+                content.contains("UpdateFlatBookBannerGraphic"),
+                "\(file.lastPathComponent) 不得夾帶 Phase 7-1 專屬插畫 UpdateFlatBookBannerGraphic"
+            )
+        }
+        let graphicURL = repoRoot.appendingPathComponent("Sources/ReadingApp/Updates/UpdateFlatBookBannerGraphic.swift")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: graphicURL.path))
     }
 }

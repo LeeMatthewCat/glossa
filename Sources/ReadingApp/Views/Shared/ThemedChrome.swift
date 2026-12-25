@@ -97,6 +97,124 @@ struct CrossPageReturnBarView: View {
 
 // MARK: - Reusable Buttons & Controls
 
+/// 共用 6px 膠囊進度條（導覽列小卡與「設定 → 關於」軟體更新統一使用）。
+struct CapsuleProgressBar: View {
+    let fraction: Double
+    let fill: Color
+    let palette: ThemePalette
+
+    private var clamped: Double {
+        min(1.0, max(0.0, fraction))
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(palette.bgSurfaceSoft)
+                Capsule()
+                    .fill(fill)
+                    .frame(width: max(clamped > 0 ? 6 : 0, geo.size.width * clamped))
+                    .animation(.easeOut(duration: 0.25), value: clamped)
+            }
+        }
+        .frame(height: 6)
+    }
+}
+
+enum ThemedActionButtonRole {
+    case primary
+    case success
+    case secondary
+}
+
+enum ThemedActionButtonLayout {
+    /// 導覽列小卡全寬 30px 主／次按鈕（12pt 字級、8px 圓角）。
+    case fullWidthCard
+    /// 設定頁行內主／次按鈕（13pt 字級、7px 圓角）。
+    case inline(horizontalPadding: CGFloat = 14)
+}
+
+/// 共用主／次行動按鈕（統一維護圓角、高度與主題色 token）。
+struct ThemedActionButton: View {
+    let title: String
+    let role: ThemedActionButtonRole
+    var layout: ThemedActionButtonLayout = .inline()
+    let palette: ThemePalette
+    let action: () -> Void
+
+    private var cornerRadius: CGFloat {
+        switch layout {
+        case .fullWidthCard: return 8
+        case .inline: return 7
+        }
+    }
+
+    private var fontSize: CGFloat {
+        switch layout {
+        case .fullWidthCard: return 12
+        case .inline: return 13
+        }
+    }
+
+    private var fontWeight: Font.Weight {
+        switch role {
+        case .primary, .success: return .bold
+        case .secondary: return .regular
+        }
+    }
+
+    private var foregroundColor: Color {
+        switch role {
+        case .primary: return palette.accentInk
+        case .success: return palette.bgSurface
+        case .secondary: return palette.inkPrimary
+        }
+    }
+
+    private var backgroundColor: Color {
+        switch role {
+        case .primary: return palette.accent
+        case .success: return palette.hlMasteredDot
+        case .secondary: return palette.bgSurfaceSoft
+        }
+    }
+
+    var body: some View {
+        Button(action: action) {
+            labelContent
+                .font(.system(size: fontSize, weight: fontWeight))
+                .foregroundStyle(foregroundColor)
+                .background(
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(backgroundColor)
+                )
+                .overlay {
+                    if role == .secondary {
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .strokeBorder(palette.borderStrong, lineWidth: 1)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .pointingHandHover()
+    }
+
+    @ViewBuilder
+    private var labelContent: some View {
+        switch layout {
+        case .fullWidthCard:
+            Text(title)
+                .frame(maxWidth: .infinity)
+                .frame(height: 30)
+        case .inline(let horizontalPadding):
+            Text(title)
+                .padding(.horizontal, horizontalPadding)
+                .padding(.vertical, 7)
+        }
+    }
+}
+
 struct CloseIconButton: View {
     let palette: ThemePalette
     let action: () -> Void

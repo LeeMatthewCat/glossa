@@ -4,12 +4,7 @@ extension AppState {
     public static let appUpdateNoticeId = "glossa.app.update"
 
     public var shouldShowCollapsedSidebarUpdateIndicator: Bool {
-        switch updateController.state {
-        case .upToDate, .checking:
-            return false
-        case .updateAvailable, .downloading, .paused, .readyToRelaunch, .relaunching, .failed:
-            return true
-        }
+        updateController.state.presentation.showsCollapsedIndicator
     }
 
     public func bindUpdateControllerToSidebarNotices() {
@@ -36,23 +31,42 @@ extension AppState {
     }
 
     public func syncUpdateNoticeCard() {
+        let presentation = updateController.state.presentation
         switch updateController.state {
-        case .upToDate, .checking:
-            sidebarNotices.dismiss(id: Self.appUpdateNoticeId)
+        case .upToDate:
+            dismissedUpdatePromoVersion = nil
+            sidebarNotices.dismiss(id: Self.appUpdateNoticeId, notify: false)
+
+        case .checking(let isManual):
+            if isManual {
+                dismissedUpdatePromoVersion = nil
+            }
+            sidebarNotices.dismiss(id: Self.appUpdateNoticeId, notify: false)
 
         case .updateAvailable(let release):
+            if dismissedUpdatePromoVersion == release.version {
+                sidebarNotices.dismiss(id: Self.appUpdateNoticeId, notify: false)
+                return
+            }
             let item = SidebarNoticeItem(
                 id: Self.appUpdateNoticeId,
                 payload: .promo(
-                    visual: .updateBook,
+                    visual: .custom(id: UpdateFlatBookBannerGraphic.promoVisualId),
                     title: "新版本 \(release.displayVersion)",
-                    description: "點擊直接下載並重啟套用，更新內容請見「關於」。"
+                    description: "更新內容請見「設定 - 關於」。",
+                    primaryActionTitle: "↓ 下載更新"
                 )
             )
             sidebarNotices.upsert(
                 item,
                 handlers: SidebarNoticeActionHandlers(
                     onTapPromo: { [weak self] in
+                        self?.openAboutUpdateSettings()
+                    },
+                    onDismiss: { [weak self] in
+                        self?.dismissedUpdatePromoVersion = release.version
+                    },
+                    onPrimaryAction: { [weak self] in
                         self?.updateController.startDownload()
                     }
                 ),
@@ -60,6 +74,7 @@ extension AppState {
             )
 
         case .downloading(let release, let progress, let canPause):
+            dismissedUpdatePromoVersion = nil
             let item = SidebarNoticeItem(
                 id: Self.appUpdateNoticeId,
                 payload: .task(
@@ -143,15 +158,14 @@ extension AppState {
             )
             sidebarNotices.upsert(item, handlers: .init(), atFront: true)
 
-        case .failed(let release, let message, let retryable):
-            let title = release.map { "下載 \($0.displayVersion) 失敗" } ?? "軟體更新失敗"
+        case .failed(_, let message, let retryable):
             let item = SidebarNoticeItem(
                 id: Self.appUpdateNoticeId,
                 payload: .task(
-                    title: title,
+                    title: presentation.failedNoticeTitle ?? "軟體更新失敗",
                     state: .failed(
                         message: message,
-                        retryTitle: retryable ? "重新下載" : "重新檢查",
+                        retryTitle: presentation.retryActionTitle ?? "重新檢查",
                         shakeToken: updateController.failureShakeCount
                     )
                 )

@@ -46,21 +46,29 @@ final class Phase71SoftwareUpdateFlowTests: XCTestCase {
         XCTAssertTrue(appState.sidebarNotices.items.isEmpty)
         XCTAssertFalse(appState.shouldShowCollapsedSidebarUpdateIndicator)
 
-        // 2. 偵測到新版本 -> 滑入橫幅通知型小卡，點擊直接開始下載
+        // 2. 偵測到新版本 -> 滑入橫幅通知型小卡（方案 A）：點說明跳轉「設定 → 關於」，點底部「↓ 下載更新」才開始下載
         driver.emit(.updateAvailable(release))
         XCTAssertTrue(appState.shouldShowCollapsedSidebarUpdateIndicator)
         XCTAssertEqual(appState.sidebarNotices.items.count, 1)
         let promoCard = try XCTUnwrap(appState.sidebarNotices.items.first)
         XCTAssertEqual(promoCard.id, AppState.appUpdateNoticeId)
-        if case .promo(let visual, let title, _) = promoCard.payload {
-            XCTAssertEqual(visual, .updateBook)
+        if case .promo(let visual, let title, let description, let primaryActionTitle) = promoCard.payload {
+            XCTAssertEqual(visual, .custom(id: UpdateFlatBookBannerGraphic.promoVisualId))
             XCTAssertEqual(title, "新版本 v0.1.0")
+            XCTAssertEqual(description, "更新內容請見「設定 - 關於」。")
+            XCTAssertEqual(primaryActionTitle, "↓ 下載更新")
         } else {
             return XCTFail("預期橫幅通知型小卡")
         }
 
-        // 點擊橫幅小卡直接啟動下載
+        // 點擊說明區導向「設定 → 關於」且不直接啟動下載
         appState.sidebarNotices.handlePromoTap(id: AppState.appUpdateNoticeId)
+        XCTAssertEqual(appState.destination, .settings)
+        XCTAssertEqual(appState.selectedSettingsTab, .about)
+        XCTAssertEqual(driver.startDownloadCount, 0)
+
+        // 點擊底部「↓ 下載更新」主按鈕開始下載
+        appState.sidebarNotices.handlePrimaryAction(id: AppState.appUpdateNoticeId)
         XCTAssertEqual(driver.startDownloadCount, 1)
 
         // 3. 下載中 -> 切換為單行任務進度型，與「關於」分頁同步；取消退回發現新版本
@@ -119,6 +127,33 @@ final class Phase71SoftwareUpdateFlowTests: XCTestCase {
         // 點擊「立即重啟」觸發重啟安裝
         appState.sidebarNotices.handlePrimaryAction(id: AppState.appUpdateNoticeId)
         XCTAssertEqual(driver.relaunchCount, 1)
+    }
+
+    func testDismissingUpdatePromoHidesCardForCurrentSessionWhileAboutTabRemainsAvailable() throws {
+        let (appState, driver) = try makeAppState()
+        let release = sampleRelease()
+
+        driver.emit(.updateAvailable(release))
+        XCTAssertEqual(appState.sidebarNotices.items.count, 1)
+
+        // 點擊 × 關閉目前工作階段的橫幅小卡
+        appState.sidebarNotices.dismiss(id: AppState.appUpdateNoticeId)
+        XCTAssertTrue(appState.sidebarNotices.items.isEmpty)
+        XCTAssertEqual(appState.dismissedUpdatePromoVersion, "0.1.0")
+        XCTAssertEqual(appState.updateController.state, .updateAvailable(release))
+
+        // 同工作階段內再次同步（如切換設定開關）不應重新彈回已關閉的小卡
+        appState.setAutoRestartAfterUpdateDownload(true)
+        XCTAssertTrue(appState.sidebarNotices.items.isEmpty)
+
+        // 仍可從「設定 → 關於」查看與觸發下載
+        appState.updateController.startDownload()
+        XCTAssertEqual(driver.startDownloadCount, 1)
+
+        // 若有更新版本釋出，應重新顯示新版本橫幅小卡
+        let newerRelease = AppUpdateReleaseInfo(version: "0.2.0", fileSizeBytes: 22_000_000)
+        driver.emit(.updateAvailable(newerRelease))
+        XCTAssertEqual(appState.sidebarNotices.items.count, 1)
     }
 
     func testAutoRestartEnabledTriggersRelaunchImmediatelyWithoutManualButton() throws {

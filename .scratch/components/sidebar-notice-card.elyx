@@ -240,7 +240,7 @@ export noticeSecondaryCtaBtn = frame {
 // 2. 模板 A（橫幅通知型）與 模板 B（任務進度型四態：通用範本）
 // ============================================================================
 export sidebarPromoCard = frame {
-  doc: "模板 A｜橫幅通知型（通用範本，適用新版本釋出、功能亮點與重大公告）：頂部 76px bg-surface-soft 視覺插畫槽＋下方純白標題、導向箭頭與簡短說明。",
+  doc: "模板 A｜橫幅通知型（通用範本，適用新版本釋出、功能亮點與重大公告）：頂部 76px bg-surface-soft 乾淨視覺插畫槽＋下方純白標題列（右側 22×22 圓形關閉鈕 ×）、簡短說明（可點往對應頁面）與全寬 30px 主行動按鈕。",
   left: 760px,
   top: 40px,
   width: 192px,
@@ -287,16 +287,16 @@ export sidebarPromoCard = frame {
   cardBody = frame {
     width: 100%,
     height: .auto,
-    layout: {stack: {direction: .column, item-gap: 5px}},
+    layout: {stack: {direction: .column, item-gap: 7px}},
     fill: c.colors.bg-surface,
-    padding: [11px, 13px],
-    children: [titleRow, descText],
+    padding: [10px, 11px, 11px],
+    children: [titleRow, descText, ctaBtn],
 
     titleRow = frame {
       width: 100%,
       height: .auto,
       layout: {stack: {justify-content: .space-between, align-items: .center}},
-      children: [ct, arrow],
+      children: [ct, closeBtn],
 
       ct = text {
         fill: c.colors.ink-primary,
@@ -305,19 +305,25 @@ export sidebarPromoCard = frame {
         font-style: "Bold"
       }
 
-      arrow = text {
-        fill: c.colors.accent,
-        contents: "↗",
-        font-size: 13,
-        font-style: "Bold"
+      closeBtn = frame : noticeCircleCloseBtn {
+        left: 0px,
+        top: 0px,
+        width: 22px,
+        height: 22px
       }
     }
 
     descText = text {
       width: 100%,
       fill: c.colors.ink-muted,
-      contents: "點擊直接執行主要動作，或於對應頁面查看完整內容。",
+      contents: "可於對應頁面查看完整內容。",
       font-size: 11.5
+    }
+
+    ctaBtn = frame : noticePrimaryCtaBtn {
+      left: 0px,
+      top: 0px,
+      width: 100%
     }
   }
 }
@@ -325,7 +331,7 @@ export sidebarPromoCard = frame {
 export sidebarTaskDownloadingCard = frame {
   doc: "模板 B-1｜任務進度型（進行中）：單行垂直置中標題列（無二級狀態字樣），左側藍色下載徽章＋右側圓形暫停（可選）／取消鈕＋平滑進度條與剩餘時間。",
   left: 760px,
-  top: 255px,
+  top: 290px,
   width: 192px,
   height: .auto,
   layout: {stack: {direction: .column, item-gap: 11px}},
@@ -420,7 +426,7 @@ export sidebarTaskDownloadingCard = frame {
 export sidebarTaskPausedCard = frame {
   doc: "模板 B-2｜任務進度型（已暫停）：保留左側藍色下載徽章（停止脈動），進度條與倒數定格，暫停鈕切換為播放三角形，適用支援續傳的背景任務。",
   left: 760px,
-  top: 400px,
+  top: 435px,
   width: 192px,
   height: .auto,
   layout: {stack: {direction: .column, item-gap: 11px}},
@@ -515,7 +521,7 @@ export sidebarTaskPausedCard = frame {
 export sidebarTaskCompleteCard = frame {
   doc: "模板 B-3｜任務進度型（完成態）：半透明綠波掃過＋彈性輕抖後回復純白底色與細框；左側徽章經 SF Replace 轉為綠色打勾，右側控制鈕淡出，進度條轉綠並向上展開主行動按鈕。",
   left: 760px,
-  top: 545px,
+  top: 580px,
   width: 192px,
   height: .auto,
   layout: {stack: {direction: .column, item-gap: 11px}},
@@ -588,7 +594,7 @@ export sidebarTaskCompleteCard = frame {
 export sidebarTaskFailedCard = frame {
   doc: "模板 B-4｜任務進度型（失敗態）：左側徽章經 SF Replace 轉為紅色驚嘆號並附微震，右上保留關閉鈕，下方提供失敗原因與重試次要行動按鈕。",
   left: 760px,
-  top: 725px,
+  top: 760px,
   width: 192px,
   height: .auto,
   layout: {stack: {direction: .column, item-gap: 9px}},
@@ -1066,14 +1072,14 @@ export sidebarNoticeStackShowcase = frame {
 
       stackAfter = frame {
         width: 192px,
-        height: 176px,
+        height: 214px,
         children: [back1Promoted, frontPromo],
 
         back1Promoted = frame {
           left: 7px,
           top: 0px,
           width: 178px,
-          height: 150px,
+          height: 185px,
           opacity: 0.78,
           fill: c.colors.bg-surface,
           border: c.colors.border-hairline,

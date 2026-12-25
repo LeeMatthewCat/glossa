@@ -224,6 +224,63 @@ final class AppUpdateControllerTests: XCTestCase {
         let appcast = try String(contentsOf: appcastURL, encoding: .utf8)
         XCTAssertTrue(appcast.contains("http://www.andymatuschak.org/xml-namespaces/sparkle"))
     }
+
+    func testAppUpdateStatePresentationCoversAllStatesConsistently() {
+        let release = sampleRelease()
+        let progress = AppUpdateDownloadProgress(
+            bytesReceived: 10_000_000,
+            expectedBytes: 20_000_000,
+            elapsedSeconds: 5,
+            estimatedRemainingSeconds: 5
+        )
+
+        let upToDate = AppUpdateState.upToDate.presentation
+        XCTAssertFalse(upToDate.showsCollapsedIndicator)
+        XCTAssertEqual(upToDate.badgeKind, .info)
+        XCTAssertFalse(upToDate.isDownloadBadgePulsing)
+
+        let checking = AppUpdateState.checking(isManual: true).presentation
+        XCTAssertFalse(checking.showsCollapsedIndicator)
+        XCTAssertEqual(checking.badgeKind, .info)
+
+        let available = AppUpdateState.updateAvailable(release).presentation
+        XCTAssertTrue(available.showsCollapsedIndicator)
+        XCTAssertEqual(available.badgeKind, .download)
+        XCTAssertFalse(available.isDownloadBadgePulsing)
+        XCTAssertNil(available.collapsedProgressFraction)
+
+        let downloading = AppUpdateState.downloading(release: release, progress: progress, canPause: false).presentation
+        XCTAssertTrue(downloading.showsCollapsedIndicator)
+        XCTAssertEqual(downloading.badgeKind, .download)
+        XCTAssertTrue(downloading.isDownloadBadgePulsing)
+        XCTAssertEqual(downloading.collapsedProgressFraction ?? -1, 0.5, accuracy: 0.001)
+
+        let paused = AppUpdateState.paused(release: release, progress: progress).presentation
+        XCTAssertTrue(paused.showsCollapsedIndicator)
+        XCTAssertEqual(paused.badgeKind, .download)
+        XCTAssertFalse(paused.isDownloadBadgePulsing)
+
+        let ready = AppUpdateState.readyToRelaunch(release: release, totalElapsedSeconds: 10, verifiedEdDSA: true).presentation
+        XCTAssertTrue(ready.showsCollapsedIndicator)
+        XCTAssertEqual(ready.badgeKind, .success)
+        XCTAssertEqual(ready.collapsedProgressFraction ?? -1, 1.0, accuracy: 0.001)
+
+        let relaunching = AppUpdateState.relaunching(release: release).presentation
+        XCTAssertTrue(relaunching.showsCollapsedIndicator)
+        XCTAssertEqual(relaunching.badgeKind, .success)
+
+        let retryableFail = AppUpdateState.failed(release: release, message: "網路中斷", retryable: true).presentation
+        XCTAssertTrue(retryableFail.showsCollapsedIndicator)
+        XCTAssertEqual(retryableFail.badgeKind, .error)
+        XCTAssertEqual(retryableFail.retryActionTitle, "重新下載")
+        XCTAssertEqual(retryableFail.failedNoticeTitle, "下載 v0.1.0 失敗")
+        XCTAssertEqual(retryableFail.failedAboutHeading, "下載 Glossa v0.1.0 失敗")
+
+        let checkFail = AppUpdateState.failed(release: nil, message: "無法連線", retryable: false).presentation
+        XCTAssertEqual(checkFail.retryActionTitle, "重新檢查")
+        XCTAssertEqual(checkFail.failedNoticeTitle, "軟體更新失敗")
+        XCTAssertEqual(checkFail.failedAboutHeading, "檢查更新失敗")
+    }
 }
 
 @MainActor

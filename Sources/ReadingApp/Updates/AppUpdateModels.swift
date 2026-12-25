@@ -112,6 +112,17 @@ public struct AppUpdateDownloadProgress: Equatable, Hashable, Sendable {
     }
 }
 
+public struct AppUpdatePresentation: Equatable, Sendable {
+    public let showsCollapsedIndicator: Bool
+    public let badgeKind: SidebarNoticeBadgeKind
+    public let isDownloadBadgePulsing: Bool
+    public let collapsedTooltip: String
+    public let collapsedProgressFraction: Double?
+    public let failedNoticeTitle: String?
+    public let failedAboutHeading: String?
+    public let retryActionTitle: String?
+}
+
 public enum AppUpdateState: Equatable, Sendable {
     case upToDate
     case checking(isManual: Bool)
@@ -134,6 +145,100 @@ public enum AppUpdateState: Equatable, Sendable {
             return release
         case .failed(let release, _, _):
             return release
+        }
+    }
+
+    /// 單一展示屬性真相來源：統一收斂側邊欄收合圖示、語意徽章、脈動狀態與重試／失敗文案。
+    public var presentation: AppUpdatePresentation {
+        switch self {
+        case .upToDate:
+            return AppUpdatePresentation(
+                showsCollapsedIndicator: false,
+                badgeKind: .info,
+                isDownloadBadgePulsing: false,
+                collapsedTooltip: "軟體更新",
+                collapsedProgressFraction: nil,
+                failedNoticeTitle: nil,
+                failedAboutHeading: nil,
+                retryActionTitle: nil
+            )
+        case .checking:
+            return AppUpdatePresentation(
+                showsCollapsedIndicator: false,
+                badgeKind: .info,
+                isDownloadBadgePulsing: false,
+                collapsedTooltip: "正在檢查新版本…",
+                collapsedProgressFraction: nil,
+                failedNoticeTitle: nil,
+                failedAboutHeading: nil,
+                retryActionTitle: nil
+            )
+        case .updateAvailable(let release):
+            return AppUpdatePresentation(
+                showsCollapsedIndicator: true,
+                badgeKind: .download,
+                isDownloadBadgePulsing: false,
+                collapsedTooltip: "發現新版本 \(release.displayVersion)，點擊前往「關於」檢視或更新",
+                collapsedProgressFraction: nil,
+                failedNoticeTitle: nil,
+                failedAboutHeading: nil,
+                retryActionTitle: nil
+            )
+        case .downloading(let release, let progress, _):
+            return AppUpdatePresentation(
+                showsCollapsedIndicator: true,
+                badgeKind: .download,
+                isDownloadBadgePulsing: true,
+                collapsedTooltip: "正在下載 \(release.displayVersion)（\(progress.percentage)%）",
+                collapsedProgressFraction: progress.fractionCompleted,
+                failedNoticeTitle: nil,
+                failedAboutHeading: nil,
+                retryActionTitle: nil
+            )
+        case .paused(let release, let progress):
+            return AppUpdatePresentation(
+                showsCollapsedIndicator: true,
+                badgeKind: .download,
+                isDownloadBadgePulsing: false,
+                collapsedTooltip: "已暫停下載 \(release.displayVersion)（\(progress.percentage)%）",
+                collapsedProgressFraction: progress.fractionCompleted,
+                failedNoticeTitle: nil,
+                failedAboutHeading: nil,
+                retryActionTitle: nil
+            )
+        case .readyToRelaunch(let release, _, _):
+            return AppUpdatePresentation(
+                showsCollapsedIndicator: true,
+                badgeKind: .success,
+                isDownloadBadgePulsing: false,
+                collapsedTooltip: "\(release.displayVersion) 已下載完成，點擊前往「關於」立即重啟",
+                collapsedProgressFraction: 1.0,
+                failedNoticeTitle: nil,
+                failedAboutHeading: nil,
+                retryActionTitle: nil
+            )
+        case .relaunching(let release):
+            return AppUpdatePresentation(
+                showsCollapsedIndicator: true,
+                badgeKind: .success,
+                isDownloadBadgePulsing: false,
+                collapsedTooltip: "正在重新啟動並套用 \(release.displayVersion)…",
+                collapsedProgressFraction: 1.0,
+                failedNoticeTitle: nil,
+                failedAboutHeading: nil,
+                retryActionTitle: nil
+            )
+        case .failed(let release, let message, let retryable):
+            return AppUpdatePresentation(
+                showsCollapsedIndicator: true,
+                badgeKind: .error,
+                isDownloadBadgePulsing: false,
+                collapsedTooltip: "軟體更新失敗：\(message)",
+                collapsedProgressFraction: nil,
+                failedNoticeTitle: release.map { "下載 \($0.displayVersion) 失敗" } ?? "軟體更新失敗",
+                failedAboutHeading: release.map { "下載 Glossa \($0.displayVersion) 失敗" } ?? "檢查更新失敗",
+                retryActionTitle: retryable ? "重新下載" : "重新檢查"
+            )
         }
     }
 }

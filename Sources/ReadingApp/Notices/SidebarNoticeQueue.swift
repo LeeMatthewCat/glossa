@@ -80,9 +80,9 @@ public final class SidebarNoticeQueue {
         }
     }
 
-    public func dismiss(id: String) {
+    public func dismiss(id: String, notify: Bool = true) {
         cancelAutoDismiss(for: id)
-        let onDismiss = handlersById[id]?.onDismiss
+        let onDismiss = notify ? handlersById[id]?.onDismiss : nil
         items.removeAll { $0.id == id }
         handlersById.removeValue(forKey: id)
         onDismiss?()

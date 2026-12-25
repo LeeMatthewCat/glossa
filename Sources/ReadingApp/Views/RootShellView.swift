@@ -147,7 +147,14 @@ public struct RootShellView: View {
 
             Spacer()
 
-            SidebarNoticeStackContainerView(queue: appState.sidebarNotices, palette: palette)
+            SidebarNoticeStackContainerView(
+                queue: appState.sidebarNotices,
+                palette: palette,
+                promoVisualBuilder: { visualId, palette in
+                    guard visualId == UpdateFlatBookBannerGraphic.promoVisualId else { return nil }
+                    return AnyView(UpdateFlatBookBannerGraphic(palette: palette).padding(.top, 15))
+                }
+            )
 
             Divider()
                 .overlay(palette.borderHairline)
@@ -270,41 +277,7 @@ public struct RootShellView: View {
     }
 
     private var collapsedSidebarUpdateIndicator: some View {
-        let badgeKind: SidebarNoticeBadgeKind
-        let tooltip: String
-        let downloadFraction: Double?
-
-        switch appState.updateController.state {
-        case .updateAvailable(let release):
-            badgeKind = .download
-            tooltip = "發現新版本 \(release.displayVersion)，點擊前往「關於」檢視或更新"
-            downloadFraction = nil
-        case .downloading(let release, let progress, _):
-            badgeKind = .download
-            tooltip = "正在下載 \(release.displayVersion)（\(progress.percentage)%）"
-            downloadFraction = progress.fractionCompleted
-        case .paused(let release, let progress):
-            badgeKind = .download
-            tooltip = "已暫停下載 \(release.displayVersion)（\(progress.percentage)%）"
-            downloadFraction = progress.fractionCompleted
-        case .readyToRelaunch(let release, _, _), .relaunching(let release):
-            badgeKind = .success
-            tooltip = "\(release.displayVersion) 已下載完成，點擊前往「關於」立即重啟"
-            downloadFraction = 1.0
-        case .failed(_, let message, _):
-            badgeKind = .error
-            tooltip = "軟體更新失敗：\(message)"
-            downloadFraction = nil
-        case .upToDate, .checking:
-            badgeKind = .info
-            tooltip = "軟體更新"
-            downloadFraction = nil
-        }
-
-        let isPulsing: Bool = {
-            if case .downloading = appState.updateController.state { return true }
-            return false
-        }()
+        let presentation = appState.updateController.state.presentation
 
         return Button {
             appState.openAboutUpdateSettings()
@@ -315,11 +288,11 @@ public struct RootShellView: View {
                 Circle()
                     .stroke(palette.borderHairline, lineWidth: 1)
 
-                if let fraction = downloadFraction {
+                if let fraction = presentation.collapsedProgressFraction {
                     Circle()
                         .trim(from: 0, to: min(1.0, max(0.0, fraction)))
                         .stroke(
-                            badgeKind == .success ? palette.hlMasteredDot : palette.accent,
+                            presentation.badgeKind == .success ? palette.hlMasteredDot : palette.accent,
                             style: StrokeStyle(lineWidth: 2, lineCap: .round)
                         )
                         .rotationEffect(.degrees(-90))
@@ -327,8 +300,8 @@ public struct RootShellView: View {
                 }
 
                 SidebarNoticeBadgeView(
-                    kind: badgeKind,
-                    isPulsing: isPulsing,
+                    kind: presentation.badgeKind,
+                    isPulsing: presentation.isDownloadBadgePulsing,
                     palette: palette
                 )
             }
@@ -337,8 +310,8 @@ public struct RootShellView: View {
         }
         .buttonStyle(.plain)
         .pointingHandHover()
-        .help(tooltip)
-        .accessibilityLabel(tooltip)
+        .help(presentation.collapsedTooltip)
+        .accessibilityLabel(presentation.collapsedTooltip)
     }
 
     private var floatingSidebarRestoreButton: some View {

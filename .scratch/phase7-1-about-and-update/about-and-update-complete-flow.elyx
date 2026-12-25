@@ -9,7 +9,7 @@ file {
 
 // Phase 7-1 定案完整流程（方案 A：原生設定群組風 + 共用「導覽列小卡」）：
 // 1. aboutUpToDate（常態：v0.0.0 已是最新，不顯示導覽列小卡）
-// 2. aboutUpdateAvailable（偵測到 v0.1.0：顯示導覽列小卡橫幅版，頂部 #F5EFE4 放大平面書本橫幅、下方白色文字）
+// 2. aboutUpdateAvailable（偵測到 v0.1.0：顯示導覽列小卡橫幅版方案 A，頂部 #F5EFE4 放大平面書本橫幅、標題列右側圓形關閉鈕 ×、說明「更新內容請見「設定 - 關於」。」與底部全寬「↓ 下載更新」按鈕）
 // 3. aboutDownloading（下載中：導覽列小卡切換為任務進度型，左側藍色下載徽章＋單行標題「下載 v0.1.0 更新」、右側圓形暫停與取消按鈕、圓角進度條、百分比與剩餘時間）
 // 4. aboutDownloadComplete（下載完成：綠色模糊扭曲波浪由左往右掃過並彈性輕抖後回復純白導覽列小卡，進度條與勾選為綠色，下方向上展開「立即重啟」按鈕）
 // 5. aboutLicensesExpanded（開源授權展開態：Glossa 本專案列為第一項，完整列出全部 19 項授權，不省略）
@@ -566,16 +566,16 @@ phase71UpdatePromoCard = frame {
   cardBody = frame {
     width: 100%,
     height: .auto,
-    layout: {stack: {direction: .column, item-gap: 5px}},
+    layout: {stack: {direction: .column, item-gap: 7px}},
     fill: c.colors.bg-surface,
-    padding: [11px, 13px],
-    children: [titleRow, descText],
+    padding: [10px, 11px, 11px],
+    children: [titleRow, descText, downloadBtn],
 
     titleRow = frame {
       width: 100%,
       height: .auto,
       layout: {stack: {justify-content: .space-between, align-items: .center}},
-      children: [ct, arrow],
+      children: [ct, closeBtn],
 
       ct = text {
         fill: c.colors.ink-primary,
@@ -584,19 +584,35 @@ phase71UpdatePromoCard = frame {
         font-style: "Bold"
       }
 
-      arrow = text {
-        fill: c.colors.accent,
-        contents: "↗",
-        font-size: 13,
-        font-style: "Bold"
+      closeBtn = frame : notice.noticeCircleCloseBtn {
+        left: 0px,
+        top: 0px,
+        width: 22px,
+        height: 22px
       }
     }
 
     descText = text {
       width: 100%,
       fill: c.colors.ink-muted,
-      contents: "點擊直接下載並重啟套用，更新內容請見「關於」。",
+      contents: "更新內容請見「設定 - 關於」。",
       font-size: 11.5
+    }
+
+    downloadBtn = frame {
+      width: 100%,
+      height: 30px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      fill: c.colors.accent,
+      corner-radius: 8px,
+      children: label,
+
+      label = text {
+        fill: c.colors.accent-ink,
+        contents: "↓ 下載更新",
+        font-size: 12,
+        font-style: "Bold"
+      }
     }
   }
 }
@@ -1015,7 +1031,7 @@ export aboutUpToDate = frame {
 }
 
 export aboutUpdateAvailable = frame {
-  doc: "2. 偵測到新版本 v0.1.0：顯示共用「導覽列小卡」（頂部 #F5EFE4 去白邊放大平面 Glossa 書本圖標並自然裁切下半部、無陰影），點擊直接下載並重啟更新；若想先看改了什麼，可在「設定 → 關於」檢視更新內容再按下載。",
+  doc: "2. 偵測到新版本 v0.1.0：顯示共用「導覽列小卡」（方案 A：頂部 #F5EFE4 去白邊放大平面 Glossa 書本圖標並自然裁切下半部、無陰影；標題列右側 22×22 圓形關閉鈕 ×；說明「更新內容請見「設定 - 關於」。」點擊可跳轉至關於分頁；底部全寬 30px「↓ 下載更新」按鈕點擊開始下載）。",
   left: 1840px,
   top: 40px,
   width: 1440px,
@@ -1064,7 +1080,7 @@ export aboutUpdateAvailable = frame {
           left: 0px,
           top: 0px,
           width: 100%,
-          connections[0].label: "點導覽列小卡 → 開始下載並重啟",
+          connections[0].label: "點「↓ 下載更新」按鈕 → 開始下載",
           connections[0].target: aboutDownloading
         }
 

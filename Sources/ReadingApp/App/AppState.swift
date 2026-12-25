@@ -73,6 +73,7 @@ public final class AppState {
     public var sidebarCollapsed: Bool = false
     public let sidebarNotices = SidebarNoticeQueue()
     public let updateController: AppUpdateController
+    public internal(set) var dismissedUpdatePromoVersion: String? = nil
     public var preferences: AppPreferences
     public var aiSettings: AISettingsConfig = AISettingsConfig()
     public var aiRuntimeRevision: Int = 0
