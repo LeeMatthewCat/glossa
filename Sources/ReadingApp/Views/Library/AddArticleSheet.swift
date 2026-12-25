@@ -140,6 +140,7 @@ struct AddArticleSheet: View {
         .padding(24)
         .frame(width: 580)
         .background(palette.bgCanvas)
+        .interfaceZoomedSheet(appState.preferences.interfaceZoom)
         .preferredColorScheme(palette.colorScheme)
         .onDisappear {
             appState.resetWebImportState()

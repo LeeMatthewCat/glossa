@@ -305,6 +305,139 @@ on run argv
 end run
 OSA
 
+patch_ds_store() {
+  local ds_path="$1"
+  python3 - "$ds_path" <<'PY'
+import plistlib, struct, sys
+
+ds_path = sys.argv[1]
+buf = bytearray(open(ds_path, "rb").read())
+magic1, magic2, root_off, root_sz, _ = struct.unpack(">I4sIII", buf[:20])
+if magic1 != 1 or magic2 != b"Bud1":
+    sys.exit("修補 .DS_Store 失敗：非有效 Bud1 檔頭")
+
+base = 4
+root = buf[base + root_off : base + root_off + root_sz]
+nblocks = struct.unpack(">I", root[:4])[0]
+offs = struct.unpack(f">{nblocks}I", root[8 : 8 + 4 * nblocks])
+toc_pos = 8 + 4 * (((nblocks + 255) // 256) * 256)
+ntoc = struct.unpack(">I", root[toc_pos : toc_pos + 4])[0]
+p = toc_pos + 4
+toc = {}
+for _ in range(ntoc):
+    nlen = root[p]
+    p += 1
+    name = root[p : p + nlen].decode("ascii")
+    p += nlen
+    blk = struct.unpack(">I", root[p : p + 4])[0]
+    p += 4
+    toc[name] = blk
+
+def block_span(idx):
+    v = offs[idx]
+    return base + (v & ~0x1F), 1 << (v & 0x1F)
+
+dsdb_off, _ = block_span(toc["DSDB"])
+root_node, levels, _, _, page_sz = struct.unpack(">IIIII", buf[dsdb_off : dsdb_off + 20])
+if levels != 0:
+    sys.exit(f"修補 .DS_Store 失敗：非預期多層 B-tree（levels={levels}）")
+
+node_off, node_sz = block_span(root_node)
+nb = bytes(buf[node_off : node_off + node_sz])
+node_p, count = struct.unpack(">II", nb[:8])
+if node_p != 0:
+    sys.exit("修補 .DS_Store 失敗：根節點非葉節點")
+
+records = []
+q = 8
+for _ in range(count):
+    clen = struct.unpack(">I", nb[q : q + 4])[0]
+    q += 4
+    fname = nb[q : q + clen * 2].decode("utf-16be")
+    q += clen * 2
+    sid = nb[q : q + 4].decode("latin1")
+    q += 4
+    dtype = nb[q : q + 4].decode("latin1")
+    q += 4
+    if dtype == "blob":
+        blen = struct.unpack(">I", nb[q : q + 4])[0]
+        q += 4
+        val = nb[q : q + blen]
+        q += blen
+    elif dtype in ("long", "shor", "type"):
+        val = nb[q : q + 4]
+        q += 4
+    elif dtype == "bool":
+        val = nb[q : q + 1]
+        q += 1
+    elif dtype in ("comp", "dutc"):
+        val = nb[q : q + 8]
+        q += 8
+    elif dtype == "ustr":
+        ulen = struct.unpack(">I", nb[q : q + 4])[0]
+        q += 4
+        val = nb[q : q + ulen * 2]
+        q += ulen * 2
+    else:
+        sys.exit(f"修補 .DS_Store 失敗：未知記錄型別 {dtype}")
+    records.append([fname, sid, dtype, val])
+
+# Lock Finder path bar off so users with global ShowPathbar=1 do not shrink the 354pt canvas.
+bwsp_updated = False
+for rec in records:
+    if rec[0] == "." and rec[1] == "bwsp" and rec[2] == "blob":
+        bwsp = plistlib.loads(rec[3])
+        bwsp["ShowPathbar"] = False
+        bwsp["ShowToolbar"] = False
+        bwsp["ShowStatusBar"] = False
+        bwsp["ShowSidebar"] = False
+        bwsp["ContainerShowSidebar"] = False
+        bwsp["ShowTabView"] = False
+        rec[3] = plistlib.dumps(bwsp, fmt=plistlib.FMT_BINARY)
+        bwsp_updated = True
+        break
+
+if not bwsp_updated:
+    sys.exit("修補 .DS_Store 失敗：找不到 bwsp 記錄")
+
+# Place hidden volume artifacts well below the 580x354 canvas so Cmd+Shift+. never occludes the card.
+hidden_positions = {
+    ".background": (100, 1000),
+    ".VolumeIcon.icns": (220, 1000),
+    ".fseventsd": (340, 1000),
+    ".DS_Store": (460, 1000),
+}
+records = [r for r in records if not (r[0] in hidden_positions and r[1] == "Iloc")]
+for name, (hx, hy) in hidden_positions.items():
+    payload = struct.pack(">II8s", hx, hy, b"\xff\xff\xff\xff\xff\xff\xff\xff")
+    records.append([name, "Iloc", "blob", payload])
+
+records.sort(key=lambda r: (r[0].lower(), r[1]))
+
+encoded = bytearray(struct.pack(">II", 0, len(records)))
+for fname, sid, dtype, val in records:
+    utf16 = fname.encode("utf-16be")
+    encoded += struct.pack(">I", len(utf16) // 2) + utf16
+    encoded += sid.encode("latin1") + dtype.encode("latin1")
+    if dtype == "blob":
+        encoded += struct.pack(">I", len(val)) + val
+    elif dtype == "ustr":
+        encoded += struct.pack(">I", len(val) // 2) + val
+    else:
+        encoded += val
+
+if len(encoded) > min(node_sz, page_sz):
+    sys.exit(f"修補 .DS_Store 失敗：葉節點超出頁大小（{len(encoded)} > {min(node_sz, page_sz)}）")
+
+padded = bytes(encoded) + b"\x00" * (node_sz - len(encoded))
+buf[node_off : node_off + node_sz] = padded
+buf[dsdb_off + 8 : dsdb_off + 12] = struct.pack(">I", len(records))
+
+with open(ds_path, "wb") as f:
+    f.write(buf)
+PY
+}
+
 verify_ds_store() {
   local ds_path="$1"
   local check_coords="${2:-0}"
@@ -322,31 +455,95 @@ exp_apps = (int(sys.argv[9]), int(sys.argv[10]))
 check_coords = sys.argv[11] == "1"
 expected_bounds_size = f"{{{win_w}, {win_h}}}"
 
-data = open(ds_path, "rb").read()
-plists = []
-pos = 0
-while True:
-    idx = data.find(b"bplist00", pos)
-    if idx == -1:
-        break
-    length = struct.unpack(">I", data[idx - 4 : idx])[0]
-    try:
-        plists.append(plistlib.loads(data[idx : idx + length]))
-    except Exception:
-        pass
-    pos = idx + 8
+buf = open(ds_path, "rb").read()
+magic1, magic2, root_off, root_sz, _ = struct.unpack(">I4sIII", buf[:20])
+if magic1 != 1 or magic2 != b"Bud1":
+    sys.exit("驗證失敗：.DS_Store 非有效 Bud1 格式")
 
-bwsp = next((p for p in plists if isinstance(p, dict) and "WindowBounds" in p), None)
-icvp = next((p for p in plists if isinstance(p, dict) and "iconSize" in p), None)
+base = 4
+root = buf[base + root_off : base + root_off + root_sz]
+nblocks = struct.unpack(">I", root[:4])[0]
+offs = struct.unpack(f">{nblocks}I", root[8 : 8 + 4 * nblocks])
+toc_pos = 8 + 4 * (((nblocks + 255) // 256) * 256)
+ntoc = struct.unpack(">I", root[toc_pos : toc_pos + 4])[0]
+p = toc_pos + 4
+toc = {}
+for _ in range(ntoc):
+    nlen = root[p]
+    p += 1
+    name = root[p : p + nlen].decode("ascii")
+    p += nlen
+    blk = struct.unpack(">I", root[p : p + 4])[0]
+    p += 4
+    toc[name] = blk
+
+def get_block(idx):
+    v = offs[idx]
+    off = v & ~0x1F
+    sz = 1 << (v & 0x1F)
+    return buf[base + off : base + off + sz]
+
+dsdb = get_block(toc["DSDB"])
+root_node = struct.unpack(">I", dsdb[:4])[0]
+bwsp = None
+icvp = None
+locs = {}
+
+def walk(nid):
+    global bwsp, icvp
+    nb = get_block(nid)
+    child_tail, count = struct.unpack(">II", nb[:8])
+    q = 8
+    for _ in range(count):
+        if child_tail != 0:
+            child = struct.unpack(">I", nb[q : q + 4])[0]
+            q += 4
+            walk(child)
+        clen = struct.unpack(">I", nb[q : q + 4])[0]
+        q += 4
+        fname = nb[q : q + clen * 2].decode("utf-16be")
+        q += clen * 2
+        sid = nb[q : q + 4].decode("latin1")
+        q += 4
+        dtype = nb[q : q + 4].decode("latin1")
+        q += 4
+        if dtype == "blob":
+            blen = struct.unpack(">I", nb[q : q + 4])[0]
+            q += 4
+            val = nb[q : q + blen]
+            q += blen
+            if fname == "." and sid == "bwsp":
+                bwsp = plistlib.loads(val)
+            elif fname == "." and sid == "icvp":
+                icvp = plistlib.loads(val)
+            elif sid == "Iloc" and len(val) >= 8:
+                locs[fname] = struct.unpack(">II", val[:8])
+        elif dtype in ("long", "shor", "type"):
+            q += 4
+        elif dtype == "bool":
+            q += 1
+        elif dtype in ("comp", "dutc"):
+            q += 8
+        elif dtype == "ustr":
+            ulen = struct.unpack(">I", nb[q : q + 4])[0]
+            q += 4 + ulen * 2
+        else:
+            sys.exit(f"驗證失敗：未知 .DS_Store 型別 {dtype}")
+    if child_tail != 0:
+        walk(child_tail)
+
+walk(root_node)
+
 if not bwsp or not icvp:
     sys.exit("驗證失敗：.DS_Store 缺少 bwsp 或 icvp 設定")
-
 if expected_bounds_size not in str(bwsp.get("WindowBounds", "")):
     sys.exit(f"驗證失敗：WindowBounds 非 {win_w}x{win_h}：{bwsp.get('WindowBounds')}")
 if bwsp.get("ShowToolbar") is not False or bwsp.get("ShowStatusBar") is not False:
     sys.exit(f"驗證失敗：視窗工具列或狀態列未關閉：{bwsp}")
 if check_coords and bwsp.get("ShowSidebar") is not False:
     sys.exit(f"驗證失敗：視窗側邊欄未關閉：{bwsp}")
+if check_coords and bwsp.get("ShowPathbar") is not False:
+    sys.exit(f"驗證失敗：視窗路徑列未關閉（ShowPathbar 非 false）：{bwsp}")
 if icvp.get("backgroundType") != 2 or not icvp.get("backgroundImageAlias"):
     sys.exit(f"驗證失敗：背景圖未綁定（backgroundType={icvp.get('backgroundType')}）")
 if float(icvp.get("iconSize", 0)) != exp_icon_size or float(icvp.get("textSize", 0)) != exp_text_size:
@@ -356,27 +553,18 @@ if icvp.get("arrangeBy") != "none":
 if float(icvp.get("scrollPositionX", -1)) != 0.0 or float(icvp.get("scrollPositionY", -1)) != 0.0:
     sys.exit(f"驗證失敗：捲動偏移非 (0,0)：({icvp.get('scrollPositionX')}, {icvp.get('scrollPositionY')})")
 
-if data.count(b"Ilocblob") < 2:
+if app_name not in locs or "Applications" not in locs:
     sys.exit("驗證失敗：.DS_Store 缺少雙圖示 Iloc 座標記錄")
 
 if check_coords:
-    locs = {}
-    p = 0
-    while True:
-        i = data.find(b"Ilocblob", p)
-        if i == -1:
-            break
-        _, x, y = struct.unpack(">III", data[i + 8 : i + 20])
-        for name in (app_name, "Applications"):
-            encoded = name.encode("utf-16be")
-            if data[i - len(encoded) : i] == encoded:
-                locs[name] = (x, y)
-        p = i + 8
-
     if locs.get(app_name) != exp_app:
         sys.exit(f"驗證失敗：{app_name} 座標不符（預期 {exp_app}，實際 {locs.get(app_name)}）")
     if locs.get("Applications") != exp_apps:
         sys.exit(f"驗證失敗：Applications 座標不符（預期 {exp_apps}，實際 {locs.get('Applications')}）")
+    for hidden_name in (".background", ".VolumeIcon.icns", ".fseventsd", ".DS_Store"):
+        pos = locs.get(hidden_name)
+        if not pos or pos[1] < 600:
+            sys.exit(f"驗證失敗：隱藏項目 {hidden_name} 未移出可視區域（實際座標：{pos}）")
 PY
 }
 
@@ -394,6 +582,9 @@ if [[ "$DS_STORE_READY" != true ]]; then
   echo "錯誤：.DS_Store 未在時限內完整寫入 Finder 視窗與背景設定" >&2
   exit 1
 fi
+
+# Lock ShowPathbar=false and move hidden volume items off-canvas in .DS_Store.
+patch_ds_store "$MOUNT_POINT/.DS_Store"
 
 # Apply custom volume icon AFTER Finder closes and flushes .DS_Store.
 # macOS 26.2 Finder deletes .VolumeIcon.icns and clears the volume's custom-icon bit (-aC)
@@ -479,6 +670,22 @@ if [[ "$(GetFileInfo -aC "$VERIFY_MNT")" != "1" ]]; then
   echo "驗證失敗：磁碟映像根目錄未啟用自訂圖示旗標（-aC）" >&2
   exit 1
 fi
+
+# Guard against macOS 26 IconServices garbling 16px/32px DMG proxy icons when icp4/icp5/ic04/ic05 chunks are present.
+python3 - "$VERIFY_MNT/.VolumeIcon.icns" <<'PY'
+import struct, sys
+data = open(sys.argv[1], "rb").read()
+tags = set()
+pos = 8
+while pos + 8 <= len(data):
+    tag, length = struct.unpack(">4sI", data[pos : pos + 8])
+    tags.add(tag.decode("latin1"))
+    pos += length
+required = {"is32", "s8mk", "il32", "l8mk"}
+forbidden = {"icp4", "icp5", "ic04", "ic05"}
+if not required.issubset(tags) or (tags & forbidden):
+    sys.exit(f"驗證失敗：.VolumeIcon.icns 缺少相容 16/32px 層或含易花屏層（tags={sorted(tags)}）")
+PY
 
 # 7e. Verify final .DS_Store geometry, icon view options, HiDPI background alias, and Iloc coordinates.
 verify_ds_store "$VERIFY_MNT/.DS_Store" 1

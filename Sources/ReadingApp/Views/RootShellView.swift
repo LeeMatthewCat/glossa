@@ -2,9 +2,82 @@ import AppKit
 import SwiftUI
 import ReadingCore
 
+struct InterfaceScaledViewport<Content: View>: View {
+    let zoom: InterfaceZoom
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let scale = CGFloat(zoom.scaleFactor)
+        GeometryReader { proxy in
+            let safeWidth = max(1, proxy.size.width)
+            let safeHeight = max(1, proxy.size.height)
+            let logical = RootShellView.logicalViewportSize(containerSize: proxy.size, zoom: zoom)
+
+            content()
+                .frame(width: logical.width, height: logical.height, alignment: .topLeading)
+                .scaleEffect(scale, anchor: .topLeading)
+                .frame(width: safeWidth, height: safeHeight, alignment: .topLeading)
+                .clipped()
+        }
+    }
+}
+
+struct InterfaceScaledSheetLayout: Layout {
+    let scale: CGFloat
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let safeScale = max(0.1, scale)
+        let unscaledProposal = ProposedViewSize(
+            width: proposal.width.map { $0 / safeScale },
+            height: proposal.height.map { $0 / safeScale }
+        )
+        let childSize = child.sizeThatFits(unscaledProposal)
+        return CGSize(
+            width: childSize.width * safeScale,
+            height: childSize.height * safeScale
+        )
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        guard let child = subviews.first else { return }
+        let safeScale = max(0.1, scale)
+        let unscaledProposal = ProposedViewSize(
+            width: bounds.width / safeScale,
+            height: bounds.height / safeScale
+        )
+        let childSize = child.sizeThatFits(unscaledProposal)
+        child.place(
+            at: CGPoint(x: bounds.midX, y: bounds.midY),
+            anchor: .center,
+            proposal: ProposedViewSize(childSize)
+        )
+    }
+}
+
+extension View {
+    /// Scales standalone macOS sheets in sync with overall interface zoom (`80%`–`130%`)
+    /// while keeping view identity stable across live zoom changes (#172).
+    func interfaceZoomedSheet(_ zoom: InterfaceZoom) -> some View {
+        let scale = CGFloat(zoom.scaleFactor)
+        return InterfaceScaledSheetLayout(scale: scale) {
+            self.scaleEffect(scale, anchor: .center)
+        }
+        .clipped()
+    }
+}
+
 public struct RootShellView: View {
     @Bindable var appState: AppState
-    @State private var zoomKeyMonitor: Any? = nil
 
     public init(appState: AppState) {
         self.appState = appState
@@ -37,14 +110,7 @@ public struct RootShellView: View {
     }
 
     public var body: some View {
-        let zoom = appState.preferences.interfaceZoom
-        let scale = CGFloat(zoom.scaleFactor)
-
-        GeometryReader { proxy in
-            let safeWidth = max(1, proxy.size.width)
-            let safeHeight = max(1, proxy.size.height)
-            let logical = Self.logicalViewportSize(containerSize: proxy.size, zoom: zoom)
-
+        InterfaceScaledViewport(zoom: appState.preferences.interfaceZoom) {
             ZStack(alignment: .bottom) {
                 HStack(spacing: 0) {
                     if !appState.sidebarCollapsed && !isDistractionFreeMorphemeQuiz {
@@ -60,10 +126,6 @@ public struct RootShellView: View {
                 .animation(.easeOut(duration: 0.2), value: appState.sidebarCollapsed)
                 .animation(.easeOut(duration: 0.2), value: isDistractionFreeMorphemeQuiz)
             }
-            .frame(width: logical.width, height: logical.height, alignment: .topLeading)
-            .scaleEffect(scale, anchor: .topLeading)
-            .frame(width: safeWidth, height: safeHeight, alignment: .topLeading)
-            .clipped()
         }
         .background(palette.bgCanvas)
         .background(WindowThemeAccessor(palette: palette))
@@ -71,35 +133,6 @@ public struct RootShellView: View {
         .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
         .toolbarColorScheme(palette.colorScheme, for: .windowToolbar)
         .preferredColorScheme(palette.colorScheme)
-        .onAppear {
-            installZoomKeyMonitorIfNeeded()
-        }
-        .onDisappear {
-            removeZoomKeyMonitor()
-        }
-    }
-
-    private func installZoomKeyMonitorIfNeeded() {
-        guard zoomKeyMonitor == nil else { return }
-        zoomKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard AppMenuCommandRouter.isUnshiftedZoomInKeyEquivalent(
-                charactersIgnoringModifiers: event.charactersIgnoringModifiers,
-                modifiers: event.modifierFlags
-            ) else {
-                return event
-            }
-            if appState.canZoomInInterface {
-                appState.zoomInInterface()
-            }
-            return nil
-        }
-    }
-
-    private func removeZoomKeyMonitor() {
-        if let monitor = zoomKeyMonitor {
-            NSEvent.removeMonitor(monitor)
-            zoomKeyMonitor = nil
-        }
     }
 
     // MARK: - Left Sidebar

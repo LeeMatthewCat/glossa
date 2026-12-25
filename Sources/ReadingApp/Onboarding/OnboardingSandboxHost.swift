@@ -185,6 +185,7 @@ public final class OnboardingSandboxHost {
 public struct OnboardingPreviewHostView: View {
     @Bindable var host: OnboardingSandboxHost
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var zoomKeyMonitor: Any? = nil
 
     public init(host: OnboardingSandboxHost) {
         self.host = host
@@ -222,12 +223,39 @@ public struct OnboardingPreviewHostView: View {
             }
         }
         .onAppear {
+            installZoomKeyMonitorIfNeeded()
             if controller.phase == .transitioningToMainApp || controller.phase == .enteredMainApp {
                 host.syncOnboardingChoicesToSandboxIfNeeded()
             }
             if controller.phase == .enteredMainApp {
                 OnboardingTransientCachePurger.purge()
             }
+        }
+        .onDisappear {
+            removeZoomKeyMonitor()
+        }
+    }
+
+    private func installZoomKeyMonitorIfNeeded() {
+        guard zoomKeyMonitor == nil else { return }
+        zoomKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard AppMenuCommandRouter.isUnshiftedZoomInKeyEquivalent(
+                charactersIgnoringModifiers: event.charactersIgnoringModifiers,
+                modifiers: event.modifierFlags
+            ) else {
+                return event
+            }
+            if host.sandboxAppState.canZoomInInterface {
+                host.sandboxAppState.zoomInInterface()
+            }
+            return nil
+        }
+    }
+
+    private func removeZoomKeyMonitor() {
+        if let monitor = zoomKeyMonitor {
+            NSEvent.removeMonitor(monitor)
+            zoomKeyMonitor = nil
         }
     }
 
@@ -286,7 +314,9 @@ public struct OnboardingPreviewHostView: View {
             }
         }()
 
-        return OnboardingPreviewRootView(controller: controller)
+        return InterfaceScaledViewport(zoom: host.sandboxAppState.preferences.interfaceZoom) {
+            OnboardingPreviewRootView(controller: controller)
+        }
             .offset(y: liftOffset)
             .scaleEffect(scale)
             .blur(radius: blurRadius)

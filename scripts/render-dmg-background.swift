@@ -98,156 +98,46 @@ enum Palette {
     static let hiYellow      = srgb(250, 236, 205)       // Glossa pill
     static let hiPink        = srgb(251, 228, 230)       // Applications pill
     static let hiMint        = srgb(231, 243, 236)       // reading pill
-    static let dashPink      = srgb(218, 39, 119)        // #DA2777
 
     static let btnTransFill  = srgb(243, 232, 223)       // 翻譯 button bg
     static let btnSpeakFill  = srgb(242, 242, 240)       // 朗讀 button bg
-
-    static let corefTeal     = srgb(23, 92, 102)         // #175C66
-    static let corefHalo     = srgb(137, 190, 197, 0.78) // #89BEC5 @ 0.78
 }
 
-// MARK: - Vector Icon Drawing (Exact SVG Paths)
+// MARK: - Elyx SVG Asset Loading (Single Source of Truth)
 
-/// Draws `.scratch/phase7-3-dmg-installer/assets/icon-translate.svg` inside `rect` (11x11 pt from 12x12 viewBox).
-func drawTranslateIcon(in ctx: CGContext, rect: CGRect, color: NSColor) {
-    ctx.saveGState()
-    ctx.translateBy(x: rect.minX, y: rect.minY)
-    let sx = rect.width / 12.0
-    let sy = rect.height / 12.0
-    ctx.scaleBy(x: sx, y: sy)
+let scriptURL = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
+let repoRootURL = scriptURL.deletingLastPathComponent().deletingLastPathComponent()
+let svgAssetsDirURL = repoRootURL.appendingPathComponent(".scratch/phase7-3-dmg-installer/assets", isDirectory: true)
 
-    ctx.setStrokeColor(color.cgColor)
-
-    // <rect x="2" y="1.5" width="8" height="9" rx="1.4" stroke-width="1.1"/>
-    let outer = CGPath(roundedRect: CGRect(x: 2, y: 1.5, width: 8, height: 9), cornerWidth: 1.4, cornerHeight: 1.4, transform: nil)
-    ctx.addPath(outer)
-    ctx.setLineWidth(1.1)
-    ctx.setLineCap(.butt)
-    ctx.setLineJoin(.miter)
-    ctx.strokePath()
-
-    // <path d="M4.2 4.5H7.8M6 3.5V4.5M4.7 4.5C4.7 6 5.6 7.1 7.4 7.7M7.1 4.5C6.8 5.9 5.9 7 4.3 7.7" stroke-width="0.95" round/>
-    let glyph = CGMutablePath()
-    glyph.move(to: CGPoint(x: 4.2, y: 4.5))
-    glyph.addLine(to: CGPoint(x: 7.8, y: 4.5))
-    glyph.move(to: CGPoint(x: 6.0, y: 3.5))
-    glyph.addLine(to: CGPoint(x: 6.0, y: 4.5))
-    glyph.move(to: CGPoint(x: 4.7, y: 4.5))
-    glyph.addCurve(to: CGPoint(x: 7.4, y: 7.7), control1: CGPoint(x: 4.7, y: 6.0), control2: CGPoint(x: 5.6, y: 7.1))
-    glyph.move(to: CGPoint(x: 7.1, y: 4.5))
-    glyph.addCurve(to: CGPoint(x: 4.3, y: 7.7), control1: CGPoint(x: 6.8, y: 5.9), control2: CGPoint(x: 5.9, y: 7.0))
-    ctx.addPath(glyph)
-    ctx.setLineWidth(0.95)
-    ctx.setLineCap(.round)
-    ctx.setLineJoin(.round)
-    ctx.strokePath()
-
-    // <line x1="3.6" y1="9" x2="8.4" y2="9" stroke-width="0.9" round/>
-    ctx.beginPath()
-    ctx.move(to: CGPoint(x: 3.6, y: 9.0))
-    ctx.addLine(to: CGPoint(x: 8.4, y: 9.0))
-    ctx.setLineWidth(0.9)
-    ctx.setLineCap(.round)
-    ctx.strokePath()
-
-    ctx.restoreGState()
+enum SVGAsset: String, CaseIterable {
+    case translateIcon = "icon-translate.svg"
+    case speakerIcon = "icon-speaker.svg"
+    case corefArrow = "arrow-coref-refined.svg"
+    case pinkDashedUnderline = "dashed-underline-pink.svg"
 }
 
-/// Draws `.scratch/phase7-3-dmg-installer/assets/icon-speaker.svg` inside `rect` (11x11 pt from 12x12 viewBox).
-func drawSpeakerIcon(in ctx: CGContext, rect: CGRect, color: NSColor) {
-    ctx.saveGState()
-    ctx.translateBy(x: rect.minX, y: rect.minY)
-    let sx = rect.width / 12.0
-    let sy = rect.height / 12.0
-    ctx.scaleBy(x: sx, y: sy)
+var loadedSVGImages: [SVGAsset: NSImage] = [:]
 
-    ctx.setStrokeColor(color.cgColor)
-    ctx.setLineWidth(1.05)
-
-    // <path d="M2 4.6H3.8L6.3 2.5V9.5L3.8 7.4H2C1.7 7.4 1.5 7.2 1.5 6.9V5.1C1.5 4.8 1.7 4.6 2 4.6Z" stroke-linejoin="round"/>
-    let body = CGMutablePath()
-    body.move(to: CGPoint(x: 2.0, y: 4.6))
-    body.addLine(to: CGPoint(x: 3.8, y: 4.6))
-    body.addLine(to: CGPoint(x: 6.3, y: 2.5))
-    body.addLine(to: CGPoint(x: 6.3, y: 9.5))
-    body.addLine(to: CGPoint(x: 3.8, y: 7.4))
-    body.addLine(to: CGPoint(x: 2.0, y: 7.4))
-    body.addCurve(to: CGPoint(x: 1.5, y: 6.9), control1: CGPoint(x: 1.7, y: 7.4), control2: CGPoint(x: 1.5, y: 7.2))
-    body.addLine(to: CGPoint(x: 1.5, y: 5.1))
-    body.addCurve(to: CGPoint(x: 2.0, y: 4.6), control1: CGPoint(x: 1.5, y: 4.8), control2: CGPoint(x: 1.7, y: 4.6))
-    body.closeSubpath()
-    ctx.addPath(body)
-    ctx.setLineCap(.butt)
-    ctx.setLineJoin(.round)
-    ctx.strokePath()
-
-    // Sound wave arcs
-    let waves = CGMutablePath()
-    waves.move(to: CGPoint(x: 8.1, y: 4.3))
-    waves.addCurve(to: CGPoint(x: 8.1, y: 7.7), control1: CGPoint(x: 8.7, y: 4.9), control2: CGPoint(x: 8.7, y: 7.1))
-    waves.move(to: CGPoint(x: 9.6, y: 3.1))
-    waves.addCurve(to: CGPoint(x: 9.6, y: 8.9), control1: CGPoint(x: 10.7, y: 4.3), control2: CGPoint(x: 10.7, y: 7.7))
-    ctx.addPath(waves)
-    ctx.setLineCap(.round)
-    ctx.strokePath()
-
-    ctx.restoreGState()
+func svgImage(for asset: SVGAsset) -> NSImage {
+    if let cached = loadedSVGImages[asset] {
+        return cached
+    }
+    let url = svgAssetsDirURL.appendingPathComponent(asset.rawValue)
+    guard let image = NSImage(contentsOf: url), image.isValid else {
+        FileHandle.standardError.write(Data("Error: missing or invalid SVG asset: \(url.path)\n".utf8))
+        exit(1)
+    }
+    loadedSVGImages[asset] = image
+    return image
 }
 
-/// Draws `.scratch/phase7-3-dmg-installer/assets/arrow-coref-refined.svg` at `origin` (156x48 pt).
-func drawCorefArrow(in ctx: CGContext, origin: CGPoint) {
+func drawSVG(_ asset: SVGAsset, in rect: CGRect, context ctx: CGContext) {
+    let image = svgImage(for: asset)
     ctx.saveGState()
-    ctx.translateBy(x: origin.x, y: origin.y)
-
-    // Left solid dot: cx=16.5, cy=30.44, r=2.8, fill #175C66
-    let dotCenter = CGPoint(x: 16.5, y: 30.44)
-    ctx.setFillColor(Palette.corefTeal.cgColor)
-    ctx.fillEllipse(in: CGRect(x: dotCenter.x - 2.8, y: dotCenter.y - 2.8, width: 5.6, height: 5.6))
-
-    // Left outer ring: cx=16.5, cy=30.44, r=4.9, stroke #89BEC5 @ 0.78, width 1.2
-    ctx.setStrokeColor(Palette.corefHalo.cgColor)
-    ctx.setLineWidth(1.2)
-    ctx.strokeEllipse(in: CGRect(x: dotCenter.x - 4.9, y: dotCenter.y - 4.9, width: 9.8, height: 9.8))
-
-    // Quadratic Bezier: M 25 29.5 Q 78 17.5 131 29.5, stroke #175C66, width 1.75, round cap, dash [6.2, 4.98]
-    ctx.saveGState()
-    ctx.setStrokeColor(Palette.corefTeal.cgColor)
-    ctx.setLineWidth(1.75)
-    ctx.setLineCap(.round)
-    ctx.setLineDash(phase: 0, lengths: [6.2, 4.98])
-    ctx.beginPath()
-    ctx.move(to: CGPoint(x: 25.0, y: 29.5))
-    ctx.addQuadCurve(to: CGPoint(x: 131.0, y: 29.5), control: CGPoint(x: 78.0, y: 17.5))
-    ctx.strokePath()
-    ctx.restoreGState()
-
-    // Chevron: M 137.16 25.56 L 142.92 31.96 L 135.00 35.32
-    ctx.setStrokeColor(Palette.corefTeal.cgColor)
-    ctx.setLineWidth(1.75)
-    ctx.setLineCap(.round)
-    ctx.setLineJoin(.round)
-    ctx.beginPath()
-    ctx.move(to: CGPoint(x: 137.16, y: 25.56))
-    ctx.addLine(to: CGPoint(x: 142.92, y: 31.96))
-    ctx.addLine(to: CGPoint(x: 135.00, y: 35.32))
-    ctx.strokePath()
-
-    ctx.restoreGState()
-}
-
-/// Draws `.scratch/phase7-3-dmg-installer/assets/dashed-underline-pink.svg` centered horizontally inside `rect` (39x3 pt).
-func drawPinkDashedUnderline(in ctx: CGContext, rect: CGRect) {
-    ctx.saveGState()
-    ctx.setStrokeColor(Palette.dashPink.cgColor)
-    ctx.setLineWidth(1.5)
-    ctx.setLineCap(.round)
-    ctx.setLineDash(phase: 0, lengths: [3.0, 3.0])
-    ctx.beginPath()
-    let y = rect.midY
-    ctx.move(to: CGPoint(x: rect.minX + 1.0, y: y))
-    ctx.addLine(to: CGPoint(x: rect.maxX - 1.0, y: y))
-    ctx.strokePath()
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+    image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0, respectFlipped: true, hints: nil)
+    NSGraphicsContext.restoreGraphicsState()
     ctx.restoreGState()
 }
 
@@ -389,8 +279,8 @@ func renderBackground(widthPt: CGFloat, heightPt: CGFloat, scale: CGFloat) -> NS
                 let wrapW = max(39.0, size.width + 2.0)
                 let textX = cursorX + (wrapW - size.width) / 2.0
                 drawTextCenteredVertically(attr, x: textX, boxY: pillY, boxHeight: pillHeight, in: ctx)
-                let dashRect = CGRect(x: cursorX + (wrapW - 39.0) / 2.0, y: pillY + 19.5, width: 39.0, height: 3.0)
-                drawPinkDashedUnderline(in: ctx, rect: dashRect)
+                let dashRect = CGRect(x: cursorX + (wrapW - 39.0) / 2.0, y: pillY + 19.0, width: 39.0, height: 3.7)
+                drawSVG(.pinkDashedUnderline, in: dashRect, context: ctx)
                 cursorX += wrapW + itemGap
             } else {
                 drawTextCenteredVertically(attr, x: cursorX, boxY: pillY, boxHeight: pillHeight, in: ctx)
@@ -427,10 +317,10 @@ func renderBackground(widthPt: CGFloat, heightPt: CGFloat, scale: CGFloat) -> NS
     ctx.fillPath()
     let transContentW = btnIconSize + btnGap + transSize.width
     let transStartX = transRect.minX + (transRect.width - transContentW) / 2.0
-    drawTranslateIcon(
-        in: ctx,
-        rect: CGRect(x: transStartX, y: transRect.minY + (btnHeight - btnIconSize) / 2.0, width: btnIconSize, height: btnIconSize),
-        color: Palette.accent
+    drawSVG(
+        .translateIcon,
+        in: CGRect(x: transStartX, y: transRect.minY + (btnHeight - btnIconSize) / 2.0, width: btnIconSize, height: btnIconSize),
+        context: ctx
     )
     drawTextCenteredVertically(transAttr, x: transStartX + btnIconSize + btnGap, boxY: transRect.minY, boxHeight: btnHeight, in: ctx)
 
@@ -440,10 +330,10 @@ func renderBackground(widthPt: CGFloat, heightPt: CGFloat, scale: CGFloat) -> NS
     ctx.fillPath()
     let speakContentW = btnIconSize + btnGap + speakSize.width
     let speakStartX = speakRect.minX + (speakRect.width - speakContentW) / 2.0
-    drawSpeakerIcon(
-        in: ctx,
-        rect: CGRect(x: speakStartX, y: speakRect.minY + (btnHeight - btnIconSize) / 2.0, width: btnIconSize, height: btnIconSize),
-        color: Palette.inkSecondary
+    drawSVG(
+        .speakerIcon,
+        in: CGRect(x: speakStartX, y: speakRect.minY + (btnHeight - btnIconSize) / 2.0, width: btnIconSize, height: btnIconSize),
+        context: ctx
     )
     drawTextCenteredVertically(speakAttr, x: speakStartX + btnIconSize + btnGap, boxY: speakRect.minY, boxHeight: btnHeight, in: ctx)
 
@@ -470,7 +360,7 @@ func renderBackground(widthPt: CGFloat, heightPt: CGFloat, scale: CGFloat) -> NS
     drawTextCenteredVertically(zhAttr, x: contentLeft, boxY: 112.0, boxHeight: 18.0, in: ctx)
 
     // 4. Center coreference dashed arc (x = 212, y = 230, w = 156, h = 48)
-    drawCorefArrow(in: ctx, origin: CGPoint(x: 212.0, y: 230.0))
+    drawSVG(.corefArrow, in: CGRect(x: 212.0, y: 230.0, width: 156.0, height: 48.0), context: ctx)
 
     guard let cgImage = ctx.makeImage() else {
         fatalError("Failed to capture CGImage from CGContext")

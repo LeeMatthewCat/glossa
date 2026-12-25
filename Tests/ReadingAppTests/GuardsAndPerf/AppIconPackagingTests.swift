@@ -67,6 +67,28 @@ final class AppIconPackagingTests: XCTestCase {
         let icnsURL = repoRoot.appendingPathComponent("Resources/AppIcon.icns")
         XCTAssertTrue(FileManager.default.fileExists(atPath: icnsURL.path), "缺少 Resources/AppIcon.icns")
 
+        // 驗證 16px/32px 使用相容 Finder HFS+ 代理圖示的 is32+s8mk / il32+l8mk，排除在 macOS 26 易花屏的 icp4/icp5/ic04/ic05
+        let icnsData = try Data(contentsOf: icnsURL)
+        var chunkTags = Set<String>()
+        var offset = 8
+        while offset + 8 <= icnsData.count {
+            let tag = String(data: icnsData[offset..<(offset + 4)], encoding: .isoLatin1) ?? ""
+            let length = Int(icnsData[(offset + 4)..<(offset + 8)].withUnsafeBytes {
+                $0.loadUnaligned(as: UInt32.self).bigEndian
+            })
+            chunkTags.insert(tag)
+            guard length >= 8 else { break }
+            offset += length
+        }
+        XCTAssertTrue(
+            Set(["is32", "s8mk", "il32", "l8mk"]).isSubset(of: chunkTags),
+            "AppIcon.icns 須包含相容 macOS Finder 16/32px 代理圖示的 is32/s8mk/il32/l8mk（實際：\(chunkTags.sorted())）"
+        )
+        XCTAssertTrue(
+            chunkTags.isDisjoint(with: ["icp4", "icp5", "ic04", "ic05"]),
+            "AppIcon.icns 不應包含在 macOS 26 易造成 DMG 標題列花屏的 icp4/icp5/ic04/ic05（實際：\(chunkTags.sorted())）"
+        )
+
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("icon-test-\(UUID().uuidString)", isDirectory: true)
         let iconsetDir = tempDir.appendingPathComponent("AppIcon.iconset", isDirectory: true)
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)

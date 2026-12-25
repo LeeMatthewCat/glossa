@@ -37,6 +37,7 @@ struct BatchImportSheetView: View {
         }
         .frame(width: 540)
         .background(palette.bgCanvas)
+        .interfaceZoomedSheet(appState.preferences.interfaceZoom)
         .preferredColorScheme(palette.colorScheme)
         .onChange(of: rawWordList) { _, newValue in
             preview = (try? appState.service.previewBatchImport(rawText: newValue)) ?? .init()

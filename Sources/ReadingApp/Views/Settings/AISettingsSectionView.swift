@@ -918,6 +918,7 @@ struct AIProviderConfigSheet: View {
         .frame(width: 550)
         .frame(minHeight: 450, maxHeight: 650)
         .background(palette.bgSurface)
+        .interfaceZoomedSheet(model.appState.preferences.interfaceZoom)
         .preferredColorScheme(palette.colorScheme)
         .task {
             await model.loadInitialStateAndAutoFetchIfNeeded()

@@ -26,6 +26,7 @@ struct QuickPreviewSheetView: View {
         }
         .frame(width: 560, height: 500)
         .background(palette.bgCanvas)
+        .interfaceZoomedSheet(appState.preferences.interfaceZoom)
         .preferredColorScheme(palette.colorScheme)
     }
 

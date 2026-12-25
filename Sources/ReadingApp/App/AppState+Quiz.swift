@@ -549,16 +549,28 @@ extension AppState {
         now: Date = Date(),
         calendar: Calendar = .current
     ) {
+        requestExitActiveQuiz(
+            pendingAction: targetDestination.map(PendingQuizExitAction.navigate),
+            now: now,
+            calendar: calendar
+        )
+    }
+
+    func requestExitActiveQuiz(
+        pendingAction: PendingQuizExitAction?,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) {
         if hasUnfinishedActiveQuizProgress {
-            pendingQuizExitDestination = targetDestination
+            pendingQuizExitAction = pendingAction
             showQuizExitConfirmModal = true
             return
         }
-        pendingQuizExitDestination = nil
-        let returnToRoot = isRootQuizMode && hasRootLibraryReturnEntry && targetDestination == nil
+        clearPendingQuizExitAction()
+        let returnToRoot = isRootQuizMode && hasRootLibraryReturnEntry && pendingAction == nil
         returnToQuizHome(now: now, calendar: calendar)
-        if let targetDestination {
-            performSidebarNavigation(to: targetDestination, now: now, calendar: calendar)
+        if let pendingAction {
+            executePendingQuizExitAction(pendingAction, now: now, calendar: calendar)
         } else if returnToRoot {
             _ = popCrossPageReturn()
         }
@@ -570,17 +582,17 @@ extension AppState {
         now: Date = Date(),
         calendar: Calendar = .current
     ) {
-        pendingOpenImportArticleSheetAfterQuizExit = false
         if destination == .quiz && target != .quiz {
             if isMorphemeQuizActive {
-                requestExitMorphemeQuiz(targetDestination: target, now: now, calendar: calendar)
+                requestExitMorphemeQuiz(pendingAction: .navigate(target), now: now, calendar: calendar)
                 return
             }
             if hasUnfinishedActiveQuizProgress {
-                requestExitActiveQuiz(targetDestination: target, now: now, calendar: calendar)
+                requestExitActiveQuiz(pendingAction: .navigate(target), now: now, calendar: calendar)
                 return
             }
         }
+        clearPendingQuizExitAction()
         performSidebarNavigation(to: target, now: now, calendar: calendar)
     }
 
@@ -589,16 +601,11 @@ extension AppState {
         now: Date = Date(),
         calendar: Calendar = .current
     ) {
-        let shouldOpenImportSheet = pendingOpenImportArticleSheetAfterQuizExit
-        pendingOpenImportArticleSheetAfterQuizExit = false
         clearCrossPageReturnStack()
         switch target {
         case .articles:
             stopSpeaking()
             destination = .articles
-            if shouldOpenImportSheet {
-                isShowingImportArticleSheet = true
-            }
         case .reader:
             stopSpeaking()
             destination = target
@@ -616,19 +623,13 @@ extension AppState {
             destination = .quiz
         case .settings:
             stopSpeaking()
-            if let tab = pendingQuizExitSettingsTab {
-                selectedSettingsTab = tab
-                pendingQuizExitSettingsTab = nil
-            }
             destination = .settings
         }
     }
 
     public func cancelExitActiveQuiz() {
         showQuizExitConfirmModal = false
-        pendingQuizExitDestination = nil
-        pendingQuizExitSettingsTab = nil
-        pendingOpenImportArticleSheetAfterQuizExit = false
+        clearPendingQuizExitAction()
     }
 
     private func completeConfirmedQuizExit<Saved>(
@@ -636,13 +637,8 @@ extension AppState {
         calendar: Calendar,
         save: () throws -> Saved?
     ) -> Saved? {
-        let pendingDest = pendingQuizExitDestination
-        let pendingSettingsTab = pendingQuizExitSettingsTab
-        let pendingImportSheet = pendingOpenImportArticleSheetAfterQuizExit
+        let pendingAction = consumePendingQuizExitAction()
         showQuizExitConfirmModal = false
-        pendingQuizExitDestination = nil
-        pendingQuizExitSettingsTab = nil
-        pendingOpenImportArticleSheetAfterQuizExit = false
 
         let saved: Saved?
         do {
@@ -657,12 +653,10 @@ extension AppState {
             return nil
         }
 
-        let returnToRoot = isRootQuizMode && hasRootLibraryReturnEntry && pendingDest == nil
+        let returnToRoot = isRootQuizMode && hasRootLibraryReturnEntry && pendingAction == nil
         returnToQuizHome(now: now, calendar: calendar)
-        if let pendingDest {
-            pendingQuizExitSettingsTab = pendingSettingsTab
-            pendingOpenImportArticleSheetAfterQuizExit = pendingImportSheet
-            performSidebarNavigation(to: pendingDest, now: now, calendar: calendar)
+        if let pendingAction {
+            executePendingQuizExitAction(pendingAction, now: now, calendar: calendar)
         } else if returnToRoot {
             _ = popCrossPageReturn()
         }
@@ -1684,9 +1678,7 @@ extension AppState {
         quizActiveTagName = nil
         clearRootQuizState()
         showQuizExitConfirmModal = false
-        pendingQuizExitDestination = nil
-        pendingQuizExitSettingsTab = nil
-        pendingOpenImportArticleSheetAfterQuizExit = false
+        clearPendingQuizExitAction()
         quizSessionHandedOffCramCount = 0
         quizRoundWrongLemmas = []
         quizAccumulatedWrongLemmas = []
@@ -1706,9 +1698,7 @@ extension AppState {
         quizActiveRootAllWordsCount = 0
         quizActiveRootExcludedByDailyCount = 0
         showQuizExitConfirmModal = false
-        pendingQuizExitDestination = nil
-        pendingQuizExitSettingsTab = nil
-        pendingOpenImportArticleSheetAfterQuizExit = false
+        clearPendingQuizExitAction()
     }
 
     private func hasFailedSameDay(

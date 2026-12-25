@@ -12,7 +12,32 @@ final class AppLocalizationPackagingTests: XCTestCase {
             .deletingLastPathComponent() // repo root
     }
 
-    func testPackagingAndSandboxScriptsDeclareTraditionalChineseLocalization() throws {
+    func testPackagingAndSandboxScriptsShareTraditionalChineseLocalizationAndInstallHelpers() throws {
+        let commonURL = repoRoot.appendingPathComponent("scripts/app-bundle-common.sh")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: commonURL.path), "缺少共用打包輔助腳本 scripts/app-bundle-common.sh")
+
+        let common = try String(contentsOf: commonURL, encoding: .utf8)
+        XCTAssertTrue(
+            common.contains("<key>CFBundleDevelopmentRegion</key><string>zh_TW</string>"),
+            "app-bundle-common.sh 必須宣告 CFBundleDevelopmentRegion = zh_TW"
+        )
+        XCTAssertTrue(
+            common.contains("<key>CFBundleLocalizations</key>"),
+            "app-bundle-common.sh 必須宣告 CFBundleLocalizations"
+        )
+        XCTAssertTrue(
+            common.contains("<string>zh-Hant</string>"),
+            "app-bundle-common.sh 必須包含 zh-Hant"
+        )
+        XCTAssertTrue(
+            common.contains("zh-Hant.lproj"),
+            "app-bundle-common.sh 必須建立 zh-Hant.lproj 語系資源目錄"
+        )
+        XCTAssertTrue(common.contains("write_zh_hant_lproj()"))
+        XCTAssertTrue(common.contains("zh_hant_info_plist_fragment()"))
+        XCTAssertTrue(common.contains("stop_running_app_bundle()"))
+        XCTAssertTrue(common.contains("install_and_relaunch_app_bundle()"))
+
         let scripts = [
             repoRoot.appendingPathComponent("scripts/package-mac-app.sh"),
             repoRoot.appendingPathComponent("scripts/run-dev-sandbox.sh")
@@ -21,20 +46,24 @@ final class AppLocalizationPackagingTests: XCTestCase {
         for scriptURL in scripts {
             let content = try String(contentsOf: scriptURL, encoding: .utf8)
             XCTAssertTrue(
-                content.contains("<key>CFBundleDevelopmentRegion</key><string>zh_TW</string>"),
-                "\(scriptURL.lastPathComponent) 必須於 Info.plist 宣告 CFBundleDevelopmentRegion = zh_TW"
+                content.contains("app-bundle-common.sh"),
+                "\(scriptURL.lastPathComponent) 必須引用共用腳本 app-bundle-common.sh"
             )
             XCTAssertTrue(
-                content.contains("<key>CFBundleLocalizations</key>"),
-                "\(scriptURL.lastPathComponent) 必須於 Info.plist 宣告 CFBundleLocalizations"
+                content.contains("write_zh_hant_lproj"),
+                "\(scriptURL.lastPathComponent) 必須呼叫共用函式 write_zh_hant_lproj"
             )
             XCTAssertTrue(
-                content.contains("<string>zh-Hant</string>"),
-                "\(scriptURL.lastPathComponent) 必須於 CFBundleLocalizations 包含 zh-Hant"
+                content.contains("zh_hant_info_plist_fragment"),
+                "\(scriptURL.lastPathComponent) 必須呼叫共用函式 zh_hant_info_plist_fragment"
             )
             XCTAssertTrue(
-                content.contains("zh-Hant.lproj"),
-                "\(scriptURL.lastPathComponent) 必須在套件 Resources 內建立 zh-Hant.lproj 語系資源目錄"
+                content.contains("install_and_relaunch_app_bundle"),
+                "\(scriptURL.lastPathComponent) 必須呼叫共用函式 install_and_relaunch_app_bundle"
+            )
+            XCTAssertTrue(
+                content.contains("<key>NSHighResolutionCapable</key><true/>"),
+                "\(scriptURL.lastPathComponent) 必須使用布林值 <true/> 宣告 NSHighResolutionCapable"
             )
         }
     }

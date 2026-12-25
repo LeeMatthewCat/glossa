@@ -29,6 +29,23 @@ final class DmgPackagingGuardTests: XCTestCase {
         XCTAssertTrue(script.contains("WIN_WIDTH=580") && script.contains("WIN_HEIGHT=386"), "Finder 視窗尺寸必須鎖定為 580 × 386 pt（ADR-0015）")
         XCTAssertTrue(script.contains(".VolumeIcon.icns"), "package-dmg.sh 必須設定磁碟映像自訂圖示")
         XCTAssertTrue(script.contains("-format UDZO"), "package-dmg.sh 必須產出唯讀壓縮 UDZO .dmg")
+        XCTAssertTrue(script.contains("\"ShowPathbar\""), "package-dmg.sh 必須於 .DS_Store 鎖定關閉 Finder 路徑列")
+        XCTAssertTrue(script.contains("patch_ds_store"), "package-dmg.sh 必須修補 .DS_Store 將隱藏檔座標移出可視區")
+        XCTAssertTrue(script.contains(".fseventsd"), "package-dmg.sh 必須將 .fseventsd 納入隱藏檔座標保護")
+        XCTAssertTrue(script.contains("is32") && script.contains("icp4"), "package-dmg.sh 必須守門 .VolumeIcon.icns 避免花屏格式")
+
+        let renderer = try String(contentsOf: rendererURL, encoding: .utf8)
+        let assetsDir = repoRoot.appendingPathComponent(".scratch/phase7-3-dmg-installer/assets", isDirectory: true)
+        for svgName in ["icon-translate.svg", "icon-speaker.svg", "arrow-coref-refined.svg", "dashed-underline-pink.svg"] {
+            XCTAssertTrue(
+                FileManager.default.fileExists(atPath: assetsDir.appendingPathComponent(svgName).path),
+                "缺少 Elyx DMG 向量素材：\(svgName)"
+            )
+            XCTAssertTrue(
+                renderer.contains(svgName),
+                "render-dmg-background.swift 必須直接讀取 Elyx SVG 素材：\(svgName)"
+            )
+        }
     }
 
     func testDmgBackgroundRendererOutputsRetina2xPNGAndHiDPITiff() throws {
@@ -66,6 +83,18 @@ final class DmgPackagingGuardTests: XCTestCase {
         XCTAssertEqual(Double(pixel[0]), 250.0, accuracy: 2.0)
         XCTAssertEqual(Double(pixel[1]), 247.0, accuracy: 2.0)
         XCTAssertEqual(Double(pixel[2]), 240.0, accuracy: 2.0)
+
+        // 驗證由 Elyx SVG 直接載入的指代釐清弧線區域確實有繪製非背景像素
+        var arrowNonPaperPixels = 0
+        for y in 490..<540 {
+            for x in 445..<715 {
+                pngRep.getPixel(&pixel, atX: x, y: y)
+                if abs(pixel[0] - 250) > 20 || abs(pixel[1] - 247) > 20 || abs(pixel[2] - 240) > 20 {
+                    arrowNonPaperPixels += 1
+                }
+            }
+        }
+        XCTAssertGreaterThan(arrowNonPaperPixels, 200, "指代釐清弧線 SVG 應在中央區域清晰繪製")
 
         // 驗證多解析度 HiDPI TIFF 同時包含 1x 與 2x 且邏輯點尺寸皆為 580 × 354 pt
         let tiffImage = try XCTUnwrap(NSImage(contentsOf: tiffURL), "無法載入 HiDPI TIFF")

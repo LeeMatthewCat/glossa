@@ -230,19 +230,29 @@ extension AppState {
         now: Date = Date(),
         calendar: Calendar = .current
     ) {
+        requestExitMorphemeQuiz(
+            pendingAction: targetDestination.map(PendingQuizExitAction.navigate),
+            now: now,
+            calendar: calendar
+        )
+    }
+
+    func requestExitMorphemeQuiz(
+        pendingAction: PendingQuizExitAction?,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) {
         if hasUnfinishedMorphemeQuizProgress {
-            pendingQuizExitDestination = targetDestination
+            pendingQuizExitAction = pendingAction
             showMorphemeQuizExitConfirmModal = true
         } else {
-            finishMorphemeQuizAndReturn(targetDestination: targetDestination, now: now, calendar: calendar)
+            finishMorphemeQuizAndReturn(pendingAction: pendingAction, now: now, calendar: calendar)
         }
     }
 
     public func cancelExitMorphemeQuiz() {
         showMorphemeQuizExitConfirmModal = false
-        pendingQuizExitDestination = nil
-        pendingQuizExitSettingsTab = nil
-        pendingOpenImportArticleSheetAfterQuizExit = false
+        clearPendingQuizExitAction()
     }
 
     @discardableResult
@@ -250,13 +260,8 @@ extension AppState {
         now: Date = Date(),
         calendar: Calendar = .current
     ) -> MorphemeQuizSessionRecord? {
-        let pendingDest = pendingQuizExitDestination
-        let pendingSettingsTab = pendingQuizExitSettingsTab
-        let pendingImportSheet = pendingOpenImportArticleSheetAfterQuizExit
+        let pendingAction = consumePendingQuizExitAction()
         showMorphemeQuizExitConfirmModal = false
-        pendingQuizExitDestination = nil
-        pendingQuizExitSettingsTab = nil
-        pendingOpenImportArticleSheetAfterQuizExit = false
 
         let nextIndex = morphemeQuizNextUnansweredIndex
         var savedSession: MorphemeQuizSessionRecord? = nil
@@ -288,9 +293,7 @@ extension AppState {
         }
 
         completeMorphemeQuizExitNavigation(
-            pendingDestination: pendingDest,
-            pendingSettingsTab: pendingSettingsTab,
-            pendingOpenImportSheet: pendingImportSheet,
+            pendingAction: pendingAction,
             now: now,
             calendar: calendar
         )
@@ -302,27 +305,31 @@ extension AppState {
         now: Date = Date(),
         calendar: Calendar = .current
     ) {
-        let pendingDest = targetDestination ?? pendingQuizExitDestination
-        let pendingSettingsTab = pendingQuizExitSettingsTab
-        let pendingImportSheet = pendingOpenImportArticleSheetAfterQuizExit
+        finishMorphemeQuizAndReturn(
+            pendingAction: targetDestination.map(PendingQuizExitAction.navigate),
+            now: now,
+            calendar: calendar
+        )
+    }
+
+    func finishMorphemeQuizAndReturn(
+        pendingAction: PendingQuizExitAction?,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) {
+        let resolvedAction = pendingAction ?? consumePendingQuizExitAction()
+        clearPendingQuizExitAction()
         showMorphemeQuizExitConfirmModal = false
-        pendingQuizExitDestination = nil
-        pendingQuizExitSettingsTab = nil
-        pendingOpenImportArticleSheetAfterQuizExit = false
         try? service.clearUnfinishedMorphemeQuizSession()
         completeMorphemeQuizExitNavigation(
-            pendingDestination: pendingDest,
-            pendingSettingsTab: pendingSettingsTab,
-            pendingOpenImportSheet: pendingImportSheet,
+            pendingAction: resolvedAction,
             now: now,
             calendar: calendar
         )
     }
 
     private func completeMorphemeQuizExitNavigation(
-        pendingDestination: MainDestination?,
-        pendingSettingsTab: SettingsTab?,
-        pendingOpenImportSheet: Bool,
+        pendingAction: PendingQuizExitAction?,
         now: Date,
         calendar: Calendar
     ) {
@@ -330,10 +337,8 @@ extension AppState {
         resetMorphemeQuizState()
         syncQuizSummaries(now: now, calendar: calendar)
         refreshMorphemeHub(now: now)
-        if let pendingDestination {
-            pendingQuizExitSettingsTab = pendingSettingsTab
-            pendingOpenImportArticleSheetAfterQuizExit = pendingOpenImportSheet
-            performSidebarNavigation(to: pendingDestination, now: now, calendar: calendar)
+        if let pendingAction {
+            executePendingQuizExitAction(pendingAction, now: now, calendar: calendar)
         } else {
             destination = returnToLibrary ? .rootLibrary : .quiz
         }

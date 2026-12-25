@@ -79,15 +79,15 @@ public struct AppMenuCommandRouter {
     // MARK: - 顯示方式
 
     public var canZoomInInterface: Bool {
-        isMainNavigationEnabled && appState.canZoomInInterface
+        appState.canZoomInInterface
     }
 
     public var canZoomOutInterface: Bool {
-        isMainNavigationEnabled && appState.canZoomOutInterface
+        appState.canZoomOutInterface
     }
 
     public var canResetInterfaceZoom: Bool {
-        isMainNavigationEnabled && appState.canResetInterfaceZoom
+        appState.canResetInterfaceZoom
     }
 
     public static func isUnshiftedZoomInKeyEquivalent(
@@ -107,17 +107,14 @@ public struct AppMenuCommandRouter {
     }
 
     public func zoomInInterface() {
-        guard isMainNavigationEnabled else { return }
         appState.zoomInInterface()
     }
 
     public func zoomOutInterface() {
-        guard isMainNavigationEnabled else { return }
         appState.zoomOutInterface()
     }
 
     public func resetInterfaceZoom() {
-        guard isMainNavigationEnabled else { return }
         appState.resetInterfaceZoom()
     }
 

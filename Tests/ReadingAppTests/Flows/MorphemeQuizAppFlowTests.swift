@@ -497,18 +497,24 @@ final class MorphemeQuizAppFlowTests: XCTestCase {
         let q1 = try XCTUnwrap(appState.currentMorphemeQuizQuestion)
         _ = appState.answerCurrentMorphemeQuizQuestion(optionIndex: q1.correctIndex, now: t2349)
 
-        // Clicking a sidebar tab opens exit confirm modal and records targetDestination without leaving quiz.
+        // Clicking a sidebar tab opens exit confirm modal and records pending action without leaving quiz.
         appState.requestNavigateFromSidebar(to: .vocab, now: t2349, calendar: cal)
         XCTAssertTrue(appState.showMorphemeQuizExitConfirmModal)
         XCTAssertTrue(appState.isMorphemeQuizActive)
         XCTAssertEqual(appState.destination, .quiz)
-        XCTAssertEqual(appState.pendingQuizExitDestination, .vocab)
+        XCTAssertEqual(appState.pendingQuizExitAction, .navigate(.vocab))
 
-        // Cancelling clears pending destination and stays in morpheme quiz.
+        // Cancelling clears pending action and stays in morpheme quiz.
         appState.cancelExitMorphemeQuiz()
         XCTAssertFalse(appState.showMorphemeQuizExitConfirmModal)
-        XCTAssertNil(appState.pendingQuizExitDestination)
+        XCTAssertNil(appState.pendingQuizExitAction)
         XCTAssertTrue(appState.isMorphemeQuizActive)
+
+        // Requesting import sheet then cancelling and switching to .articles must NOT leak import sheet trigger.
+        appState.requestOpenImportArticleSheet(now: t2349, calendar: cal)
+        XCTAssertEqual(appState.pendingQuizExitAction, .openImportArticleSheet)
+        appState.cancelExitMorphemeQuiz()
+        XCTAssertNil(appState.pendingQuizExitAction)
 
         // Requesting navigation to .articles and confirming saves progress AND jumps straight to .articles.
         appState.requestNavigateFromSidebar(to: .articles, now: t2349, calendar: cal)
@@ -517,13 +523,13 @@ final class MorphemeQuizAppFlowTests: XCTestCase {
         XCTAssertEqual(saved.remainingCount, 2)
         XCTAssertFalse(appState.isMorphemeQuizActive)
         XCTAssertEqual(appState.destination, .articles)
+        XCTAssertFalse(appState.isShowingImportArticleSheet)
 
         // When launched from Morpheme Library, clicking a sidebar tab still jumps to the clicked tab (not .rootLibrary).
         XCTAssertTrue(appState.resumeMorphemeQuiz(launchedFromMorphemeLibrary: true, now: t2349, seed: 607))
         appState.openAISettings()
         XCTAssertTrue(appState.showMorphemeQuizExitConfirmModal)
-        XCTAssertEqual(appState.pendingQuizExitDestination, .settings)
-        XCTAssertEqual(appState.pendingQuizExitSettingsTab, .ai)
+        XCTAssertEqual(appState.pendingQuizExitAction, .openSettingsTab(.ai))
 
         _ = try XCTUnwrap(appState.confirmExitMorphemeQuiz(now: t2349, calendar: cal))
         XCTAssertFalse(appState.isMorphemeQuizActive)

@@ -59,13 +59,13 @@ final class FormalQuizExitAndResumeFlowTests: XCTestCase {
         appState.requestNavigateFromSidebar(to: .articles, now: t2330, calendar: utcCalendar)
         XCTAssertTrue(appState.showQuizExitConfirmModal)
         XCTAssertEqual(appState.destination, .quiz)
-        XCTAssertEqual(appState.pendingQuizExitDestination, .articles)
+        XCTAssertEqual(appState.pendingQuizExitAction, .navigate(.articles))
 
         // Cancelling modal keeps user on the exact same card
         let secondLemmaBeforeCancel = appState.currentQuizCard?.lemma
         appState.cancelExitActiveQuiz()
         XCTAssertFalse(appState.showQuizExitConfirmModal)
-        XCTAssertNil(appState.pendingQuizExitDestination)
+        XCTAssertNil(appState.pendingQuizExitAction)
         XCTAssertEqual(appState.currentQuizCard?.lemma, secondLemmaBeforeCancel)
 
         // Confirming exit via sidebar switch saves remaining 2 cards with 00:30 grace and navigates to .articles
@@ -303,8 +303,7 @@ final class FormalQuizExitAndResumeFlowTests: XCTestCase {
         appState.openAISettings()
         XCTAssertTrue(appState.showQuizExitConfirmModal)
         XCTAssertEqual(appState.destination, .quiz)
-        XCTAssertEqual(appState.pendingQuizExitDestination, .settings)
-        XCTAssertEqual(appState.pendingQuizExitSettingsTab, .ai)
+        XCTAssertEqual(appState.pendingQuizExitAction, .openSettingsTab(.ai))
 
         // Confirming saves remaining progress and lands on Settings -> AI Model tab
         let saved = appState.confirmExitActiveQuizAndSaveProgress(now: now, calendar: utcCalendar)
@@ -317,7 +316,7 @@ final class FormalQuizExitAndResumeFlowTests: XCTestCase {
         XCTAssertTrue(appState.resumeDailyQuizSession(now: now, calendar: utcCalendar))
         appState.openAboutUpdateSettings()
         XCTAssertTrue(appState.showQuizExitConfirmModal)
-        XCTAssertEqual(appState.pendingQuizExitSettingsTab, .about)
+        XCTAssertEqual(appState.pendingQuizExitAction, .openSettingsTab(.about))
         _ = appState.confirmExitActiveQuizAndSaveProgress(now: now, calendar: utcCalendar)
         XCTAssertEqual(appState.destination, .settings)
         XCTAssertEqual(appState.selectedSettingsTab, .about)
@@ -357,7 +356,7 @@ final class FormalQuizExitAndResumeFlowTests: XCTestCase {
         let failedDailySave = appState.confirmExitActiveQuizAndSaveProgress(now: now, calendar: utcCalendar)
         XCTAssertNil(failedDailySave)
         XCTAssertFalse(appState.showQuizExitConfirmModal)
-        XCTAssertNil(appState.pendingQuizExitDestination)
+        XCTAssertNil(appState.pendingQuizExitAction)
         XCTAssertEqual(appState.destination, .quiz, "Save failure must not navigate away to sidebar target")
         XCTAssertEqual(appState.quizStage, .card, "Save failure must keep user on active quiz stage")
         XCTAssertEqual(appState.quizActiveIndex, 1)

@@ -335,19 +335,69 @@ func encodeResizedPNG(from master: CGImage, pixels: Int) -> Data {
     return mutableData as Data
 }
 
+func encodeLegacyIcon32AndMask(from master: CGImage, pixels: Int) -> (rgb: Data, mask: Data) {
+    let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    guard let ctx = CGContext(
+        data: nil,
+        width: pixels,
+        height: pixels,
+        bitsPerComponent: 8,
+        bytesPerRow: pixels * 4,
+        space: colorSpace,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ), let rawPtr = ctx.data else {
+        fail("Failed to allocate \(pixels)x\(pixels) legacy ICNS CGContext")
+    }
+    ctx.interpolationQuality = .high
+    ctx.setAllowsAntialiasing(true)
+    ctx.setShouldAntialias(true)
+    ctx.draw(master, in: CGRect(x: 0, y: 0, width: pixels, height: pixels))
+
+    let bytes = rawPtr.bindMemory(to: UInt8.self, capacity: pixels * pixels * 4)
+    var xrgb = Data(capacity: pixels * pixels * 4)
+    var mask = Data(capacity: pixels * pixels)
+    for idx in 0..<(pixels * pixels) {
+        let base = idx * 4
+        let a = Int(bytes[base + 3])
+        let r = a > 0 ? min(255, (Int(bytes[base]) * 255 + a / 2) / a) : 0
+        let g = a > 0 ? min(255, (Int(bytes[base + 1]) * 255 + a / 2) / a) : 0
+        let b = a > 0 ? min(255, (Int(bytes[base + 2]) * 255 + a / 2) / a) : 0
+        xrgb.append(0)
+        xrgb.append(UInt8(r))
+        xrgb.append(UInt8(g))
+        xrgb.append(UInt8(b))
+        mask.append(UInt8(a))
+    }
+    return (xrgb, mask)
+}
+
 func appendUInt32BE(_ value: UInt32, to data: inout Data) {
     var big = value.bigEndian
     withUnsafeBytes(of: &big) { data.append(contentsOf: $0) }
 }
 
+func appendICNSChunk(_ fourCC: String, payload: Data, to body: inout Data) {
+    body.append(contentsOf: fourCC.utf8)
+    appendUInt32BE(UInt32(8 + payload.count), to: &body)
+    body.append(payload)
+}
+
 do {
     let masterImage = renderMacOS15Master1024()
 
-    // Standard Apple ICNS PNG chunks covering all 10 macOS iconset resolutions (16px to 1024px)
-    let icnsEntries: [(String, Int)] = [
-        ("icp4", 16),   // icon_16x16.png
+    var body = Data()
+    // Use legacy 32-bit RGB + 8-bit alpha mask for 16px/32px instead of icp4/icp5 PNGs,
+    // which macOS 26 IconServices corrupts when decoding DMG volume proxy icons.
+    let icon16 = encodeLegacyIcon32AndMask(from: masterImage, pixels: 16)
+    appendICNSChunk("is32", payload: icon16.rgb, to: &body)
+    appendICNSChunk("s8mk", payload: icon16.mask, to: &body)
+
+    let icon32 = encodeLegacyIcon32AndMask(from: masterImage, pixels: 32)
+    appendICNSChunk("il32", payload: icon32.rgb, to: &body)
+    appendICNSChunk("l8mk", payload: icon32.mask, to: &body)
+
+    let icnsPNGEntries: [(String, Int)] = [
         ("ic11", 32),   // icon_16x16@2x.png
-        ("icp5", 32),   // icon_32x32.png
         ("ic12", 64),   // icon_32x32@2x.png
         ("ic07", 128),  // icon_128x128.png
         ("ic13", 256),  // icon_128x128@2x.png
@@ -357,12 +407,8 @@ do {
         ("ic10", 1024)  // icon_512x512@2x.png
     ]
 
-    var body = Data()
-    for (fourCC, px) in icnsEntries {
-        let png = encodeResizedPNG(from: masterImage, pixels: px)
-        body.append(contentsOf: fourCC.utf8)
-        appendUInt32BE(UInt32(8 + png.count), to: &body)
-        body.append(png)
+    for (fourCC, px) in icnsPNGEntries {
+        appendICNSChunk(fourCC, payload: encodeResizedPNG(from: masterImage, pixels: px), to: &body)
     }
 
     var icnsData = Data()

@@ -14,6 +14,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+source "$ROOT_DIR/scripts/app-bundle-common.sh"
 APP_VERSION="$(bash "$ROOT_DIR/scripts/read-version.sh")"
 APP_NAME="Glossa 開發沙盒"
 APP_BUNDLE="$ROOT_DIR/.build/DevSandbox/$APP_NAME.app"
@@ -42,20 +43,11 @@ cd "$ROOT_DIR"
 swift build --product ReadingApp
 
 # 記錄並關掉舊的開發沙盒實例（只動沙盒，不影響正式 App）
-WAS_RUNNING=false
-if pgrep -f "$APP_NAME.app/Contents/MacOS" >/dev/null 2>&1; then
-  WAS_RUNNING=true
-  pkill -f "$APP_NAME.app/Contents/MacOS" 2>/dev/null || true
-  sleep 0.3
-fi
+stop_running_app_bundle "$APP_NAME.app/Contents/MacOS"
 
 rm -rf "$APP_BUNDLE"
-mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources/OnboardingIcons" "$APP_BUNDLE/Contents/Resources/zh-Hant.lproj"
-cat > "$APP_BUNDLE/Contents/Resources/zh-Hant.lproj/InfoPlist.strings" <<STRINGS
-/* Localized bundle metadata for Traditional Chinese macOS system menus */
-"CFBundleDisplayName" = "$APP_NAME";
-"CFBundleName" = "$APP_NAME";
-STRINGS
+mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources/OnboardingIcons"
+write_zh_hant_lproj "$APP_BUNDLE" "$APP_NAME"
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/ReadingApp"
 chmod +x "$APP_BUNDLE/Contents/MacOS/ReadingApp"
 
@@ -84,6 +76,8 @@ elif [[ -d "$ROOT_DIR/Sources/ReadingApp/Resources/WebRenderer" ]]; then
   cp -R "$ROOT_DIR/Sources/ReadingApp/Resources/WebRenderer" "$APP_BUNDLE/Contents/Resources/WebRenderer"
 fi
 
+ZH_HANT_PLIST_FRAGMENT="$(zh_hant_info_plist_fragment)"
+
 cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -95,11 +89,7 @@ ${ICON_NAME_PLIST_ENTRY}
   <key>CFBundleIdentifier</key><string>local.glossa.sandbox</string>
   <key>CFBundleName</key><string>$APP_NAME</string>
   <key>CFBundleDisplayName</key><string>$APP_NAME</string>
-  <key>CFBundleDevelopmentRegion</key><string>zh_TW</string>
-  <key>CFBundleLocalizations</key>
-  <array>
-    <string>zh-Hant</string>
-  </array>
+${ZH_HANT_PLIST_FRAGMENT}
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${APP_VERSION}</string>
   <key>CFBundleVersion</key><string>${APP_VERSION}</string>
@@ -119,22 +109,6 @@ codesign --force --sign - "$APP_BUNDLE"
 echo "已打包：$APP_BUNDLE"
 
 INSTALL_APP="/Applications/$APP_NAME.app"
-if [[ "$SHOULD_INSTALL" == true || -d "$INSTALL_APP" ]]; then
-  if [[ -w "/Applications" ]]; then
-    rm -rf "$INSTALL_APP"
-    cp -R "$APP_BUNDLE" "$INSTALL_APP"
-    echo "已同步更新：$INSTALL_APP"
-  else
-    echo "提示：無法寫入 $INSTALL_APP，請手動執行：rm -rf \"$INSTALL_APP\" && cp -R \"$APP_BUNDLE\" \"$INSTALL_APP\""
-  fi
-fi
-
-if [[ $DO_OPEN -eq 1 ]]; then
-  open -n ${OPEN_ARGS[@]+"${OPEN_ARGS[@]}"} "$APP_BUNDLE"
-  echo "已開啟「${APP_NAME}」。"
-elif [[ "$WAS_RUNNING" == true ]]; then
-  REOPEN_TARGET="$APP_BUNDLE"
-  [[ -d "$INSTALL_APP" ]] && REOPEN_TARGET="$INSTALL_APP"
-  open -n ${OPEN_ARGS[@]+"${OPEN_ARGS[@]}"} "$REOPEN_TARGET"
-  echo "已重新開啟「${APP_NAME}」。"
-fi
+install_and_relaunch_app_bundle \
+  "$APP_BUNDLE" "$INSTALL_APP" "$APP_NAME" "$SHOULD_INSTALL" "$APP_WAS_RUNNING" "$DO_OPEN" "1" \
+  ${OPEN_ARGS[@]+"${OPEN_ARGS[@]}"}

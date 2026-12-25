@@ -2,6 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+source "$ROOT_DIR/scripts/app-bundle-common.sh"
 APP_VERSION="$(bash "$ROOT_DIR/scripts/read-version.sh")"
 APP_BUNDLE="$ROOT_DIR/.build/Glossa.app"
 BIN_PATH="$ROOT_DIR/.build/debug/ReadingApp"
@@ -10,12 +11,8 @@ cd "$ROOT_DIR"
 swift build --product ReadingApp
 
 rm -rf "$APP_BUNDLE"
-mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources/OnboardingIcons" "$APP_BUNDLE/Contents/Resources/zh-Hant.lproj"
-cat > "$APP_BUNDLE/Contents/Resources/zh-Hant.lproj/InfoPlist.strings" <<'STRINGS'
-/* Localized bundle metadata for Traditional Chinese macOS system menus */
-"CFBundleDisplayName" = "Glossa";
-"CFBundleName" = "Glossa";
-STRINGS
+mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources/OnboardingIcons"
+write_zh_hant_lproj "$APP_BUNDLE" "Glossa"
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/ReadingApp"
 chmod +x "$APP_BUNDLE/Contents/MacOS/ReadingApp"
 
@@ -61,6 +58,8 @@ if [[ -z "$SPARKLE_PUBLIC_ED_KEY" && -f "$ROOT_DIR/Resources/SparklePublicEDKey.
   SPARKLE_PUBLIC_ED_KEY="$(tr -d '[:space:]' < "$ROOT_DIR/Resources/SparklePublicEDKey.txt")"
 fi
 
+ZH_HANT_PLIST_FRAGMENT="$(zh_hant_info_plist_fragment)"
+
 cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -72,16 +71,12 @@ ${ICON_NAME_PLIST_ENTRY}
   <key>CFBundleIdentifier</key><string>local.glossa.app</string>
   <key>CFBundleName</key><string>Glossa</string>
   <key>CFBundleDisplayName</key><string>Glossa</string>
-  <key>CFBundleDevelopmentRegion</key><string>zh_TW</string>
-  <key>CFBundleLocalizations</key>
-  <array>
-    <string>zh-Hant</string>
-  </array>
+${ZH_HANT_PLIST_FRAGMENT}
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${APP_VERSION}</string>
   <key>CFBundleVersion</key><string>${APP_VERSION}</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
-  <key>NSHighResolutionCapable</key><string>true</string>
+  <key>NSHighResolutionCapable</key><true/>
   <key>SUFeedURL</key><string>${SU_FEED_URL}</string>
   <key>SUPublicEDKey</key><string>${SPARKLE_PUBLIC_ED_KEY}</string>
   <key>SUEnableAutomaticChecks</key><false/>
@@ -104,22 +99,9 @@ for arg in "$@"; do
   fi
 done
 
-if [[ "$SHOULD_INSTALL" == true || -d "$INSTALL_APP" ]]; then
-  if [[ -w "/Applications" ]]; then
-    WAS_RUNNING=false
-    if pgrep -f "/Glossa.app/Contents/MacOS" >/dev/null 2>&1; then
-      WAS_RUNNING=true
-      pkill -f "/Glossa.app/Contents/MacOS" 2>/dev/null || true
-      sleep 0.3
-    fi
-    rm -rf "$INSTALL_APP"
-    cp -R "$APP_BUNDLE" "$INSTALL_APP"
-    echo "Updated installed app bundle at: $INSTALL_APP"
-    if [[ "$WAS_RUNNING" == true ]]; then
-      open "$INSTALL_APP"
-      echo "Reopened Glossa.app"
-    fi
-  else
-    echo "提示：無法寫入 $INSTALL_APP，請手動執行：rm -rf \"$INSTALL_APP\" && cp -R \"$APP_BUNDLE\" \"$INSTALL_APP\""
-  fi
+APP_WAS_RUNNING=false
+if [[ ("$SHOULD_INSTALL" == true || -d "$INSTALL_APP") && -w "/Applications" ]]; then
+  stop_running_app_bundle "/Glossa.app/Contents/MacOS"
 fi
+install_and_relaunch_app_bundle \
+  "$APP_BUNDLE" "$INSTALL_APP" "Glossa" "$SHOULD_INSTALL" "$APP_WAS_RUNNING" "0" "0"

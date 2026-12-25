@@ -35,6 +35,30 @@ public enum SettingsTab: String, CaseIterable, Hashable, Sendable, Identifiable 
 }
 
 
+public enum PendingQuizExitAction: Equatable {
+    case navigate(MainDestination)
+    case openImportArticleSheet
+    case openSettingsTab(SettingsTab)
+
+    public var destination: MainDestination {
+        switch self {
+        case .navigate(let destination):
+            return destination
+        case .openImportArticleSheet:
+            return .articles
+        case .openSettingsTab:
+            return .settings
+        }
+    }
+
+    public var settingsTab: SettingsTab? {
+        if case .openSettingsTab(let tab) = self {
+            return tab
+        }
+        return nil
+    }
+}
+
 @MainActor @Observable
 public final class AppState {
     public let service: ReadingService
@@ -184,9 +208,7 @@ public final class AppState {
     public var quizActiveRootExcludedByDailyCount: Int = 0
     public var quizActivePriorAnsweredCount: Int = 0
     public var showQuizExitConfirmModal: Bool = false
-    public var pendingQuizExitDestination: MainDestination? = nil
-    public var pendingQuizExitSettingsTab: SettingsTab? = nil
-    public var pendingOpenImportArticleSheetAfterQuizExit: Bool = false
+    public var pendingQuizExitAction: PendingQuizExitAction? = nil
     @ObservationIgnored var activeInvalidAPIKeyProviders: [AIProviderKind] = []
     @ObservationIgnored var lastInvalidAPIKeyDegradedToOffline: Bool = false
     public var showRootQuizExitConfirmModal: Bool {
@@ -746,6 +768,32 @@ public final class AppState {
         openSettingsTab(.helpAndGuide)
     }
 
+    func clearPendingQuizExitAction() {
+        pendingQuizExitAction = nil
+    }
+
+    func consumePendingQuizExitAction() -> PendingQuizExitAction? {
+        defer { pendingQuizExitAction = nil }
+        return pendingQuizExitAction
+    }
+
+    func executePendingQuizExitAction(
+        _ action: PendingQuizExitAction,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) {
+        switch action {
+        case .navigate(let target):
+            performSidebarNavigation(to: target, now: now, calendar: calendar)
+        case .openImportArticleSheet:
+            performSidebarNavigation(to: .articles, now: now, calendar: calendar)
+            isShowingImportArticleSheet = true
+        case .openSettingsTab(let tab):
+            selectedSettingsTab = tab
+            performSidebarNavigation(to: .settings, now: now, calendar: calendar)
+        }
+    }
+
     /// Switches to 文章庫 and opens the article import sheet from any tab (respects unfinished quiz exit protection, #168).
     public func requestOpenImportArticleSheet(
         now: Date = Date(),
@@ -753,43 +801,31 @@ public final class AppState {
     ) {
         if destination == .quiz {
             if isMorphemeQuizActive {
-                pendingQuizExitSettingsTab = nil
-                pendingOpenImportArticleSheetAfterQuizExit = true
-                requestExitMorphemeQuiz(targetDestination: .articles, now: now, calendar: calendar)
+                requestExitMorphemeQuiz(pendingAction: .openImportArticleSheet, now: now, calendar: calendar)
                 return
             }
             if hasUnfinishedActiveQuizProgress {
-                pendingQuizExitSettingsTab = nil
-                pendingOpenImportArticleSheetAfterQuizExit = true
-                requestExitActiveQuiz(targetDestination: .articles, now: now, calendar: calendar)
+                requestExitActiveQuiz(pendingAction: .openImportArticleSheet, now: now, calendar: calendar)
                 return
             }
         }
-        pendingOpenImportArticleSheetAfterQuizExit = false
-        clearCrossPageReturnStack()
-        stopSpeaking()
-        destination = .articles
-        isShowingImportArticleSheet = true
+        clearPendingQuizExitAction()
+        executePendingQuizExitAction(.openImportArticleSheet, now: now, calendar: calendar)
     }
 
     func openSettingsTab(_ tab: SettingsTab) {
-        pendingOpenImportArticleSheetAfterQuizExit = false
         if destination == .quiz {
             if isMorphemeQuizActive {
-                pendingQuizExitSettingsTab = tab
-                requestExitMorphemeQuiz(targetDestination: .settings)
+                requestExitMorphemeQuiz(pendingAction: .openSettingsTab(tab))
                 return
             }
             if hasUnfinishedActiveQuizProgress {
-                pendingQuizExitSettingsTab = tab
-                requestExitActiveQuiz(targetDestination: .settings)
+                requestExitActiveQuiz(pendingAction: .openSettingsTab(tab))
                 return
             }
         }
-        clearCrossPageReturnStack()
-        stopSpeaking()
-        selectedSettingsTab = tab
-        destination = .settings
+        clearPendingQuizExitAction()
+        executePendingQuizExitAction(.openSettingsTab(tab))
     }
 
     /// Presents a persistent error notice with `×` and a "前往設定" CTA button for invalid AI API keys (#164).
