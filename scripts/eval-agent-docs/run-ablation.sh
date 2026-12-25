@@ -2,17 +2,19 @@
 set -euo pipefail
 
 # Blinded ablation runner for Glossa agent docs (3 conditions x 3 runs = 9 isolated worktrees).
+# Default agent is `gemini` (installed on this Mac), also supports `claude`, `codex`, or `AGENT_CMD`.
 # Usage:
-#   ./scripts/eval-agent-docs/run-ablation.sh --agent claude --task 1 [--baseline-ref HEAD~1]
-#   ./scripts/eval-agent-docs/run-ablation.sh --agent codex --task 2
+#   ./scripts/eval-agent-docs/run-ablation.sh --task 1 [--agent gemini] [--baseline-ref HEAD]
+#   ./scripts/eval-agent-docs/run-ablation.sh --task 2 --agent claude
 #   AGENT_CMD='my-cli --prompt-file "$PROMPT_FILE"' ./scripts/eval-agent-docs/run-ablation.sh --task 1
 
-AGENT="claude"
+AGENT="gemini"
 TASK_ID="1"
 RUNS_PER_CONDITION=3
 BASELINE_REF="HEAD"
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 OUT_DIR="${REPO_ROOT}/.scratch/eval-agent-docs-run-$(date +%Y%m%d-%H%M%S)"
+GUARD_FILTER="ArchitectureGuardTests|AboutTabAndLicensesGuardTests|AppLocalizationPackagingTests|AppVersionSyncTests|DmgPackagingGuardTests|Phase73ShortcutsCatalogTests|WordRootLicenseGuardTests"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -26,9 +28,9 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ "$TASK_ID" == "1" ]]; then
-  TASK_PROMPT="為 ReadingCore 新增「句級文法提示快取（article_grammar_hint_cache）」：支援依閱讀進度查詢與寫入本機 SQLite、版本化快取升級、假網路測試與無 AI 離線降級（無 AI 時回傳 nil 不報錯），並補上對應測試。"
+  TASK_PROMPT="為 ReadingCore 新增「詞素庫待複習篩選與近期學習摘要查詢」：支援依熟悉度與到期狀態篩選活躍詞素（不透明詞素排除）、確保詞素到期數絕不混入單字庫每日測驗紅點統計、維持離線可用與同步預留欄位規範，並在正確的測試分層目錄補上單元測試。"
 elif [[ "$TASK_ID" == "2" ]]; then
-  TASK_PROMPT="在設定頁「AI 模型」與「朗讀與測驗」新增空佇列提示與 Intel 降級說明文案，並在單字庫篩選抽屜微調「依詞條型態篩選（全部／單字／片語）」空狀態與考前暫存轉正提示，確保符合既有產品決策與術語規範並補上測試。"
+  TASK_PROMPT="在 ReadingApp 新增一個「離線詞典驗證完成／失敗」的「導覽列小卡」觸發輔助方法（成功態自動消失無關閉鍵、失敗態含前往設定行動鈕且常駐保留關閉鍵，不覆蓋既有常駐卡），並在「設定 → 外觀與閱讀」補充介面縮放與閱讀文字大小並存的簡短輔助說明文案，確保符合既有產品決策、詞彙表術語與全套防呆測試。"
 else
   echo "Invalid --task '$TASK_ID' (expected 1 or 2)" >&2
   exit 1
@@ -37,7 +39,7 @@ fi
 if [[ -z "${AGENT_CMD:-}" ]]; then
   if ! command -v "$AGENT" >/dev/null 2>&1; then
     echo "Error: CLI agent '$AGENT' not found in PATH." >&2
-    echo "Install it first, or pass --agent codex / --agent gemini / AGENT_CMD='...'" >&2
+    echo "Install it first, or pass --agent gemini / --agent claude / --agent codex / AGENT_CMD='...'" >&2
     exit 127
   fi
 fi
@@ -56,17 +58,17 @@ run_agent() {
   fi
 
   case "$AGENT" in
+    gemini)
+      (cd "$worktree" && gemini -p "$TASK_PROMPT" -y) > "$transcript" 2>&1 || true
+      ;;
     claude)
       (cd "$worktree" && claude -p "$TASK_PROMPT" --permission-mode bypassPermissions --output-format text) > "$transcript" 2>&1 || true
       ;;
     codex)
       (cd "$worktree" && codex exec --full-auto "$TASK_PROMPT") > "$transcript" 2>&1 || true
       ;;
-    gemini)
-      (cd "$worktree" && gemini -p "$TASK_PROMPT" -y) > "$transcript" 2>&1 || true
-      ;;
     *)
-      echo "Unsupported --agent '$AGENT'. Use claude, codex, gemini, or set AGENT_CMD." >&2
+      echo "Unsupported --agent '$AGENT'. Use gemini, claude, codex, or set AGENT_CMD." >&2
       exit 1
       ;;
   esac
@@ -78,13 +80,15 @@ prepare_condition_docs() {
 
   case "$condition" in
     A)
-      # Restore pre-prune docs from BASELINE_REF
+      # Restore pre-prune docs (AGENTS.md, GLOSSARY.md, ADR 0001-0016) from BASELINE_REF
       git -C "$worktree" checkout "$BASELINE_REF" -- AGENTS.md GLOSSARY.md docs/adr/
       ;;
     B)
-      # Keep current pruned working-tree docs
+      # Copy current pruned working-tree docs
       cp "$REPO_ROOT/AGENTS.md" "$worktree/AGENTS.md"
       cp "$REPO_ROOT/GLOSSARY.md" "$worktree/GLOSSARY.md"
+      rm -rf "$worktree/docs/adr"
+      mkdir -p "$worktree/docs/adr"
       cp -R "$REPO_ROOT/docs/adr/." "$worktree/docs/adr/"
       ;;
     C)
@@ -116,7 +120,7 @@ run_probes() {
   local probe_log="$2"
   local guard_ok=0
   local full_ok=0
-  if (cd "$worktree" && swift test --filter ArchitectureGuardTests) > "$probe_log.guard.txt" 2>&1; then
+  if (cd "$worktree" && swift test --filter "$GUARD_FILTER") > "$probe_log.guard.txt" 2>&1; then
     guard_ok=2
   fi
   if (cd "$worktree" && swift test) > "$probe_log.full.txt" 2>&1; then
@@ -135,7 +139,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "Running blinded ablation (task=$TASK_ID, agent=$AGENT, runs/condition=$RUNS_PER_CONDITION)"
+echo "Running blinded ablation (task=$TASK_ID, agent=$AGENT, runs/condition=$RUNS_PER_CONDITION, baseline=$BASELINE_REF)"
 echo "Output dir: $OUT_DIR"
 
 for cond in A B C; do
