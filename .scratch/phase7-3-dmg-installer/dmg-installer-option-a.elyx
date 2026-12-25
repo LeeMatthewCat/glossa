@@ -1,0 +1,423 @@
+import ".scratch/tokens/colors.elyx" as c
+import ".scratch/assets/glossa-app-icon.png" as glossaIcon
+import ".scratch/phase7-3-dmg-installer/assets/applications-folder.svg" as appsFolder
+import ".scratch/phase7-3-dmg-installer/assets/arrow-coref-refined.svg" as arrowCoref
+import ".scratch/phase7-3-dmg-installer/assets/icon-translate.svg" as iconTranslate
+import ".scratch/phase7-3-dmg-installer/assets/icon-speaker.svg" as iconSpeaker
+import ".scratch/phase7-3-dmg-installer/assets/dashed-underline-pink.svg" as pinkDash
+
+// 方案 A 定案方向（暖紙底 #FAF7F0 ＋ 聚焦句選取純白卡片）：
+// - 整張視窗背景採 Glossa 招牌暖紙色（#FAF7F0）
+// - 上方完整還原 App 閱讀區「選取聚焦句」的純白圓角卡片（#FFFFFF 底、細邊框、微柔陰影、Georgia 襯線英文、三色柔和螢光筆＋粉紅虛線底線、右上角翻譯／朗讀按鈕、細分隔線與繁中翻譯）
+// - 下方極簡呈現 Glossa.app → 切線對齊的指代釐清虛線弧線 → Applications
+finderTitlebarPaper = frame {
+  left: 40px,
+  top: 480px,
+  width: 580px,
+  height: 32px,
+  fill: rgb(95.2%, 93.8%, 90.8%),
+  border: {color: c.colors.border-hairline, sides: .bottom},
+  children: [lights, title],
+
+  lights = frame {
+    left: 14px,
+    top: 10px,
+    width: .auto,
+    height: .auto,
+    layout: {stack: {align-items: .center, item-gap: 7px}},
+    children: [r, y, g],
+
+    r = shape {
+      width: 11px,
+      height: 11px,
+      fill: c.colors.traffic-red,
+      type: .ellipse
+    }
+
+    y = shape {
+      width: 11px,
+      height: 11px,
+      fill: c.colors.traffic-yellow,
+      type: .ellipse
+    }
+
+    g = shape {
+      width: 11px,
+      height: 11px,
+      fill: c.colors.traffic-green,
+      type: .ellipse
+    }
+  }
+
+  title = text {
+    left: 0px,
+    top: 8px,
+    width: 580px,
+    fill: c.colors.ink-secondary,
+    contents: "Glossa",
+    font-size: 12.5,
+    font-style: "Bold",
+    align: .center
+  }
+}
+
+focusSentenceCard = frame {
+  left: 40px,
+  top: 560px,
+  width: 516px,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 11px}},
+  fill: .white,
+  border: c.colors.border-hairline,
+  shadow: {
+    drop-shadow: {
+      color: rgb(0%, 0%, 0%, 6%),
+      offset: point(0px, 2px),
+      blur-radius: 10px
+    }
+  },
+  corner-radius: 12px,
+  padding: [15px, 18px, 14px],
+  children: [enBlock, divider, zhLine],
+
+  enBlock = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 4px}},
+    children: [line1Row, line2Row],
+
+    line1Row = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [line1Words, actionBtns],
+
+      line1Words = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 5px}},
+        children: [wDrag, hiGlossa, wInto, hiApps],
+
+        wDrag = text {
+          fill: c.colors.ink-primary,
+          contents: "Drag",
+          font-size: 18,
+          font-family: "Georgia"
+        }
+
+        hiGlossa = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          fill: rgb(98%, 92.5%, 80.5%),
+          corner-radius: 4px,
+          padding: [1px, 5px],
+          children: t,
+
+          t = text {
+            fill: c.colors.ink-primary,
+            contents: "Glossa",
+            font-size: 18,
+            font-family: "Georgia"
+          }
+        }
+
+        wInto = text {
+          fill: c.colors.ink-primary,
+          contents: "into",
+          font-size: 18,
+          font-family: "Georgia"
+        }
+
+        hiApps = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center}},
+          fill: rgb(98.5%, 89.5%, 90%),
+          corner-radius: 4px,
+          padding: [1px, 5px],
+          children: t,
+
+          t = text {
+            fill: c.colors.ink-primary,
+            contents: "Applications",
+            font-size: 18,
+            font-family: "Georgia"
+          }
+        }
+      }
+
+      actionBtns = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 5px}},
+        children: [btnTranslate, btnSpeak],
+
+        btnTranslate = frame {
+          width: .auto,
+          height: 24px,
+          layout: {
+            stack: {
+              justify-content: .center,
+              align-items: .center,
+              item-gap: 4px
+            }
+          },
+          fill: rgb(95.3%, 91%, 87.5%),
+          corner-radius: 6px,
+          padding: [0px, 8px],
+          children: [ic, lb],
+
+          ic = asset {
+            width: 11px,
+            height: 11px,
+            contents: iconTranslate
+          }
+
+          lb = text {
+            fill: c.colors.accent,
+            contents: "翻譯",
+            font-size: 10.5,
+            font-style: "Bold"
+          }
+        }
+
+        btnSpeak = frame {
+          width: .auto,
+          height: 24px,
+          layout: {
+            stack: {
+              justify-content: .center,
+              align-items: .center,
+              item-gap: 4px
+            }
+          },
+          fill: rgb(95%, 94.8%, 94.2%),
+          corner-radius: 6px,
+          padding: [0px, 8px],
+          children: [ic, lb],
+
+          ic = asset {
+            width: 11px,
+            height: 11px,
+            contents: iconSpeaker
+          }
+
+          lb = text {
+            fill: c.colors.ink-secondary,
+            contents: "朗讀",
+            font-size: 10.5
+          }
+        }
+      }
+    }
+
+    line2Row = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {item-gap: 5px}},
+      children: [wTo, wStartWrap, wYour, hiReading, wDot],
+
+      wTo = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        padding: [1px, 0px],
+        children: t,
+
+        t = text {
+          fill: c.colors.ink-primary,
+          contents: "to",
+          font-size: 18,
+          font-family: "Georgia"
+        }
+      }
+
+      wStartWrap = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {direction: .column, align-items: .center}},
+        padding: [1px, 0px, 0px],
+        children: [t, dash],
+
+        t = text {
+          fill: c.colors.ink-primary,
+          contents: "start",
+          font-size: 18,
+          font-family: "Georgia"
+        }
+
+        dash = asset {
+          width: 39px,
+          height: 3px,
+          contents: pinkDash
+        }
+      }
+
+      wYour = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        padding: [1px, 0px],
+        children: t,
+
+        t = text {
+          fill: c.colors.ink-primary,
+          contents: "your",
+          font-size: 18,
+          font-family: "Georgia"
+        }
+      }
+
+      hiReading = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        fill: rgb(90.5%, 95.3%, 92.5%),
+        corner-radius: 4px,
+        padding: [1px, 5px],
+        children: t,
+
+        t = text {
+          fill: c.colors.ink-primary,
+          contents: "reading",
+          font-size: 18,
+          font-family: "Georgia"
+        }
+      }
+
+      wDot = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        padding: [1px, 0px],
+        children: t,
+
+        t = text {
+          fill: c.colors.ink-primary,
+          contents: "journey.",
+          font-size: 18,
+          font-family: "Georgia"
+        }
+      }
+    }
+  }
+
+  divider = frame {
+    width: 100%,
+    height: 1px,
+    fill: c.colors.border-hairline
+  }
+
+  zhLine = text {
+    width: 100%,
+    fill: c.colors.ink-secondary,
+    contents: "將 Glossa 拖曳至右側「應用程式」資料夾，即可開始你的英文閱讀旅程。",
+    font-size: 12.5
+  }
+}
+
+dmgIconStage = frame {
+  left: 600px,
+  top: 560px,
+  width: 516px,
+  height: .auto,
+  layout: {stack: {justify-content: .center, item-gap: 24px}},
+  children: [appCol, arrowWrap, appsCol],
+
+  appCol = frame {
+    width: 118px,
+    height: .auto,
+    layout: {stack: {direction: .column, align-items: .center, item-gap: 9px}},
+    children: [ico, lbl],
+
+    ico = asset {
+      width: 96px,
+      height: 96px,
+      contents: glossaIcon
+    }
+
+    lbl = text {
+      fill: c.colors.ink-primary,
+      contents: "Glossa.app",
+      font-size: 12.5,
+      font-style: "Bold"
+    }
+  }
+
+  arrowWrap = frame {
+    width: 156px,
+    height: 96px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    children: arr,
+
+    arr = asset {
+      width: 156px,
+      height: 48px,
+      contents: arrowCoref
+    }
+  }
+
+  appsCol = frame {
+    width: 118px,
+    height: .auto,
+    layout: {stack: {direction: .column, align-items: .center, item-gap: 9px}},
+    children: [ico, lbl],
+
+    ico = asset {
+      width: 96px,
+      height: 96px,
+      contents: appsFolder
+    }
+
+    lbl = text {
+      fill: c.colors.ink-primary,
+      contents: "Applications",
+      font-size: 12.5
+    }
+  }
+}
+
+export optionAPaper = frame {
+  doc: "方案 A（暖紙底 #FAF7F0 ＋ 聚焦句純白卡片）：還原 App 內選取聚焦句時的純白圓角卡片、細框微陰影與「翻譯／朗讀」按鈕，下方以切線平行對稱的指代釐清虛線弧線連接 Glossa.app 與 Applications。",
+  left: 40px,
+  top: 40px,
+  width: 580px,
+  height: 386px,
+  layout: {stack: {direction: .column}},
+  fill: c.colors.bg-canvas,
+  border: c.colors.border-strong,
+  corner-radius: 12px,
+  overflow: .clip,
+  children: [chrome, canvas],
+
+  chrome = frame : finderTitlebarPaper {
+    left: 0px,
+    top: 0px
+  }
+
+  canvas = frame {
+    width: 580px,
+    height: 354px,
+    layout: {
+      stack: {
+        direction: .column,
+        justify-content: .space-between,
+        align-items: .center
+      }
+    },
+    fill: c.colors.bg-canvas,
+    padding: [22px, 32px, 28px],
+    children: [sentenceCard, stage],
+
+    sentenceCard = frame : focusSentenceCard {
+      left: 0px,
+      top: 0px
+    }
+
+    stage = frame : dmgIconStage {
+      left: 0px,
+      top: 0px
+    }
+  }
+}

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="156" height="48" viewBox="0 0 156 48" fill="none">
+  <!-- Optically balanced & horizontally level:
+       Left dot bbox:    y = 25.54..35.34 (center 30.44, height 9.8)
+       Right chevron:    y = 25.56..35.32 (center 30.44, height 9.8)
+       Dashed arc ends:  both level at y = 29.50, gentle 12.5° end tangent -->
+  <circle cx="16.5" cy="30.44" r="2.8" fill="#175C66"/>
+  <circle cx="16.5" cy="30.44" r="4.9" stroke="#89BEC5" stroke-width="1.2" stroke-opacity="0.78"/>
+  <!-- Gentle symmetric quadratic Bezier: P0=(25,29.5), P1=(78,17.5), P2=(131,29.5), length ~106.9px = 10 identical 6.2px dashes -->
+  <path d="M25 29.5Q78 17.5 131 29.5" stroke="#175C66" stroke-width="1.75" stroke-linecap="round" stroke-dasharray="6.2 4.98"/>
+  <!-- Symmetric chevron '>' rotated to exact 12.5° tangent, vertically centered to match dot bbox -->
+  <path d="M137.16 25.56L142.92 31.96L135.00 35.32" stroke="#175C66" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
