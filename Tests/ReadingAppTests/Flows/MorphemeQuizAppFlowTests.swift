@@ -476,4 +476,70 @@ final class MorphemeQuizAppFlowTests: XCTestCase {
             appState.finishMorphemeQuizAndReturn(now: t2349, calendar: cal)
         }
     }
+
+    // MARK: - 6. Sidebar Navigation Target Preservation on Morpheme Quiz Exit (#166)
+
+    func testMorphemeQuizSidebarNavigationRecordsTargetDestinationAndJumpsAfterConfirm() throws {
+        let appState = try makeAppState()
+        let cal = utcCalendar
+        let t2349 = makeUTCDate(year: 2026, month: 12, day: 21, hour: 23, minute: 49)
+
+        XCTAssertTrue(
+            appState.startMorphemeQuiz(
+                mode: .highFreqNew,
+                scope: .all,
+                launchedFromMorphemeLibrary: false,
+                now: t2349,
+                limit: 3,
+                seed: 606
+            )
+        )
+        let q1 = try XCTUnwrap(appState.currentMorphemeQuizQuestion)
+        _ = appState.answerCurrentMorphemeQuizQuestion(optionIndex: q1.correctIndex, now: t2349)
+
+        // Clicking a sidebar tab opens exit confirm modal and records targetDestination without leaving quiz.
+        appState.requestNavigateFromSidebar(to: .vocab, now: t2349, calendar: cal)
+        XCTAssertTrue(appState.showMorphemeQuizExitConfirmModal)
+        XCTAssertTrue(appState.isMorphemeQuizActive)
+        XCTAssertEqual(appState.destination, .quiz)
+        XCTAssertEqual(appState.pendingQuizExitDestination, .vocab)
+
+        // Cancelling clears pending destination and stays in morpheme quiz.
+        appState.cancelExitMorphemeQuiz()
+        XCTAssertFalse(appState.showMorphemeQuizExitConfirmModal)
+        XCTAssertNil(appState.pendingQuizExitDestination)
+        XCTAssertTrue(appState.isMorphemeQuizActive)
+
+        // Requesting navigation to .articles and confirming saves progress AND jumps straight to .articles.
+        appState.requestNavigateFromSidebar(to: .articles, now: t2349, calendar: cal)
+        let saved = try XCTUnwrap(appState.confirmExitMorphemeQuiz(now: t2349, calendar: cal))
+        XCTAssertEqual(saved.answeredCount, 1)
+        XCTAssertEqual(saved.remainingCount, 2)
+        XCTAssertFalse(appState.isMorphemeQuizActive)
+        XCTAssertEqual(appState.destination, .articles)
+
+        // When launched from Morpheme Library, clicking a sidebar tab still jumps to the clicked tab (not .rootLibrary).
+        XCTAssertTrue(appState.resumeMorphemeQuiz(launchedFromMorphemeLibrary: true, now: t2349, seed: 607))
+        appState.openAISettings()
+        XCTAssertTrue(appState.showMorphemeQuizExitConfirmModal)
+        XCTAssertEqual(appState.pendingQuizExitDestination, .settings)
+        XCTAssertEqual(appState.pendingQuizExitSettingsTab, .ai)
+
+        _ = try XCTUnwrap(appState.confirmExitMorphemeQuiz(now: t2349, calendar: cal))
+        XCTAssertFalse(appState.isMorphemeQuizActive)
+        XCTAssertEqual(appState.destination, .settings)
+        XCTAssertEqual(appState.selectedSettingsTab, .ai)
+
+        // On summary stage (no unfinished progress), sidebar navigation exits cleanly and lands on target tab.
+        XCTAssertTrue(appState.resumeMorphemeQuiz(launchedFromMorphemeLibrary: false, now: t2349, seed: 608))
+        while appState.morphemeQuizStage != .summary {
+            let q = try XCTUnwrap(appState.currentMorphemeQuizQuestion)
+            _ = appState.answerCurrentMorphemeQuizQuestion(optionIndex: q.correctIndex, now: t2349)
+            appState.advanceMorphemeQuizQuestion()
+        }
+        appState.requestNavigateFromSidebar(to: .vocab, now: t2349, calendar: cal)
+        XCTAssertFalse(appState.showMorphemeQuizExitConfirmModal)
+        XCTAssertFalse(appState.isMorphemeQuizActive)
+        XCTAssertEqual(appState.destination, .vocab)
+    }
 }

@@ -292,4 +292,44 @@ final class MorphemeLibraryDataAndFSRSTests: XCTestCase {
         XCTAssertTrue(hub.continueItems.contains { $0.morphemeId == "pre_re" && $0.statusTone == .learning })
         XCTAssertLessThanOrEqual(hub.continueItems.count, 4)
     }
+
+    // MARK: - 5. Schema v7 -> v8 Migration Regression (Existing Pre-6-3 User DB)
+
+    func testSchemaV7DatabaseMigratesMorphemeTablesAndLoadsMorphemeHub() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("morpheme-v7-migration-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let userDBPath = tempDir.appendingPathComponent("user.sqlite").path
+
+        // 1. Simulate an existing Phase 6-2 (schema v7) user database without Phase 6-3 morpheme tables.
+        _ = try UserDatabase(path: userDBPath)
+        do {
+            let rawDB = try SQLiteDatabase(path: userDBPath, readOnly: false)
+            try rawDB.execute("""
+                DROP TABLE IF EXISTS morpheme_fsrs_states;
+                DROP TABLE IF EXISTS morpheme_recent_visits;
+                DROP TABLE IF EXISTS morpheme_quiz_sessions;
+                PRAGMA user_version = 7;
+            """)
+        }
+
+        // 2. Reopen via ReadingService (which runs UserDatabase.ensureSchema()) and verify full migration.
+        let upgradedService = try makeService(userDBPath: userDBPath)
+        let hub = try upgradedService.morphemeHubSnapshot(now: baseNow)
+        XCTAssertGreaterThan(hub.totalActiveMorphemeCount, 0)
+        XCTAssertGreaterThan(hub.rootPillar.totalCount, 0)
+        XCTAssertGreaterThan(hub.prefixPillar.totalCount, 0)
+        XCTAssertGreaterThan(hub.suffixPillar.totalCount, 0)
+
+        let quizSummary = try upgradedService.morphemeQuizHomeSummary(now: baseNow)
+        XCTAssertNil(quizSummary.activeSession)
+
+        _ = try upgradedService.setMorphemeFamiliarity(kind: .prefix, morphemeId: "pre_re", familiarity: .learning, now: baseNow)
+        try upgradedService.recordMorphemeVisit(kind: .prefix, morphemeId: "pre_re", now: baseNow)
+
+        let verifyDB = try SQLiteDatabase(path: userDBPath, readOnly: true)
+        let migratedVersion = try verifyDB.query("PRAGMA user_version;").first?.int(0) ?? 0
+        XCTAssertGreaterThanOrEqual(migratedVersion, 8)
+    }
 }

@@ -304,21 +304,28 @@ public struct QuizView: View {
         )
     }
 
-    private func inProgressDailyQuizCard(_ session: FormalQuizSessionRecord) -> some View {
+    private func inProgressRetentionText<S: UnfinishedQuizSessionExpiring>(
+        savedPrefix: String,
+        graceLabel: String = "跨午夜緩衝",
+        session: S
+    ) -> String {
         let expiryLabel = session.expiryClockHHmm()
-        let isMidnightGrace = session.isMidnightGrace()
+        if session.isMidnightGrace() {
+            return "\(savedPrefix)，\(graceLabel)保留至 \(expiryLabel)"
+        }
+        return "\(savedPrefix)，保留至今日結束（\(expiryLabel)）"
+    }
+
+    private func inProgressDailyQuizCard(_ session: FormalQuizSessionRecord) -> some View {
         let modeTitle: String = {
             if session.stage == .wrapup { return "錯題收尾" }
             if session.isEarlyPractice { return "提前複習" }
             return "每日複習（第 \(session.roundNumber) 輪）"
         }()
-        let retentionText = isMidnightGrace
-            ? "已作答題目已即時寫入 FSRS，跨午夜緩衝保留至 \(expiryLabel)"
-            : "已作答題目已即時寫入 FSRS，保留至今日結束（\(expiryLabel)）"
 
         return inProgressQuizBanner(
             title: "未完成進度：\(modeTitle)（已完成 \(session.answeredCount) / \(session.totalCount) 題，剩餘 \(session.remainingCount) 題）",
-            retentionText: retentionText,
+            retentionText: inProgressRetentionText(savedPrefix: "已作答題目已即時寫入 FSRS", session: session),
             buttonTitle: "繼續未完成測驗"
         ) {
             _ = appState.resumeDailyQuizSession(now: currentNow)
@@ -448,18 +455,9 @@ public struct QuizView: View {
     }
 
     private func inProgressRootQuizCard(_ session: RootQuizSessionRecord) -> some View {
-        let expiryLabel = RootQuizSessionPolicy.formatClockHHmm(session.expiresAt)
-        let isMidnightGrace = RootQuizSessionPolicy.isMidnightGrace(
-            savedAt: session.updatedAt,
-            expiresAt: session.expiresAt
-        )
-        let retentionText = isMidnightGrace
-            ? "已作答題目已即時寫入 FSRS，跨午夜緩衝保留至 \(expiryLabel)"
-            : "已作答題目已即時寫入 FSRS，保留至今日結束（\(expiryLabel)）"
-
-        return inProgressQuizBanner(
+        inProgressQuizBanner(
             title: "未完成進度：\(session.surfaceForm) 字根測驗（已完成 \(session.answeredCount) / \(session.totalCount) 題，剩餘 \(session.remainingCount) 題）",
-            retentionText: retentionText,
+            retentionText: inProgressRetentionText(savedPrefix: "已作答題目已即時寫入 FSRS", session: session),
             buttonTitle: "繼續未完成測驗"
         ) {
             _ = appState.resumeRootQuizSession(allomorphId: session.allomorphId, now: currentNow)
@@ -665,43 +663,20 @@ public struct QuizView: View {
     }
 
     private func unfinishedMorphemeQuizBanner(_ session: MorphemeQuizSessionRecord) -> some View {
-        let expiryLabel = session.expiryClockHHmm()
-        let isMidnightGrace = session.isMidnightGrace()
-        let retentionText = isMidnightGrace
-            ? "已作答題目已即時寫入獨立詞素 FSRS，跨午夜 +1 小時保護保留至 \(expiryLabel)"
-            : "已作答題目已即時寫入獨立詞素 FSRS，保留至今日結束（\(expiryLabel)）"
-
-        return HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text("未完成進度：\(session.mode.displayTitle) · \(session.scope.displayTitle)（已完成 \(session.answeredCount) / \(session.totalCount) 題，剩餘 \(session.remainingCount) 題）")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(palette.inkPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text(retentionText)
-                    .font(.system(size: 12.5))
-                    .monospacedDigit()
-                    .foregroundStyle(palette.inkSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: 16)
-
-            QuizHomePrimaryButton(title: "繼續作答 →", palette: palette) {
-                _ = appState.resumeMorphemeQuiz(
-                    launchedFromMorphemeLibrary: false,
-                    now: currentNow
-                )
-            }
+        inProgressQuizBanner(
+            title: "未完成進度：\(session.mode.displayTitle) · \(session.scope.displayTitle)（已完成 \(session.answeredCount) / \(session.totalCount) 題，剩餘 \(session.remainingCount) 題）",
+            retentionText: inProgressRetentionText(
+                savedPrefix: "已作答題目已即時寫入獨立詞素 FSRS",
+                graceLabel: "跨午夜 +1 小時保護",
+                session: session
+            ),
+            buttonTitle: "繼續作答 →"
+        ) {
+            _ = appState.resumeMorphemeQuiz(
+                launchedFromMorphemeLibrary: false,
+                now: currentNow
+            )
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.hlLearningBg.opacity(0.45), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .stroke(palette.hlLearningDot.opacity(0.6), lineWidth: 1)
-        )
     }
 
     private var tagCramSection: some View {
@@ -734,15 +709,9 @@ public struct QuizView: View {
 
     private func inProgressTagCramQuizCard(_ session: FormalQuizSessionRecord) -> some View {
         let tagName = session.tagName ?? ""
-        let expiryLabel = session.expiryClockHHmm()
-        let isMidnightGrace = session.isMidnightGrace()
-        let retentionText = isMidnightGrace
-            ? "已作答題目已即時同步，跨午夜緩衝保留至 \(expiryLabel)"
-            : "已作答題目已即時同步，保留至今日結束（\(expiryLabel)）"
-
         return inProgressQuizBanner(
             title: "未完成進度：標籤刷題 #\(tagName)（已完成 \(session.answeredCount) / \(session.totalCount) 題，剩餘 \(session.remainingCount) 題）",
-            retentionText: retentionText,
+            retentionText: inProgressRetentionText(savedPrefix: "已作答題目已即時同步", session: session),
             buttonTitle: "繼續未完成刷題"
         ) {
             _ = appState.resumeTagCramQuizSession(tagName: tagName, now: currentNow)
@@ -831,27 +800,21 @@ public struct QuizView: View {
 
     // @elyx .scratch/phase6-2-root-library-quiz/root-quiz-complete-flow.elyx#quizCardFront
     private func quizCardStage(card: QuizCardItem) -> some View {
-        let priorOffset = appState.isRootQuizMode
-            ? appState.quizActiveRootPriorAnsweredCount
-            : appState.quizActivePriorAnsweredCount
-        let progressText: String = {
-            if let rootSurface = appState.quizActiveRootSurfaceForm {
-                let currentNum = min(appState.quizActiveRootPriorAnsweredCount + appState.quizViewIndex + 1, max(1, appState.rootQuizOverallTotalCount))
-                return "字根測驗 \(rootSurface) · \(currentNum) / \(appState.rootQuizOverallTotalCount)"
-            }
-            if let tagName = appState.quizActiveTagName {
-                let currentNum = min(appState.quizActivePriorAnsweredCount + appState.quizViewIndex + 1, max(1, appState.activeQuizOverallTotalCount))
-                return "標籤刷題 #\(tagName) · \(currentNum) / \(appState.activeQuizOverallTotalCount)"
-            }
-            if appState.quizStage == .wrapup {
-                if appState.isRevisingQuizCard {
-                    return "錯題收尾 · 檢視第 \(appState.quizActivePriorAnsweredCount + appState.quizViewIndex + 1) 題"
-                }
-                return "錯題收尾 · 剩餘 \(appState.quizQueue.count) 題"
-            }
-            let currentNum = min(appState.quizActivePriorAnsweredCount + appState.quizViewIndex + 1, max(1, appState.activeQuizOverallTotalCount))
-            return "第 \(appState.quizRoundNumber) 輪 · \(currentNum) / \(appState.activeQuizOverallTotalCount)"
-        }()
+        let priorOffset = appState.quizActivePriorAnsweredCount
+        let totalCount = appState.activeQuizOverallTotalCount
+        let currentNum = min(priorOffset + appState.quizViewIndex + 1, max(1, totalCount))
+        let progressText: String = switch appState.activeFlashcardQuizMode {
+        case .root(_, let surface):
+            "字根測驗 \(surface) · \(currentNum) / \(totalCount)"
+        case .tagCram(let tagName):
+            "標籤刷題 #\(tagName) · \(currentNum) / \(totalCount)"
+        case .dailyWrapup:
+            appState.isRevisingQuizCard
+                ? "錯題收尾 · 檢視第 \(priorOffset + appState.quizViewIndex + 1) 題"
+                : "錯題收尾 · 剩餘 \(appState.quizQueue.count) 題"
+        case .dailyEarlyPractice, .daily:
+            "第 \(appState.quizRoundNumber) 輪 · \(currentNum) / \(totalCount)"
+        }
 
         let isFromRootReturn = appState.isRootQuizMode && appState.hasRootLibraryReturnEntry
 
@@ -1651,7 +1614,8 @@ public struct QuizView: View {
     private func ratingButtonRow(for card: QuizCardItem) -> some View {
         let prevChoice = appState.isRevisingQuizCard ? appState.currentQuizCardHistory?.chosenRating : nil
 
-        if appState.isRootQuizMode {
+        switch appState.activeFlashcardQuizMode {
+        case .root(_, let surfaceForm):
             let againSub = appState.service.previewRootQuizIntervalLabel(for: card, rating: .again, now: currentNow)
             let goodSub = appState.service.previewRootQuizIntervalLabel(for: card, rating: .good, now: currentNow)
 
@@ -1680,133 +1644,103 @@ public struct QuizView: View {
                     }
 
                     if appState.quizFlipped {
-                        uncollectedQuickCollectBox(surfaceForm: appState.quizActiveRootSurfaceForm ?? "")
+                        uncollectedQuickCollectBox(surfaceForm: surfaceForm)
                     }
                 }
             } else {
-                HStack(spacing: 12) {
+                standardTwoKeyRatingRow(againSubtitle: againSub, goodSubtitle: goodSub, prevChoice: prevChoice)
+            }
+
+        case .tagCram:
+            standardTwoKeyRatingRow(
+                againSubtitle: appState.service.previewTagCramIntervalLabel(for: card, rating: .again),
+                goodSubtitle: appState.service.previewTagCramIntervalLabel(for: card, rating: .good),
+                prevChoice: prevChoice
+            )
+
+        case .dailyWrapup, .dailyEarlyPractice, .daily:
+            if card.usesThreeKeyInitialRating {
+                HStack(spacing: 10) {
                     rateButton(
                         title: "不會",
-                        subtitle: againSub,
+                        subtitle: appState.service.previewExtendedIntervalLabel(for: .unknown),
                         accentColor: palette.hlUnknownInk,
                         borderColor: palette.hlUnknownDot,
                         tintBackground: palette.hlUnknownBg,
                         isPrevChoice: prevChoice == .again
                     ) {
-                        _ = appState.rateCurrentQuizCard(.again, now: currentNow)
+                        _ = appState.rateCurrentExtendedQuizCard(.unknown, now: currentNow)
                     }
 
                     rateButton(
-                        title: "會",
-                        subtitle: goodSub,
+                        title: "不熟",
+                        subtitle: appState.service.previewExtendedIntervalLabel(for: .learning),
+                        accentColor: palette.hlLearningInk,
+                        borderColor: palette.hlLearningDot,
+                        tintBackground: palette.hlLearningBg,
+                        isPrevChoice: prevChoice == .extendedLearning
+                    ) {
+                        _ = appState.rateCurrentExtendedQuizCard(.learning, now: currentNow)
+                    }
+
+                    rateButton(
+                        title: "已掌握",
+                        subtitle: appState.service.previewExtendedIntervalLabel(for: .mastered),
                         accentColor: palette.hlMasteredInk,
                         borderColor: palette.hlMasteredDot,
                         tintBackground: palette.hlMasteredBg,
-                        isPrevChoice: prevChoice == .good
+                        isPrevChoice: prevChoice == .extendedMastered
                     ) {
-                        _ = appState.rateCurrentQuizCard(.good, now: currentNow)
+                        _ = appState.rateCurrentExtendedQuizCard(.mastered, now: currentNow)
                     }
                 }
+            } else {
+                let failedToday = appState.quizFailedTodayLemmas.contains(card.lemma)
+                standardTwoKeyRatingRow(
+                    againSubtitle: appState.service.previewQuizIntervalLabel(
+                        for: card,
+                        rating: .again,
+                        failedToday: failedToday,
+                        desiredRetention: appState.preferences.desiredRetention
+                    ),
+                    goodSubtitle: appState.service.previewQuizIntervalLabel(
+                        for: card,
+                        rating: .good,
+                        failedToday: failedToday,
+                        desiredRetention: appState.preferences.desiredRetention
+                    ),
+                    prevChoice: prevChoice
+                )
             }
-        } else if !appState.isTagCramMode && card.usesThreeKeyInitialRating {
-            HStack(spacing: 10) {
-                rateButton(
-                    title: "不會",
-                    subtitle: appState.service.previewExtendedIntervalLabel(for: .unknown),
-                    accentColor: palette.hlUnknownInk,
-                    borderColor: palette.hlUnknownDot,
-                    tintBackground: palette.hlUnknownBg,
-                    isPrevChoice: prevChoice == .again
-                ) {
-                    _ = appState.rateCurrentExtendedQuizCard(.unknown, now: currentNow)
-                }
+        }
+    }
 
-                rateButton(
-                    title: "不熟",
-                    subtitle: appState.service.previewExtendedIntervalLabel(for: .learning),
-                    accentColor: palette.hlLearningInk,
-                    borderColor: palette.hlLearningDot,
-                    tintBackground: palette.hlLearningBg,
-                    isPrevChoice: prevChoice == .extendedLearning
-                ) {
-                    _ = appState.rateCurrentExtendedQuizCard(.learning, now: currentNow)
-                }
-
-                rateButton(
-                    title: "已掌握",
-                    subtitle: appState.service.previewExtendedIntervalLabel(for: .mastered),
-                    accentColor: palette.hlMasteredInk,
-                    borderColor: palette.hlMasteredDot,
-                    tintBackground: palette.hlMasteredBg,
-                    isPrevChoice: prevChoice == .extendedMastered
-                ) {
-                    _ = appState.rateCurrentExtendedQuizCard(.mastered, now: currentNow)
-                }
+    private func standardTwoKeyRatingRow(
+        againSubtitle: String,
+        goodSubtitle: String,
+        prevChoice: QuizRating?
+    ) -> some View {
+        HStack(spacing: 12) {
+            rateButton(
+                title: "不會",
+                subtitle: againSubtitle,
+                accentColor: palette.hlUnknownInk,
+                borderColor: palette.hlUnknownDot,
+                tintBackground: palette.hlUnknownBg,
+                isPrevChoice: prevChoice == .again
+            ) {
+                _ = appState.rateCurrentQuizCard(.again, now: currentNow)
             }
-        } else if appState.isTagCramMode {
-            let againSub = appState.service.previewTagCramIntervalLabel(for: card, rating: .again)
-            let goodSub = appState.service.previewTagCramIntervalLabel(for: card, rating: .good)
 
-            HStack(spacing: 12) {
-                rateButton(
-                    title: "不會",
-                    subtitle: againSub,
-                    accentColor: palette.hlUnknownInk,
-                    borderColor: palette.hlUnknownDot,
-                    tintBackground: palette.hlUnknownBg,
-                    isPrevChoice: prevChoice == .again
-                ) {
-                    _ = appState.rateCurrentQuizCard(.again, now: currentNow)
-                }
-
-                rateButton(
-                    title: "會",
-                    subtitle: goodSub,
-                    accentColor: palette.hlMasteredInk,
-                    borderColor: palette.hlMasteredDot,
-                    tintBackground: palette.hlMasteredBg,
-                    isPrevChoice: prevChoice == .good
-                ) {
-                    _ = appState.rateCurrentQuizCard(.good, now: currentNow)
-                }
-            }
-        } else {
-            let failedToday = appState.quizFailedTodayLemmas.contains(card.lemma)
-            let againSub = appState.service.previewQuizIntervalLabel(
-                for: card,
-                rating: .again,
-                failedToday: failedToday,
-                desiredRetention: appState.preferences.desiredRetention
-            )
-            let goodSub = appState.service.previewQuizIntervalLabel(
-                for: card,
-                rating: .good,
-                failedToday: failedToday,
-                desiredRetention: appState.preferences.desiredRetention
-            )
-
-            HStack(spacing: 12) {
-                rateButton(
-                    title: "不會",
-                    subtitle: againSub,
-                    accentColor: palette.hlUnknownInk,
-                    borderColor: palette.hlUnknownDot,
-                    tintBackground: palette.hlUnknownBg,
-                    isPrevChoice: prevChoice == .again
-                ) {
-                    _ = appState.rateCurrentQuizCard(.again, now: currentNow)
-                }
-
-                rateButton(
-                    title: "會",
-                    subtitle: goodSub,
-                    accentColor: palette.hlMasteredInk,
-                    borderColor: palette.hlMasteredDot,
-                    tintBackground: palette.hlMasteredBg,
-                    isPrevChoice: prevChoice == .good
-                ) {
-                    _ = appState.rateCurrentQuizCard(.good, now: currentNow)
-                }
+            rateButton(
+                title: "會",
+                subtitle: goodSubtitle,
+                accentColor: palette.hlMasteredInk,
+                borderColor: palette.hlMasteredDot,
+                tintBackground: palette.hlMasteredBg,
+                isPrevChoice: prevChoice == .good
+            ) {
+                _ = appState.rateCurrentQuizCard(.good, now: currentNow)
             }
         }
     }
@@ -1898,32 +1832,25 @@ public struct QuizView: View {
         let answered = appState.activeQuizOverallAnsweredCount
         let total = appState.activeQuizOverallTotalCount
         let remaining = appState.activeQuizRemainingCount
-        let (expiresAt, isMidnightGrace) = RootQuizSessionPolicy.computeExpiry(exitedAt: currentNow)
-        let nowClock = RootQuizSessionPolicy.formatClockHHmm(currentNow)
-        let expiryClock = RootQuizSessionPolicy.formatClockHHmm(expiresAt)
+        let (expiresAt, isMidnightGrace) = QuizSessionExpiryPolicy.computeExpiry(exitedAt: currentNow)
+        let nowClock = QuizSessionExpiryPolicy.formatClockHHmm(currentNow)
+        let expiryClock = QuizSessionExpiryPolicy.formatClockHHmm(expiresAt)
 
-        let titleText: String = {
-            if appState.isRootQuizMode {
-                return "字根測驗尚未完成（已完成 \(answered) / \(total) 題）"
-            }
-            if let tagName = appState.quizActiveTagName {
-                return "標籤刷題 #\(tagName) 尚未完成（已完成 \(answered) / \(total) 題）"
-            }
-            if appState.quizStage == .wrapup {
-                return "錯題收尾尚未完成（已完成 \(answered) / \(total) 題）"
-            }
-            if appState.quizIsEarlyPractice {
-                return "提前複習尚未完成（已完成 \(answered) / \(total) 題）"
-            }
-            return "每日字卡測驗尚未完成（已完成 \(answered) / \(total) 題）"
-        }()
+        let titlePrefix: String = switch appState.activeFlashcardQuizMode {
+        case .root: "字根測驗"
+        case .tagCram(let tagName): "標籤刷題 #\(tagName) "
+        case .dailyWrapup: "錯題收尾"
+        case .dailyEarlyPractice: "提前複習"
+        case .daily: "每日字卡測驗"
+        }
+        let titleText = "\(titlePrefix)尚未完成（已完成 \(answered) / \(total) 題）"
 
-        let bodyText: String = {
-            if appState.isTagCramMode {
-                return "確定要暫時離開嗎？已作答的 \(answered) 題會立刻寫入紀錄（主動單字同步進 FSRS），剩餘 \(remaining) 題將保留讓你稍後繼續刷題。"
-            }
-            return "確定要暫時離開嗎？已作答的 \(answered) 題會立刻寫入 FSRS 排程，剩餘 \(remaining) 題將保留讓你稍後繼續作答。"
-        }()
+        let bodyText: String = switch appState.activeFlashcardQuizMode {
+        case .tagCram:
+            "確定要暫時離開嗎？已作答的 \(answered) 題會立刻寫入紀錄（主動單字同步進 FSRS），剩餘 \(remaining) 題將保留讓你稍後繼續刷題。"
+        case .root, .dailyWrapup, .dailyEarlyPractice, .daily:
+            "確定要暫時離開嗎？已作答的 \(answered) 題會立刻寫入 FSRS 排程，剩餘 \(remaining) 題將保留讓你稍後繼續作答。"
+        }
 
         return ZStack {
             Color.black.opacity(0.32)
@@ -2105,31 +2032,28 @@ public struct QuizView: View {
 
     private var quizDoneStage: some View {
         let hasMoreDue = appState.quizHomeSummary.nextRoundCount > 0
-        let activeTag = appState.quizActiveTagName
-        let activeRootSurface = appState.quizActiveRootSurfaceForm
         let canReturnToRoot = appState.isRootQuizMode && appState.hasRootLibraryReturnEntry
 
-        let doneTitle: String = {
-            if let rootSurface = activeRootSurface { return "\(rootSurface) 字根測驗完成！" }
-            if let tag = activeTag { return "#\(tag) 刷題完成！" }
-            return "今天辛苦了！"
-        }()
-
-        let doneSubtitle: String = {
-            if activeRootSurface != nil {
-                return "本次字根測驗共完成 \(appState.quizTotalReviewed) 次作答，已收錄詞條的排程已同步寫入 FSRS。"
-            }
-            if activeTag != nil {
-                return "本次標籤刷題共完成 \(appState.quizTotalReviewed) 次作答，所有答錯題目也已於本輪重考過關。"
-            }
-            return "本次共完成 \(appState.quizTotalReviewed) 次複習（共 \(appState.quizRoundNumber) 輪），所有待鞏固的錯題也已收尾完成。"
-        }()
-
-        let restartTitle: String = {
-            if let rootSurface = activeRootSurface { return "再次測驗 \(rootSurface)" }
-            if activeTag != nil { return "再次測驗" }
-            return hasMoreDue ? "再次測驗（開新一輪）" : "再次測驗（提前複習）"
-        }()
+        let (doneTitle, doneSubtitle, restartTitle): (String, String, String) = switch appState.activeFlashcardQuizMode {
+        case .root(_, let rootSurface):
+            (
+                "\(rootSurface) 字根測驗完成！",
+                "本次字根測驗共完成 \(appState.quizTotalReviewed) 次作答，已收錄詞條的排程已同步寫入 FSRS。",
+                "再次測驗 \(rootSurface)"
+            )
+        case .tagCram(let tag):
+            (
+                "#\(tag) 刷題完成！",
+                "本次標籤刷題共完成 \(appState.quizTotalReviewed) 次作答，所有答錯題目也已於本輪重考過關。",
+                "再次測驗"
+            )
+        case .dailyWrapup, .dailyEarlyPractice, .daily:
+            (
+                "今天辛苦了！",
+                "本次共完成 \(appState.quizTotalReviewed) 次複習（共 \(appState.quizRoundNumber) 輪），所有待鞏固的錯題也已收尾完成。",
+                hasMoreDue ? "再次測驗（開新一輪）" : "再次測驗（提前複習）"
+            )
+        }
 
         return VStack(spacing: 18) {
             Text(doneTitle)

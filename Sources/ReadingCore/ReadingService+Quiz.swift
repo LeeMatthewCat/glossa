@@ -109,7 +109,7 @@ extension ReadingService {
         now: Date = Date(),
         calendar: Calendar = .current
     ) throws -> FormalQuizSessionRecord {
-        let (expiresAt, _) = RootQuizSessionPolicy.computeExpiry(exitedAt: now, calendar: calendar)
+        let (expiresAt, _) = QuizSessionExpiryPolicy.computeExpiry(exitedAt: now, calendar: calendar)
         let record = FormalQuizSessionRecord(
             sessionKey: FormalQuizSessionRecord.dailySessionKey,
             kind: .daily,
@@ -149,7 +149,7 @@ extension ReadingService {
     ) throws -> FormalQuizSessionRecord {
         let normalizedTag = Self.normalizeTagName(tagName)
         let key = FormalQuizSessionRecord.tagCramSessionKey(tagName: normalizedTag)
-        let (expiresAt, _) = RootQuizSessionPolicy.computeExpiry(exitedAt: now, calendar: calendar)
+        let (expiresAt, _) = QuizSessionExpiryPolicy.computeExpiry(exitedAt: now, calendar: calendar)
         let record = FormalQuizSessionRecord(
             sessionKey: key,
             kind: .tagCram,

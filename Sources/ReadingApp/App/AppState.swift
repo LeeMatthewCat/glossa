@@ -181,7 +181,6 @@ public final class AppState {
     public var quizActiveRootCollectedCount: Int = 0
     public var quizActiveRootAllWordsCount: Int = 0
     public var quizActiveRootExcludedByDailyCount: Int = 0
-    public var quizActiveRootPriorAnsweredCount: Int = 0
     public var quizActivePriorAnsweredCount: Int = 0
     public var showQuizExitConfirmModal: Bool = false
     public var pendingQuizExitDestination: MainDestination? = nil
@@ -702,14 +701,25 @@ public final class AppState {
 
     /// Jumps directly to "設定 → AI 模型" (respects unfinished quiz exit protection, #160, #164).
     public func openAISettings() {
-        if destination == .quiz && hasUnfinishedActiveQuizProgress {
-            pendingQuizExitSettingsTab = .ai
-            requestExitActiveQuiz(targetDestination: .settings)
-            return
+        openSettingsTab(.ai)
+    }
+
+    func openSettingsTab(_ tab: SettingsTab) {
+        if destination == .quiz {
+            if isMorphemeQuizActive {
+                pendingQuizExitSettingsTab = tab
+                requestExitMorphemeQuiz(targetDestination: .settings)
+                return
+            }
+            if hasUnfinishedActiveQuizProgress {
+                pendingQuizExitSettingsTab = tab
+                requestExitActiveQuiz(targetDestination: .settings)
+                return
+            }
         }
         clearCrossPageReturnStack()
         stopSpeaking()
-        selectedSettingsTab = .ai
+        selectedSettingsTab = tab
         destination = .settings
     }
 

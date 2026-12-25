@@ -232,7 +232,7 @@ extension ReadingService {
         )
     }
 
-    // MARK: - Unfinished Session Persistence (Midnight +1h Grace via RootQuizSessionPolicy)
+    // MARK: - Unfinished Session Persistence (Midnight +1h Grace via QuizSessionExpiryPolicy)
 
     /// Persists an unfinished Morpheme Quiz session with expiry `max(endOfLocalDay, exitedAt + 1 hour)`.
     @discardableResult
@@ -246,7 +246,7 @@ extension ReadingService {
         exitedAt: Date = Date(),
         calendar: Calendar = .current
     ) throws -> MorphemeQuizSessionRecord {
-        let (expiresAt, _) = RootQuizSessionPolicy.computeExpiry(exitedAt: exitedAt, calendar: calendar)
+        let (expiresAt, _) = QuizSessionExpiryPolicy.computeExpiry(exitedAt: exitedAt, calendar: calendar)
         let record = MorphemeQuizSessionRecord(
             mode: mode,
             scope: scope,

@@ -125,7 +125,7 @@ public struct MorphemeQuizQuestion: Identifiable, Hashable, Sendable {
 }
 
 /// Persisted unfinished Morpheme Quiz session supporting same-day and midnight +1h grace resume.
-public struct MorphemeQuizSessionRecord: Identifiable, Hashable, Sendable {
+public struct MorphemeQuizSessionRecord: Identifiable, Hashable, Sendable, UnfinishedQuizSessionExpiring {
     public static let activeSessionKey = "active"
 
     public let id: String
@@ -140,15 +140,6 @@ public struct MorphemeQuizSessionRecord: Identifiable, Hashable, Sendable {
     public let updatedAt: Date
 
     public var remainingCount: Int { remainingItems.count }
-
-    /// Returns true when `expiresAt` extends strictly past midnight of the day the session was saved.
-    public func isMidnightGrace(calendar: Calendar = .current) -> Bool {
-        RootQuizSessionPolicy.isMidnightGrace(savedAt: updatedAt, expiresAt: expiresAt, calendar: calendar)
-    }
-
-    public func expiryClockHHmm(calendar: Calendar = .current) -> String {
-        RootQuizSessionPolicy.formatClockHHmm(expiresAt, calendar: calendar)
-    }
 
     public init(
         id: String? = nil,

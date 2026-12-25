@@ -64,47 +64,6 @@ public enum DailyQuizRootSpacer {
     }
 }
 
-// MARK: - Root Quiz Session Expiry & Midnight +1 Hour Grace Policy (Phase 6-2.5, ADR-0012, #139)
-
-public enum RootQuizSessionPolicy {
-    public static let midnightGraceSeconds: TimeInterval = 3_600
-
-    /// Computes unfinished root-quiz session retention deadline: `max(endOfLocalDay, exitedAt + 1 hour)`.
-    /// Returns `isMidnightGraceActive = true` when exiting within 1 hour of midnight (e.g. `23:49 -> 00:49`).
-    public static func computeExpiry(
-        exitedAt: Date,
-        calendar: Calendar = .current
-    ) -> (expiresAt: Date, isMidnightGraceActive: Bool) {
-        let startOfDay = calendar.startOfDay(for: exitedAt)
-        let endOfDay = calendar.date(byAdding: .day, value: 1, to: startOfDay)
-            ?? exitedAt.addingTimeInterval(midnightGraceSeconds)
-        let graceDeadline = exitedAt.addingTimeInterval(midnightGraceSeconds)
-        if graceDeadline > endOfDay {
-            return (graceDeadline, true)
-        }
-        return (endOfDay, false)
-    }
-
-    public static func formatClockHHmm(_ date: Date, calendar: Calendar = .current) -> String {
-        let comps = calendar.dateComponents([.hour, .minute], from: date)
-        return String(format: "%02d:%02d", comps.hour ?? 0, comps.minute ?? 0)
-    }
-
-    /// Returns true when `expiresAt` extends strictly past the end of `savedAt`'s local calendar day
-    /// (handles `23:00:01 -> 00:00:01` as well as `23:49 -> 00:49` cleanly without minute heuristics).
-    public static func isMidnightGrace(
-        savedAt: Date,
-        expiresAt: Date,
-        calendar: Calendar = .current
-    ) -> Bool {
-        let startOfDay = calendar.startOfDay(for: savedAt)
-        guard let endOfDay = calendar.date(byAdding: .day, value: 1, to: startOfDay) else {
-            return false
-        }
-        return expiresAt > endOfDay
-    }
-}
-
 // MARK: - Root Quiz Engine, Dynamic Scope & Bidirectional Daily Dedup (Phase 6-2.4, ADR-0012, #137)
 
 extension ReadingService {
@@ -702,7 +661,7 @@ extension ReadingService {
         now: Date = Date(),
         calendar: Calendar = .current
     ) throws -> RootQuizSessionRecord {
-        let (expiresAt, _) = RootQuizSessionPolicy.computeExpiry(exitedAt: now, calendar: calendar)
+        let (expiresAt, _) = QuizSessionExpiryPolicy.computeExpiry(exitedAt: now, calendar: calendar)
         let record = RootQuizSessionRecord(
             allomorphId: allomorphId,
             surfaceForm: surfaceForm,

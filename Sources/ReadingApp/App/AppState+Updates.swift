@@ -24,15 +24,7 @@ extension AppState {
     }
 
     public func openAboutUpdateSettings() {
-        if destination == .quiz && hasUnfinishedActiveQuizProgress {
-            pendingQuizExitSettingsTab = .about
-            requestExitActiveQuiz(targetDestination: .settings)
-            return
-        }
-        clearCrossPageReturnStack()
-        stopSpeaking()
-        selectedSettingsTab = .about
-        destination = .settings
+        openSettingsTab(.about)
     }
 
     public func syncUpdateNoticeCard() {

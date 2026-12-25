@@ -274,4 +274,132 @@ final class FormalQuizSessionPersistenceTests: XCTestCase {
         )
         XCTAssertEqual(resumed?.cards.map(\.lemma), ["project"])
     }
+
+    func testSharedQuizSessionExpiryPolicyConsistencyAcrossAllQuizModes() throws {
+        let midday = makeDate(year: 2026, month: 6, day: 10, hour: 14, minute: 0)
+        let nearMidnight = makeDate(year: 2026, month: 6, day: 10, hour: 23, minute: 0, second: 1)
+        let (middayExpiry, middayGrace) = QuizSessionExpiryPolicy.computeExpiry(exitedAt: midday, calendar: utcCalendar)
+        let (graceExpiry, graceActive) = QuizSessionExpiryPolicy.computeExpiry(exitedAt: nearMidnight, calendar: utcCalendar)
+
+        XCTAssertFalse(middayGrace)
+        XCTAssertEqual(middayExpiry, makeDate(year: 2026, month: 6, day: 11, hour: 0, minute: 0))
+        XCTAssertTrue(graceActive)
+        XCTAssertEqual(graceExpiry, makeDate(year: 2026, month: 6, day: 11, hour: 0, minute: 0, second: 1))
+
+        let formal = FormalQuizSessionRecord(
+            sessionKey: FormalQuizSessionRecord.dailySessionKey,
+            kind: .daily,
+            totalCount: 3,
+            answeredCount: 1,
+            remainingSlots: [FormalQuizRemainingSlot(lemma: "alpha")],
+            expiresAt: graceExpiry,
+            createdAt: nearMidnight,
+            updatedAt: nearMidnight
+        )
+        let root = RootQuizSessionRecord(
+            allomorphId: "ject",
+            surfaceForm: "ject",
+            scopeMode: .collectedOnly,
+            scopeWordLimit: 4,
+            launchedFromRootLibrary: false,
+            totalCount: 3,
+            answeredCount: 1,
+            remainingLemmas: ["reject"],
+            expiresAt: graceExpiry,
+            createdAt: nearMidnight,
+            updatedAt: nearMidnight
+        )
+        let morpheme = MorphemeQuizSessionRecord(
+            mode: .highFreqNew,
+            scope: .all,
+            totalCount: 3,
+            answeredCount: 1,
+            correctCount: 1,
+            remainingItems: [MorphemeIdentifier(kind: .root, morphemeId: "ject")],
+            expiresAt: graceExpiry,
+            createdAt: nearMidnight,
+            updatedAt: nearMidnight
+        )
+
+        let records: [any UnfinishedQuizSessionExpiring] = [formal, root, morpheme]
+        for record in records {
+            XCTAssertTrue(record.isMidnightGrace(calendar: utcCalendar))
+            XCTAssertEqual(record.expiryClockHHmm(calendar: utcCalendar), "00:00")
+            XCTAssertTrue(record.isActive(at: makeDate(year: 2026, month: 6, day: 11, hour: 0, minute: 0, second: 0)))
+            XCTAssertFalse(record.isActive(at: graceExpiry))
+        }
+    }
+
+    func testSchemaV7UpgradeToV9AndV9IdempotentReopenCompatibility() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("schema-v7-to-v9-compat-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let userDBPath = tempDir.appendingPathComponent("user.sqlite").path
+
+        let now = makeDate(year: 2026, month: 6, day: 10, hour: 15, minute: 0)
+        do {
+            let seedService = try ReadingService(userDBPath: userDBPath)
+            _ = try seedService.collectActiveWord(lemma: "compat", now: now)
+        }
+
+        // Simulate a v7 database missing both Phase 6-3 morpheme tables (skipped v8) and Phase 7-2 formal_quiz_sessions (v9).
+        do {
+            let rawDB = try SQLiteDatabase(path: userDBPath, readOnly: false)
+            try rawDB.execute("""
+                DROP TABLE IF EXISTS morpheme_fsrs_states;
+                DROP TABLE IF EXISTS morpheme_recent_visits;
+                DROP TABLE IF EXISTS morpheme_quiz_sessions;
+                DROP TABLE IF EXISTS formal_quiz_sessions;
+                PRAGMA user_version = 7;
+            """)
+        }
+
+        // Upgrade v7 -> v9 and verify existing data + newly created session tables work.
+        let upgradedService = try ReadingService(userDBPath: userDBPath)
+        XCTAssertNotNil(try upgradedService.vocabEntry(lemma: "compat"))
+        _ = try upgradedService.saveUnfinishedDailyQuizSession(
+            isEarlyPractice: false,
+            stage: .card,
+            scope: .init(),
+            roundNumber: 1,
+            totalCount: 1,
+            answeredCount: 0,
+            againCount: 0,
+            goodCount: 0,
+            totalReviewed: 0,
+            handedOffCramCount: 0,
+            remainingSlots: [FormalQuizRemainingSlot(lemma: "compat")],
+            roundWrongLemmas: [],
+            accumulatedWrongLemmas: [],
+            sessionGoodLemmas: [],
+            now: now,
+            calendar: utcCalendar
+        )
+        _ = try upgradedService.saveUnfinishedMorphemeQuizSession(
+            mode: .highFreqNew,
+            scope: .all,
+            totalCount: 1,
+            answeredCount: 0,
+            correctCount: 0,
+            remainingItems: [MorphemeIdentifier(kind: .root, morphemeId: "ject")],
+            exitedAt: now,
+            calendar: utcCalendar
+        )
+
+        // Reopen an already-v9 database idempotently without losing persisted sessions or vocab.
+        let reopenedService = try ReadingService(userDBPath: userDBPath)
+        let verifyDB = try SQLiteDatabase(path: userDBPath, readOnly: true)
+        XCTAssertEqual(try verifyDB.query("PRAGMA user_version;").first?.int(0), 9)
+        XCTAssertNotNil(try reopenedService.vocabEntry(lemma: "compat"))
+        XCTAssertEqual(
+            try reopenedService.resumeFormalQuizSession(
+                sessionKey: FormalQuizSessionRecord.dailySessionKey,
+                now: now,
+                calendar: utcCalendar
+            )?.cards.map(\.lemma),
+            ["compat"]
+        )
+        XCTAssertEqual(try reopenedService.morphemeQuizHomeSummary(now: now).activeSession?.remainingCount, 1)
+    }
 }

@@ -225,16 +225,23 @@ extension AppState {
 
     // MARK: - Exit Confirmation & Persistence
 
-    public func requestExitMorphemeQuiz() {
+    public func requestExitMorphemeQuiz(
+        targetDestination: MainDestination? = nil,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) {
         if hasUnfinishedMorphemeQuizProgress {
+            pendingQuizExitDestination = targetDestination
             showMorphemeQuizExitConfirmModal = true
         } else {
-            finishMorphemeQuizAndReturn()
+            finishMorphemeQuizAndReturn(targetDestination: targetDestination, now: now, calendar: calendar)
         }
     }
 
     public func cancelExitMorphemeQuiz() {
         showMorphemeQuizExitConfirmModal = false
+        pendingQuizExitDestination = nil
+        pendingQuizExitSettingsTab = nil
     }
 
     @discardableResult
@@ -242,45 +249,85 @@ extension AppState {
         now: Date = Date(),
         calendar: Calendar = .current
     ) -> MorphemeQuizSessionRecord? {
+        let pendingDest = pendingQuizExitDestination
+        let pendingSettingsTab = pendingQuizExitSettingsTab
         showMorphemeQuizExitConfirmModal = false
+        pendingQuizExitDestination = nil
+        pendingQuizExitSettingsTab = nil
+
         let nextIndex = morphemeQuizNextUnansweredIndex
         var savedSession: MorphemeQuizSessionRecord? = nil
 
         if nextIndex < morphemeQuizQuestions.count {
             let remainingItems = morphemeQuizQuestions[nextIndex...].map(\.identifier)
-            savedSession = try? service.saveUnfinishedMorphemeQuizSession(
-                mode: morphemeQuizMode,
-                scope: morphemeQuizScope,
-                totalCount: morphemeQuizOverallTotalCount,
-                answeredCount: morphemeQuizOverallAnsweredCount,
-                correctCount: morphemeQuizOverallCorrectCount,
-                remainingItems: remainingItems,
-                exitedAt: now,
-                calendar: calendar
-            )
+            do {
+                savedSession = try service.saveUnfinishedMorphemeQuizSession(
+                    mode: morphemeQuizMode,
+                    scope: morphemeQuizScope,
+                    totalCount: morphemeQuizOverallTotalCount,
+                    answeredCount: morphemeQuizOverallAnsweredCount,
+                    correctCount: morphemeQuizOverallCorrectCount,
+                    remainingItems: remainingItems,
+                    exitedAt: now,
+                    calendar: calendar
+                )
+            } catch {
+                showSidebarToast(
+                    badge: .error,
+                    title: "儲存進度失敗",
+                    description: "無法儲存未完成詞素測驗進度，已保留目前作答畫面，請稍後再試。",
+                    duration: .long
+                )
+                return nil
+            }
         } else {
             try? service.clearUnfinishedMorphemeQuizSession()
         }
 
-        let returnToLibrary = morphemeQuizLaunchedFromLibrary
-        resetMorphemeQuizState()
-        syncQuizSummaries(now: now, calendar: calendar)
-        refreshMorphemeHub(now: now)
-        destination = returnToLibrary ? .rootLibrary : .quiz
+        completeMorphemeQuizExitNavigation(
+            pendingDestination: pendingDest,
+            pendingSettingsTab: pendingSettingsTab,
+            now: now,
+            calendar: calendar
+        )
         return savedSession
     }
 
     public func finishMorphemeQuizAndReturn(
+        targetDestination: MainDestination? = nil,
         now: Date = Date(),
         calendar: Calendar = .current
     ) {
+        let pendingDest = targetDestination ?? pendingQuizExitDestination
+        let pendingSettingsTab = pendingQuizExitSettingsTab
         showMorphemeQuizExitConfirmModal = false
+        pendingQuizExitDestination = nil
+        pendingQuizExitSettingsTab = nil
         try? service.clearUnfinishedMorphemeQuizSession()
+        completeMorphemeQuizExitNavigation(
+            pendingDestination: pendingDest,
+            pendingSettingsTab: pendingSettingsTab,
+            now: now,
+            calendar: calendar
+        )
+    }
+
+    private func completeMorphemeQuizExitNavigation(
+        pendingDestination: MainDestination?,
+        pendingSettingsTab: SettingsTab?,
+        now: Date,
+        calendar: Calendar
+    ) {
         let returnToLibrary = morphemeQuizLaunchedFromLibrary
         resetMorphemeQuizState()
         syncQuizSummaries(now: now, calendar: calendar)
         refreshMorphemeHub(now: now)
-        destination = returnToLibrary ? .rootLibrary : .quiz
+        if let pendingDestination {
+            pendingQuizExitSettingsTab = pendingSettingsTab
+            performSidebarNavigation(to: pendingDestination, now: now, calendar: calendar)
+        } else {
+            destination = returnToLibrary ? .rootLibrary : .quiz
+        }
     }
 
     // MARK: - Helpers

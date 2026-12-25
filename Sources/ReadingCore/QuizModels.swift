@@ -1,5 +1,75 @@
 import Foundation
 
+// MARK: - Shared Unfinished Quiz Session Expiry Policy (#139, #147, #160, #166)
+
+/// Single source of truth for unfinished quiz retention (`max(endOfLocalDay, exitedAt + 1 hour)`)
+/// shared across Daily Quiz, Tag Cram Quiz, Root Quiz, and Morpheme Quiz.
+public enum QuizSessionExpiryPolicy {
+    public static let midnightGraceSeconds: TimeInterval = 3_600
+
+    /// Computes unfinished session retention deadline: `max(endOfLocalDay, exitedAt + 1 hour)`.
+    /// Returns `isMidnightGraceActive = true` when exiting within 1 hour of midnight (e.g. `23:49 -> 00:49`).
+    public static func computeExpiry(
+        exitedAt: Date,
+        calendar: Calendar = .current
+    ) -> (expiresAt: Date, isMidnightGraceActive: Bool) {
+        let startOfDay = calendar.startOfDay(for: exitedAt)
+        let endOfDay = calendar.date(byAdding: .day, value: 1, to: startOfDay)
+            ?? exitedAt.addingTimeInterval(midnightGraceSeconds)
+        let graceDeadline = exitedAt.addingTimeInterval(midnightGraceSeconds)
+        if graceDeadline > endOfDay {
+            return (graceDeadline, true)
+        }
+        return (endOfDay, false)
+    }
+
+    /// Returns true when `expiresAt` extends strictly past the end of `savedAt`'s local calendar day
+    /// (handles `23:00:01 -> 00:00:01` as well as `23:49 -> 00:49` without minute heuristics).
+    public static func isMidnightGrace(
+        savedAt: Date,
+        expiresAt: Date,
+        calendar: Calendar = .current
+    ) -> Bool {
+        let startOfDay = calendar.startOfDay(for: savedAt)
+        guard let endOfDay = calendar.date(byAdding: .day, value: 1, to: startOfDay) else {
+            return false
+        }
+        return expiresAt > endOfDay
+    }
+
+    public static func isActive(expiresAt: Date, at now: Date) -> Bool {
+        expiresAt > now
+    }
+
+    public static func formatClockHHmm(_ date: Date, calendar: Calendar = .current) -> String {
+        let comps = calendar.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", comps.hour ?? 0, comps.minute ?? 0)
+    }
+}
+
+/// Backwards-compatible alias kept for callers referencing the original Phase 6-2 name.
+public typealias RootQuizSessionPolicy = QuizSessionExpiryPolicy
+
+/// Shared expiry helpers for persisted unfinished quiz sessions across all quiz modes.
+public protocol UnfinishedQuizSessionExpiring {
+    var updatedAt: Date { get }
+    var expiresAt: Date { get }
+}
+
+public extension UnfinishedQuizSessionExpiring {
+    func isMidnightGrace(calendar: Calendar = .current) -> Bool {
+        QuizSessionExpiryPolicy.isMidnightGrace(savedAt: updatedAt, expiresAt: expiresAt, calendar: calendar)
+    }
+
+    func expiryClockHHmm(calendar: Calendar = .current) -> String {
+        QuizSessionExpiryPolicy.formatClockHHmm(expiresAt, calendar: calendar)
+    }
+
+    func isActive(at now: Date) -> Bool {
+        QuizSessionExpiryPolicy.isActive(expiresAt: expiresAt, at: now)
+    }
+}
+
 /// Stage of the centered flashcard quiz flow.
 public enum QuizStage: String, Codable, Hashable, Sendable {
     case home
@@ -77,7 +147,7 @@ public struct FormalQuizRemainingSlot: Codable, Hashable, Sendable {
 
 /// Persisted unfinished session for Daily Quiz (`字卡測驗`) or Tag Cram Quiz (`標籤刷題`) (#160).
 /// Uses the same expiry policy as Root Quiz: `max(endOfLocalDay, exitedAt + 1 hour)`.
-public struct FormalQuizSessionRecord: Identifiable, Hashable, Sendable {
+public struct FormalQuizSessionRecord: Identifiable, Hashable, Sendable, UnfinishedQuizSessionExpiring {
     public static let dailySessionKey = "daily"
 
     public static func tagCramSessionKey(tagName: String) -> String {
@@ -107,14 +177,6 @@ public struct FormalQuizSessionRecord: Identifiable, Hashable, Sendable {
     public let updatedAt: Date
 
     public var remainingCount: Int { remainingSlots.count }
-
-    public func isMidnightGrace(calendar: Calendar = .current) -> Bool {
-        RootQuizSessionPolicy.isMidnightGrace(savedAt: updatedAt, expiresAt: expiresAt, calendar: calendar)
-    }
-
-    public func expiryClockHHmm(calendar: Calendar = .current) -> String {
-        RootQuizSessionPolicy.formatClockHHmm(expiresAt, calendar: calendar)
-    }
 
     public init(
         id: String? = nil,
@@ -407,7 +469,7 @@ public struct RootQuizDeckItem: Identifiable, Hashable, Sendable {
     }
 }
 
-public struct RootQuizSessionRecord: Identifiable, Hashable, Sendable {
+public struct RootQuizSessionRecord: Identifiable, Hashable, Sendable, UnfinishedQuizSessionExpiring {
     public let id: String
     public let allomorphId: String
     public let surfaceForm: String

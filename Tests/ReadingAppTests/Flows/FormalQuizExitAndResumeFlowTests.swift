@@ -322,4 +322,78 @@ final class FormalQuizExitAndResumeFlowTests: XCTestCase {
         XCTAssertEqual(appState.destination, .settings)
         XCTAssertEqual(appState.selectedSettingsTab, .about)
     }
+
+    func testConfirmExitSaveFailureShowsErrorToastAndStaysInActiveQuiz() throws {
+        let (appState, service, tempDir) = try makeAppState()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let dbPath = tempDir.appendingPathComponent("user.sqlite").path
+
+        let now = makeDate(year: 2026, month: 6, day: 10, hour: 20, minute: 0)
+        for lemma in ["quartz", "velvet", "zenith"] {
+            _ = try service.collectActiveWord(lemma: lemma, now: now)
+        }
+        _ = try service.batchImportCramWords(rawText: "amber\nbeacon\ncobalt", tagName: "期末考", now: now)
+        appState.refreshVocabTags()
+
+        // Inject a real SQLite write failure on formal_quiz_sessions.
+        let faultDB = try SQLiteDatabase(path: dbPath, readOnly: false)
+        try faultDB.execute("""
+            CREATE TRIGGER fail_formal_quiz_save
+            BEFORE INSERT ON formal_quiz_sessions
+            BEGIN
+                SELECT RAISE(ABORT, 'simulated disk error');
+            END;
+        """)
+
+        // 1. Daily Quiz save failure -> error toast shown, stays on active quiz card without leaving to target tab.
+        appState.destination = .quiz
+        appState.startQuiz(now: now, calendar: utcCalendar)
+        _ = appState.rateCurrentQuizCard(.good, now: now)
+        let activeLemmaBeforeFail = appState.currentQuizCard?.lemma
+
+        appState.requestNavigateFromSidebar(to: .articles, now: now, calendar: utcCalendar)
+        XCTAssertTrue(appState.showQuizExitConfirmModal)
+
+        let failedDailySave = appState.confirmExitActiveQuizAndSaveProgress(now: now, calendar: utcCalendar)
+        XCTAssertNil(failedDailySave)
+        XCTAssertFalse(appState.showQuizExitConfirmModal)
+        XCTAssertNil(appState.pendingQuizExitDestination)
+        XCTAssertEqual(appState.destination, .quiz, "Save failure must not navigate away to sidebar target")
+        XCTAssertEqual(appState.quizStage, .card, "Save failure must keep user on active quiz stage")
+        XCTAssertEqual(appState.quizActiveIndex, 1)
+        XCTAssertEqual(appState.currentQuizCard?.lemma, activeLemmaBeforeFail)
+        if case .toast(let badge, let title, _, _, _) = appState.sidebarNotices.items.first?.payload {
+            XCTAssertEqual(badge, .error)
+            XCTAssertEqual(title, "儲存進度失敗")
+        } else {
+            XCTFail("Expected error sidebar toast on daily quiz save failure")
+        }
+
+        // 2. Tag Cram Quiz save failure -> error toast shown, stays in active tag cram session.
+        appState.returnToQuizHome(now: now, calendar: utcCalendar)
+        appState.startTagCramQuiz(tagName: "期末考", now: now, calendar: utcCalendar)
+        _ = appState.rateCurrentQuizCard(.good, now: now)
+        let cramLemmaBeforeFail = appState.currentQuizCard?.lemma
+
+        appState.requestExitActiveQuiz(now: now, calendar: utcCalendar)
+        let failedTagSave = appState.confirmExitActiveQuizAndSaveProgress(now: now, calendar: utcCalendar)
+        XCTAssertNil(failedTagSave)
+        XCTAssertEqual(appState.quizStage, .card)
+        XCTAssertTrue(appState.isTagCramMode)
+        XCTAssertEqual(appState.currentQuizCard?.lemma, cramLemmaBeforeFail)
+        if case .toast(let badge, let title, _, _, _) = appState.sidebarNotices.items.first?.payload {
+            XCTAssertEqual(badge, .error)
+            XCTAssertEqual(title, "儲存進度失敗")
+        } else {
+            XCTFail("Expected error sidebar toast on tag cram save failure")
+        }
+
+        // 3. Removing the write fault allows immediate retry to succeed and return home cleanly.
+        try faultDB.execute("DROP TRIGGER fail_formal_quiz_save;")
+        appState.requestExitActiveQuiz(now: now, calendar: utcCalendar)
+        let recoveredSave = appState.confirmExitActiveQuizAndSaveProgress(now: now, calendar: utcCalendar)
+        XCTAssertEqual(recoveredSave?.kind, .tagCram)
+        XCTAssertEqual(recoveredSave?.remainingCount, 2)
+        XCTAssertEqual(appState.quizStage, .home)
+    }
 }

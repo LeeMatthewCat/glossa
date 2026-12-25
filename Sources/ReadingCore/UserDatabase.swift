@@ -39,6 +39,13 @@ public final class UserDatabase: @unchecked Sendable {
         }
     }
 
+    /// Schema version history (never downgrade; existing users may already be on v9):
+    /// - v1–v5: core articles, vocab/tags/relations, AI caches (`cache_version` in v5).
+    /// - v7 (v6 skipped during Phase 6-2): `root_browse_progress`, `daily_quiz_review_log`, `root_quiz_sessions`.
+    /// - v8 (skipped in release): Phase 6-3 (`8002bc7`) added `morpheme_fsrs_states`, `morpheme_recent_visits`,
+    ///   and `morpheme_quiz_sessions` without bumping `currentSchemaVersion` from 7.
+    /// - v9: Phase 7-2 (`730f55a`) added `formal_quiz_sessions` and jumped directly from 7 -> 9;
+    ///   `ensureSchema()` uses idempotent `CREATE TABLE IF NOT EXISTS` so both v7 and v8 databases upgrade cleanly.
     private static let currentSchemaVersion = 9
 
     private static let articleSelectColumns = """
@@ -74,6 +81,8 @@ public final class UserDatabase: @unchecked Sendable {
 
     public func ensureSchema() throws {
         let version = try db.query("PRAGMA user_version;").first?.int(0) ?? 0
+        // Fast path for up-to-date v9+ databases; any v7 or v8 database runs the idempotent DDL below
+        // to create missing Phase 6-3 morpheme tables and/or Phase 7-2 `formal_quiz_sessions`.
         if version >= Self.currentSchemaVersion {
             return
         }
