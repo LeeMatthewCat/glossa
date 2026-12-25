@@ -1,0 +1,1367 @@
+import ".scratch/components/sidebar-notice-card.elyx" as notice
+import ".scratch/tokens/colors.elyx" as c
+import "./bell-fill.svg" as bellIcon
+
+// 依 sidebar-notice-card.elyx 導覽列小卡（模板 C｜輕量訊息型）統一改版所有 Toast 場景。
+// 規格完全對齊導覽列小卡：192px 寬、14px 圓角、bg-surface 底色、border-hairline 細框、無陰影、
+// 18x18 圓形語意徽章 + 12px Bold 標題 + 24x24 noticeCircleCloseBtn + 11px ink-muted 內文。
+// 可在 Elyx 切換 appearance = default（暖紙）/ light（瑞士冷灰）/ dark（石墨極簡）預覽三套主題。
+export toastBadgeSuccess = frame {
+  doc: "Success 語意徽章（18x18，mastered-bg + mastered-dot ✓）",
+  left: 40px,
+  top: 40px,
+  width: 18px,
+  height: 18px,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: c.colors.mastered-bg,
+  corner-radius: 99px,
+  children: glyph,
+
+  glyph = text {
+    fill: c.colors.mastered-dot,
+    contents: "✓",
+    font-size: 10.5,
+    font-style: "Bold"
+  }
+}
+
+export toastBadgeInfo = frame {
+  doc: "Info / Neutral 語意徽章（18x18，learning-bg + 黃色小鈴鐺 bell.fill）",
+  left: 40px,
+  top: 100px,
+  width: 18px,
+  height: 18px,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: c.colors.learning-bg,
+  corner-radius: 99px,
+  children: glyph,
+
+  glyph = asset {
+    width: 11px,
+    height: 11px,
+    fill: c.colors.learning-dot,
+    contents: bellIcon
+  }
+}
+
+export toastBadgeWarning = frame {
+  doc: "Warning 語意徽章（18x18，learning-bg + learning-dot !）",
+  left: 40px,
+  top: 160px,
+  width: 18px,
+  height: 18px,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: c.colors.learning-bg,
+  corner-radius: 99px,
+  children: glyph,
+
+  glyph = text {
+    fill: c.colors.learning-dot,
+    contents: "!",
+    font-size: 11,
+    font-style: "Bold"
+  }
+}
+
+export toastBadgeError = frame {
+  doc: "Error 語意徽章（18x18，unknown-bg + unknown-dot !）",
+  left: 40px,
+  top: 220px,
+  width: 18px,
+  height: 18px,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: c.colors.unknown-bg,
+  corner-radius: 99px,
+  children: glyph,
+
+  glyph = text {
+    fill: c.colors.unknown-dot,
+    contents: "!",
+    font-size: 11,
+    font-style: "Bold"
+  }
+}
+
+export sidebarToastAllScenarios = frame {
+  doc: "全 App 6 大類 Toast 場景導覽列小卡總覽（192px 實寬，直接放在 bg-sidebar 底色上預覽真實對比）",
+  left: 460px,
+  top: 40px,
+  width: 688px,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 24px}},
+  fill: c.colors.bg-sidebar,
+  border: c.colors.border-strong,
+  corner-radius: 18px,
+  padding: [28px, 32px],
+  children: [boardHeader, rowTop, rowBottom],
+
+  boardHeader = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 12px}},
+    children: [headerLeft, legendRow],
+
+    headerLeft = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 4px}},
+      children: [title, subtitle],
+
+      title = text {
+        fill: c.colors.ink-primary,
+        contents: "導覽列小卡化 Toast · 全 6 大類場景卡片一覽",
+        font-size: 18,
+        font-style: "Bold"
+      }
+
+      subtitle = text {
+        width: 100%,
+        fill: c.colors.ink-secondary,
+        contents: "自動消失型（3–5 秒）不放 × 關閉鍵；常駐／含行動鈕卡（如 API 金鑰無效）保留右上角 ×。可切換三套主題預覽。",
+        font-size: 12
+      }
+    }
+
+    legendRow = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 14px}},
+      fill: c.colors.bg-surface,
+      border: c.colors.border-hairline,
+      corner-radius: 10px,
+      padding: [8px, 12px],
+      children: [legS, legI, legW, legE],
+
+      legS = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 6px}},
+        children: [b, l],
+
+        b = frame : toastBadgeSuccess {
+          left: 0px,
+          top: 0px
+        }
+
+        l = text {
+          fill: c.colors.ink-secondary,
+          contents: "完成 / 成功",
+          font-size: 11.5
+        }
+      }
+
+      legI = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 6px}},
+        children: [b, l],
+
+        b = frame : toastBadgeInfo {
+          left: 0px,
+          top: 0px
+        }
+
+        l = text {
+          fill: c.colors.ink-secondary,
+          contents: "狀態 / 提示",
+          font-size: 11.5
+        }
+      }
+
+      legW = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 6px}},
+        children: [b, l],
+
+        b = frame : toastBadgeWarning {
+          left: 0px,
+          top: 0px
+        }
+
+        l = text {
+          fill: c.colors.ink-secondary,
+          contents: "提醒 / 限制",
+          font-size: 11.5
+        }
+      }
+
+      legE = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 6px}},
+        children: [b, l],
+
+        b = frame : toastBadgeError {
+          left: 0px,
+          top: 0px
+        }
+
+        l = text {
+          fill: c.colors.ink-secondary,
+          contents: "錯誤 / 失效",
+          font-size: 11.5
+        }
+      }
+    }
+  }
+
+  rowTop = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 24px}},
+    children: [col1Reader, col2Vocab, col3Roots],
+
+    // 1. 文章庫與閱讀器
+    col1Reader = frame {
+      width: 192px,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 12px}},
+      children: [colTitle, c1, c2, c3, c4],
+
+      colTitle = text {
+        fill: c.colors.ink-secondary,
+        contents: "1. 文章庫與閱讀器",
+        font-size: 12.5,
+        font-style: "Bold"
+      }
+
+      c1 = frame {
+        width: 192px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 14px,
+        overflow: .clip,
+        padding: 12px,
+        children: [head, desc],
+
+        head = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: left,
+
+          left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [b, t],
+
+            b = frame : toastBadgeSuccess {
+              left: 0px,
+              top: 0px
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "已加入單字庫",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        desc = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "已將「ephemeral」加入單字庫。",
+          font-size: 11
+        }
+      }
+
+      c2 = frame {
+        width: 192px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 14px,
+        overflow: .clip,
+        padding: 12px,
+        children: [head, desc],
+
+        head = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: left,
+
+          left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [b, t],
+
+            b = frame : toastBadgeInfo {
+              left: 0px,
+              top: 0px
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "文字大小已套用",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        desc = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "已套用「大」文字大小，可直接繼續閱讀。",
+          font-size: 11
+        }
+      }
+
+      c3 = frame {
+        width: 192px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 14px,
+        overflow: .clip,
+        padding: 12px,
+        children: [head, desc],
+
+        head = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: left,
+
+          left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [b, t],
+
+            b = frame : toastBadgeInfo {
+              left: 0px,
+              top: 0px
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "已標記專有名詞",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        desc = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "已將「Silicon Valley」標記為專有名詞。",
+          font-size: 11
+        }
+      }
+
+      c4 = frame {
+        width: 192px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 14px,
+        overflow: .clip,
+        padding: 12px,
+        children: [head, desc],
+
+        head = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: left,
+
+          left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [b, t],
+
+            b = frame : toastBadgeError {
+              left: 0px,
+              top: 0px
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "查詞失敗",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        desc = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "無法讀取此詞條釋義，請稍後再試。",
+          font-size: 11
+        }
+      }
+    }
+
+    // 2. 單字庫與標籤管理
+    col2Vocab = frame {
+      width: 192px,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 12px}},
+      children: [colTitle, c1, c2, c3, c4],
+
+      colTitle = text {
+        fill: c.colors.ink-secondary,
+        contents: "2. 單字庫與標籤管理",
+        font-size: 12.5,
+        font-style: "Bold"
+      }
+
+      c1 = frame {
+        width: 192px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 14px,
+        overflow: .clip,
+        padding: 12px,
+        children: [head, desc],
+
+        head = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: left,
+
+          left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [b, t],
+
+            b = frame : toastBadgeSuccess {
+              left: 0px,
+              top: 0px
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "熟悉度已更新",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        desc = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "已收錄「ephemeral」並設為「不熟」。",
+          font-size: 11
+        }
+      }
+
+      c2 = frame {
+        width: 192px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 14px,
+        overflow: .clip,
+        padding: 12px,
+        children: [head, desc],
+
+        head = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: left,
+
+          left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [b, t],
+
+            b = frame : toastBadgeSuccess {
+              left: 0px,
+              top: 0px
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "批次加入完成",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        desc = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "已處理 12 詞：新增 8 詞、補貼標籤 4 詞（#期中考）。",
+          font-size: 11
+        }
+      }
+
+      c3 = frame {
+        width: 192px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 14px,
+        overflow: .clip,
+        padding: 12px,
+        children: [head, desc],
+
+        head = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: left,
+
+          left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [b, t],
+
+            b = frame : toastBadgeInfo {
+              left: 0px,
+              top: 0px
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "已轉為主動單字",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        desc = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "考前暫存已轉正為「不會」（排於明天複習）。",
+          font-size: 11
+        }
+      }
+
+      c4 = frame {
+        width: 192px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 14px,
+        overflow: .clip,
+        padding: 12px,
+        children: [head, desc],
+
+        head = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: left,
+
+          left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [b, t],
+
+            b = frame : toastBadgeSuccess {
+              left: 0px,
+              top: 0px
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "標籤已更名",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        desc = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "已將「#期中」更名為「#期中考」。",
+          font-size: 11
+        }
+      }
+    }
+
+    // 3. 詞素庫與字根詳情
+    col3Roots = frame {
+      width: 192px,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 12px}},
+      children: [colTitle, c1, c2, c3],
+
+      colTitle = text {
+        fill: c.colors.ink-secondary,
+        contents: "3. 詞素庫與字根詳情",
+        font-size: 12.5,
+        font-style: "Bold"
+      }
+
+      c1 = frame {
+        width: 192px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 14px,
+        overflow: .clip,
+        padding: 12px,
+        children: [head, desc],
+
+        head = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: left,
+
+          left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [b, t],
+
+            b = frame : toastBadgeSuccess {
+              left: 0px,
+              top: 0px
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "已加入單字庫",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        desc = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "已將「project」加入單字庫（詞素庫 · ject）。",
+          font-size: 11
+        }
+      }
+
+      c2 = frame {
+        width: 192px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 14px,
+        overflow: .clip,
+        padding: 12px,
+        children: [head, desc],
+
+        head = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: left,
+
+          left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [b, t],
+
+            b = frame : toastBadgeWarning {
+              left: 0px,
+              top: 0px
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "尚未解鎖測驗",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        desc = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "請先看完此字根的全部常用字以解鎖字根測驗。",
+          font-size: 11
+        }
+      }
+
+      c3 = frame {
+        width: 192px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 14px,
+        overflow: .clip,
+        padding: 12px,
+        children: [head, desc],
+
+        head = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: left,
+
+          left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [b, t],
+
+            b = frame : toastBadgeError {
+              left: 0px,
+              top: 0px
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "更新熟悉度失敗",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        desc = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "無法寫入詞素熟悉度，請稍後再試。",
+          font-size: 11
+        }
+      }
+    }
+  }
+
+  rowBottom = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 24px}},
+    children: [col4Quiz, col5MorphemeQuiz, col6Settings],
+
+    // 4. 每日複習、標籤刷題與字根測驗
+    col4Quiz = frame {
+      width: 192px,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 12px}},
+      children: [colTitle, c1, c2, c3, c4],
+
+      colTitle = text {
+        fill: c.colors.ink-secondary,
+        contents: "4. 每日／標籤／字根測驗",
+        font-size: 12.5,
+        font-style: "Bold"
+      }
+
+      c1 = frame {
+        width: 192px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 14px,
+        overflow: .clip,
+        padding: 12px,
+        children: [head, desc],
+
+        head = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: left,
+
+          left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [b, t],
+
+            b = frame : toastBadgeSuccess {
+              left: 0px,
+              top: 0px
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "已評「會」",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        desc = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "單字庫：不熟（3 天後再次複習）。",
+          font-size: 11
+        }
+      }
+
+      c2 = frame {
+        width: 192px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 14px,
+        overflow: .clip,
+        padding: 12px,
+        children: [head, desc],
+
+        head = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: left,
+
+          left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [b, t],
+
+            b = frame : toastBadgeInfo {
+              left: 0px,
+              top: 0px
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "進入第 2 輪",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        desc = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "16 題新到期＋4 題上輪不會。",
+          font-size: 11
+        }
+      }
+
+      c3 = frame {
+        width: 192px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 14px,
+        overflow: .clip,
+        padding: 12px,
+        children: [head, desc],
+
+        head = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: left,
+
+          left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [b, t],
+
+            b = frame : toastBadgeWarning {
+              left: 0px,
+              top: 0px
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "已回滾並修正",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        desc = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "已修正第 3 題「ephemeral」為「不會」。",
+          font-size: 11
+        }
+      }
+
+      c4 = frame {
+        width: 192px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 14px,
+        overflow: .clip,
+        padding: 12px,
+        children: [head, desc],
+
+        head = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: left,
+
+          left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [b, t],
+
+            b = frame : toastBadgeSuccess {
+              left: 0px,
+              top: 0px
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "今日複習已完成",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        desc = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "今日待複習單字已全部完成，可改開提前複習。",
+          font-size: 11
+        }
+      }
+    }
+
+    // 5. 獨立詞素測驗
+    col5MorphemeQuiz = frame {
+      width: 192px,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 12px}},
+      children: [colTitle, c1, c2, c3],
+
+      colTitle = text {
+        fill: c.colors.ink-secondary,
+        contents: "5. 獨立詞素測驗",
+        font-size: 12.5,
+        font-style: "Bold"
+      }
+
+      c1 = frame {
+        width: 192px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 14px,
+        overflow: .clip,
+        padding: 12px,
+        children: [head, desc],
+
+        head = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: left,
+
+          left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [b, t],
+
+            b = frame : toastBadgeInfo {
+              left: 0px,
+              top: 0px
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "暫無到期詞素",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        desc = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "今日暫無到期字根，可改抽考高頻新詞素。",
+          font-size: 11
+        }
+      }
+
+      c2 = frame {
+        width: 192px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 14px,
+        overflow: .clip,
+        padding: 12px,
+        children: [head, desc],
+
+        head = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: left,
+
+          left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [b, t],
+
+            b = frame : toastBadgeWarning {
+              left: 0px,
+              top: 0px
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "進度已過期",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        desc = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "此未完成詞素測驗進度已過期或已全數完成。",
+          font-size: 11
+        }
+      }
+
+      c3 = frame {
+        width: 192px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 14px,
+        overflow: .clip,
+        padding: 12px,
+        children: [head, desc],
+
+        head = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: left,
+
+          left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [b, t],
+
+            b = frame : toastBadgeError {
+              left: 0px,
+              top: 0px
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "記錄作答失敗",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        desc = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "無法寫入詞素測驗作答，請再試一次。",
+          font-size: 11
+        }
+      }
+    }
+
+    // 6. 設定、AI、朗讀與備份
+    col6Settings = frame {
+      width: 192px,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 12px}},
+      children: [colTitle, c1, c2, c3, c4],
+
+      colTitle = text {
+        fill: c.colors.ink-secondary,
+        contents: "6. 設定、AI、朗讀與備份",
+        font-size: 12.5,
+        font-style: "Bold"
+      }
+
+      c1 = frame {
+        width: 192px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 14px,
+        overflow: .clip,
+        padding: 12px,
+        children: [head, desc],
+
+        head = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: left,
+
+          left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [b, t],
+
+            b = frame : toastBadgeSuccess {
+              left: 0px,
+              top: 0px
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "TTS 模型已就緒",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        desc = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "本機 TTS 朗讀模型已就緒，已自動切換為 TTS 朗讀。",
+          font-size: 11
+        }
+      }
+
+      c2 = frame {
+        width: 192px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 14px,
+        overflow: .clip,
+        padding: 12px,
+        children: [head, desc],
+
+        head = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: left,
+
+          left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [b, t],
+
+            b = frame : toastBadgeSuccess {
+              left: 0px,
+              top: 0px
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "AI 連線成功",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        desc = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "已讀取 OpenAI 可用模型（14 個）。",
+          font-size: 11
+        }
+      }
+
+      c3 = frame {
+        width: 192px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 14px,
+        overflow: .clip,
+        padding: 12px,
+        children: [head, desc],
+
+        head = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: left,
+
+          left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [b, t],
+
+            b = frame : toastBadgeSuccess {
+              left: 0px,
+              top: 0px
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "資料備份完成",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        desc = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "已匯出備份檔 glossa-backup.sqlite。",
+          font-size: 11
+        }
+      }
+
+      c4 = frame {
+        width: 192px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 8px}},
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        corner-radius: 14px,
+        overflow: .clip,
+        padding: 12px,
+        children: [head, desc, actionBtn],
+
+        head = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: [left, close],
+
+          left = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [b, t],
+
+            b = frame : toastBadgeError {
+              left: 0px,
+              top: 0px
+            }
+
+            t = text {
+              fill: c.colors.ink-primary,
+              contents: "API 金鑰無效",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+
+          close = frame : notice.noticeCircleCloseBtn {
+            left: 0px,
+            top: 0px
+          }
+        }
+
+        desc = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "OpenAI 金鑰無效，已暫停呼叫並切換為離線模式。",
+          font-size: 11
+        }
+
+        actionBtn = frame {
+          width: 100%,
+          height: 30px,
+          layout: {stack: {justify-content: .center, align-items: .center}},
+          fill: c.colors.bg-surface-soft,
+          border: c.colors.border-strong,
+          corner-radius: 8px,
+          children: label,
+
+          label = text {
+            fill: c.colors.ink-primary,
+            contents: "前往設定",
+            font-size: 12
+          }
+        }
+      }
+    }
+  }
+}

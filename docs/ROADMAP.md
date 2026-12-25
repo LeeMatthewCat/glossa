@@ -4,6 +4,14 @@
 
 ---
 
+## 發版前必辦提醒（v0.0.0 上線檢核）
+
+- **補上 Sparkle 2 防竄改「驗票公鑰」（EdDSA `ed25519`）**：
+  - 目前 `Resources/` 內尚未放入 `SparklePublicEDKey.txt`，若未設定環境變數 `GLOSSA_SPARKLE_PUBLIC_ED_KEY` 就打包正式版，`Info.plist` 的 `SUPublicEDKey` 會是空字串；在 ad-hoc 簽章下 Sparkle 2 會拒絕啟動，導致正式版按「檢查更新」直接報錯。
+  - **發版前步驟**：執行 Sparkle 2 內附的 `generate_keys` 產生免費 `ed25519` 金鑰對 → 私鑰**僅保留於作者本機 Keychain（絕不提交至 Git）** → 將公鑰字串寫入 `Resources/SparklePublicEDKey.txt`（或於打包時透過 `GLOSSA_SPARKLE_PUBLIC_ED_KEY` 帶入）→ 重新執行 `bash scripts/package-mac-app.sh` 驗證正式版「檢查更新」可正常連線讀取 `appcast.xml`。
+
+---
+
 ## 1. 文章讀前生字預習（自動挑出值得先預習的生字）
 
 - **狀態**：未來想實作的功能（規劃中）
