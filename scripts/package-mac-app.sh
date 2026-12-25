@@ -10,7 +10,12 @@ cd "$ROOT_DIR"
 swift build --product ReadingApp
 
 rm -rf "$APP_BUNDLE"
-mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources/OnboardingIcons"
+mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources/OnboardingIcons" "$APP_BUNDLE/Contents/Resources/zh-Hant.lproj"
+cat > "$APP_BUNDLE/Contents/Resources/zh-Hant.lproj/InfoPlist.strings" <<'STRINGS'
+/* Localized bundle metadata for Traditional Chinese macOS system menus */
+"CFBundleDisplayName" = "Glossa";
+"CFBundleName" = "Glossa";
+STRINGS
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/ReadingApp"
 chmod +x "$APP_BUNDLE/Contents/MacOS/ReadingApp"
 
@@ -67,6 +72,11 @@ ${ICON_NAME_PLIST_ENTRY}
   <key>CFBundleIdentifier</key><string>local.glossa.app</string>
   <key>CFBundleName</key><string>Glossa</string>
   <key>CFBundleDisplayName</key><string>Glossa</string>
+  <key>CFBundleDevelopmentRegion</key><string>zh_TW</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>zh-Hant</string>
+  </array>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${APP_VERSION}</string>
   <key>CFBundleVersion</key><string>${APP_VERSION}</string>
@@ -96,9 +106,19 @@ done
 
 if [[ "$SHOULD_INSTALL" == true || -d "$INSTALL_APP" ]]; then
   if [[ -w "/Applications" ]]; then
+    WAS_RUNNING=false
+    if pgrep -f "/Glossa.app/Contents/MacOS" >/dev/null 2>&1; then
+      WAS_RUNNING=true
+      pkill -f "/Glossa.app/Contents/MacOS" 2>/dev/null || true
+      sleep 0.3
+    fi
     rm -rf "$INSTALL_APP"
     cp -R "$APP_BUNDLE" "$INSTALL_APP"
     echo "Updated installed app bundle at: $INSTALL_APP"
+    if [[ "$WAS_RUNNING" == true ]]; then
+      open "$INSTALL_APP"
+      echo "Reopened Glossa.app"
+    fi
   else
     echo "提示：無法寫入 $INSTALL_APP，請手動執行：rm -rf \"$INSTALL_APP\" && cp -R \"$APP_BUNDLE\" \"$INSTALL_APP\""
   fi

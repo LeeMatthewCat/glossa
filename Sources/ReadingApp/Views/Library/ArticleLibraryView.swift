@@ -4,7 +4,6 @@ import ReadingCore
 struct ArticleLibraryView: View {
     @Bindable var appState: AppState
 
-    @State private var showingAddSheet: Bool = false
     @State private var pendingDeleteArticle: Article? = nil
 
     private var palette: ThemePalette { appState.palette }
@@ -28,7 +27,7 @@ struct ArticleLibraryView: View {
             .frame(maxWidth: .infinity)
         }
         .background(palette.bgCanvas)
-        .sheet(isPresented: $showingAddSheet) {
+        .sheet(isPresented: $appState.isShowingImportArticleSheet) {
             AddArticleSheet(appState: appState)
         }
         .alert(
@@ -75,7 +74,7 @@ struct ArticleLibraryView: View {
             Spacer()
 
             Button {
-                showingAddSheet = true
+                appState.isShowingImportArticleSheet = true
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "plus")
@@ -111,7 +110,7 @@ struct ArticleLibraryView: View {
 
             HStack(spacing: 10) {
                 Button {
-                    showingAddSheet = true
+                    appState.isShowingImportArticleSheet = true
                 } label: {
                     Text("＋ 新增文章")
                         .font(.system(size: 14, weight: .semibold))

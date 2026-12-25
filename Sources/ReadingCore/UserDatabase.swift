@@ -1746,8 +1746,10 @@ public final class UserDatabase: @unchecked Sendable {
         let systemVoice = (rawSystemVoice?.isEmpty == false) ? rawSystemVoice : nil
         let rawNeuralVoice = map["neuralSpeechVoiceId"]?.trimmingCharacters(in: .whitespacesAndNewlines)
         let neuralVoice = (rawNeuralVoice?.isEmpty == false) ? rawNeuralVoice! : AppPreferences.defaultNeuralSpeechVoiceId
+        let interfaceZoom = map["interfaceZoom"].flatMap(Int.init).map(InterfaceZoom.clamped(percent:)) ?? .default
         return AppPreferences(
             theme: map["theme"].flatMap(AppTheme.init(rawValue:)) ?? .paper,
+            interfaceZoom: interfaceZoom,
             fontSize: map["readerFontSize"].flatMap(ReaderFontSize.init(rawValue:)) ?? .standard,
             showExtendedHighlights: map["showExtendedHighlights"].map { $0 != "false" } ?? true,
             speechRate: map["speechRate"].flatMap(SpeechRate.init(rawValue:)) ?? .standard,
@@ -1766,6 +1768,7 @@ public final class UserDatabase: @unchecked Sendable {
         let clampedRetention = min(0.97, max(0.70, prefs.desiredRetention))
         let pairs: [(String, String)] = [
             ("theme", prefs.theme.rawValue),
+            ("interfaceZoom", String(prefs.interfaceZoom.rawValue)),
             ("readerFontSize", prefs.fontSize.rawValue),
             ("showExtendedHighlights", prefs.showExtendedHighlights ? "true" : "false"),
             ("speechRate", prefs.speechRate.rawValue),

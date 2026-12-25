@@ -709,10 +709,11 @@ final class Onboarding42ControllerTests: XCTestCase {
         var maxY = Int.min
         var maxX = Int.min
         var redPixelCount = 0
+        // 翻車粒子採用 palette.hlUnknownDot (#D64545)，於 Display P3 視窗畫布下約為 (0.78, 0.31, 0.29)
         for y in 0..<rep.pixelsHigh {
             for x in 0..<rep.pixelsWide {
                 if let c = rep.colorAt(x: x, y: y),
-                   c.redComponent > 0.65 && c.greenComponent < 0.30 && c.blueComponent < 0.30 {
+                   c.redComponent > 0.65 && c.greenComponent < 0.36 && c.blueComponent < 0.36 {
                     redPixelCount += 1
                     maxX = max(maxX, x)
                     minY = min(minY, y)

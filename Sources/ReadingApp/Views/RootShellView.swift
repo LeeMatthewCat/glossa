@@ -1,8 +1,10 @@
+import AppKit
 import SwiftUI
 import ReadingCore
 
 public struct RootShellView: View {
     @Bindable var appState: AppState
+    @State private var zoomKeyMonitor: Any? = nil
 
     public init(appState: AppState) {
         self.appState = appState
@@ -24,27 +26,80 @@ public struct RootShellView: View {
         )
     }
 
-    public var body: some View {
-        ZStack(alignment: .bottom) {
-            HStack(spacing: 0) {
-                if !appState.sidebarCollapsed && !isDistractionFreeMorphemeQuiz {
-                    sidebarView
-                        .frame(width: 216)
-                        .transition(.move(edge: .leading).combined(with: .opacity))
-                }
+    public static func logicalViewportSize(
+        containerSize: CGSize,
+        zoom: InterfaceZoom
+    ) -> CGSize {
+        let scale = CGFloat(zoom.scaleFactor)
+        let safeWidth = max(1, containerSize.width)
+        let safeHeight = max(1, containerSize.height)
+        return CGSize(width: safeWidth / scale, height: safeHeight / scale)
+    }
 
-                mainWorkspace
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    public var body: some View {
+        let zoom = appState.preferences.interfaceZoom
+        let scale = CGFloat(zoom.scaleFactor)
+
+        GeometryReader { proxy in
+            let safeWidth = max(1, proxy.size.width)
+            let safeHeight = max(1, proxy.size.height)
+            let logical = Self.logicalViewportSize(containerSize: proxy.size, zoom: zoom)
+
+            ZStack(alignment: .bottom) {
+                HStack(spacing: 0) {
+                    if !appState.sidebarCollapsed && !isDistractionFreeMorphemeQuiz {
+                        sidebarView
+                            .frame(width: 216)
+                            .transition(.move(edge: .leading).combined(with: .opacity))
+                    }
+
+                    mainWorkspace
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .background(palette.bgCanvas)
+                .animation(.easeOut(duration: 0.2), value: appState.sidebarCollapsed)
+                .animation(.easeOut(duration: 0.2), value: isDistractionFreeMorphemeQuiz)
             }
-            .background(palette.bgCanvas)
-            .animation(.easeOut(duration: 0.2), value: appState.sidebarCollapsed)
-            .animation(.easeOut(duration: 0.2), value: isDistractionFreeMorphemeQuiz)
+            .frame(width: logical.width, height: logical.height, alignment: .topLeading)
+            .scaleEffect(scale, anchor: .topLeading)
+            .frame(width: safeWidth, height: safeHeight, alignment: .topLeading)
+            .clipped()
         }
+        .background(palette.bgCanvas)
         .background(WindowThemeAccessor(palette: palette))
         .toolbarBackground(palette.windowTitlebarColor, for: .windowToolbar)
         .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
         .toolbarColorScheme(palette.colorScheme, for: .windowToolbar)
         .preferredColorScheme(palette.colorScheme)
+        .onAppear {
+            installZoomKeyMonitorIfNeeded()
+        }
+        .onDisappear {
+            removeZoomKeyMonitor()
+        }
+    }
+
+    private func installZoomKeyMonitorIfNeeded() {
+        guard zoomKeyMonitor == nil else { return }
+        zoomKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard AppMenuCommandRouter.isUnshiftedZoomInKeyEquivalent(
+                charactersIgnoringModifiers: event.charactersIgnoringModifiers,
+                modifiers: event.modifierFlags
+            ) else {
+                return event
+            }
+            if appState.canZoomInInterface {
+                appState.zoomInInterface()
+            }
+            return nil
+        }
+    }
+
+    private func removeZoomKeyMonitor() {
+        if let monitor = zoomKeyMonitor {
+            NSEvent.removeMonitor(monitor)
+            zoomKeyMonitor = nil
+        }
     }
 
     // MARK: - Left Sidebar

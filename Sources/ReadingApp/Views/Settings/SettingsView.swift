@@ -32,7 +32,12 @@ struct SettingsView: View {
         ("查詞區設定不會／不熟／已掌握", ["1", "2", "3"]),
         ("查詞區將目前詞條從單字庫移除", ["0"]),
         ("字卡測驗：翻面／例句／翻譯／回溯／不會・會", ["Space", "E", "T", "←", "1", "2"]),
-        ("一次關閉查詞區、收合翻譯、停止朗讀與彈窗", ["Esc"])
+        ("一次關閉查詞區、收合翻譯、停止朗讀與彈窗", ["Esc"]),
+        ("開啟設定", ["⌘,"]),
+        ("匯入文章", ["⌘N"]),
+        ("收合／展開側邊欄", ["⌘\\"]),
+        ("前往文章庫／單字庫／詞素庫／測驗", ["⌘1", "⌘2", "⌘3", "⌘4"]),
+        ("放大介面／縮小介面／實際大小", ["⌘+", "⌘-", "⌘0"])
     ]
 
     struct RetentionTierOption: Identifiable, Hashable {
@@ -111,36 +116,39 @@ struct SettingsView: View {
     // MARK: - Top 5 Pill Tabs (#108)
 
     private var topTabsBar: some View {
-        HStack(spacing: 4) {
-            ForEach(SettingsTab.allCases) { tab in
-                let isSelected = appState.selectedSettingsTab == tab
-                Button {
-                    withAnimation(.easeOut(duration: 0.15)) {
-                        appState.selectedSettingsTab = tab
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                ForEach(SettingsTab.allCases) { tab in
+                    let isSelected = appState.selectedSettingsTab == tab
+                    Button {
+                        withAnimation(.easeOut(duration: 0.15)) {
+                            appState.selectedSettingsTab = tab
+                        }
+                    } label: {
+                        Text(tab.displayTitle)
+                            .font(.system(size: 13.5, weight: isSelected ? .semibold : .medium))
+                            .foregroundStyle(isSelected ? palette.inkPrimary : palette.inkSecondary)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(isSelected ? palette.bgSurface : Color.clear)
+                                    .shadow(color: isSelected ? Color.black.opacity(0.08) : .clear, radius: 3, y: 1)
+                            )
+                            .contentShape(Rectangle())
                     }
-                } label: {
-                    Text(tab.displayTitle)
-                        .font(.system(size: 13.5, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected ? palette.inkPrimary : palette.inkSecondary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 7)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(isSelected ? palette.bgSurface : Color.clear)
-                                .shadow(color: isSelected ? Color.black.opacity(0.08) : .clear, radius: 3, y: 1)
-                        )
-                        .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .pointingHandHover()
                 }
-                .buttonStyle(.plain)
-                .pointingHandHover()
             }
+            .padding(4)
+            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(palette.borderHairline, lineWidth: 1)
+            )
         }
-        .padding(4)
-        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(palette.borderHairline, lineWidth: 1)
-        )
     }
 
     @ViewBuilder
@@ -188,8 +196,18 @@ struct SettingsView: View {
 
                 rowDivider
 
-                // 2. Font size selector + In-Article live adjustment button (#110)
-                settingsRow(
+                // 2. Overall interface zoom selector (#170 / ADR-0016)
+                settingsAdaptiveRow(
+                    title: "介面縮放",
+                    subtitle: "等比例縮放整體介面（80%–130%），與閱讀文字大小各自獨立；亦可按 ⌘+／⌘-／⌘0 調整"
+                ) {
+                    interfaceZoomSelector
+                }
+
+                rowDivider
+
+                // 3. Font size selector + In-Article live adjustment button (#110)
+                settingsAdaptiveRow(
                     title: "閱讀文字大小",
                     subtitle: fontSubtitle
                 ) {
@@ -205,6 +223,8 @@ struct SettingsView: View {
                                     .font(.system(size: 12, weight: .bold))
                                 Text("在文章中調整")
                                     .font(.system(size: 13, weight: .bold))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                             }
                             .foregroundStyle(canAdjustInArticle ? palette.accentInk : palette.inkMuted)
                             .padding(.horizontal, 16)
@@ -300,6 +320,8 @@ struct SettingsView: View {
                         Text(theme.labelZh)
                             .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
                             .foregroundStyle(isSelected ? palette.inkPrimary : palette.inkSecondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     .padding(.horizontal, 11)
                     .padding(.vertical, 5)
@@ -412,6 +434,8 @@ struct SettingsView: View {
                     Text(label(item))
                         .font(.system(size: fontSize, weight: selected ? .semibold : .medium))
                         .foregroundStyle(selected ? palette.inkPrimary : palette.inkSecondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, horizontalPadding)
                         .padding(.vertical, 5)
                         .background(
@@ -424,8 +448,22 @@ struct SettingsView: View {
                 .buttonStyle(.plain)
             }
         }
+        .fixedSize(horizontal: true, vertical: false)
         .padding(3)
         .themedSurface(fill: palette.bgSurfaceSoft, border: palette.borderHairline, cornerRadius: 8)
+    }
+
+    private var interfaceZoomSelector: some View {
+        settingsSegmentedControl(
+            items: InterfaceZoom.allCases,
+            spacing: 2,
+            fontSize: 12.5,
+            horizontalPadding: 9,
+            label: \.label,
+            isSelected: { appState.preferences.interfaceZoom == $0 },
+            onSelect: { zoom in appState.setInterfaceZoom(zoom) }
+        )
+        .monospacedDigit()
     }
 
     private var fontSizeSelector: some View {
@@ -571,6 +609,48 @@ struct SettingsView: View {
                         .stroke(palette.borderHairline, lineWidth: 1)
                 )
         }
+    }
+
+    private func settingsAdaptiveRow<Control: View>(
+        title: String,
+        subtitle: String,
+        @ViewBuilder control: () -> Control
+    ) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 18) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 14.5, weight: .medium))
+                        .foregroundStyle(palette.inkPrimary)
+                    Text(subtitle)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(palette.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(minWidth: 220, idealWidth: 240, maxWidth: .infinity, alignment: .leading)
+
+                control()
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 14.5, weight: .medium))
+                        .foregroundStyle(palette.inkPrimary)
+                    Text(subtitle)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(palette.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                control()
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
     }
 
     private func settingsRow<Control: View>(

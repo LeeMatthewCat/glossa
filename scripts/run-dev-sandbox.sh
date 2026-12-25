@@ -41,11 +41,21 @@ done
 cd "$ROOT_DIR"
 swift build --product ReadingApp
 
-# 關掉舊的開發沙盒實例（只動沙盒，不影響正式 App）
-pkill -f "$APP_NAME.app/Contents/MacOS" 2>/dev/null || true
+# 記錄並關掉舊的開發沙盒實例（只動沙盒，不影響正式 App）
+WAS_RUNNING=false
+if pgrep -f "$APP_NAME.app/Contents/MacOS" >/dev/null 2>&1; then
+  WAS_RUNNING=true
+  pkill -f "$APP_NAME.app/Contents/MacOS" 2>/dev/null || true
+  sleep 0.3
+fi
 
 rm -rf "$APP_BUNDLE"
-mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources/OnboardingIcons"
+mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources/OnboardingIcons" "$APP_BUNDLE/Contents/Resources/zh-Hant.lproj"
+cat > "$APP_BUNDLE/Contents/Resources/zh-Hant.lproj/InfoPlist.strings" <<STRINGS
+/* Localized bundle metadata for Traditional Chinese macOS system menus */
+"CFBundleDisplayName" = "$APP_NAME";
+"CFBundleName" = "$APP_NAME";
+STRINGS
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/ReadingApp"
 chmod +x "$APP_BUNDLE/Contents/MacOS/ReadingApp"
 
@@ -85,6 +95,11 @@ ${ICON_NAME_PLIST_ENTRY}
   <key>CFBundleIdentifier</key><string>local.glossa.sandbox</string>
   <key>CFBundleName</key><string>$APP_NAME</string>
   <key>CFBundleDisplayName</key><string>$APP_NAME</string>
+  <key>CFBundleDevelopmentRegion</key><string>zh_TW</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>zh-Hant</string>
+  </array>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${APP_VERSION}</string>
   <key>CFBundleVersion</key><string>${APP_VERSION}</string>
@@ -117,4 +132,9 @@ fi
 if [[ $DO_OPEN -eq 1 ]]; then
   open -n ${OPEN_ARGS[@]+"${OPEN_ARGS[@]}"} "$APP_BUNDLE"
   echo "已開啟「${APP_NAME}」。"
+elif [[ "$WAS_RUNNING" == true ]]; then
+  REOPEN_TARGET="$APP_BUNDLE"
+  [[ -d "$INSTALL_APP" ]] && REOPEN_TARGET="$INSTALL_APP"
+  open -n ${OPEN_ARGS[@]+"${OPEN_ARGS[@]}"} "$REOPEN_TARGET"
+  echo "已重新開啟「${APP_NAME}」。"
 fi

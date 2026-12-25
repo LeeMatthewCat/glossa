@@ -70,6 +70,7 @@ public final class AppState {
     }
     public var lastOpenedArticleId: String? = nil
     public var isInArticleFontSizeAdjusting: Bool = false
+    public var isShowingImportArticleSheet: Bool = false
     public var sidebarCollapsed: Bool = false
     public let sidebarNotices = SidebarNoticeQueue()
     public let updateController: AppUpdateController
@@ -185,6 +186,7 @@ public final class AppState {
     public var showQuizExitConfirmModal: Bool = false
     public var pendingQuizExitDestination: MainDestination? = nil
     public var pendingQuizExitSettingsTab: SettingsTab? = nil
+    public var pendingOpenImportArticleSheetAfterQuizExit: Bool = false
     @ObservationIgnored var activeInvalidAPIKeyProviders: [AIProviderKind] = []
     @ObservationIgnored var lastInvalidAPIKeyDegradedToOffline: Bool = false
     public var showRootQuizExitConfirmModal: Bool {
@@ -596,6 +598,41 @@ public final class AppState {
         dataRevision += 1
     }
 
+    // MARK: - Overall Interface Zoom (Phase 7-3.3, #170 / ADR-0016)
+
+    public var interfaceZoom: InterfaceZoom {
+        preferences.interfaceZoom
+    }
+
+    public var canZoomInInterface: Bool {
+        preferences.interfaceZoom.canZoomIn
+    }
+
+    public var canZoomOutInterface: Bool {
+        preferences.interfaceZoom.canZoomOut
+    }
+
+    public var canResetInterfaceZoom: Bool {
+        !preferences.interfaceZoom.isDefault
+    }
+
+    public func setInterfaceZoom(_ zoom: InterfaceZoom) {
+        guard preferences.interfaceZoom != zoom else { return }
+        updatePreferences { $0.interfaceZoom = zoom }
+    }
+
+    public func zoomInInterface() {
+        setInterfaceZoom(preferences.interfaceZoom.zoomedIn())
+    }
+
+    public func zoomOutInterface() {
+        setInterfaceZoom(preferences.interfaceZoom.zoomedOut())
+    }
+
+    public func resetInterfaceZoom() {
+        setInterfaceZoom(.default)
+    }
+
     private func syncSpeechPreferences() {
         speechService.speechRate = preferences.speechRate
         if let composite = compositeSpeechService {
@@ -704,7 +741,39 @@ public final class AppState {
         openSettingsTab(.ai)
     }
 
+    /// Jumps directly to "設定 → 說明與教學" (respects unfinished quiz exit protection, #168).
+    public func openHelpAndGuideSettings() {
+        openSettingsTab(.helpAndGuide)
+    }
+
+    /// Switches to 文章庫 and opens the article import sheet from any tab (respects unfinished quiz exit protection, #168).
+    public func requestOpenImportArticleSheet(
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) {
+        if destination == .quiz {
+            if isMorphemeQuizActive {
+                pendingQuizExitSettingsTab = nil
+                pendingOpenImportArticleSheetAfterQuizExit = true
+                requestExitMorphemeQuiz(targetDestination: .articles, now: now, calendar: calendar)
+                return
+            }
+            if hasUnfinishedActiveQuizProgress {
+                pendingQuizExitSettingsTab = nil
+                pendingOpenImportArticleSheetAfterQuizExit = true
+                requestExitActiveQuiz(targetDestination: .articles, now: now, calendar: calendar)
+                return
+            }
+        }
+        pendingOpenImportArticleSheetAfterQuizExit = false
+        clearCrossPageReturnStack()
+        stopSpeaking()
+        destination = .articles
+        isShowingImportArticleSheet = true
+    }
+
     func openSettingsTab(_ tab: SettingsTab) {
+        pendingOpenImportArticleSheetAfterQuizExit = false
         if destination == .quiz {
             if isMorphemeQuizActive {
                 pendingQuizExitSettingsTab = tab

@@ -1363,10 +1363,54 @@ public enum SpeechEngineKind: String, Codable, CaseIterable, Hashable, Sendable 
     }
 }
 
+/// Phase 7-3.3 (#170 / ADR-0016): 整體介面縮放比例（80%–130%，每階 10%，預設 100%），
+/// 與僅調整文章內文的 `ReaderFontSize` 完全獨立互不覆蓋。
+public enum InterfaceZoom: Int, CaseIterable, Codable, Comparable, Hashable, Sendable, Identifiable {
+    case p80 = 80
+    case p90 = 90
+    case p100 = 100
+    case p110 = 110
+    case p120 = 120
+    case p130 = 130
+
+    public static let `default`: InterfaceZoom = .p100
+    public static let minimum: InterfaceZoom = .p80
+    public static let maximum: InterfaceZoom = .p130
+    public static let stepPercent: Int = 10
+
+    public var id: Int { rawValue }
+    public var percent: Int { rawValue }
+    public var scaleFactor: Double { Double(rawValue) / 100.0 }
+    public var label: String { "\(rawValue)%" }
+
+    public var canZoomIn: Bool { self < .maximum }
+    public var canZoomOut: Bool { self > .minimum }
+    public var isDefault: Bool { self == .default }
+
+    public static func < (lhs: InterfaceZoom, rhs: InterfaceZoom) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+
+    public func zoomedIn() -> InterfaceZoom {
+        Self.clamped(percent: rawValue + Self.stepPercent)
+    }
+
+    public func zoomedOut() -> InterfaceZoom {
+        Self.clamped(percent: rawValue - Self.stepPercent)
+    }
+
+    public static func clamped(percent: Int) -> InterfaceZoom {
+        let bounded = min(Self.maximum.rawValue, max(Self.minimum.rawValue, percent))
+        let rounded = ((bounded + (Self.stepPercent / 2)) / Self.stepPercent) * Self.stepPercent
+        return InterfaceZoom(rawValue: min(Self.maximum.rawValue, max(Self.minimum.rawValue, rounded))) ?? .default
+    }
+}
+
 public struct AppPreferences: Codable, Hashable, Sendable {
     public static let defaultNeuralSpeechVoiceId = "af_heart"
 
     public var theme: AppTheme
+    public var interfaceZoom: InterfaceZoom
     public var fontSize: ReaderFontSize
     public var showExtendedHighlights: Bool
     public var speechRate: SpeechRate
@@ -1380,6 +1424,7 @@ public struct AppPreferences: Codable, Hashable, Sendable {
 
     public init(
         theme: AppTheme = .paper,
+        interfaceZoom: InterfaceZoom = .default,
         fontSize: ReaderFontSize = .standard,
         showExtendedHighlights: Bool = true,
         speechRate: SpeechRate = .standard,
@@ -1392,6 +1437,7 @@ public struct AppPreferences: Codable, Hashable, Sendable {
         autoSpeakOnQuiz: Bool = false
     ) {
         self.theme = theme
+        self.interfaceZoom = interfaceZoom
         self.fontSize = fontSize
         self.showExtendedHighlights = showExtendedHighlights
         self.speechRate = speechRate
@@ -1408,6 +1454,7 @@ public struct AppPreferences: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case theme
+        case interfaceZoom
         case fontSize
         case showExtendedHighlights
         case speechRate
@@ -1423,6 +1470,11 @@ public struct AppPreferences: Codable, Hashable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.theme = try container.decodeIfPresent(AppTheme.self, forKey: .theme) ?? .paper
+        if let rawZoom = try container.decodeIfPresent(Int.self, forKey: .interfaceZoom) {
+            self.interfaceZoom = InterfaceZoom.clamped(percent: rawZoom)
+        } else {
+            self.interfaceZoom = .default
+        }
         self.fontSize = try container.decodeIfPresent(ReaderFontSize.self, forKey: .fontSize) ?? .standard
         self.showExtendedHighlights = try container.decodeIfPresent(Bool.self, forKey: .showExtendedHighlights) ?? true
         self.speechRate = try container.decodeIfPresent(SpeechRate.self, forKey: .speechRate) ?? .standard

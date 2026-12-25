@@ -570,6 +570,7 @@ extension AppState {
         now: Date = Date(),
         calendar: Calendar = .current
     ) {
+        pendingOpenImportArticleSheetAfterQuizExit = false
         if destination == .quiz && target != .quiz {
             if isMorphemeQuizActive {
                 requestExitMorphemeQuiz(targetDestination: target, now: now, calendar: calendar)
@@ -588,11 +589,16 @@ extension AppState {
         now: Date = Date(),
         calendar: Calendar = .current
     ) {
+        let shouldOpenImportSheet = pendingOpenImportArticleSheetAfterQuizExit
+        pendingOpenImportArticleSheetAfterQuizExit = false
         clearCrossPageReturnStack()
         switch target {
         case .articles:
             stopSpeaking()
             destination = .articles
+            if shouldOpenImportSheet {
+                isShowingImportArticleSheet = true
+            }
         case .reader:
             stopSpeaking()
             destination = target
@@ -622,6 +628,7 @@ extension AppState {
         showQuizExitConfirmModal = false
         pendingQuizExitDestination = nil
         pendingQuizExitSettingsTab = nil
+        pendingOpenImportArticleSheetAfterQuizExit = false
     }
 
     private func completeConfirmedQuizExit<Saved>(
@@ -631,9 +638,11 @@ extension AppState {
     ) -> Saved? {
         let pendingDest = pendingQuizExitDestination
         let pendingSettingsTab = pendingQuizExitSettingsTab
+        let pendingImportSheet = pendingOpenImportArticleSheetAfterQuizExit
         showQuizExitConfirmModal = false
         pendingQuizExitDestination = nil
         pendingQuizExitSettingsTab = nil
+        pendingOpenImportArticleSheetAfterQuizExit = false
 
         let saved: Saved?
         do {
@@ -652,6 +661,7 @@ extension AppState {
         returnToQuizHome(now: now, calendar: calendar)
         if let pendingDest {
             pendingQuizExitSettingsTab = pendingSettingsTab
+            pendingOpenImportArticleSheetAfterQuizExit = pendingImportSheet
             performSidebarNavigation(to: pendingDest, now: now, calendar: calendar)
         } else if returnToRoot {
             _ = popCrossPageReturn()
@@ -1676,6 +1686,7 @@ extension AppState {
         showQuizExitConfirmModal = false
         pendingQuizExitDestination = nil
         pendingQuizExitSettingsTab = nil
+        pendingOpenImportArticleSheetAfterQuizExit = false
         quizSessionHandedOffCramCount = 0
         quizRoundWrongLemmas = []
         quizAccumulatedWrongLemmas = []
@@ -1697,6 +1708,7 @@ extension AppState {
         showQuizExitConfirmModal = false
         pendingQuizExitDestination = nil
         pendingQuizExitSettingsTab = nil
+        pendingOpenImportArticleSheetAfterQuizExit = false
     }
 
     private func hasFailedSameDay(

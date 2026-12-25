@@ -64,17 +64,7 @@ struct ReadingApp: App {
         }
         .defaultSize(width: launchMode.defaultWindowSize.width, height: launchMode.defaultWindowSize.height)
         .commands {
-            let host = launchMode.host
-            CommandGroup(replacing: .sidebar) {
-                Button(host.sandboxAppState.sidebarCollapsed ? "展開側邊欄" : "收合側邊欄") {
-                    guard host.controller.phase == .enteredMainApp else { return }
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        host.sandboxAppState.sidebarCollapsed.toggle()
-                    }
-                }
-                .keyboardShortcut("\\", modifiers: .command)
-                .disabled(host.controller.phase != .enteredMainApp)
-            }
+            ReadingAppCommands(host: launchMode.host)
         }
     }
 }
