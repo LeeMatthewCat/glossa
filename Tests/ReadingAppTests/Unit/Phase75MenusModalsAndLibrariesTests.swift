@@ -174,6 +174,144 @@ final class Phase75MenusModalsAndLibrariesTests: XCTestCase {
         XCTAssertEqual(countDividers(in: uncollectedEntries), 0)
     }
 
+    func testVocabDetailAndLookupTrayMoreMenusMatchAcrossAllEntryStates() {
+        struct MenuSignature: Equatable {
+            let id: String
+            let title: String
+            let systemImage: String?
+            let iconColor: GlossaMenuIconColor
+            let isDestructive: Bool
+        }
+        func signature(of entries: [GlossaMenuEntry]) -> [MenuSignature] {
+            entries.map { entry in
+                switch entry {
+                case .divider(let id):
+                    return MenuSignature(id: "div:\(id)", title: "-", systemImage: nil, iconColor: .secondary, isDestructive: false)
+                case .item(let item):
+                    return MenuSignature(
+                        id: item.id,
+                        title: item.title,
+                        systemImage: item.systemImage,
+                        iconColor: item.iconColor,
+                        isDestructive: item.isDestructive
+                    )
+                }
+            }
+        }
+
+        func makeLookupResult(
+            lemma: String = "adapt",
+            surfaceForm: String = "adapt",
+            generalEntry: VocabEntry? = nil,
+            properNounEntry: VocabEntry? = nil,
+            showingProperNoun: Bool = false
+        ) -> WordLookupResult {
+            WordLookupResult(
+                surfaceForm: surfaceForm,
+                lemma: lemma,
+                inflectionLabel: nil,
+                dictionaryEntry: nil,
+                generalEntry: generalEntry,
+                properNounEntry: properNounEntry,
+                isIgnored: generalEntry?.entryKind == .ignored,
+                extendedSourceLemma: nil,
+                counterpartInfo: nil,
+                showingProperNoun: showingProperNoun
+            )
+        }
+
+        let activeEntry = makeSampleEntry(entryKind: .active, familiarity: .learning)
+        let properEntry = makeSampleEntry(
+            lemma: "apple",
+            displayForm: "Apple",
+            isProperNoun: true,
+            entryKind: .properNoun,
+            familiarity: nil
+        )
+        let ignoredEntry = makeSampleEntry(entryKind: .ignored, familiarity: nil)
+
+        // 1. General active word
+        XCTAssertEqual(
+            signature(of: VocabLibraryView.detailMoreMenuEntries(
+                detail: makeSampleDetail(entry: activeEntry),
+                onToggleProperNoun: {}, onToggleIgnored: {}, onRemoveFromVocab: {}
+            )),
+            signature(of: LookupTrayView.moreMenuEntries(
+                result: makeLookupResult(generalEntry: activeEntry),
+                onToggleProperNoun: {}, onToggleIgnored: {}, onRemoveFromVocab: {}
+            )),
+            "Active entry menus must match between Vocab Detail and Lookup Tray"
+        )
+
+        // 2. Proper noun
+        XCTAssertEqual(
+            signature(of: VocabLibraryView.detailMoreMenuEntries(
+                detail: makeSampleDetail(lemma: "apple", displayForm: "Apple", isProperNoun: true, entry: properEntry),
+                onToggleProperNoun: {}, onToggleIgnored: {}, onRemoveFromVocab: {}
+            )),
+            signature(of: LookupTrayView.moreMenuEntries(
+                result: makeLookupResult(lemma: "apple", surfaceForm: "Apple", properNounEntry: properEntry, showingProperNoun: true),
+                onToggleProperNoun: {}, onToggleIgnored: {}, onRemoveFromVocab: {}
+            )),
+            "Proper noun menus must match between Vocab Detail and Lookup Tray"
+        )
+
+        // 3. Ignored word (critical #193 parity check)
+        let detailIgnored = VocabLibraryView.detailMoreMenuEntries(
+            detail: makeSampleDetail(entry: ignoredEntry),
+            onToggleProperNoun: {}, onToggleIgnored: {}, onRemoveFromVocab: {}
+        )
+        let lookupIgnored = LookupTrayView.moreMenuEntries(
+            result: makeLookupResult(generalEntry: ignoredEntry),
+            onToggleProperNoun: {}, onToggleIgnored: {}, onRemoveFromVocab: {}
+        )
+        XCTAssertEqual(signature(of: detailIgnored), signature(of: lookupIgnored))
+        XCTAssertEqual(extractItems(from: lookupIgnored).map(\.title), ["標為專有名詞", "取消已忽略", "移出單字庫"])
+
+        // 4. Uncollected word
+        XCTAssertEqual(
+            signature(of: VocabLibraryView.detailMoreMenuEntries(
+                detail: makeSampleDetail(entry: nil),
+                onToggleProperNoun: {}, onToggleIgnored: {}, onRemoveFromVocab: {}
+            )),
+            signature(of: LookupTrayView.moreMenuEntries(
+                result: makeLookupResult(generalEntry: nil, properNounEntry: nil),
+                onToggleProperNoun: {}, onToggleIgnored: {}, onRemoveFromVocab: {}
+            )),
+            "Uncollected word menus must match between Vocab Detail and Lookup Tray"
+        )
+
+        // 5. Dual entry (general + linked proper noun) viewed on general side
+        let dualGeneralDetail = VocabDetail(
+            lemma: "apple",
+            displayForm: "apple",
+            isProperNoun: false,
+            entry: makeSampleEntry(lemma: "apple", displayForm: "apple", entryKind: .active, familiarity: .unknown),
+            linkedProperNoun: properEntry,
+            dictionaryEntry: nil,
+            sourceSentences: [],
+            relatedGroups: RelatedWordGroups()
+        )
+        let dualGeneralLookup = makeLookupResult(
+            lemma: "apple",
+            surfaceForm: "apple",
+            generalEntry: dualGeneralDetail.entry,
+            properNounEntry: properEntry,
+            showingProperNoun: false
+        )
+        XCTAssertEqual(
+            signature(of: VocabLibraryView.detailMoreMenuEntries(
+                detail: dualGeneralDetail,
+                onToggleProperNoun: {}, onToggleIgnored: {}, onRemoveFromVocab: {}
+            )),
+            signature(of: LookupTrayView.moreMenuEntries(
+                result: dualGeneralLookup,
+                onToggleProperNoun: {}, onToggleIgnored: {}, onRemoveFromVocab: {}
+            )),
+            "Dual-entry general view menus must match between Vocab Detail and Lookup Tray"
+        )
+    }
+
     // MARK: - Item 8: Vocab Tag "⋯" Menu Specs
 
     func testVocabTagMoreMenuEntriesAndActions() {

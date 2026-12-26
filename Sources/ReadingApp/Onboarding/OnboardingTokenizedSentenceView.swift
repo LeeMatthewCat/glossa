@@ -279,8 +279,8 @@ struct OnboardingMeasuredSentence: @unchecked Sendable {
             var x: CGFloat = 0
             var maxH: CGFloat = 0
 
-            for piece in cluster.pieces {
-                switch piece {
+            for indexed in cluster.pieces {
+                switch indexed.piece {
                 case .word(let token):
                     let style = highlightStyles[token.id] ?? .none
                     let isAccentSemibold = accentIds.contains(token.id) && style == .none

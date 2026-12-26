@@ -36,6 +36,10 @@ struct LookupTrayView: View {
     var onJumpToCoreferenceTarget: (() -> Void)? = nil
     var onTogglePhraseDowngrade: (() -> Void)? = nil
     var onExpandSelection: ((SpanExpansionDirection) -> Void)? = nil
+    var activeExampleSelectionIndex: Int? = nil
+    var activeExampleSelectionRange: FocusedSentenceSelectionRange? = nil
+    var onUpdateExampleDragSelection: ((Int, String, [FocusedSentenceDragPiece], FocusedSentenceSelectionRange?) -> Void)? = nil
+    var onHoverExampleSentenceChanged: ((Int, String, [FocusedSentenceDragPiece], Bool) -> Void)? = nil
     let onClose: () -> Void
 
     @State private var properNoteDraft: String = ""
@@ -708,6 +712,20 @@ struct LookupTrayView: View {
 
     // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item08MenuScenario1Default
     // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item08MenuScenario1AllIcons
+    static func moreMenuEntries(
+        result: WordLookupResult,
+        onToggleProperNoun: @escaping () -> Void,
+        onToggleIgnored: @escaping () -> Void,
+        onRemoveFromVocab: @escaping () -> Void
+    ) -> [GlossaMenuEntry] {
+        GlossaVocabEntryMoreMenu.entries(
+            state: VocabEntryMoreMenuState(lookupResult: result),
+            onToggleProperNoun: onToggleProperNoun,
+            onToggleIgnored: onToggleIgnored,
+            onRemoveFromVocab: onRemoveFromVocab
+        )
+    }
+
     private var moreActionsMenu: some View {
         GlossaPopoverMenuButton(
             palette: palette,
@@ -715,46 +733,26 @@ struct LookupTrayView: View {
             minWidth: 196,
             helpText: "更多操作",
             entries: {
-                var items: [GlossaMenuEntry] = [
-                    .item(GlossaMenuItem(
-                        id: "toggle-proper-noun",
-                        title: result.properNounEntry == nil ? "標為專有名詞" : "取消專有名詞",
-                        systemImage: result.properNounEntry == nil ? "tag" : "tag.slash",
-                        iconColor: .properBlue
-                    ) {
+                Self.moreMenuEntries(
+                    result: result,
+                    onToggleProperNoun: {
                         if result.properNounEntry == nil {
                             markAsProperNoun()
                         } else {
                             removeProperNoun()
                         }
-                    }),
-                    .item(GlossaMenuItem(
-                        id: "toggle-ignored",
-                        title: result.isIgnored ? "取消已忽略" : "標為已忽略",
-                        systemImage: result.isIgnored ? "eye" : "eye.slash",
-                        iconColor: .secondary
-                    ) {
+                    },
+                    onToggleIgnored: {
                         if result.isIgnored {
                             unignoreWord()
                         } else {
                             markAsIgnored()
                         }
-                    })
-                ]
-
-                if let general = result.generalEntry, general.entryKind != .ignored {
-                    items.append(.divider(id: "lookup-remove-sep"))
-                    items.append(.item(GlossaMenuItem(
-                        id: "remove-from-vocab",
-                        title: "移出單字庫",
-                        systemImage: "trash",
-                        isDestructive: true
-                    ) {
+                    },
+                    onRemoveFromVocab: {
                         removeGeneralEntry()
-                    }))
-                }
-
-                return items
+                    }
+                )
             }
         ) { isOpen in
             Image(systemName: "ellipsis")
@@ -993,8 +991,10 @@ struct LookupTrayView: View {
                     let inflections = result.dictionaryEntry?.inflections.map(\.form) ?? []
                     let defs = result.dictionaryEntry?.definitions ?? []
                     let brief = result.dictionaryEntry?.zhBrief ?? ""
-                    ForEach(Array(examples.enumerated()), id: \.offset) { _, example in
+                    ForEach(Array(examples.enumerated()), id: \.offset) { exampleIndex, example in
                         let exampleTokens = appState.service.tokenize(example.en)
+                        let exampleClusters = TokenCluster.build(from: exampleTokens)
+                        let examplePieces = TokenCluster.dragPieces(from: exampleClusters)
                         let accentIds = ExampleHighlightHelper.matchedEnglishTokenIds(
                             tokens: exampleTokens,
                             lemma: result.lemma,
@@ -1004,17 +1004,26 @@ struct LookupTrayView: View {
                         )
                         VStack(alignment: .leading, spacing: s.pt(3)) {
                             InteractiveSentenceTokensView(
-                                text: example.en,
-                                tokens: exampleTokens,
+                                clusters: exampleClusters,
+                                sentenceText: example.en,
+                                unitIndex: exampleIndex,
                                 highlightStyles: [:],
                                 selectedTokenIds: [],
                                 accentHighlightTokenIds: accentIds,
+                                isDragSelectEnabled: onUpdateExampleDragSelection != nil,
+                                dragSelectionRange: activeExampleSelectionIndex == exampleIndex ? activeExampleSelectionRange : nil,
+                                onDragSelectionChanged: { range in
+                                    onUpdateExampleDragSelection?(exampleIndex, example.en, examplePieces, range)
+                                },
+                                onHoverSentenceChanged: { hovering in
+                                    onHoverExampleSentenceChanged?(exampleIndex, example.en, examplePieces, hovering)
+                                },
                                 fontSize: 14,
                                 fontWeight: .regular,
                                 isSerif: false,
-                                isFocused: true,
                                 palette: palette,
                                 onTapWord: { token in
+                                    onUpdateExampleDragSelection?(exampleIndex, example.en, examplePieces, nil)
                                     let (lemma, _) = appState.service.resolveLemma(for: token.text)
                                     onLookupChained(
                                         LookupItem(

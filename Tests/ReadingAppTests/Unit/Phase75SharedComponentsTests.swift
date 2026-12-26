@@ -93,8 +93,12 @@ final class Phase75SharedComponentsTests: XCTestCase {
     }
 
     func testWindowModalPresenterLifecycleAndBackdropDismissCallback() {
+        GlossaWindowModalPresenter.resetPresentingModalsForTesting()
+        defer { GlossaWindowModalPresenter.resetPresentingModalsForTesting() }
+
         let presenter = GlossaWindowModalPresenter()
         XCTAssertFalse(presenter.isPresenting)
+        XCTAssertFalse(GlossaWindowModalPresenter.isAnyModalPresenting)
 
         let id = UUID()
         var dismissedCount = 0
@@ -105,14 +109,59 @@ final class Phase75SharedComponentsTests: XCTestCase {
             content: { Text("Modal") }
         )
         XCTAssertTrue(presenter.isPresenting)
+        XCTAssertTrue(GlossaWindowModalPresenter.isAnyModalPresenting)
 
         presenter.dismissActive()
         XCTAssertFalse(presenter.isPresenting)
+        XCTAssertFalse(GlossaWindowModalPresenter.isAnyModalPresenting)
         XCTAssertEqual(dismissedCount, 1)
 
         // Dismissing when idle is a no-op
         presenter.dismissActive()
         XCTAssertEqual(dismissedCount, 1)
+    }
+
+    func testWindowModalTrackingSurvivesConsecutiveSwitchAndOutOfOrderContainerDisappear() {
+        GlossaWindowModalPresenter.resetPresentingModalsForTesting()
+        defer { GlossaWindowModalPresenter.resetPresentingModalsForTesting() }
+
+        let presenter = GlossaWindowModalPresenter()
+        let modalA = UUID()
+        let modalB = UUID()
+        let containerAToken = UUID()
+        let containerBToken = UUID()
+
+        // Modal A appears
+        presenter.present(id: modalA, palette: ThemePalette.forTheme(.paper), onDismiss: {}, content: { Text("A") })
+        GlossaWindowModalPresenter.registerPresentingModal(id: containerAToken)
+        XCTAssertTrue(GlossaWindowModalPresenter.isAnyModalPresenting)
+
+        // Consecutive switch directly to Modal B while Modal A's view is still fading out
+        presenter.present(id: modalB, palette: ThemePalette.forTheme(.light), onDismiss: {}, content: { Text("B") })
+        GlossaWindowModalPresenter.registerPresentingModal(id: containerBToken)
+        XCTAssertTrue(GlossaWindowModalPresenter.isAnyModalPresenting)
+
+        // Modal A's delayed onDisappear fires after Modal B has already mounted
+        GlossaWindowModalPresenter.unregisterPresentingModal(id: containerAToken)
+        XCTAssertTrue(
+            GlossaWindowModalPresenter.isAnyModalPresenting,
+            "Old modal's onDisappear must not clear isAnyModalPresenting while Modal B is still open"
+        )
+
+        // Dismissing Modal A by stale ID is ignored and does not disturb Modal B
+        presenter.dismiss(id: modalA)
+        XCTAssertTrue(presenter.isPresenting)
+        XCTAssertTrue(GlossaWindowModalPresenter.isAnyModalPresenting)
+
+        // Dismissing Modal B and letting its container disappear clears tracking completely
+        presenter.dismiss(id: modalB)
+        GlossaWindowModalPresenter.unregisterPresentingModal(id: containerBToken)
+        XCTAssertFalse(presenter.isPresenting)
+        XCTAssertFalse(GlossaWindowModalPresenter.isAnyModalPresenting)
+    }
+
+    func testPopoverMenuCardUses15ptSymbolIconSize() {
+        XCTAssertEqual(GlossaPopoverMenuCard.symbolIconPointSize, 15)
     }
 
     // MARK: - SlidingSegmentTone & Custom Override

@@ -315,11 +315,11 @@ public struct ThemePalette: Sendable {
         colorScheme == .dark ? .darkAqua : .aqua
     }
 
-    /// Live-overlay backdrop dimming color derived from `backdropScrim` for in-window modals.
+    /// Live-overlay backdrop dimming color derived from each theme's `backdropScrim` token.
     public var modalBackdropOverlay: Color {
         colorScheme == .dark
             ? backdropScrim.opacity(0.68)
-            : Color.black.opacity(0.28)
+            : backdropScrim.opacity(0.62)
     }
 
     public func vocabStatusDotColor(entryKind: VocabEntryKind, familiarity: Familiarity?) -> Color {

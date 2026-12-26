@@ -314,6 +314,23 @@ final class ThemePaletteTests: XCTestCase {
         XCTAssertEqual(Set([srgb(paper.unknownBorder).hex24, srgb(light.unknownBorder).hex24, srgb(dark.unknownBorder).hex24]).count, 3)
         XCTAssertEqual(Set([srgb(paper.backdropScrim).hex24, srgb(light.backdropScrim).hex24, srgb(dark.backdropScrim).hex24]).count, 3)
 
+        // Modal backdrop overlay must derive from each theme's own backdropScrim RGB channels (not hardcoded black)
+        for theme in AppTheme.allCases {
+            let p = ThemePalette.forTheme(theme)
+            let scrim = srgb(p.backdropScrim)
+            let overlay = srgb(p.modalBackdropOverlay)
+            XCTAssertEqual(overlay.r, scrim.r, accuracy: 0.01, "\(theme.rawValue): modalBackdropOverlay red must match backdropScrim")
+            XCTAssertEqual(overlay.g, scrim.g, accuracy: 0.01, "\(theme.rawValue): modalBackdropOverlay green must match backdropScrim")
+            XCTAssertEqual(overlay.b, scrim.b, accuracy: 0.01, "\(theme.rawValue): modalBackdropOverlay blue must match backdropScrim")
+            XCTAssertGreaterThan(overlay.a, 0.4, "\(theme.rawValue): modalBackdropOverlay must visibly dim the background")
+            XCTAssertLessThan(overlay.a, 0.9, "\(theme.rawValue): modalBackdropOverlay must remain semi-transparent")
+        }
+        XCTAssertEqual(
+            Set([srgb(paper.modalBackdropOverlay).hex24, srgb(light.modalBackdropOverlay).hex24, srgb(dark.modalBackdropOverlay).hex24]).count,
+            3,
+            "All three themes must have distinct tinted modal backdrop overlays"
+        )
+
         // Dark mode selectionBackground luminance must be strictly lower than light and paper for white-ink legibility
         XCTAssertLessThan(srgb(dark.selectionBackground).relativeLuminance, srgb(light.selectionBackground).relativeLuminance)
         XCTAssertLessThan(srgb(dark.selectionBackground).relativeLuminance, srgb(paper.selectionBackground).relativeLuminance)

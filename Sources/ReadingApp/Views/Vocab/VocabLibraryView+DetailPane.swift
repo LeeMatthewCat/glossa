@@ -205,43 +205,12 @@ extension VocabLibraryView {
         onToggleIgnored: @escaping () -> Void,
         onRemoveFromVocab: @escaping () -> Void
     ) -> [GlossaMenuEntry] {
-        var entries: [GlossaMenuEntry] = [
-            .item(
-                GlossaMenuItem(
-                    id: "toggle-proper",
-                    title: detail.isProperNoun ? "取消專有名詞" : "標為專有名詞",
-                    systemImage: detail.isProperNoun ? "tag.slash" : "tag",
-                    iconColor: .properBlue,
-                    action: onToggleProperNoun
-                )
-            ),
-            .item(
-                GlossaMenuItem(
-                    id: "toggle-ignored",
-                    title: detail.entry?.entryKind == .ignored ? "取消已忽略" : "標為已忽略",
-                    systemImage: detail.entry?.entryKind == .ignored ? "eye" : "eye.slash",
-                    iconColor: .secondary,
-                    action: onToggleIgnored
-                )
-            )
-        ]
-
-        if detail.entry != nil && !detail.isProperNoun {
-            entries.append(.divider(id: "remove-sep"))
-            entries.append(
-                .item(
-                    GlossaMenuItem(
-                        id: "remove-vocab",
-                        title: "移出單字庫",
-                        systemImage: "trash",
-                        isDestructive: true,
-                        action: onRemoveFromVocab
-                    )
-                )
-            )
-        }
-
-        return entries
+        GlossaVocabEntryMoreMenu.entries(
+            state: VocabEntryMoreMenuState(detail: detail),
+            onToggleProperNoun: onToggleProperNoun,
+            onToggleIgnored: onToggleIgnored,
+            onRemoveFromVocab: onRemoveFromVocab
+        )
     }
 
     private func headerMoreMenu(_ detail: VocabDetail) -> some View {
@@ -254,18 +223,21 @@ extension VocabLibraryView {
                 Self.detailMoreMenuEntries(
                     detail: detail,
                     onToggleProperNoun: {
-                        if detail.isProperNoun {
+                        let hasProper = detail.isProperNoun || detail.linkedProperNoun != nil
+                        if hasProper {
                             performMutation(
                                 badge: .info,
                                 title: "已取消專有名詞",
                                 description: "已取消「\(detail.displayForm)」的專有名詞標記。"
                             ) {
                                 try appState.service.removeProperNoun(lemma: detail.lemma)
-                                if let general = try? appState.service.vocabDetail(lemma: detail.lemma, isProperNoun: false),
-                                   general.entry != nil {
-                                    selectedTarget = VocabTarget(lemma: detail.lemma, isProperNoun: false)
-                                } else {
-                                    selectedTarget = nil
+                                if detail.isProperNoun {
+                                    if let general = try? appState.service.vocabDetail(lemma: detail.lemma, isProperNoun: false),
+                                       general.entry != nil {
+                                        selectedTarget = VocabTarget(lemma: detail.lemma, isProperNoun: false)
+                                    } else {
+                                        selectedTarget = nil
+                                    }
                                 }
                             }
                         } else {

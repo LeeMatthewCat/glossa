@@ -52,6 +52,7 @@ public struct GlossaConfirmModalSpec: Equatable, Sendable {
 public final class GlossaWindowModalPresenter {
     struct Entry: Identifiable {
         let id: UUID
+        let presentationToken: UUID
         let palette: ThemePalette
         let onDismiss: () -> Void
         let content: () -> AnyView
@@ -59,11 +60,39 @@ public final class GlossaWindowModalPresenter {
 
     private(set) var activeEntry: Entry? {
         didSet {
-            Self.isAnyModalPresenting = activeEntry != nil
+            if let oldToken = oldValue?.presentationToken {
+                Self.unregisterPresentingModal(id: oldToken)
+            }
+            if let newToken = activeEntry?.presentationToken {
+                Self.registerPresentingModal(id: newToken)
+            }
         }
     }
 
-    public static var isAnyModalPresenting: Bool = false
+    /// Tracks all currently alive modal presentation tokens (presenter entries and mounted containers)
+    /// so overlapping dismiss/present transitions never clear the flag while another modal stays open.
+    private static var presentingModalIDs: Set<UUID> = []
+
+    public static var isAnyModalPresenting: Bool {
+        !presentingModalIDs.isEmpty
+    }
+
+    public static var presentingModalCount: Int {
+        presentingModalIDs.count
+    }
+
+    public static func registerPresentingModal(id: UUID) {
+        presentingModalIDs.insert(id)
+    }
+
+    public static func unregisterPresentingModal(id: UUID) {
+        presentingModalIDs.remove(id)
+    }
+
+    static func resetPresentingModalsForTesting() {
+        presentingModalIDs.removeAll()
+    }
+
     /// Optional hook allowing inner popovers (e.g., AI provider dropdown) to consume `Esc` before dismissing the modal.
     public static var escapeInterceptor: (() -> Bool)? = nil
 
@@ -79,6 +108,7 @@ public final class GlossaWindowModalPresenter {
     ) {
         activeEntry = Entry(
             id: id,
+            presentationToken: UUID(),
             palette: palette,
             onDismiss: onDismiss,
             content: { AnyView(content()) }
@@ -116,6 +146,7 @@ struct GlossaBackdropModalContainer<Content: View>: View {
     let onDismiss: () -> Void
     @ViewBuilder let content: () -> Content
 
+    @State private var containerToken = UUID()
     @State private var escapeMonitor: Any? = nil
 
     var body: some View {
@@ -133,7 +164,7 @@ struct GlossaBackdropModalContainer<Content: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
-            GlossaWindowModalPresenter.isAnyModalPresenting = true
+            GlossaWindowModalPresenter.registerPresentingModal(id: containerToken)
             escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 if event.keyCode == 53 { // Escape
                     if GlossaWindowModalPresenter.escapeInterceptor?() == true {
@@ -150,7 +181,7 @@ struct GlossaBackdropModalContainer<Content: View>: View {
                 NSEvent.removeMonitor(escapeMonitor)
                 self.escapeMonitor = nil
             }
-            GlossaWindowModalPresenter.isAnyModalPresenting = false
+            GlossaWindowModalPresenter.unregisterPresentingModal(id: containerToken)
         }
     }
 }

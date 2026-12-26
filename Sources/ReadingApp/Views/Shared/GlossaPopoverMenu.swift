@@ -1,4 +1,5 @@
 import AppKit
+import ReadingCore
 import SwiftUI
 
 // MARK: - Glossa Unified Popover Menu (Phase 7-5, #180 / Item 8 & Item 12)
@@ -127,9 +128,102 @@ public enum GlossaPopoverMenuPlacement {
     }
 }
 
+// MARK: - Shared Vocab Entry "⋯" Overflow Menu Builder (Phase 7-5 #193)
+
+/// Normalized vocab-entry state shared between Vocab Library detail pane and Reader lookup tray
+/// so both "⋯" overflow menus render identical actions, icons, semantic colors, and visibility rules.
+public struct VocabEntryMoreMenuState: Equatable, Sendable {
+    public let hasProperNoun: Bool
+    public let isViewingProperNoun: Bool
+    public let hasGeneralEntry: Bool
+    public let isIgnored: Bool
+
+    public init(
+        hasProperNoun: Bool,
+        isViewingProperNoun: Bool,
+        hasGeneralEntry: Bool,
+        isIgnored: Bool
+    ) {
+        self.hasProperNoun = hasProperNoun
+        self.isViewingProperNoun = isViewingProperNoun
+        self.hasGeneralEntry = hasGeneralEntry
+        self.isIgnored = isIgnored
+    }
+
+    public init(detail: VocabDetail) {
+        self.hasProperNoun = detail.isProperNoun || detail.linkedProperNoun != nil
+        self.isViewingProperNoun = detail.isProperNoun
+        self.hasGeneralEntry = !detail.isProperNoun && detail.entry != nil
+        self.isIgnored = !detail.isProperNoun && detail.entry?.entryKind == .ignored
+    }
+
+    public init(lookupResult: WordLookupResult) {
+        self.hasProperNoun = lookupResult.properNounEntry != nil
+        self.isViewingProperNoun = lookupResult.showingProperNoun
+        self.hasGeneralEntry = lookupResult.generalEntry != nil
+        self.isIgnored = lookupResult.isIgnored
+    }
+
+    /// Any existing general entry (including `.ignored`) can be removed back to uncollected state
+    /// while not viewing the proper noun representation.
+    public var showsRemoveFromVocab: Bool {
+        hasGeneralEntry && !isViewingProperNoun
+    }
+}
+
+enum GlossaVocabEntryMoreMenu {
+    static func entries(
+        state: VocabEntryMoreMenuState,
+        onToggleProperNoun: @escaping () -> Void,
+        onToggleIgnored: @escaping () -> Void,
+        onRemoveFromVocab: @escaping () -> Void
+    ) -> [GlossaMenuEntry] {
+        var entries: [GlossaMenuEntry] = [
+            .item(
+                GlossaMenuItem(
+                    id: "toggle-proper",
+                    title: state.hasProperNoun ? "取消專有名詞" : "標為專有名詞",
+                    systemImage: state.hasProperNoun ? "tag.slash" : "tag",
+                    iconColor: .properBlue,
+                    action: onToggleProperNoun
+                )
+            ),
+            .item(
+                GlossaMenuItem(
+                    id: "toggle-ignored",
+                    title: state.isIgnored ? "取消已忽略" : "標為已忽略",
+                    systemImage: state.isIgnored ? "eye" : "eye.slash",
+                    iconColor: .secondary,
+                    action: onToggleIgnored
+                )
+            )
+        ]
+
+        if state.showsRemoveFromVocab {
+            entries.append(.divider(id: "remove-sep"))
+            entries.append(
+                .item(
+                    GlossaMenuItem(
+                        id: "remove-vocab",
+                        title: "移出單字庫",
+                        systemImage: "trash",
+                        isDestructive: true,
+                        action: onRemoveFromVocab
+                    )
+                )
+            )
+        }
+
+        return entries
+    }
+}
+
 // MARK: - Themed Floating Menu Card
 
 struct GlossaPopoverMenuCard: View {
+    /// ADR-0018 & Elyx spec: borderless 15pt SF Symbols vector icon in custom popover menus.
+    static let symbolIconPointSize: CGFloat = 15
+
     let entries: [GlossaMenuEntry]
     let palette: ThemePalette
     var minWidth: CGFloat = 186
@@ -201,9 +295,9 @@ struct GlossaPopoverMenuCard: View {
             HStack(spacing: s.pt(9)) {
                 if let systemImage = item.systemImage {
                     Image(systemName: systemImage)
-                        .font(s.icon(14, weight: .medium))
+                        .font(s.icon(Self.symbolIconPointSize, weight: .medium))
                         .foregroundStyle(item.iconColor.color(in: palette))
-                        .frame(width: s.pt(15), height: s.pt(15))
+                        .frame(width: s.pt(Self.symbolIconPointSize), height: s.pt(Self.symbolIconPointSize))
                 } else if hasCheckmarkColumn {
                     Image(systemName: "checkmark")
                         .font(s.icon(11.5, weight: .bold))

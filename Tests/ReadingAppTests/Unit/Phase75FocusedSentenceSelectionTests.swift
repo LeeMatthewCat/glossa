@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import SwiftUI
 import XCTest
 @testable import ReadingApp
 import ReadingCore
@@ -264,5 +265,176 @@ final class Phase75FocusedSentenceSelectionTests: XCTestCase {
             ReaderKeyboardRouter.route(keyCode: 8, charactersIgnoringModifiers: "c", modifiers: .command, state: editingTextWithSelection),
             .passthrough
         )
+    }
+
+    // MARK: - #190: Pointer Monitor Mask & Smooth Collapse Drawer Continuity
+
+    @MainActor
+    func testReaderPointerMonitorExcludesMouseMoved() {
+        let mask = FocusedReaderView.pointerMonitorEventMask
+        XCTAssertTrue(mask.contains(.rightMouseDown))
+        XCTAssertTrue(mask.contains(.leftMouseDown))
+        XCTAssertFalse(
+            mask.contains(.mouseMoved),
+            "FocusedReaderView must not keep a permanent window-wide .mouseMoved monitor"
+        )
+    }
+
+    func testCollapsibleDrawerCollapseContinuityPreservesClippedHeightUntilZero() {
+        // When CollapsibleDrawer stays mounted and animates progress 1.0 -> 0.0,
+        // containerHeight shrinks smoothly from naturalHeight to 0 with monotonic steps.
+        let naturalHeight: CGFloat = 180
+        let samples: [CGFloat] = [1.0, 0.75, 0.5, 0.25, 0.05, 0.0]
+        let heights = samples.map { progress in
+            CollapsibleDrawerMetrics.evaluate(
+                progress: progress,
+                naturalHeight: naturalHeight,
+                driftDistance: 4,
+                reduceMotion: false
+            ).containerHeight
+        }
+        XCTAssertEqual(heights.first, naturalHeight)
+        XCTAssertEqual(heights.last, 0)
+        for pair in zip(heights, heights.dropFirst()) {
+            XCTAssertGreaterThan(pair.0, pair.1, "Collapse height must decrease strictly monotonically without jumping")
+        }
+    }
+
+    // MARK: - #191: Lookup Tray English Example Scheme 2 Drag Selection & Copy Menu
+
+    func testLookupExampleTokenClusterExactDragSelectionAndPieceLookup() {
+        let example = "She couldn't adapt quickly to the city's fast-paced (and noisy) rhythm."
+        let tokens = WordTokenizer.tokenize(example)
+        let clusters = TokenCluster.build(from: tokens)
+        let pieces = TokenCluster.dragPieces(from: clusters)
+
+        XCTAssertFalse(pieces.isEmpty)
+
+        // Full example drag selection reconstructs the exact original string
+        let fullRange = FocusedSentenceSelectionRange(lowerBound: 0, upperBound: pieces.count - 1)
+        XCTAssertEqual(
+            FocusedSentenceSelectionCoordinator.copyText(for: fullRange, sentenceText: example, pieces: pieces),
+            example
+        )
+
+        // Partial drag selection across words, apostrophe, hyphenated word, and parentheses
+        guard let startIdx = pieces.first(where: { $0.text == "adapt" })?.pieceIndex,
+              let endIdx = pieces.first(where: { $0.text == ")" })?.pieceIndex else {
+            XCTFail("Expected pieces for 'adapt' and ')' in tokenized example")
+            return
+        }
+        let partialRange = FocusedSentenceSelectionRange(lowerBound: startIdx, upperBound: endIdx)
+        XCTAssertEqual(
+            FocusedSentenceSelectionCoordinator.copyText(for: partialRange, sentenceText: example, pieces: pieces),
+            "adapt quickly to the city's fast-paced (and noisy)"
+        )
+
+        // Short-tap resolution maps pieceIndex back to the clickable word token for chained lookup
+        if case .word(let tappedToken)? = TokenCluster.piece(at: startIdx, in: clusters) {
+            XCTAssertEqual(tappedToken.text, "adapt")
+        } else {
+            XCTFail("Expected .word token at 'adapt' pieceIndex")
+        }
+    }
+
+    func testLookupExampleDragStateBoxSubdividesMultiPieceClusterRects() {
+        let example = "(adapt),"
+        let tokens = WordTokenizer.tokenize(example)
+        let clusters = TokenCluster.build(from: tokens)
+        XCTAssertEqual(clusters.count, 1, "Attached leading/trailing punctuation stays in one cluster")
+
+        let dragBox = TokenSentenceDragStateBox()
+        dragBox.clusterRectBox.rects = [CGRect(x: 10, y: 20, width: 80, height: 22)]
+
+        let pieceRects = dragBox.resolvePieceRects(clusters: clusters)
+        XCTAssertEqual(pieceRects.count, clusters[0].pieces.count)
+
+        let totalWidth = pieceRects.values.reduce(CGFloat(0)) { $0 + $1.width }
+        XCTAssertEqual(totalWidth, 80, accuracy: 0.01)
+
+        // Coordinator resolves short tap vs drag on the example sentence
+        let pieces = TokenCluster.dragPieces(from: clusters)
+        guard let wordPiece = pieces.first(where: { $0.text == "adapt" }),
+              let wordRect = pieceRects[wordPiece.pieceIndex] else {
+            XCTFail("Missing rect for word piece")
+            return
+        }
+        let center = CGPoint(x: wordRect.midX, y: wordRect.midY)
+        dragBox.coordinator.beginPointerDown(at: center, unitIndex: 0, pieceRects: pieceRects)
+        let tapResult = dragBox.coordinator.endPointer(at: CGPoint(x: center.x + 2, y: center.y), pieceRects: pieceRects)
+        XCTAssertEqual(tapResult, .shortTap(pieceIndex: wordPiece.pieceIndex))
+
+        dragBox.coordinator.beginPointerDown(at: CGPoint(x: 12, y: 31), unitIndex: 0, pieceRects: pieceRects)
+        let dragRange = dragBox.coordinator.updatePointerDrag(to: CGPoint(x: 88, y: 31), pieceRects: pieceRects)
+        XCTAssertNotNil(dragRange)
+        let dragResult = dragBox.coordinator.endPointer(at: CGPoint(x: 88, y: 31), pieceRects: pieceRects)
+        XCTAssertEqual(dragResult, .dragSelection(FocusedSentenceSelectionRange(lowerBound: 0, upperBound: pieces.count - 1)))
+    }
+
+    @MainActor
+    func testSentenceCopyMenuEntriesIncludeSelectedOptionOnlyWhenRangeActive() {
+        var copiedSelected: String?
+        var copiedFull: String?
+
+        let withoutSelection = FocusedReaderView.sentenceCopyMenuEntries(
+            selectedText: nil,
+            fullSentence: "Adapt quickly.",
+            onCopySelected: { copiedSelected = $0 },
+            onCopySentence: { copiedFull = $0 }
+        )
+        let itemsWithout = withoutSelection.compactMap { entry -> GlossaMenuItem? in
+            if case .item(let item) = entry { return item }
+            return nil
+        }
+        XCTAssertEqual(itemsWithout.map(\.title), ["複製此句"])
+        itemsWithout[0].action()
+        XCTAssertEqual(copiedFull, "Adapt quickly.")
+
+        let withSelection = FocusedReaderView.sentenceCopyMenuEntries(
+            selectedText: "Adapt",
+            fullSentence: "Adapt quickly.",
+            onCopySelected: { copiedSelected = $0 },
+            onCopySentence: { copiedFull = $0 }
+        )
+        let itemsWith = withSelection.compactMap { entry -> GlossaMenuItem? in
+            if case .item(let item) = entry { return item }
+            return nil
+        }
+        XCTAssertEqual(itemsWith.map(\.title), ["複製所選文字", "複製此句"])
+        XCTAssertEqual(itemsWith[0].shortcutHint, "⌘C")
+        itemsWith[0].action()
+        XCTAssertEqual(copiedSelected, "Adapt")
+    }
+
+    @MainActor
+    func testInteractiveExampleTokensViewRendersWithDragSelectionAcrossAllThemes() {
+        let example = "Plants adapt quickly to dry climates."
+        let tokens = WordTokenizer.tokenize(example)
+        let clusters = TokenCluster.build(from: tokens)
+        let range = FocusedSentenceSelectionRange(lowerBound: 1, upperBound: 3)
+
+        for theme in AppTheme.allCases {
+            let palette = ThemePalette.forTheme(theme)
+            let view = InteractiveSentenceTokensView(
+                clusters: clusters,
+                sentenceText: example,
+                unitIndex: 0,
+                highlightStyles: [:],
+                selectedTokenIds: [],
+                accentHighlightTokenIds: [tokens[2].id],
+                isDragSelectEnabled: true,
+                dragSelectionRange: range,
+                onDragSelectionChanged: { _ in },
+                onHoverSentenceChanged: { _ in },
+                fontSize: 14,
+                fontWeight: .regular,
+                isSerif: false,
+                palette: palette,
+                onTapWord: { _ in }
+            )
+            let host = NSHostingView(rootView: view)
+            XCTAssertGreaterThan(host.fittingSize.width, 80, "\(theme.rawValue): example view width")
+            XCTAssertGreaterThan(host.fittingSize.height, 14, "\(theme.rawValue): example view height")
+        }
     }
 }
