@@ -829,4 +829,65 @@ final class Phase75FocusedSentenceSelectionTests: XCTestCase {
         let adjusted = TokenDragSelectionBox.adjustedLocalPoint(CGPoint(x: 4, y: 18), hitSlop: hitSlop)
         XCTAssertEqual(adjusted, CGPoint(x: -24, y: 4))
     }
+
+    @MainActor
+    func testPositiveHitSlopInScrollViewReceivesLeftMarginHitTestsWithoutClipping() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: 180),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        let slop = EdgeInsets(top: 20, leading: 24, bottom: 20, trailing: 18)
+        let root = ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                Text("Article sentence starting on the left edge.")
+                    .font(.system(size: 18))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .glossaTextSelection(
+                        hitSlop: slop,
+                        preserveLayout: false,
+                        onShortTap: {}
+                    )
+            }
+            .padding(.horizontal, 48)
+            .frame(maxWidth: .infinity)
+        }
+        .frame(width: 640, height: 180)
+
+        let host = NSHostingView(rootView: root)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
+        host.layoutSubtreeIfNeeded()
+
+        func findHitArea(in v: NSView) -> ExpandedTextSelectionHitAreaNSView? {
+            if let hit = v as? ExpandedTextSelectionHitAreaNSView { return hit }
+            for sub in v.subviews {
+                if let found = findHitArea(in: sub) { return found }
+            }
+            return nil
+        }
+
+        guard let hitArea = findHitArea(in: host) else {
+            XCTFail("Expected ExpandedTextSelectionHitAreaNSView inside ScrollView")
+            return
+        }
+        let areaWinRect = hitArea.convert(hitArea.bounds, to: nil)
+        guard let targetField = hitArea.findTargetTextField(near: NSPoint(x: areaWinRect.minX + 4, y: areaWinRect.midY)) else {
+            XCTFail("Expected selectable NSTextField inside ScrollView row")
+            return
+        }
+        let fieldWinRect = targetField.convert(targetField.bounds, to: nil)
+
+        // Points 20pt left of the text (inside the 24pt positive card padding) must hit hitArea, not NSClipView.
+        let leftMarginPt = NSPoint(x: fieldWinRect.minX - 20, y: fieldWinRect.midY)
+        XCTAssertTrue(
+            host.hitTest(leftMarginPt) === hitArea,
+            "Positive hitSlop inside ScrollView must not be clipped on the leading edge"
+        )
+    }
 }

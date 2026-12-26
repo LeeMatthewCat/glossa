@@ -176,18 +176,19 @@ private struct TokenSentenceDragSelectionModifier<C: DragSelectableCluster>: Vie
     let dragState: TokenDragSelectionBox?
     let palette: ThemePalette
     let hitSlop: EdgeInsets
+    let preserveLayout: Bool
     let onDragSelectionChanged: ((FocusedSentenceSelectionRange?) -> Void)?
     let onHoverSentenceChanged: ((Bool) -> Void)?
     let onShortTapPiece: (Int) -> Void
 
-    private var activeHitSlop: EdgeInsets {
-        isDragSelectEnabled ? hitSlop : EdgeInsets()
+    private var appliedPadding: EdgeInsets {
+        (isDragSelectEnabled || !preserveLayout) ? hitSlop : EdgeInsets()
     }
 
     func body(content: Content) -> some View {
-        let slop = activeHitSlop
+        let slop = appliedPadding
         let gestureSpaceName = "\(coordinateSpaceName)_hitSlop"
-        content
+        let interactive = content
             .frame(maxWidth: .infinity, alignment: .leading)
             .coordinateSpace(name: coordinateSpaceName)
             .background {
@@ -237,7 +238,8 @@ private struct TokenSentenceDragSelectionModifier<C: DragSelectableCluster>: Vie
                 },
                 including: isDragSelectEnabled ? .all : .none
             )
-            .padding(
+        if preserveLayout {
+            interactive.padding(
                 EdgeInsets(
                     top: -slop.top,
                     leading: -slop.leading,
@@ -245,6 +247,9 @@ private struct TokenSentenceDragSelectionModifier<C: DragSelectableCluster>: Vie
                     trailing: -slop.trailing
                 )
             )
+        } else {
+            interactive
+        }
     }
 }
 
@@ -258,6 +263,7 @@ extension View {
         dragState: TokenDragSelectionBox?,
         palette: ThemePalette,
         hitSlop: EdgeInsets = EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12),
+        preserveLayout: Bool = true,
         onDragSelectionChanged: ((FocusedSentenceSelectionRange?) -> Void)?,
         onHoverSentenceChanged: ((Bool) -> Void)?,
         onShortTapPiece: @escaping (Int) -> Void
@@ -272,6 +278,7 @@ extension View {
                 dragState: dragState,
                 palette: palette,
                 hitSlop: hitSlop,
+                preserveLayout: preserveLayout,
                 onDragSelectionChanged: onDragSelectionChanged,
                 onHoverSentenceChanged: onHoverSentenceChanged,
                 onShortTapPiece: onShortTapPiece

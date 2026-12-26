@@ -534,6 +534,8 @@ struct RichInlineSentenceView: View {
     var isDragSelectEnabled: Bool = false
     var dragSelectionRange: FocusedSentenceSelectionRange? = nil
     var dragState: SentenceDragStateBox? = nil
+    var hitSlop: EdgeInsets? = nil
+    var preserveHitSlopLayout: Bool = true
     var onDragSelectionChanged: ((FocusedSentenceSelectionRange?) -> Void)? = nil
     var onHoverSentenceChanged: ((Bool) -> Void)? = nil
     let fontSize: CGFloat
@@ -612,7 +614,8 @@ struct RichInlineSentenceView: View {
             dragSelectionRange: dragSelectionRange,
             dragState: dragState,
             palette: palette,
-            hitSlop: EdgeInsets(top: s.pt(14), leading: s.pt(28), bottom: s.pt(12), trailing: s.pt(12)),
+            hitSlop: hitSlop ?? EdgeInsets(top: s.pt(14), leading: s.pt(28), bottom: s.pt(12), trailing: s.pt(12)),
+            preserveLayout: preserveHitSlopLayout,
             onDragSelectionChanged: onDragSelectionChanged,
             onHoverSentenceChanged: onHoverSentenceChanged
         ) { pieceIndex in

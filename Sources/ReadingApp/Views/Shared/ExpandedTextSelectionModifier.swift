@@ -8,13 +8,14 @@ import SwiftUI
 /// surrounding margin smoothly attach to the nearest selectable `NSTextField` field editor (`NSTextView`).
 struct ExpandedTextSelectionModifier: ViewModifier {
     let hitSlop: EdgeInsets
+    let preserveLayout: Bool
     let onShortTap: (() -> Void)?
 
     func body(content: Content) -> some View {
         let padded = content
             .textSelection(.enabled)
             .padding(hitSlop)
-        Group {
+        let interactive = Group {
             if let onShortTap {
                 padded.overlay {
                     ExpandedTextSelectionHitAreaRepresentable(onShortTap: onShortTap)
@@ -25,26 +26,31 @@ struct ExpandedTextSelectionModifier: ViewModifier {
                 }
             }
         }
-        .padding(
-            EdgeInsets(
-                top: -hitSlop.top,
-                leading: -hitSlop.leading,
-                bottom: -hitSlop.bottom,
-                trailing: -hitSlop.trailing
+        if preserveLayout {
+            interactive.padding(
+                EdgeInsets(
+                    top: -hitSlop.top,
+                    leading: -hitSlop.leading,
+                    bottom: -hitSlop.bottom,
+                    trailing: -hitSlop.trailing
+                )
             )
-        )
+        } else {
+            interactive
+        }
     }
 }
 
 extension View {
-    /// Enables native macOS text selection with an expanded pointer hit area that preserves layout geometry.
-    /// When `onShortTap` is provided, short clicks anywhere in the hit area trigger `onShortTap` while
-    /// press-and-drag smoothly selects the underlying text.
+    /// Enables native macOS text selection with an expanded pointer hit area.
+    /// Set `preserveLayout: false` when the caller delegates its own container padding to `hitSlop`
+    /// so macOS `ScrollView`/`LazyVStack` hit-testing never clips the expanded leading/top/bottom edges.
     func glossaTextSelection(
         hitSlop: EdgeInsets = EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8),
+        preserveLayout: Bool = true,
         onShortTap: (() -> Void)? = nil
     ) -> some View {
-        modifier(ExpandedTextSelectionModifier(hitSlop: hitSlop, onShortTap: onShortTap))
+        modifier(ExpandedTextSelectionModifier(hitSlop: hitSlop, preserveLayout: preserveLayout, onShortTap: onShortTap))
     }
 }
 

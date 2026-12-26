@@ -2785,10 +2785,12 @@ private struct FocusUnitRowView: View, Equatable {
     var body: some View {
         let shouldMountTranslationDrawer = isTranslationOpen || collapsingTranslationSnapshot != nil
         let shouldMountLookupDrawer = isLookupOpen || collapsingLookupSnapshot != nil
+        let hasDrawerBelow = shouldMountTranslationDrawer || shouldMountLookupDrawer
+        let cardPadV = s.pt(isFocused ? 20 : 8)
 
         VStack(alignment: .leading, spacing: 0) {
-            sentenceHeaderRow
-                .zIndex((shouldMountTranslationDrawer || shouldMountLookupDrawer) ? 2 : 0)
+            sentenceHeaderRow(hasDrawerBelow: hasDrawerBelow)
+                .zIndex(hasDrawerBelow ? 2 : 0)
 
             if shouldMountTranslationDrawer {
                 let effectiveSnap = liveTranslationSnapshot ?? collapsingTranslationSnapshot
@@ -2868,14 +2870,14 @@ private struct FocusUnitRowView: View, Equatable {
                             onHoverExampleSentenceChanged: onHoverExampleSentenceChanged,
                             onClose: onCloseLookup
                         )
+                        .padding(.horizontal, s.pt(24))
                         .padding(.top, s.pt(16))
                     }
                 }
                 .zIndex(0)
             }
         }
-        .padding(.horizontal, s.pt(isFocused ? 24 : 18))
-        .padding(.vertical, s.pt(isFocused ? 20 : 8))
+        .padding(.bottom, hasDrawerBelow ? cardPadV : 0)
         .background {
             if isFocused {
                 RoundedRectangle(cornerRadius: s.pt(14))
@@ -2894,9 +2896,12 @@ private struct FocusUnitRowView: View, Equatable {
         .animation(.easeOut(duration: 0.16), value: isFocused)
     }
 
-    private var sentenceHeaderRow: some View {
-        HStack(alignment: .top, spacing: s.pt(14)) {
-            sentenceBodyView
+    private func sentenceHeaderRow(hasDrawerBelow: Bool) -> some View {
+        let cardPadH = s.pt(isFocused ? 24 : 18)
+        let cardPadV = s.pt(isFocused ? 20 : 8)
+
+        return HStack(alignment: .top, spacing: isFocused ? s.pt(2) : 0) {
+            sentenceBodyView(hasDrawerBelow: hasDrawerBelow)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             if isFocused {
@@ -2938,7 +2943,8 @@ private struct FocusUnitRowView: View, Equatable {
                     .help("朗讀此句 (R)")
                 }
                 .fixedSize()
-                .padding(.top, s.pt(unit.isTitle ? 6 : 3))
+                .padding(.top, cardPadV + s.pt(unit.isTitle ? 6 : 3))
+                .padding(.trailing, cardPadH)
             }
         }
         // Scoped to the sentence header row only so translationBlock and LookupTrayView
@@ -2954,34 +2960,49 @@ private struct FocusUnitRowView: View, Equatable {
     }
 
     @ViewBuilder
-    private var sentenceBodyView: some View {
+    private func sentenceBodyView(hasDrawerBelow: Bool) -> some View {
+        let cardPadH = s.pt(isFocused ? 24 : 18)
+        let topPad = s.pt(isFocused ? 20 : 8)
+        let bottomPad = hasDrawerBelow ? s.pt(isFocused ? 6 : 4) : topPad
+        let trailingPad = isFocused ? s.pt(12) : cardPadH
+
         switch unit.kind {
         case .listItem:
-            HStack(alignment: .firstTextBaseline, spacing: s.pt(10)) {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text(unit.listMarker ?? "")
                     .font(.system(size: fontSize * 0.92, weight: .semibold, design: .serif))
                     .foregroundStyle(palette.inkMuted)
                     .opacity(isFocused ? 1.0 : unfocusedOpacity)
                     .frame(minWidth: s.pt(22), alignment: .trailing)
-                sentenceContentView
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, cardPadH)
+                sentenceContentView(
+                    hitSlop: EdgeInsets(top: topPad, leading: s.pt(10), bottom: bottomPad, trailing: trailingPad)
+                )
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         case .quote:
-            sentenceContentView
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, s.pt(14))
-                .overlay(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: s.pt(2))
-                        .fill(theme.richQuoteBarColor)
-                        .frame(width: s.pt(3))
-                }
+            sentenceContentView(
+                hitSlop: EdgeInsets(top: topPad, leading: cardPadH + s.pt(14), bottom: bottomPad, trailing: trailingPad)
+            )
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .leading) {
+                RoundedRectangle(cornerRadius: s.pt(2))
+                    .fill(theme.richQuoteBarColor)
+                    .frame(width: s.pt(3))
+                    .padding(.leading, cardPadH)
+                    .padding(.top, topPad)
+                    .padding(.bottom, bottomPad)
+                    .allowsHitTesting(false)
+            }
         default:
-            sentenceContentView
+            sentenceContentView(
+                hitSlop: EdgeInsets(top: topPad, leading: cardPadH, bottom: bottomPad, trailing: trailingPad)
+            )
         }
     }
 
     @ViewBuilder
-    private var sentenceContentView: some View {
+    private func sentenceContentView(hitSlop: EdgeInsets) -> some View {
         if isFocused || isCorefTargetUnit {
             RichInlineSentenceView(
                 clusters: ReaderRenderCache.clusters(articleId: articleId, unit: unit, tokens: tokens),
@@ -2993,6 +3014,8 @@ private struct FocusUnitRowView: View, Equatable {
                 isDragSelectEnabled: isFocused,
                 dragSelectionRange: isFocused ? dragSelectionRange : nil,
                 dragState: isFocused ? focusedSentenceDragState : nil,
+                hitSlop: hitSlop,
+                preserveHitSlopLayout: false,
                 onDragSelectionChanged: isFocused ? onUpdateDragSelection : nil,
                 onHoverSentenceChanged: isFocused ? onHoverFocusedSentenceChanged : nil,
                 fontSize: fontSize,
@@ -3014,7 +3037,8 @@ private struct FocusUnitRowView: View, Equatable {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .opacity(unfocusedOpacity)
                 .glossaTextSelection(
-                    hitSlop: EdgeInsets(top: s.pt(5), leading: s.pt(28), bottom: s.pt(5), trailing: s.pt(12)),
+                    hitSlop: hitSlop,
+                    preserveLayout: false,
                     onShortTap: onFocus
                 )
         } else {
@@ -3025,6 +3049,7 @@ private struct FocusUnitRowView: View, Equatable {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .opacity(unfocusedOpacity)
+                .padding(hitSlop)
         }
     }
 
@@ -3045,6 +3070,7 @@ private struct FocusUnitRowView: View, Equatable {
     @ViewBuilder
     private func translationBlock(snapshot: FocusRowTranslationSnapshot) -> some View {
         let blockFocused = isTranslationOpen ? isFocused : snapshot.wasFocused
+        let blockPadH = s.pt(blockFocused ? 24 : 18)
         let transSize = s.fontSize(blockFocused ? max(15, baseBodySize * 0.80) : max(13, baseBodySize * 0.68))
         let effectiveRecord = snapshot.record
         let effectiveError = snapshot.error
@@ -3054,7 +3080,8 @@ private struct FocusUnitRowView: View, Equatable {
             if blockFocused {
                 Divider()
                     .overlay(palette.borderHairline)
-                    .padding(.top, s.pt(12))
+                    .padding(.horizontal, blockPadH)
+                    .padding(.top, s.pt(6))
                     .padding(.bottom, s.pt(4))
             }
 
@@ -3065,8 +3092,10 @@ private struct FocusUnitRowView: View, Equatable {
                     .lineSpacing(s.pt(4))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .opacity(blockFocused ? 1.0 : 0.46)
-                    .glossaTextSelection(hitSlop: EdgeInsets(top: s.pt(6), leading: s.pt(24), bottom: s.pt(4), trailing: s.pt(12)))
-                    .padding(.top, s.pt(blockFocused ? 2 : 5))
+                    .glossaTextSelection(
+                        hitSlop: EdgeInsets(top: s.pt(blockFocused ? 4 : 5), leading: blockPadH, bottom: s.pt(4), trailing: blockPadH),
+                        preserveLayout: false
+                    )
                     .id("\(effectiveRecord?.provider ?? ""):\(effectiveRecord?.modelId ?? ""):\(translationText)")
                     .transition(.opacity)
 
@@ -3108,6 +3137,7 @@ private struct FocusUnitRowView: View, Equatable {
                             }
                         }
                     }
+                    .padding(.horizontal, blockPadH)
                     .padding(.top, s.pt(2))
                 }
             } else if snapshot.isLoading || snapshot.isAILoading {
@@ -3118,6 +3148,7 @@ private struct FocusUnitRowView: View, Equatable {
                         .font(s.font(13.5))
                         .foregroundStyle(palette.inkMuted)
                 }
+                .padding(.horizontal, blockPadH)
                 .padding(.top, s.pt(4))
             } else if let effectiveError {
                 HStack(alignment: .center, spacing: s.pt(10)) {
@@ -3130,6 +3161,7 @@ private struct FocusUnitRowView: View, Equatable {
                         .font(s.font(12.5, weight: .semibold))
                         .foregroundStyle(palette.accent)
                 }
+                .padding(.horizontal, blockPadH)
                 .padding(.top, s.pt(4))
             }
         }
