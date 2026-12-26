@@ -2,10 +2,10 @@ import Foundation
 import XCTest
 @testable import ReadingCore
 
-/// #86 端對端流程：舊文章具 `"3-2"` 三項快取時，僅專有名詞自動升版至 `"3-3"`，
-/// 不重呼叫片語與代詞 AI，且保留使用者手動收藏與手動忽略的字彙。
+/// #86 / #176 端對端流程：舊文章具 `"3-2"` 三項快取時，專有名詞升版至 `"3-3"`、
+/// 片語升版至 `"7-4"`，而代詞維持命中 `"3-2"` 不重呼叫 AI，且保留使用者手動收藏與手動忽略的字彙。
 final class CacheVersionUpgradeFlowTests: XCTestCase {
-    func testSelectiveProperNounUpgradeSkipsPhraseAndCoreferenceAndPreservesManualVocab() async throws {
+    func testSelectiveProperNounAndPhraseUpgradeSkipsCoreferenceAndPreservesManualVocab() async throws {
         let transport = MockAIHTTPTransport { req, _ in
             let url = req.url?.absoluteString ?? ""
             if url.hasSuffix("/v1beta/decisions") {
@@ -17,7 +17,16 @@ final class CacheVersionUpgradeFlowTests: XCTestCase {
                     )
                 )
             }
-            XCTFail("不應觸發片語或代詞的主文字模型請求：\(url)")
+            let body = req.httpBody.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            if body.contains("phrase and idiom detector") {
+                let payload = #"{"phrases":[{"focus_index":2,"text":"In light of","lemma":"in light of"}]}"#
+                let escaped = String(data: try JSONEncoder().encode(payload), encoding: .utf8)!
+                return AIHTTPResponse(
+                    statusCode: 200,
+                    data: Data(#"{"candidates":[{"content":{"parts":[{"text":\#(escaped)}]}}],"usageMetadata":{"totalTokenCount":88}}"#.utf8)
+                )
+            }
+            XCTFail("不應觸發代詞或其他非預期的文字模型請求：\(url)")
             return AIHTTPResponse(statusCode: 500, data: Data())
         }
 
@@ -88,17 +97,25 @@ final class CacheVersionUpgradeFlowTests: XCTestCase {
         XCTAssertTrue(properAgain.fromCache)
         XCTAssertEqual(transport.requests.count, 1)
 
-        // 3. 片語與代詞版本為 "3-2" == 目標 "3-2" -> 直接命中快取，零 AI 呼叫
+        // 3. 片語版本 "3-2" < 目標 "7-4" -> 觸發重掃並升級至 "7-4"，再次呼叫直接命中 "7-4" 快取
         let phraseOutcome = try await service.scanPhrasesForProgressIfNeeded(articleId: article.id, focusIndex: 2)
-        XCTAssertTrue(phraseOutcome.fromCache)
+        XCTAssertFalse(phraseOutcome.fromCache)
         XCTAssertEqual(phraseOutcome.phrases.map(\.lemma), ["in light of"])
+        XCTAssertEqual(try userDB.fetchPhraseScanChunk(articleId: article.id, coveringFocusIndex: 2)?.cacheVersion, "7-4")
+        XCTAssertEqual(transport.requests.count, 2)
 
+        let phraseAgain = try await service.scanPhrasesForProgressIfNeeded(articleId: article.id, focusIndex: 2)
+        XCTAssertTrue(phraseAgain.fromCache)
+        XCTAssertEqual(phraseAgain.phrases.map(\.lemma), ["in light of"])
+        XCTAssertEqual(transport.requests.count, 2)
+
+        // 4. 代詞版本 "3-2" == 目標 "3-2" -> 直接命中快取，零 AI 呼叫
         let corefOutcome = try await service.resolveCoreferenceWithAI(articleId: article.id, focusIndex: 2, wordIndex: 5)
         XCTAssertTrue(corefOutcome.fromCache)
         XCTAssertEqual(corefOutcome.resolution?.targetText, "Transformer models")
-        XCTAssertEqual(transport.requests.count, 1)
+        XCTAssertEqual(transport.requests.count, 2)
 
-        // 4. 手動收藏、手動忽略與手動專有名詞筆記完全不受影響
+        // 5. 手動收藏、手動忽略與手動專有名詞筆記完全不受影響
         let activeAfter = try XCTUnwrap(try service.vocabEntry(lemma: "adapt", isProperNoun: false))
         XCTAssertEqual(activeAfter.id, savedActive.id)
         XCTAssertEqual(activeAfter.entryKind, .active)

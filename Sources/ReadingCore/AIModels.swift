@@ -765,6 +765,24 @@ public struct AIContextWindow: Equatable, Sendable {
 
 // MARK: - AI Feature Domain Models (#62, #63)
 
+public enum ContextualSenseMatchKind: String, Codable, Hashable, Sendable {
+    case exactMatch = "exact_match"
+    case partialNuance = "partial_nuance"
+    case newSense = "new_sense"
+}
+
+public struct ContextualFallbackPhrase: Codable, Hashable, Sendable {
+    public let displayForm: String
+    public let lemma: String
+
+    public init(displayForm: String, lemma: String) {
+        let trimmedDisplay = displayForm.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedLemma = lemma.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.displayForm = trimmedDisplay
+        self.lemma = PhraseNormalizer.normalize(trimmedLemma.isEmpty ? trimmedDisplay : trimmedLemma)
+    }
+}
+
 public struct ContextualWordSense: Identifiable, Codable, Hashable, Sendable {
     public let id: String
     public let articleId: String
@@ -776,6 +794,14 @@ public struct ContextualWordSense: Identifiable, Codable, Hashable, Sendable {
     public let modelId: String
     public let updatedAt: Date
     public let lang: String
+    public let matchKind: ContextualSenseMatchKind
+    public let matchedDefinitionIndex: Int?
+    public let fallbackPhrase: ContextualFallbackPhrase?
+
+    /// Key compatible with `AIModelConfig.id` (`provider::modelId`) for circular model retry.
+    public var modelConfigKey: String {
+        provider.isEmpty ? modelId : "\(provider)::\(modelId)"
+    }
 
     public init(
         id: String = UUID().uuidString,
@@ -787,7 +813,10 @@ public struct ContextualWordSense: Identifiable, Codable, Hashable, Sendable {
         provider: String,
         modelId: String,
         updatedAt: Date = Date(),
-        lang: String = "en"
+        lang: String = "en",
+        matchKind: ContextualSenseMatchKind = .newSense,
+        matchedDefinitionIndex: Int? = nil,
+        fallbackPhrase: ContextualFallbackPhrase? = nil
     ) {
         self.id = id
         self.articleId = articleId
@@ -799,6 +828,31 @@ public struct ContextualWordSense: Identifiable, Codable, Hashable, Sendable {
         self.modelId = modelId
         self.updatedAt = updatedAt
         self.lang = lang
+        self.matchKind = matchKind
+        self.matchedDefinitionIndex = matchedDefinitionIndex
+        self.fallbackPhrase = fallbackPhrase
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, articleId, focusIndex, lemma, pos, senseZh, provider, modelId, updatedAt, lang
+        case matchKind, matchedDefinitionIndex, fallbackPhrase
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(String.self, forKey: .id)
+        self.articleId = try container.decode(String.self, forKey: .articleId)
+        self.focusIndex = try container.decode(Int.self, forKey: .focusIndex)
+        self.lemma = try container.decode(String.self, forKey: .lemma).lowercased()
+        self.pos = try container.decode(String.self, forKey: .pos)
+        self.senseZh = try container.decode(String.self, forKey: .senseZh)
+        self.provider = try container.decode(String.self, forKey: .provider)
+        self.modelId = try container.decode(String.self, forKey: .modelId)
+        self.updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        self.lang = try container.decodeIfPresent(String.self, forKey: .lang) ?? "en"
+        self.matchKind = try container.decodeIfPresent(ContextualSenseMatchKind.self, forKey: .matchKind) ?? .newSense
+        self.matchedDefinitionIndex = try container.decodeIfPresent(Int.self, forKey: .matchedDefinitionIndex)
+        self.fallbackPhrase = try container.decodeIfPresent(ContextualFallbackPhrase.self, forKey: .fallbackPhrase)
     }
 }
 
@@ -818,7 +872,7 @@ public struct DetectedProperNoun: Codable, Hashable, Sendable, Identifiable {
 public enum AICacheVersion {
     public static let legacyBaseline = "3-2"
     public static let properNounTarget = "3-3"
-    public static let phraseTarget = "3-2"
+    public static let phraseTarget = "7-4"
     public static let coreferenceTarget = "3-2"
 
     /// Returns `true` when `cached` meets or exceeds `target` within the same versioning scheme

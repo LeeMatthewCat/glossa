@@ -10,7 +10,9 @@ struct LookupTrayView: View {
     var fallbackNotice: String? = nil
     var contextualSense: ContextualWordSense? = nil
     var isContextualSenseLoading: Bool = false
+    var canRetryContextualSense: Bool? = nil
     var onRetryContextualSense: (() -> Void)? = nil
+    var onSelectFallbackPhrase: ((ContextualFallbackPhrase) -> Void)? = nil
     var selectionMode: ReadingTapMode = .word
     var matchedPhrase: DetectedPhrase? = nil
     var clickedWordText: String? = nil
@@ -84,9 +86,11 @@ struct LookupTrayView: View {
             } else if showPhraseSelectionBar {
                 phraseSelectionBar
                     .padding(.bottom, s.pt(12))
+                    .transition(.opacity.combined(with: .move(edge: .top)))
                 Divider()
                     .overlay(palette.borderHairline)
                     .padding(.bottom, s.pt(12))
+                    .transition(.opacity)
             }
 
             headerBar
@@ -171,6 +175,8 @@ struct LookupTrayView: View {
         }
         .padding(.horizontal, s.pt(22))
         .padding(.vertical, s.pt(18))
+        .animation(.easeInOut(duration: 0.24), value: matchedPhrase?.id)
+        .animation(.easeInOut(duration: 0.20), value: selectionMode)
         .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(12)))
         .overlay(
             RoundedRectangle(cornerRadius: s.pt(12))
@@ -231,7 +237,9 @@ struct LookupTrayView: View {
         }
     }
 
-    // MARK: - Multi-Word Phrase Controls (#14)
+    // MARK: - Multi-Word Phrase Controls (#14, #178)
+    // @elyx .scratch/phase7-4-ai-polish/phase7-4-contextual-sense-and-phrase.elyx#statePhraseMerged
+    // @elyx .scratch/phase7-4-ai-polish/phase7-4-contextual-sense-and-phrase.elyx#statePhraseLateAI
 
     private var showPhraseCapsuleSwitch: Bool {
         history.entries.count <= 1
@@ -244,49 +252,69 @@ struct LookupTrayView: View {
     private var showPhraseSelectionBar: Bool {
         showPhraseCapsuleSwitch
             || phraseToggleTitle != nil
-            || (selectionMode == .word && !result.showingProperNoun && (canExpandLeft || canExpandRight))
+            || ((selectionMode == .word || selectionMode == .phrase) && !result.showingProperNoun && (canExpandLeft || canExpandRight))
     }
 
     private var phraseSelectionBar: some View {
         HStack(spacing: s.pt(8)) {
             if showPhraseCapsuleSwitch, let phrase = matchedPhrase, let onSwitchSelectionMode {
                 let wordLabel = clickedWordText?.isEmpty == false ? clickedWordText! : result.surfaceForm
-                HStack(spacing: s.pt(3)) {
+                HStack(spacing: s.pt(2)) {
                     Button {
                         onSwitchSelectionMode(.phrase)
                     } label: {
-                        Text("片語：\(phrase.displayForm)")
-                            .font(s.font(12.5, weight: selectionMode == .phrase ? .semibold : .medium))
-                            .foregroundStyle(selectionMode == .phrase ? palette.phraseInk : palette.inkSecondary)
-                            .lineLimit(1)
-                            .padding(.horizontal, s.pt(11))
-                            .padding(.vertical, s.pt(4))
-                            .background(
-                                selectionMode == .phrase ? palette.phraseBg : Color.clear,
-                                in: Capsule()
-                            )
+                        HStack(spacing: s.pt(5)) {
+                            Circle()
+                                .fill(selectionMode == .phrase ? palette.phraseInk : palette.accent)
+                                .frame(width: s.pt(6), height: s.pt(6))
+                            Text("片語：\(phrase.displayForm)")
+                                .font(s.font(12, weight: selectionMode == .phrase ? .bold : .regular))
+                                .foregroundStyle(selectionMode == .phrase ? palette.phraseInk : palette.inkSecondary)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, s.pt(10))
+                        .padding(.vertical, s.pt(4))
+                        .background(
+                            selectionMode == .phrase ? palette.bgSurface : Color.clear,
+                            in: Capsule()
+                        )
+                        .shadow(
+                            color: selectionMode == .phrase ? palette.cardShadow : Color.clear,
+                            radius: s.pt(2),
+                            x: 0,
+                            y: s.pt(1)
+                        )
                     }
                     .buttonStyle(.plain)
+                    .pointingHandHover()
 
                     Button {
                         onSwitchSelectionMode(.word)
                     } label: {
                         Text("單字：\(wordLabel)")
-                            .font(s.font(12.5, weight: selectionMode == .word ? .semibold : .medium))
+                            .font(s.font(12, weight: selectionMode == .word ? .bold : .regular))
                             .foregroundStyle(selectionMode == .word ? palette.accent : palette.inkSecondary)
                             .lineLimit(1)
-                            .padding(.horizontal, s.pt(11))
+                            .padding(.horizontal, s.pt(10))
                             .padding(.vertical, s.pt(4))
                             .background(
-                                selectionMode == .word ? palette.accentSoft : Color.clear,
+                                selectionMode == .word ? palette.bgSurface : Color.clear,
                                 in: Capsule()
+                            )
+                            .shadow(
+                                color: selectionMode == .word ? palette.cardShadow : Color.clear,
+                                radius: s.pt(2),
+                                x: 0,
+                                y: s.pt(1)
                             )
                     }
                     .buttonStyle(.plain)
+                    .pointingHandHover()
                 }
-                .padding(s.pt(3))
-                .background(palette.bgSurface, in: Capsule())
+                .padding(s.pt(2.5))
+                .background(palette.bgHover, in: Capsule())
                 .overlay(Capsule().stroke(palette.borderHairline, lineWidth: 1))
+                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .leading)))
             } else if let toggleTitle = phraseToggleTitle, let onTogglePhraseDowngrade {
                 Button(action: onTogglePhraseDowngrade) {
                     HStack(spacing: s.pt(5)) {
@@ -306,7 +334,7 @@ struct LookupTrayView: View {
 
             Spacer(minLength: s.pt(8))
 
-            if selectionMode == .word && !result.showingProperNoun, let onExpandSelection {
+            if (selectionMode == .word || selectionMode == .phrase) && !result.showingProperNoun, let onExpandSelection {
                 HStack(spacing: s.pt(6)) {
                     Button {
                         onExpandSelection(.left)
@@ -692,17 +720,6 @@ struct LookupTrayView: View {
 
     // MARK: - Left Column (Contextual Sense, Definitions & Chained-Lookup Examples)
 
-    private var offlineQuickGloss: (pos: String, text: String)? {
-        guard let dict = result.dictionaryEntry else { return nil }
-        if let first = dict.definitions.first(where: { !$0.zh.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
-            return (first.pos, first.zh)
-        }
-        if !dict.zhBrief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return (dict.primaryPos, dict.zhBrief)
-        }
-        return nil
-    }
-
     @ViewBuilder
     private var coreferenceBlock: some View {
         if selectionMode == .coreference && (isCoreferenceLoading || coreferenceResolution != nil) {
@@ -760,119 +777,49 @@ struct LookupTrayView: View {
         }
     }
 
-    @ViewBuilder
-    private var contextualSenseBlock: some View {
-        let effectiveLoading = isContextualSenseLoading || isManualExpandPending
-        let showBlock = effectiveLoading || contextualSense != nil || offlineQuickGloss != nil
-        if showBlock {
-            VStack(alignment: .leading, spacing: s.pt(5)) {
-                HStack(spacing: s.pt(8)) {
-                    if effectiveLoading {
-                        HStack(spacing: s.pt(5)) {
-                            ProgressView()
-                                .controlSize(.mini)
-                            Text(isManualExpandPending ? "當句語境 · 翻譯中…" : "當句語境")
-                                .font(s.font(11.5, weight: .semibold))
-                                .foregroundStyle(palette.inkMuted)
-                        }
-                    } else if let sense = contextualSense {
-                        Text("當句語境 · \(sense.modelId)")
-                            .font(s.font(11.5, weight: .semibold))
-                            .foregroundStyle(palette.inkMuted)
-                    } else {
-                        Text("當句快譯")
-                            .font(s.font(11.5, weight: .semibold))
-                            .foregroundStyle(palette.inkMuted)
-                    }
-
-                    Spacer(minLength: s.pt(6))
-
-                    if !effectiveLoading,
-                       contextualSense != nil,
-                       let onRetryContextualSense,
-                       appState.service.hasEligibleAIModel(for: .lookupAndBackfill) {
-                        Button("換個模型重翻", action: onRetryContextualSense)
-                            .buttonStyle(.plain)
-                            .font(s.font(11.5, weight: .medium))
-                            .foregroundStyle(palette.accent)
-                    }
-                }
-
-                if let sense = contextualSense, !effectiveLoading {
-                    HStack(alignment: .firstTextBaseline, spacing: s.pt(8)) {
-                        Text(sense.pos)
-                            .font(s.font(12.5, weight: .semibold))
-                            .foregroundStyle(selectionMode == .phrase ? palette.phraseInk : palette.accent)
-                            .frame(minWidth: s.pt(24), alignment: .leading)
-                        Text(sense.senseZh)
-                            .font(s.font(15, weight: .semibold))
-                            .foregroundStyle(palette.inkPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .transition(.opacity)
-                } else if !isManualExpandPending, let quick = offlineQuickGloss {
-                    HStack(alignment: .firstTextBaseline, spacing: s.pt(8)) {
-                        if !quick.pos.isEmpty {
-                            Text(quick.pos)
-                                .font(s.font(12.5, weight: .semibold))
-                                .foregroundStyle(selectionMode == .phrase ? palette.phraseInk : palette.accent)
-                                .frame(minWidth: s.pt(24), alignment: .leading)
-                        }
-                        Text(quick.text)
-                            .font(s.font(14.5, weight: .medium))
-                            .foregroundStyle(palette.inkSecondary)
-                            .lineLimit(2)
-                    }
-                } else if effectiveLoading {
-                    Text("翻譯中…")
-                        .font(s.font(13.5))
-                        .foregroundStyle(palette.inkMuted)
-                }
-            }
-            .padding(.horizontal, s.pt(12))
-            .padding(.vertical, s.pt(9))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
-                    .stroke(palette.borderHairline, lineWidth: 1)
-            )
-            .animation(.easeInOut(duration: 0.2), value: contextualSense?.id)
-        }
-    }
-
     private var leftColumn: some View {
-        VStack(alignment: .leading, spacing: s.pt(12)) {
+        let effectiveLoading = isContextualSenseLoading || isManualExpandPending
+        let definitions = result.dictionaryEntry?.definitions ?? []
+        let hasUnifiedContent = effectiveLoading || contextualSense != nil || !definitions.isEmpty
+
+        return VStack(alignment: .leading, spacing: s.pt(12)) {
             if result.showingProperNoun {
                 properNounFramelessEditor
             } else if selectionMode == .coreference && (isCoreferenceLoading || coreferenceResolution != nil) {
                 coreferenceBlock
             } else {
-                contextualSenseBlock
-
-                if let dict = result.dictionaryEntry, !dict.definitions.isEmpty {
-                    CollapsibleDefinitionsView(
-                        definitions: dict.definitions,
-                        source: dict.source,
+                if hasUnifiedContent {
+                    LookupUnifiedDefinitionsView(
+                        definitions: definitions,
+                        source: result.dictionaryEntry?.source ?? .offlineReference,
+                        contextualSense: contextualSense,
+                        isLoading: effectiveLoading,
+                        selectionMode: selectionMode,
+                        hasTopPhraseSwitch: showPhraseCapsuleSwitch,
+                        canRetry: onRetryContextualSense != nil
+                            && (canRetryContextualSense ?? appState.service.hasEligibleAIModel(for: .lookupAndBackfill)),
                         showEnglishDefinitions: appState.preferences.showEnglishDefinitions,
-                        zhFontSize: 14.5,
-                        zhFontWeight: .medium,
-                        rowSpacing: 7,
-                        palette: palette
+                        resetKey: result.lemma,
+                        palette: palette,
+                        onRetryContextualSense: onRetryContextualSense,
+                        onSelectFallbackPhrase: onSelectFallbackPhrase
                     )
-                    .id(result.lemma)
-                } else if isFallbackLoading {
-                    HStack(spacing: s.pt(8)) {
-                        ProgressView()
-                            .controlSize(.small)
-                        Text("正在補齊詞條釋義…")
+                }
+
+                if definitions.isEmpty {
+                    if isFallbackLoading {
+                        HStack(spacing: s.pt(8)) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text("正在補齊詞條釋義…")
+                                .font(s.font(13.5))
+                                .foregroundStyle(palette.inkMuted)
+                        }
+                    } else if !hasUnifiedContent && result.compoundComponents.isEmpty {
+                        Text("離線詞典與系統備援皆尚未收錄此詞條，仍可加入單字庫或標記為專有名詞。")
                             .font(s.font(13.5))
                             .foregroundStyle(palette.inkMuted)
                     }
-                } else if result.compoundComponents.isEmpty {
-                    Text("離線詞典與系統備援皆尚未收錄此詞條，仍可加入單字庫或標記為專有名詞。")
-                        .font(s.font(13.5))
-                        .foregroundStyle(palette.inkMuted)
                 }
 
                 if let proper = result.properNounEntry {

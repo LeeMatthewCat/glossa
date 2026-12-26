@@ -15,7 +15,7 @@ final class Phase32PhraseAndCorefTests: XCTestCase {
                 // First chunk scan on gemini-2.5-flash (locked to lowest thinking level)
                 XCTAssertTrue(url.contains("gemini-2.5-flash"))
                 XCTAssertTrue(body.contains("\"thinkingBudget\":0"), "Phrase scan must lock lowest thinking level")
-                // Must only include chunk 0 (sentences 0..3), never sentence 10
+                // Must only include chunk 0 (focus units 0..4), never sentence 10
                 XCTAssertTrue(body.contains("In light of tight deadlines"))
                 XCTAssertFalse(body.contains("Sentence ten far away"), "Lazy chunk scan must not send whole article")
 
@@ -57,7 +57,7 @@ final class Phase32PhraseAndCorefTests: XCTestCase {
             aiTransport: transport,
             apiKeyStore: keyStore
         )
-        // Small inputTokenLimit (2048) -> dynamic chunk size = 4 focus units per batch
+        // Fixed 5-sentence chunk size (ADR-0017): chunk 0 is 0..4, chunk 1 is 5..9
         try service.saveAISettingsConfig(AISettingsConfig(
             queue: [
                 AIModelConfig(provider: .google, modelId: "gemini-2.5-flash", inputTokenLimit: 2_048),
@@ -80,7 +80,7 @@ final class Phase32PhraseAndCorefTests: XCTestCase {
         ]
         let article = try service.importArticle(title: "Migration Notes", rawBody: sentences.joined(separator: " "))
 
-        // 1. Scan for focusIndex 2 (chunk 0..3) -> 1 HTTP request, no dictionary backfill requests
+        // 1. Scan for focusIndex 2 (chunk 0..4) -> 1 HTTP request, no dictionary backfill requests
         let first = try await service.scanPhrasesForProgressIfNeeded(articleId: article.id, focusIndex: 2)
         XCTAssertFalse(first.fromCache)
         XCTAssertFalse(first.wasDisabled)
@@ -94,7 +94,7 @@ final class Phase32PhraseAndCorefTests: XCTestCase {
         XCTAssertTrue(cachedHit.fromCache)
         XCTAssertEqual(transport.requests.count, 1)
 
-        // 3. Moving to focusIndex 5 (chunk 4..7) -> hits 429 on primary, automatically falls back to OpenAI secondary
+        // 3. Moving to focusIndex 5 (chunk 5..9) -> hits 429 on primary, automatically falls back to OpenAI secondary
         let second = try await service.scanPhrasesForProgressIfNeeded(articleId: article.id, focusIndex: 5)
         XCTAssertFalse(second.fromCache)
         XCTAssertEqual(second.phrases.first?.lemma, "carry out")
@@ -554,17 +554,21 @@ final class Phase32PhraseAndCorefTests: XCTestCase {
         XCTAssertTrue(detail.sourceSentences[0].sentenceText.contains("take his generous mentorship for granted"))
     }
 
-    func testPhraseScanRescalesChunkSizeOn429FallbackToSmallerContextModel() async throws {
+    func testPhraseScanUsesFixedFiveSentenceChunkAcross429FallbackToSmallerContextModel() async throws {
         let transport = MockAIHTTPTransport { req, callIndex in
             let body = req.httpBody.flatMap { String(data: $0, encoding: .utf8) } ?? ""
             if callIndex == 0 {
-                // Large-context model (128K) gets chunk up to 30 sentences -> includes sentence 8
-                XCTAssertTrue(body.contains("Sentence eight detail."))
+                // Fixed 5-sentence chunk (ADR-0017): even 128K model only scans 0..4, never sentence 5 or sentence 8
+                XCTAssertTrue(body.contains("Sentence four detail."))
+                XCTAssertFalse(body.contains("Sentence five detail."), "Fixed 5-sentence chunk must stop at focusIndex 4")
+                XCTAssertFalse(body.contains("Sentence eight detail."))
                 return AIHTTPResponse(statusCode: 429, data: Data(#"{"error":{"message":"RATE_LIMIT"}}"#.utf8))
             }
-            // Fallback model has 2048 inputTokenLimit (chunk size 4 -> focus units 0..3) -> must NOT include sentence 8
-            XCTAssertFalse(body.contains("Sentence eight detail."), "429 fallback to smaller-context model must rescale chunk")
-            let payload = #"{"phrases":[{"focus_index":1,"lemma":"in light of","word_positions":[0,1,2],"is_discontinuous":false}]}"#
+            // Fallback model (2048 inputTokenLimit) also scans fixed 5-sentence chunk 0..4
+            XCTAssertTrue(body.contains("Sentence four detail."))
+            XCTAssertFalse(body.contains("Sentence five detail."))
+            XCTAssertFalse(body.contains("Sentence eight detail."))
+            let payload = #"{"phrases":[{"focus_index":1,"text":"In light of","lemma":"in light of"}]}"#
             let escaped = String(data: try JSONEncoder().encode(payload), encoding: .utf8)!
             return AIHTTPResponse(
                 statusCode: 200,

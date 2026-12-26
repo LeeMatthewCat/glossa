@@ -13,6 +13,7 @@ public final class UserDatabase: @unchecked Sendable {
     private var _cachedEntryTagMap: (version: UInt64, map: [String: [String]])?
     private var _cachedRelationMap: (version: UInt64, map: [String: Set<String>])?
     private var _cachedMultiWordLemmas: (version: UInt64, set: Set<String>)?
+    private var _cachedSavedPhraseLemmas: (version: UInt64, set: Set<String>)?
     private var _cachedFallbackMap: (version: UInt64, map: [String: FallbackDictionaryRecord])?
     private var _fallbackVersion: UInt64 = 1
 
@@ -35,6 +36,7 @@ public final class UserDatabase: @unchecked Sendable {
             _cachedEntryTagMap = nil
             _cachedRelationMap = nil
             _cachedMultiWordLemmas = nil
+            _cachedSavedPhraseLemmas = nil
             _cachedFallbackMap = nil
         }
     }
@@ -46,7 +48,10 @@ public final class UserDatabase: @unchecked Sendable {
     ///   and `morpheme_quiz_sessions` without bumping `currentSchemaVersion` from 7.
     /// - v9: Phase 7-2 (`730f55a`) added `formal_quiz_sessions` and jumped directly from 7 -> 9;
     ///   `ensureSchema()` uses idempotent `CREATE TABLE IF NOT EXISTS` so both v7 and v8 databases upgrade cleanly.
-    private static let currentSchemaVersion = 9
+    /// - v10: Phase 7-4 (#175) added 3-state contextual sense matching (`match_kind`, `matched_def_index`)
+    ///   and single-word fallback phrase hint columns (`fallback_phrase_display`, `fallback_phrase_lemma`)
+    ///   to `contextual_word_senses`.
+    public static let currentSchemaVersion = 10
 
     private static let articleSelectColumns = """
         id, title, raw_body, paragraphs_json, sentence_count,
@@ -135,6 +140,10 @@ public final class UserDatabase: @unchecked Sendable {
                 updated_at REAL NOT NULL,
                 deleted_at REAL,
                 lang TEXT NOT NULL DEFAULT 'en',
+                match_kind TEXT NOT NULL DEFAULT 'new_sense',
+                matched_def_index INTEGER,
+                fallback_phrase_display TEXT,
+                fallback_phrase_lemma TEXT,
                 UNIQUE(article_id, focus_index, lemma)
             );
             CREATE INDEX IF NOT EXISTS idx_contextual_word_senses_unit
@@ -420,6 +429,12 @@ public final class UserDatabase: @unchecked Sendable {
         try ensureColumns(table: "sentence_translations", [
             ("model_id", "TEXT NOT NULL DEFAULT ''")
         ])
+        try ensureColumns(table: "contextual_word_senses", [
+            ("match_kind", "TEXT NOT NULL DEFAULT 'new_sense'"),
+            ("matched_def_index", "INTEGER"),
+            ("fallback_phrase_display", "TEXT"),
+            ("fallback_phrase_lemma", "TEXT")
+        ])
         try ensureColumns(table: "fallback_dictionary_cache", [
             ("examples_json", "TEXT NOT NULL DEFAULT '[]'"),
             ("format_version", "INTEGER NOT NULL DEFAULT 1")
@@ -578,6 +593,7 @@ public final class UserDatabase: @unchecked Sendable {
             _cachedEntryTagMap = nil
             _cachedRelationMap = nil
             _cachedMultiWordLemmas = nil
+            _cachedSavedPhraseLemmas = nil
             _cachedFallbackMap = nil
         }
         db.shrinkMemory()
@@ -772,7 +788,8 @@ public final class UserDatabase: @unchecked Sendable {
     public func fetchContextualWordSense(articleId: String, focusIndex: Int, lemma: String) throws -> ContextualWordSense? {
         try db.query(
             """
-            SELECT id, article_id, focus_index, lemma, pos, sense_zh, provider, model_id, updated_at, lang
+            SELECT id, article_id, focus_index, lemma, pos, sense_zh, provider, model_id, updated_at, lang,
+                   match_kind, matched_def_index, fallback_phrase_display, fallback_phrase_lemma
             FROM contextual_word_senses
             WHERE article_id = ? AND focus_index = ? AND lemma = ? AND deleted_at IS NULL
             LIMIT 1;
@@ -786,8 +803,9 @@ public final class UserDatabase: @unchecked Sendable {
         try db.execute(
             """
             INSERT INTO contextual_word_senses (
-                id, article_id, focus_index, lemma, pos, sense_zh, provider, model_id, updated_at, deleted_at, lang
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+                id, article_id, focus_index, lemma, pos, sense_zh, provider, model_id, updated_at, deleted_at, lang,
+                match_kind, matched_def_index, fallback_phrase_display, fallback_phrase_lemma
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)
             ON CONFLICT(article_id, focus_index, lemma) DO UPDATE SET
                 pos = excluded.pos,
                 sense_zh = excluded.sense_zh,
@@ -795,20 +813,43 @@ public final class UserDatabase: @unchecked Sendable {
                 model_id = excluded.model_id,
                 updated_at = excluded.updated_at,
                 deleted_at = NULL,
-                lang = excluded.lang;
+                lang = excluded.lang,
+                match_kind = excluded.match_kind,
+                matched_def_index = excluded.matched_def_index,
+                fallback_phrase_display = excluded.fallback_phrase_display,
+                fallback_phrase_lemma = excluded.fallback_phrase_lemma;
             """,
             bindings: [
                 .text(sense.id), .text(sense.articleId), .int(sense.focusIndex),
                 .text(sense.lemma.lowercased()), .text(sense.pos), .text(sense.senseZh),
                 .text(sense.provider), .text(sense.modelId),
-                .real(sense.updatedAt.timeIntervalSince1970), .text(sense.lang)
+                .real(sense.updatedAt.timeIntervalSince1970), .text(sense.lang),
+                .text(sense.matchKind.rawValue),
+                sense.matchedDefinitionIndex.map { .int($0) } ?? .null,
+                .optionalText(sense.fallbackPhrase?.displayForm),
+                .optionalText(sense.fallbackPhrase?.lemma)
             ]
         )
         return try fetchContextualWordSense(articleId: sense.articleId, focusIndex: sense.focusIndex, lemma: sense.lemma) ?? sense
     }
 
     private func mapContextualWordSense(_ row: SQLiteRow) -> ContextualWordSense {
-        ContextualWordSense(
+        let matchKind = ContextualSenseMatchKind(rawValue: row.text(10)) ?? .newSense
+        let matchedDefIndex = row.optionalInt(11)
+        let rawDisplay = row.optionalText(12)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let rawLemma = row.optionalText(13)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let fallbackPhrase: ContextualFallbackPhrase?
+        if !rawDisplay.isEmpty || !rawLemma.isEmpty {
+            let candidate = ContextualFallbackPhrase(
+                displayForm: rawDisplay.isEmpty ? rawLemma : rawDisplay,
+                lemma: rawLemma.isEmpty ? rawDisplay : rawLemma
+            )
+            fallbackPhrase = candidate.lemma.isEmpty ? nil : candidate
+        } else {
+            fallbackPhrase = nil
+        }
+
+        return ContextualWordSense(
             id: row.text(0),
             articleId: row.text(1),
             focusIndex: row.int(2),
@@ -818,7 +859,10 @@ public final class UserDatabase: @unchecked Sendable {
             provider: row.text(6),
             modelId: row.text(7),
             updatedAt: row.date(8),
-            lang: row.text(9)
+            lang: row.text(9),
+            matchKind: matchKind,
+            matchedDefinitionIndex: matchedDefIndex,
+            fallbackPhrase: fallbackPhrase
         )
     }
 
@@ -1129,6 +1173,34 @@ public final class UserDatabase: @unchecked Sendable {
         for row in rows { set.insert(row.text(0).lowercased()) }
         versionLock.withLock {
             if _vocabVersion == ver { _cachedMultiWordLemmas = (ver, set) }
+        }
+        return set
+    }
+
+    public func fetchSavedPhraseLemmas() throws -> Set<String> {
+        let ver = versionLock.withLock { _vocabVersion }
+        if let hit = versionLock.withLock({ _cachedSavedPhraseLemmas }), hit.version == ver {
+            return hit.set
+        }
+        let rows = try db.query(
+            """
+            SELECT lemma FROM vocab_entries
+            WHERE deleted_at IS NULL
+              AND is_proper_noun = 0
+              AND entry_kind != 'ignored'
+              AND (entry_form = 'phrase' OR lemma LIKE '% %' OR lemma LIKE '%...%');
+            """
+        )
+        var set: Set<String> = []
+        set.reserveCapacity(rows.count)
+        for row in rows {
+            let lemma = row.text(0).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !lemma.isEmpty {
+                set.insert(lemma)
+            }
+        }
+        versionLock.withLock {
+            if _vocabVersion == ver { _cachedSavedPhraseLemmas = (ver, set) }
         }
         return set
     }
@@ -2519,6 +2591,7 @@ public final class UserDatabase: @unchecked Sendable {
         _ = try db.query("SELECT \(Self.articleSelectColumns) FROM articles LIMIT 0;")
         _ = try db.query("SELECT \(Self.vocabSelectColumns) FROM vocab_entries LIMIT 0;")
         _ = try db.query("SELECT \(Self.translationSelectColumns) FROM sentence_translations LIMIT 0;")
+        _ = try db.query("SELECT id, article_id, focus_index, lemma, pos, sense_zh, provider, model_id, updated_at, lang, match_kind, matched_def_index, fallback_phrase_display, fallback_phrase_lemma FROM contextual_word_senses LIMIT 0;")
         _ = try db.query("SELECT key, value, updated_at FROM preferences LIMIT 0;")
         _ = try db.query("SELECT id, article_id, decision_model, detected_json, cache_version, updated_at, lang FROM article_proper_noun_detections LIMIT 0;")
         _ = try db.query("SELECT id, article_id, chunk_start_index, chunk_end_index, phrases_json, provider, model_id, cache_version, updated_at, lang FROM article_phrase_cache LIMIT 0;")

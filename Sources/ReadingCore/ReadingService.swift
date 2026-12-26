@@ -493,7 +493,7 @@ public final class ReadingService: @unchecked Sendable {
         return resolveSingleWordLemma(for: trimmed)
     }
 
-    private func resolveSingleWordLemma(for surfaceForm: String) -> (lemma: String, inflectionLabel: String?) {
+    func resolveSingleWordLemma(for surfaceForm: String) -> (lemma: String, inflectionLabel: String?) {
         if let referenceDictionary {
             return referenceDictionary.resolveSurfaceForm(surfaceForm)
         }
@@ -767,7 +767,7 @@ public final class ReadingService: @unchecked Sendable {
         return runs
     }
 
-    private static func sliceSurfaceText(tokens: [TextToken], startId: Int, endId: Int) -> String {
+    static func sliceSurfaceText(tokens: [TextToken], startId: Int, endId: Int) -> String {
         let startPos: Int
         let endPos: Int
         if startId >= 0 && endId < tokens.count && startId <= endId

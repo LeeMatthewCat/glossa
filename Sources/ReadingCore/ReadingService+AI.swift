@@ -200,13 +200,24 @@ extension ReadingService {
         return try userDB.fetchContextualWordSense(articleId: articleId, focusIndex: focusIndex, lemma: normalized)
     }
 
-    /// Resolves the exact single-character POS (`名`/`動`/`形`/`副`…) and Traditional Chinese meaning
-    /// of a word in the given focus sentence, caching per `(article_id, focus_index, lemma)`.
+    struct ParsedContextualWordSense: Equatable, Sendable {
+        let matchKind: ContextualSenseMatchKind
+        let matchedDefinitionIndex: Int?
+        let pos: String
+        let senseZh: String
+        let fallbackPhrase: ContextualFallbackPhrase?
+    }
+
+    /// Resolves the contextual meaning of a word or phrase against offline dictionary definitions
+    /// (3-state matching: `exact_match`, `partial_nuance`, `new_sense`), caching per `(article_id, focus_index, lemma)`
+    /// and supporting circular polling retry across enabled text models (`1 -> 2 -> 3 -> ... -> 1`).
     public func lookupContextualWordSenseWithAI(
         articleId: String,
         focusIndex: Int,
         surfaceForm: String,
         lemma: String,
+        dictionaryDefinitions: [DictionaryDefinition]? = nil,
+        isPhraseLookup: Bool? = nil,
         skipModelId: String? = nil,
         forceRefresh: Bool = false
     ) async throws -> ContextualWordSenseOutcome {
@@ -229,10 +240,28 @@ extension ReadingService {
             return ContextualWordSenseOutcome(sense: cached)
         }
 
+        let resolvedDefinitions: [DictionaryDefinition]
+        if let dictionaryDefinitions {
+            resolvedDefinitions = dictionaryDefinitions
+        } else {
+            let refEntry = referenceDictionary?.entry(forLemma: normalized)
+            let fallbackEntry = try? userDB.fetchFallbackEntry(lemma: normalized)
+            resolvedDefinitions = mergeDictionaryEntry(reference: refEntry, fallback: fallbackEntry)?.definitions ?? []
+        }
+
+        let isSingleWordMode = !(isPhraseLookup ?? (normalized.contains(where: \.isWhitespace) || PhraseNormalizer.isDiscontinuousPattern(normalized)))
+        let numberedDefinitions: [String] = resolvedDefinitions.enumerated().compactMap { index, def in
+            let zh = def.zh.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !zh.isEmpty else { return nil }
+            let pos = SingleCharPOSNormalizer.normalize(def.pos, fallback: "名")
+            return "[\(index)] \(pos)：\(zh)"
+        }
+        let definitionsText = numberedDefinitions.joined(separator: "\n")
+
         let result = try await aiOrchestrator.executeTextTask(
             config: config,
             skipModelId: skipModelId,
-            maxOutputTokens: 160,
+            maxOutputTokens: 220,
             expectJSON: true
         ) { model in
             let window = AIContextWindow.build(
@@ -241,31 +270,56 @@ extension ReadingService {
                 focusIndex: focusIndex,
                 inputTokenLimit: model.inputTokenLimit
             )
-            let systemPrompt = """
-            You are an English-to-Traditional-Chinese (Taiwan) contextual dictionary assistant.
-            Determine the exact part of speech and concise Traditional Chinese meaning of the target word/phrase as used in the Target Sentence.
-            Respond strictly in JSON: {"pos": "<single Traditional Chinese char: 名/動/形/副/代/介/連/嘆/片>", "sense": "<concise Traditional Chinese gloss>"}.
-            Keep "sense" brief (under 25 Chinese characters) and accurate to the sentence context.
-            """
-            let userPrompt = """
-            Target Word: \(surfaceForm) (lemma: \(normalized))
-            \(window.formattedPromptBlock())
-            """
-            return (systemPrompt, userPrompt, window.estimatedTokens)
+            var systemLines: [String] = [
+                "You are an English-to-Traditional-Chinese (Taiwan) contextual dictionary assistant.",
+                "Compare how the target word/phrase is used in the Target Sentence against the numbered Offline Dictionary Definitions (0-based index).",
+                "Respond strictly in JSON using ONE of these three formats:",
+                "1. Exact match (an offline definition already fits accurately): {\"match_type\":\"exact_match\",\"matched_index\":<0-based int>}",
+                "2. Partial nuance (an offline definition is close, but context adds a specific nuance): {\"match_type\":\"partial_nuance\",\"matched_index\":<0-based int>,\"sense\":\"<concise Traditional Chinese nuance gloss, <=20 chars>\"}",
+                "3. New sense (none of the offline definitions fit, or none are listed): {\"match_type\":\"new_sense\",\"pos\":\"<single Traditional Chinese char: 名/動/形/副/代/介/連/嘆/片>\",\"sense\":\"<concise Traditional Chinese gloss, <=25 chars>\"}",
+                "Always use Traditional Chinese (繁體中文，台灣用語). Keep \"sense\" concise with no extra commentary."
+            ]
+            if isSingleWordMode {
+                systemLines.append(
+                    "OPTIONAL: ONLY if the target word is part of a genuine multi-word English phrase, phrasal verb, or idiom in the Target Sentence, include \"fallback_phrase\":{\"display\":\"<surface phrase in sentence>\",\"lemma\":\"<canonical lowercase phrase lemma using ... for discontinuous gaps>\"}. Otherwise omit \"fallback_phrase\"."
+                )
+            }
+            let systemPrompt = systemLines.joined(separator: "\n")
+
+            var userLines: [String] = [
+                "Target Word: \(surfaceForm) (lemma: \(normalized))"
+            ]
+            if !numberedDefinitions.isEmpty {
+                userLines.append("Offline Dictionary Definitions (0-based index):")
+                userLines.append(contentsOf: numberedDefinitions)
+            } else {
+                userLines.append("Offline Dictionary Definitions: (none)")
+            }
+            userLines.append(window.formattedPromptBlock())
+            let userPrompt = userLines.joined(separator: "\n")
+            let estimatedTokens = window.estimatedTokens + max(0, definitionsText.count / 3)
+            return (systemPrompt, userPrompt, estimatedTokens)
         }
 
-        let parsed = Self.parseContextualWordSense(result.text)
+        let parsed = Self.parseContextualWordSense(
+            result.text,
+            definitions: resolvedDefinitions,
+            allowFallbackPhrase: isSingleWordMode
+        )
         let saved = try userDB.upsertContextualWordSense(
             ContextualWordSense(
                 articleId: articleId,
                 focusIndex: focusIndex,
                 lemma: normalized,
                 pos: parsed.pos,
-                senseZh: parsed.sense,
+                senseZh: parsed.senseZh,
                 provider: result.provider.rawValue,
                 modelId: result.modelId,
                 updatedAt: aiOrchestrator.currentDate,
-                lang: article.lang
+                lang: article.lang,
+                matchKind: parsed.matchKind,
+                matchedDefinitionIndex: parsed.matchedDefinitionIndex,
+                fallbackPhrase: parsed.fallbackPhrase
             )
         )
         return ContextualWordSenseOutcome(
@@ -285,22 +339,217 @@ extension ReadingService {
         return text
     }
 
-    static func parseContextualWordSense(_ raw: String) -> (pos: String, sense: String) {
+    static func parseContextualWordSense(
+        _ raw: String,
+        definitions: [DictionaryDefinition] = [],
+        allowFallbackPhrase: Bool = false
+    ) -> ParsedContextualWordSense {
         let jsonStr = extractJSONObjectString(from: raw)
-        if let data = jsonStr.data(using: .utf8),
-           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            let rawPos = (obj["pos"] as? String) ?? ""
-            let rawSense = ((obj["sense"] as? String) ?? (obj["zh"] as? String) ?? (obj["meaning"] as? String) ?? "")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            if !rawSense.isEmpty {
-                return (
-                    SingleCharPOSNormalizer.normalize(rawPos, fallback: "名"),
-                    SystemDictionaryParser.convertToTaiwanTraditional(rawSense)
+        guard let data = jsonStr.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return ParsedContextualWordSense(
+                matchKind: .newSense,
+                matchedDefinitionIndex: nil,
+                pos: "名",
+                senseZh: cleanSingleLineAIOutput(raw),
+                fallbackPhrase: nil
+            )
+        }
+
+        let fallbackPhrase = allowFallbackPhrase ? parseContextualFallbackPhrase(from: obj) : nil
+        let rawType = ((obj["match_type"] as? String) ?? (obj["matchType"] as? String) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let rawPos = (obj["pos"] as? String)
+            ?? (obj["part_of_speech"] as? String)
+            ?? (obj["partOfSpeech"] as? String)
+            ?? ""
+        let jsonPos = SingleCharPOSNormalizer.normalize(rawPos, fallback: "名")
+        let rawSense = [
+            obj["sense"] as? String,
+            obj["nuance"] as? String,
+            obj["nuance_zh"] as? String,
+            obj["sense_zh"] as? String,
+            obj["zh"] as? String,
+            obj["meaning"] as? String
+        ]
+        .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+        .first(where: { !$0.isEmpty }) ?? ""
+        let convertedSense = rawSense.isEmpty
+            ? ""
+            : SystemDictionaryParser.convertToTaiwanTraditional(rawSense)
+
+        let rawIndexValue: Any? = obj["matched_index"]
+            ?? obj["matchedIndex"]
+            ?? obj["matched_def_index"]
+            ?? obj["definition_index"]
+            ?? obj["index"]
+        let parsedIndex = parseJSONInt(rawIndexValue)
+
+        func validDefinition(at index: Int?) -> (index: Int, pos: String, zh: String)? {
+            guard let index, index >= 0, index < definitions.count else { return nil }
+            let def = definitions[index]
+            let zh = def.zh.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !zh.isEmpty else { return nil }
+            let pos = SingleCharPOSNormalizer.normalize(def.pos, fallback: "名")
+            return (index, pos, zh)
+        }
+
+        func firstValidDefinition() -> (index: Int, pos: String, zh: String)? {
+            for (idx, def) in definitions.enumerated() {
+                let zh = def.zh.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !zh.isEmpty {
+                    return (idx, SingleCharPOSNormalizer.normalize(def.pos, fallback: "名"), zh)
+                }
+            }
+            return nil
+        }
+
+        func degradedNewSense() -> ParsedContextualWordSense {
+            if !convertedSense.isEmpty {
+                return ParsedContextualWordSense(
+                    matchKind: .newSense,
+                    matchedDefinitionIndex: nil,
+                    pos: jsonPos,
+                    senseZh: convertedSense,
+                    fallbackPhrase: fallbackPhrase
                 )
             }
+            if let firstDef = firstValidDefinition() {
+                return ParsedContextualWordSense(
+                    matchKind: .exactMatch,
+                    matchedDefinitionIndex: firstDef.index,
+                    pos: firstDef.pos,
+                    senseZh: firstDef.zh,
+                    fallbackPhrase: fallbackPhrase
+                )
+            }
+            return ParsedContextualWordSense(
+                matchKind: .newSense,
+                matchedDefinitionIndex: nil,
+                pos: "名",
+                senseZh: cleanSingleLineAIOutput(raw),
+                fallbackPhrase: fallbackPhrase
+            )
         }
-        let cleaned = cleanSingleLineAIOutput(raw)
-        return ("名", cleaned)
+
+        switch rawType {
+        case "exact_match", "exactmatch", "exact":
+            if let matched = validDefinition(at: parsedIndex) {
+                return ParsedContextualWordSense(
+                    matchKind: .exactMatch,
+                    matchedDefinitionIndex: matched.index,
+                    pos: matched.pos,
+                    senseZh: matched.zh,
+                    fallbackPhrase: fallbackPhrase
+                )
+            }
+            return degradedNewSense()
+
+        case "partial_nuance", "partialnuance", "partial", "nuance":
+            if let matched = validDefinition(at: parsedIndex) {
+                let normalizedMatchedZh = SystemDictionaryParser.convertToTaiwanTraditional(matched.zh)
+                if convertedSense.isEmpty || convertedSense == matched.zh || convertedSense == normalizedMatchedZh {
+                    return ParsedContextualWordSense(
+                        matchKind: .exactMatch,
+                        matchedDefinitionIndex: matched.index,
+                        pos: matched.pos,
+                        senseZh: matched.zh,
+                        fallbackPhrase: fallbackPhrase
+                    )
+                }
+                return ParsedContextualWordSense(
+                    matchKind: .partialNuance,
+                    matchedDefinitionIndex: matched.index,
+                    pos: matched.pos,
+                    senseZh: convertedSense,
+                    fallbackPhrase: fallbackPhrase
+                )
+            }
+            return degradedNewSense()
+
+        case "new_sense", "newsense", "new", "":
+            return degradedNewSense()
+
+        default:
+            return degradedNewSense()
+        }
+    }
+
+    private static func parseJSONInt(_ value: Any?) -> Int? {
+        guard let value, !(value is NSNull) else { return nil }
+        if let num = value as? NSNumber {
+            if CFGetTypeID(num) == CFBooleanGetTypeID() { return nil }
+            let d = num.doubleValue
+            guard d.isFinite, d.rounded() == d else { return nil }
+            return Int(d)
+        }
+        if let intVal = value as? Int {
+            return intVal
+        }
+        if let str = value as? String {
+            return Int(str.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        return nil
+    }
+
+    private static func parseContextualFallbackPhrase(from obj: [String: Any]) -> ContextualFallbackPhrase? {
+        let candidateValue: Any? = [
+            obj["fallback_phrase"],
+            obj["fallbackPhrase"],
+            obj["detected_phrase"],
+            obj["phrase_hint"]
+        ].compactMap { value -> Any? in
+            guard let value, !(value is NSNull) else { return nil }
+            return value
+        }.first
+
+        guard let candidateValue else { return nil }
+
+        let rawDisplay: String
+        let rawLemma: String
+        if let dict = candidateValue as? [String: Any] {
+            let display = [
+                dict["display"] as? String,
+                dict["display_form"] as? String,
+                dict["displayForm"] as? String,
+                dict["surface"] as? String,
+                dict["text"] as? String
+            ]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first(where: { !$0.isEmpty }) ?? ""
+
+            let lemma = [
+                dict["lemma"] as? String,
+                dict["phrase"] as? String,
+                dict["canonical"] as? String
+            ]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first(where: { !$0.isEmpty }) ?? ""
+
+            guard !display.isEmpty || !lemma.isEmpty else { return nil }
+            rawDisplay = display.isEmpty ? lemma : display
+            rawLemma = lemma.isEmpty ? display : lemma
+        } else if let str = candidateValue as? String {
+            let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            rawDisplay = trimmed
+            rawLemma = trimmed
+        } else {
+            return nil
+        }
+
+        let phrase = ContextualFallbackPhrase(displayForm: rawDisplay, lemma: rawLemma)
+        let normalized = phrase.lemma
+        let isMultiWord = normalized.contains(" ") || PhraseNormalizer.isDiscontinuousPattern(normalized)
+        let wordParts = normalized.split(separator: " ").filter { $0 != "..." }
+        let hasASCIILetter = normalized.unicodeScalars.contains { scalar in
+            (scalar.value >= 65 && scalar.value <= 90) || (scalar.value >= 97 && scalar.value <= 122)
+        }
+        guard isMultiWord, wordParts.count >= 2, hasASCIILetter else {
+            return nil
+        }
+        return phrase
     }
 
     // MARK: - AI Proper Noun Detection & Focus-Arrival Auto-Collection (#63, #87)

@@ -369,8 +369,8 @@ enum DevSandbox {
         }
     }
 
-    /// 僅於首次建立 3-3 測試文章時預埋 `"3-2"` 舊版快取，讓使用者一打開文章即可驗證：
-    /// 專有名詞自動由 `"3-2"` 升版至 `"3-3"`，而片語與代詞維持命中 `"3-2"` 不重跑 AI。
+    /// 僅於首次建立 3-3 測試文章時預埋快取，讓使用者一打開文章即可驗證：
+    /// 專有名詞自動由 `"3-2"` 升版至 `"3-3"`，而片語（已為 `"7-4"`）與代詞（`"3-2"`）維持命中快取不重跑 AI。
     private static func seedPhase33LegacyCaches(article: Article, userDB: UserDatabase) throws {
         let now = Date()
         _ = try userDB.upsertProperNounDetectionCache(ArticleProperNounDetectionCache(
@@ -390,7 +390,7 @@ enum DevSandbox {
             phrases: [],
             provider: AIProviderKind.google.rawValue,
             modelId: sandboxModel.modelId,
-            cacheVersion: AICacheVersion.legacyBaseline,
+            cacheVersion: AICacheVersion.phraseTarget,
             updatedAt: now,
             lang: article.lang
         ))
@@ -591,11 +591,21 @@ final class DevSandboxScriptedTransport: AIHTTPTransport, @unchecked Sendable {
             if prompt.contains(F.Phase33Article.title) {
                 return ("phrase-scan(3-3)", jsonString(["phrases": []]))
             }
-            let items: [[String: Any]] = F.Phase32Article.phrases.map {
-                ["focus_index": $0.unitIndex, "lemma": $0.lemma,
-                 "word_positions": $0.wordPositions, "is_discontinuous": $0.isDiscontinuous]
+            let items: [[String: Any]] = F.Phase32Article.phrases.compactMap { phrase in
+                guard phrase.unitIndex >= 0 && phrase.unitIndex < F.Phase32Article.units.count else { return nil }
+                let words = WordTokenizer.tokenize(F.Phase32Article.units[phrase.unitIndex].en).filter(\.isWord)
+                let posSegments = PhraseNormalizer.contiguousPositionSegments(for: phrase.wordPositions)
+                let textSegments = posSegments.compactMap { seg -> String? in
+                    let pieces = seg.compactMap { ($0 >= 0 && $0 < words.count) ? words[$0].text : nil }
+                    return pieces.isEmpty ? nil : pieces.joined(separator: " ")
+                }
+                guard !textSegments.isEmpty else { return nil }
+                if phrase.isDiscontinuous || textSegments.count > 1 {
+                    return ["focus_index": phrase.unitIndex, "segments": textSegments, "lemma": phrase.lemma]
+                }
+                return ["focus_index": phrase.unitIndex, "text": textSegments[0], "lemma": phrase.lemma]
             }
-            return ("phrase-scan(3-2)", jsonString(["phrases": items]))
+            return ("phrase-scan(7-4)", jsonString(["phrases": items]))
         }
 
         if prompt.contains("coreference resolver") {

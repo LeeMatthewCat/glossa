@@ -21,6 +21,8 @@ public final class ReferenceDictionary: @unchecked Sendable {
     private var relatedCache: [String: RelatedWordGroups] = [:]
     private var knownEntryCache: [String: Bool] = [:]
     private var cachedPhraseSet: Set<String>? = nil
+    private var cachedCandidatePhraseSet: Set<String>? = nil
+    private var cachedMaxPhraseWordCount: Int? = nil
     var cachedHasWordRootTables: Bool? = nil
     var cachedAffixesHasCategoriesColumn: Bool? = nil
     var wordRootBreakdownCache: [String: WordRootBreakdown?] = [:]
@@ -432,20 +434,91 @@ public final class ReferenceDictionary: @unchecked Sendable {
         return found
     }
 
-    public func containsPhrase(_ phrase: String) -> Bool {
-        let key = phrase.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard key.contains(" ") else { return false }
+    private static let minimalFunctionWords: Set<String> = [
+        "a", "an", "the",
+        "to", "of", "in", "on", "at", "for", "with", "by", "from", "as",
+        "it", "its", "this", "that", "these", "those",
+        "you", "your", "he", "him", "his", "she", "her", "we", "us", "our", "they", "them", "their", "i", "me", "my",
+        "and", "or", "but", "if", "so", "not", "no",
+        "is", "am", "are", "was", "were", "be", "been", "being"
+    ]
+
+    private static let placeholderPhraseWords: Set<String> = [
+        "one's", "someone's", "someone", "something", "somebody", "oneself"
+    ]
+
+    private func loadRawPhraseSetIfNeeded() -> Set<String> {
         if let existing = cacheLock.withLock({ cachedPhraseSet }) {
-            return existing.contains(key)
+            return existing
         }
         guard let rows = try? db.query("SELECT lemma FROM entries WHERE lemma LIKE '% %';") else {
-            return false
+            return []
         }
         var loaded: Set<String> = []
         loaded.reserveCapacity(rows.count)
         for row in rows { loaded.insert(row.text(0).lowercased()) }
         cacheLock.withLock { cachedPhraseSet = loaded }
-        return loaded.contains(key)
+        return loaded
+    }
+
+    private func loadCandidatePhrasesIfNeeded() -> (set: Set<String>, maxWordCount: Int) {
+        if let hit = cacheLock.withLock({ () -> (Set<String>, Int)? in
+            guard let set = cachedCandidatePhraseSet, let maxWords = cachedMaxPhraseWordCount else { return nil }
+            return (set, maxWords)
+        }) {
+            return hit
+        }
+
+        let rawPhrases = loadRawPhraseSetIfNeeded()
+        var filtered: Set<String> = []
+        filtered.reserveCapacity(rawPhrases.count)
+        var computedMax = 0
+
+        for raw in rawPhrases {
+            let key = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !key.isEmpty, !key.contains("..."), !key.contains("…") else { continue }
+            let words = key.split(whereSeparator: \.isWhitespace).map {
+                WordTokenizer.normalizeSurfaceWord(String($0))
+            }
+            guard words.count >= 2 else { continue }
+            if words.contains(where: { word in
+                let stripped = word.trimmingCharacters(in: CharacterSet(charactersIn: "()[]{}.,;:!?\""))
+                return Self.placeholderPhraseWords.contains(word) || Self.placeholderPhraseWords.contains(stripped)
+            }) {
+                continue
+            }
+            if words.count == 2 && words.allSatisfy({ Self.minimalFunctionWords.contains($0) }) {
+                continue
+            }
+            filtered.insert(words.joined(separator: " "))
+            if words.count > computedMax {
+                computedMax = words.count
+            }
+        }
+
+        let boundedMax = min(6, computedMax)
+        cacheLock.withLock {
+            cachedCandidatePhraseSet = filtered
+            cachedMaxPhraseWordCount = boundedMax
+        }
+        return (filtered, boundedMax)
+    }
+
+    /// Cached clean multi-word phrases for 0ms Layer 1 offline matching,
+    /// filtering out pure 2-word function-word bigrams and placeholder dictionary lemmas.
+    public func candidatePhraseSet() -> Set<String> {
+        loadCandidatePhrasesIfNeeded().set
+    }
+
+    /// Cached bounded max word count across `candidatePhraseSet()` for fast n-gram scanning.
+    public var maxPhraseWordCount: Int {
+        loadCandidatePhrasesIfNeeded().maxWordCount
+    }
+
+    public func containsPhrase(_ phrase: String) -> Bool {
+        let key = phrase.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard key.contains(" ") else { return false }
+        return loadRawPhraseSetIfNeeded().contains(key)
     }
 
     public func baseLemmaLinks(forSurfaceForm surfaceForm: String, excludingLemma: String) -> [InflectionBaseLink] {
@@ -671,6 +744,8 @@ public final class ReferenceDictionary: @unchecked Sendable {
             relatedCache.removeAll(keepingCapacity: false)
             knownEntryCache.removeAll(keepingCapacity: false)
             cachedPhraseSet = nil
+            cachedCandidatePhraseSet = nil
+            cachedMaxPhraseWordCount = nil
             wordRootBreakdownCache.removeAll(keepingCapacity: false)
             rootInfoCache.removeAll(keepingCapacity: false)
             affixInfoCache.removeAll(keepingCapacity: false)

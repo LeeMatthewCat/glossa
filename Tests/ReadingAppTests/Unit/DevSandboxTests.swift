@@ -152,16 +152,16 @@ final class DevSandboxTests: XCTestCase {
         let (service, userDB, transport, seeded) = try makeSandboxEnvironment()
         let article = seeded.phase33Article
 
-        // 1. 初始三張快取皆預埋為 "3-2"
+        // 1. 初始專有名詞與代詞快取預埋為 "3-2"，片語快取預埋為現行版本 "7-4"
         XCTAssertEqual(try userDB.fetchProperNounDetectionCache(articleId: article.id)?.cacheVersion, "3-2")
-        XCTAssertEqual(try userDB.fetchPhraseScanChunk(articleId: article.id, coveringFocusIndex: 1)?.cacheVersion, "3-2")
+        XCTAssertEqual(try userDB.fetchPhraseScanChunk(articleId: article.id, coveringFocusIndex: 1)?.cacheVersion, AICacheVersion.phraseTarget)
         let seededCoref = DevSandboxFixture.Phase33Article.legacySeededCoreference
         XCTAssertEqual(
             try userDB.fetchCoreferenceResolution(articleId: article.id, focusIndex: seededCoref.unitIndex, tokenIndex: seededCoref.wordIndex)?.cacheVersion,
             "3-2"
         )
 
-        // 2. 打開文章：僅專有名詞觸發 AI 並升級至 "3-3"，片語與代詞直接命中 "3-2" 快取不呼叫 AI
+        // 2. 打開文章：僅專有名詞觸發 AI 並升級至 "3-3"，片語（"7-4"）與代詞（"3-2"）直接命中快取不呼叫 AI
         let properOutcome = try await service.detectArticleProperNounsIfNeeded(articleId: article.id)
         XCTAssertFalse(properOutcome.fromCache)
         XCTAssertEqual(try userDB.fetchProperNounDetectionCache(articleId: article.id)?.cacheVersion, "3-3")

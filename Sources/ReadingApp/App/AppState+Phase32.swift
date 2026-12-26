@@ -12,9 +12,9 @@ public struct ReaderSelectionState: Equatable, Sendable {
     public var activeSpan: TokenSpan
     public let singleWordSpan: TokenSpan
     public let matchedProperNounSpan: TokenSpan?
-    public let matchedPhrase: DetectedPhrase?
-    public let matchedPhraseTokenIds: [Int]
-    public let matchedPhraseBridgeTokenIds: [Int]
+    public var matchedPhrase: DetectedPhrase?
+    public var matchedPhraseTokenIds: [Int]
+    public var matchedPhraseBridgeTokenIds: [Int]
     public var canExpandLeft: Bool
     public var canExpandRight: Bool
     public var isManualExpandPending: Bool
@@ -107,7 +107,80 @@ extension AppState {
                 duration: .long
             )
         }
+        if let outcome, outcome.failureStage == .none, !outcome.wasDisabled {
+            _ = reconcileActiveSelectionWithScannedPhrases(articleId: articleId)
+        }
         return outcome?.phrases ?? []
+    }
+
+    /// Non-invasively reconciles an open reader lookup selection after background Layer 2 phrase
+    /// scanning completes: fades in / updates the top `片語｜單字` capsule switch data WITHOUT
+    /// changing the user's current `mode`, `activeSpan`, or visible definitions (#178).
+    @discardableResult
+    public func reconcileActiveSelectionWithScannedPhrases(
+        articleId: String,
+        tokensOverride: [TextToken]? = nil
+    ) -> Bool {
+        guard var sel = readerSelection,
+              sel.articleId == articleId,
+              sel.mode != .properNoun,
+              sel.mode != .coreference else {
+            return false
+        }
+        guard (try? service.hasUpToDatePhraseCache(articleId: articleId, focusIndex: sel.focusIndex)) == true else {
+            return false
+        }
+
+        let tokens: [TextToken]
+        if let tokensOverride {
+            tokens = tokensOverride
+        } else if let article = try? service.getArticle(id: articleId),
+                  sel.focusIndex >= 0 && sel.focusIndex < article.focusUnits.count {
+            tokens = service.tokenize(unit: article.focusUnits[sel.focusIndex])
+        } else {
+            return false
+        }
+
+        let resolved = try? service.resolveBestPhraseForTap(
+            articleId: articleId,
+            focusIndex: sel.focusIndex,
+            tokens: tokens,
+            tappedWordIndex: sel.tappedWordIndex
+        )
+
+        if let resolved {
+            // While user is already reading an active phrase, never swap out to a different phrase/span
+            // behind their back (which would desync the sentence box & capsule from open definitions).
+            if sel.mode == .phrase {
+                let samePhraseSpan = sel.matchedPhrase?.lemma == resolved.phrase.lemma
+                    && sel.matchedPhraseTokenIds == resolved.tokenIds
+                    && sel.matchedPhraseBridgeTokenIds == resolved.bridgeTokenIds
+                guard samePhraseSpan else { return false }
+            }
+            let changed = sel.matchedPhrase != resolved.phrase
+                || sel.matchedPhraseTokenIds != resolved.tokenIds
+                || sel.matchedPhraseBridgeTokenIds != resolved.bridgeTokenIds
+            guard changed else { return false }
+            sel.matchedPhrase = resolved.phrase
+            sel.matchedPhraseTokenIds = resolved.tokenIds
+            sel.matchedPhraseBridgeTokenIds = resolved.bridgeTokenIds
+            readerSelection = sel
+            return true
+        }
+
+        // Layer 2 audited this sentence and rejected an earlier Layer 1 candidate (not user-saved):
+        // only clean up the switch bar if user is already viewing `.word` mode; never yank `.phrase`.
+        if sel.mode == .word,
+           let existing = sel.matchedPhrase,
+           existing.provider != DetectedPhrase.aiFallbackProvider {
+            sel.matchedPhrase = nil
+            sel.matchedPhraseTokenIds = []
+            sel.matchedPhraseBridgeTokenIds = []
+            readerSelection = sel
+            return true
+        }
+
+        return false
     }
 
     @discardableResult
@@ -166,7 +239,9 @@ extension AppState {
         sel.isManualExpandPending = false
         switch newMode {
         case .phrase:
-            guard let phrase = sel.matchedPhrase, aiSettings.effectivePhraseDetectionEnabled, !sel.matchedPhraseTokenIds.isEmpty else {
+            guard let phrase = sel.matchedPhrase,
+                  (!phrase.requiresPhraseDetectionToggle || aiSettings.effectivePhraseDetectionEnabled),
+                  !sel.matchedPhraseTokenIds.isEmpty else {
                 return
             }
             sel.mode = .phrase
@@ -327,6 +402,75 @@ extension AppState {
             }
         }
         return resolved
+    }
+
+    /// Promotes a single-word fallback phrase hint (discovered by the contextual sense model)
+    /// into a merged phrase selection on the current sentence when its words align in `tokens`.
+    @discardableResult
+    public func selectFallbackPhrase(
+        _ fallback: ContextualFallbackPhrase,
+        tokens: [TextToken]
+    ) -> ReaderSelectionState? {
+        guard var sel = readerSelection,
+              !fallback.lemma.isEmpty else {
+            return nil
+        }
+        guard let aligned = service.alignPhraseTextToWordPositions(
+            text: fallback.displayForm,
+            segments: nil,
+            lemma: fallback.lemma,
+            in: tokens,
+            coveringWordIndex: sel.tappedWordIndex
+        ), aligned.count >= 2 else {
+            return nil
+        }
+
+        let wordTokens = tokens.filter(\.isWord)
+        let tokenIds = aligned.compactMap { pos in
+            (pos >= 0 && pos < wordTokens.count) ? wordTokens[pos].id : nil
+        }
+        guard tokenIds.count >= 2,
+              let firstId = tokenIds.first,
+              let lastId = tokenIds.last else {
+            return nil
+        }
+
+        let bridgePositions = PhraseNormalizer.computeBridgePositions(for: aligned)
+        let bridgeTokenIds = bridgePositions.compactMap { pos in
+            (pos >= 0 && pos < wordTokens.count) ? wordTokens[pos].id : nil
+        }
+        let isDiscontinuous = !bridgePositions.isEmpty
+        let displayForm = isDiscontinuous
+            ? fallback.lemma
+            : (fallback.displayForm.isEmpty ? fallback.lemma : fallback.displayForm)
+
+        let phrase = DetectedPhrase(
+            focusIndex: sel.focusIndex,
+            lemma: fallback.lemma,
+            displayForm: displayForm,
+            isDiscontinuous: isDiscontinuous,
+            wordPositions: aligned,
+            bridgePositions: bridgePositions,
+            provider: DetectedPhrase.aiFallbackProvider,
+            modelId: "contextual-sense"
+        )
+
+        manualExpandDebounceTask?.cancel()
+        sel.isManualExpandPending = false
+        sel.manualContextualSense = nil
+        sel.matchedPhrase = phrase
+        sel.matchedPhraseTokenIds = tokenIds
+        sel.matchedPhraseBridgeTokenIds = bridgeTokenIds
+        sel.mode = .phrase
+        sel.activeSpan = TokenSpan(
+            startTokenId: firstId,
+            endTokenId: lastId,
+            wordTokenIds: tokenIds,
+            surfaceText: phrase.displayForm,
+            matchedLemma: phrase.lemma
+        )
+        readerSelection = sel
+        return sel
     }
 
     public func clearReaderSelection() {

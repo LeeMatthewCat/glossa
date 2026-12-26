@@ -387,10 +387,10 @@ final class FormalQuizSessionPersistenceTests: XCTestCase {
             calendar: utcCalendar
         )
 
-        // Reopen an already-v9 database idempotently without losing persisted sessions or vocab.
+        // Reopen an already-upgraded database idempotently without losing persisted sessions or vocab.
         let reopenedService = try ReadingService(userDBPath: userDBPath)
         let verifyDB = try SQLiteDatabase(path: userDBPath, readOnly: true)
-        XCTAssertEqual(try verifyDB.query("PRAGMA user_version;").first?.int(0), 9)
+        XCTAssertEqual(try verifyDB.query("PRAGMA user_version;").first?.int(0), UserDatabase.currentSchemaVersion)
         XCTAssertNotNil(try reopenedService.vocabEntry(lemma: "compat"))
         XCTAssertEqual(
             try reopenedService.resumeFormalQuizSession(

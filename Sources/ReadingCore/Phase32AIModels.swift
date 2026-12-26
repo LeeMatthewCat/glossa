@@ -128,6 +128,26 @@ public struct DetectedPhrase: Identifiable, Codable, Hashable, Sendable {
         self.modelId = modelId
     }
 
+    public static let offlineProvider = "offline"
+    public static let aiFallbackProvider = "ai-fallback"
+    public static let layer1DictModelId = "layer1-dict"
+    public static let layer1SavedModelId = "layer1-saved"
+
+    public var isOfflineOrSaved: Bool {
+        provider == Self.offlineProvider
+            || modelId == Self.layer1DictModelId
+            || modelId == Self.layer1SavedModelId
+    }
+
+    public var isLayer1Saved: Bool {
+        modelId == Self.layer1SavedModelId
+    }
+
+    /// True only for background Layer 2 AI-scanned phrases gated by the AI phrase-detection toggle.
+    public var requiresPhraseDetectionToggle: Bool {
+        !isOfflineOrSaved && provider != Self.aiFallbackProvider
+    }
+
     public var contiguousSegments: [[Int]] {
         PhraseNormalizer.contiguousPositionSegments(for: wordPositions)
     }

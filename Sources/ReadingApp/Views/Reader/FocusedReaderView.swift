@@ -133,6 +133,7 @@ struct FocusedReaderView: View {
                                                 activeLookupResult: isFocused ? activeLookupResult : nil,
                                                 contextualSense: isFocused ? resolvedContextualSense(for: unit.index, selection: currentSel) : nil,
                                                 isContextualSenseLoading: isFocused && activeContextualSenseIsLoading(for: unit.index),
+                                                canRetryContextualSense: isFocused && activeLookupResult != nil && appState.aiSettings.effectiveAILookupAndBackfillEnabled && appState.service.hasEligibleAIModel(for: .lookupAndBackfill),
                                                 selectionMode: isFocused ? (currentSel?.mode ?? .word) : .word,
                                                 matchedPhrase: isFocused ? currentSel?.matchedPhrase : nil,
                                                 clickedWordText: isFocused ? currentSel?.singleWordSpan.surfaceText : nil,
@@ -161,6 +162,7 @@ struct FocusedReaderView: View {
                                                 onRetryAITranslation: { requestAITranslation(for: unit, skipModelId: nil, forceRefresh: false) },
                                                 onRetranslateWithNextModel: { retranslateWithNextModel(for: unit) },
                                                 onRetryContextualSense: { retryActiveContextualSense() },
+                                                onSelectFallbackPhrase: { fallback in selectFallbackPhrase(fallback) },
                                                 onToggleSpeak: { appState.toggleSpeak(unit.text) },
                                                 onSelectHistoryIndex: { index in jumpLookupHistory(to: index) },
                                                 onGoBackLookup: { popLookupHistory() },
@@ -345,7 +347,16 @@ struct FocusedReaderView: View {
         .onChange(of: appState.aiSettings.effectivePhraseDetectionEnabled) { _, enabled in
             if !enabled, let sel = appState.readerSelection, sel.articleId == articleId {
                 syncLocalSelectionMirror(from: sel)
-                openLookupForSelection(sel)
+                if activeLookupResult?.lemma != sel.activeSpan.matchedLemma {
+                    openLookupForSelection(sel)
+                }
+            }
+        }
+        .onChange(of: appState.readerSelection?.matchedPhrase?.id) { _, _ in
+            if let sel = activeReaderSelection {
+                withAnimation(.easeInOut(duration: 0.24)) {
+                    syncLocalSelectionMirror(from: sel)
+                }
             }
         }
         .onChange(of: appState.aiSettings.effectiveCoreferenceEnabled) { _, enabled in
@@ -598,6 +609,12 @@ struct FocusedReaderView: View {
         phraseScanTask?.cancel()
         phraseScanTask = Task { @MainActor in
             _ = await appState.scanPhrasesForProgressIfNeeded(articleId: articleId, focusIndex: focusIndex)
+            guard !Task.isCancelled else { return }
+            if let sel = activeReaderSelection {
+                withAnimation(.easeInOut(duration: 0.24)) {
+                    syncLocalSelectionMirror(from: sel)
+                }
+            }
         }
     }
 
@@ -612,6 +629,7 @@ struct FocusedReaderView: View {
     }
 
     private func resolvedContextualSense(for unitIndex: Int, selection: ReaderSelectionState?) -> ContextualWordSense? {
+        guard appState.aiSettings.effectiveAILookupAndBackfillEnabled else { return nil }
         if let manualSense = selection?.manualContextualSense,
            selection?.isManualMultiWordSpan == true {
             return manualSense
@@ -1259,7 +1277,8 @@ struct FocusedReaderView: View {
     }
 
     private func activeContextualSenseIsLoading(for unitIndex: Int) -> Bool {
-        guard lookupHistory.entries.count <= 1,
+        guard appState.aiSettings.effectiveAILookupAndBackfillEnabled,
+              lookupHistory.entries.count <= 1,
               let lookup = activeLookupResult,
               !lookup.showingProperNoun else { return false }
         return loadingContextualSenseKey == contextualSenseKey(unitIndex: unitIndex, lemma: lookup.lemma)
@@ -1296,6 +1315,8 @@ struct FocusedReaderView: View {
         loadingContextualSenseKey = key
         let surface = result.surfaceForm
         let lemma = result.lemma
+        let definitions = result.dictionaryEntry?.definitions
+        let isPhrase: Bool? = activeReaderSelection?.mode == .phrase ? true : nil
         contextualSenseTask = Task { @MainActor in
             defer {
                 if loadingContextualSenseKey == key {
@@ -1307,6 +1328,8 @@ struct FocusedReaderView: View {
                 focusIndex: unitIndex,
                 surfaceForm: surface,
                 lemma: lemma,
+                dictionaryDefinitions: definitions,
+                isPhraseLookup: isPhrase,
                 skipModelId: skipModelId,
                 forceRefresh: forceRefresh
             ) {
@@ -1320,14 +1343,73 @@ struct FocusedReaderView: View {
 
     private func retryActiveContextualSense() {
         guard let lookup = activeLookupResult, !lookup.showingProperNoun else { return }
+        if let sel = activeReaderSelection, sel.isManualMultiWordSpan {
+            let skipId = sel.manualContextualSense?.modelConfigKey
+            let key = contextualSenseKey(unitIndex: focusedIndex, lemma: lookup.lemma)
+            contextualSenseTask?.cancel()
+            loadingContextualSenseKey = key
+            let targetSurface = sel.activeSpan.surfaceText
+            let targetLemma = sel.activeSpan.matchedLemma
+            let targetStart = sel.activeSpan.startTokenId
+            let targetEnd = sel.activeSpan.endTokenId
+            let unitIndex = focusedIndex
+            let definitions = lookup.dictionaryEntry?.definitions
+            contextualSenseTask = Task { @MainActor in
+                defer {
+                    if loadingContextualSenseKey == key {
+                        loadingContextualSenseKey = nil
+                    }
+                }
+                if let sense = await appState.lookupContextualWordSenseWithAI(
+                    articleId: articleId,
+                    focusIndex: unitIndex,
+                    surfaceForm: targetSurface,
+                    lemma: targetLemma,
+                    dictionaryDefinitions: definitions,
+                    isPhraseLookup: true,
+                    skipModelId: skipId,
+                    forceRefresh: true
+                ) {
+                    guard !Task.isCancelled else { return }
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        contextualSenseCache[key] = sense
+                        if var currentSel = appState.readerSelection,
+                           currentSel.articleId == articleId,
+                           currentSel.focusIndex == unitIndex,
+                           currentSel.mode == .word,
+                           currentSel.activeSpan.startTokenId == targetStart,
+                           currentSel.activeSpan.endTokenId == targetEnd {
+                            currentSel.manualContextualSense = sense
+                            appState.readerSelection = currentSel
+                        }
+                    }
+                }
+            }
+            return
+        }
+
         let key = contextualSenseKey(unitIndex: focusedIndex, lemma: lookup.lemma)
-        let currentModel = contextualSenseCache[key]?.modelId
+        let skipId = contextualSenseCache[key]?.modelConfigKey
         scheduleContextualSenseIfNeeded(
             for: lookup,
             unitIndex: focusedIndex,
-            skipModelId: currentModel,
+            skipModelId: skipId,
             forceRefresh: true
         )
+    }
+
+    private func selectFallbackPhrase(_ fallback: ContextualFallbackPhrase) {
+        if focusedIndex >= 0 && focusedIndex < focusUnits.count {
+            let unit = focusUnits[focusedIndex]
+            let tokens = unitTokens[unit.index] ?? appState.service.tokenize(unit: unit)
+            if let updated = appState.selectFallbackPhrase(fallback, tokens: tokens) {
+                syncLocalSelectionMirror(from: updated)
+                openLookupForSelection(updated)
+                return
+            }
+        }
+        let targetText = fallback.displayForm.isEmpty ? fallback.lemma : fallback.displayForm
+        openFreshLookup(surfaceForm: targetText, preferProperNoun: false, unitIndex: focusedIndex)
     }
 
     /// Runs offline reference + cache + synchronous macOS system dictionary lookup,
@@ -1927,6 +2009,7 @@ private struct FocusUnitRowView: View, Equatable {
     let activeLookupResult: WordLookupResult?
     let contextualSense: ContextualWordSense?
     let isContextualSenseLoading: Bool
+    let canRetryContextualSense: Bool
     let selectionMode: ReadingTapMode
     let matchedPhrase: DetectedPhrase?
     let clickedWordText: String?
@@ -1958,6 +2041,7 @@ private struct FocusUnitRowView: View, Equatable {
     let onRetryAITranslation: () -> Void
     let onRetranslateWithNextModel: () -> Void
     let onRetryContextualSense: () -> Void
+    let onSelectFallbackPhrase: (ContextualFallbackPhrase) -> Void
     let onToggleSpeak: () -> Void
     let onSelectHistoryIndex: (Int) -> Void
     let onGoBackLookup: () -> Void
@@ -1989,6 +2073,7 @@ private struct FocusUnitRowView: View, Equatable {
         lhs.activeLookupResult == rhs.activeLookupResult &&
         lhs.contextualSense == rhs.contextualSense &&
         lhs.isContextualSenseLoading == rhs.isContextualSenseLoading &&
+        lhs.canRetryContextualSense == rhs.canRetryContextualSense &&
         lhs.selectionMode == rhs.selectionMode &&
         lhs.matchedPhrase == rhs.matchedPhrase &&
         lhs.clickedWordText == rhs.clickedWordText &&
@@ -2103,7 +2188,9 @@ private struct FocusUnitRowView: View, Equatable {
                     fallbackNotice: fallbackNotice,
                     contextualSense: contextualSense,
                     isContextualSenseLoading: isContextualSenseLoading,
+                    canRetryContextualSense: canRetryContextualSense,
                     onRetryContextualSense: onRetryContextualSense,
+                    onSelectFallbackPhrase: onSelectFallbackPhrase,
                     selectionMode: selectionMode,
                     matchedPhrase: matchedPhrase,
                     clickedWordText: clickedWordText,

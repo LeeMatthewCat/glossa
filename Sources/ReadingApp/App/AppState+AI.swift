@@ -456,16 +456,36 @@ extension AppState {
         }
     }
 
+    private func downgradeAIOnlyPhraseIfNeeded(in sel: inout ReaderSelectionState) -> Bool {
+        guard sel.matchedPhrase?.requiresPhraseDetectionToggle == true else { return false }
+        if sel.mode == .phrase {
+            manualExpandDebounceTask?.cancel()
+            sel.mode = .word
+            sel.activeSpan = sel.singleWordSpan
+            sel.isManualExpandPending = false
+        }
+        sel.matchedPhrase = nil
+        sel.matchedPhraseTokenIds = []
+        sel.matchedPhraseBridgeTokenIds = []
+        return true
+    }
+
     private func downgradeLockedTextSelectionIfNeeded() {
         guard var sel = readerSelection else { return }
-        if (sel.mode == .phrase && !aiSettings.effectivePhraseDetectionEnabled)
-            || (sel.mode == .coreference && !aiSettings.effectiveCoreferenceEnabled) {
+        var changed = false
+        if !aiSettings.effectivePhraseDetectionEnabled {
+            changed = downgradeAIOnlyPhraseIfNeeded(in: &sel) || changed
+        }
+        if sel.mode == .coreference && !aiSettings.effectiveCoreferenceEnabled {
             manualExpandDebounceTask?.cancel()
             sel.mode = .word
             sel.activeSpan = sel.singleWordSpan
             sel.isManualExpandPending = false
             sel.coreferenceResolution = nil
             sel.isCoreferenceLoading = false
+            changed = true
+        }
+        if changed {
             readerSelection = sel
         }
     }
@@ -478,11 +498,7 @@ extension AppState {
         if !enabled {
             switch feature {
             case .phraseDetection:
-                if var sel = readerSelection, sel.mode == .phrase {
-                    manualExpandDebounceTask?.cancel()
-                    sel.mode = .word
-                    sel.activeSpan = sel.singleWordSpan
-                    sel.isManualExpandPending = false
+                if var sel = readerSelection, downgradeAIOnlyPhraseIfNeeded(in: &sel) {
                     readerSelection = sel
                 }
             case .coreference:
@@ -593,6 +609,8 @@ extension AppState {
         focusIndex: Int,
         surfaceForm: String,
         lemma: String,
+        dictionaryDefinitions: [DictionaryDefinition]? = nil,
+        isPhraseLookup: Bool? = nil,
         skipModelId: String? = nil,
         forceRefresh: Bool = false
     ) async -> ContextualWordSense? {
@@ -602,6 +620,8 @@ extension AppState {
                 focusIndex: focusIndex,
                 surfaceForm: surfaceForm,
                 lemma: lemma,
+                dictionaryDefinitions: dictionaryDefinitions,
+                isPhraseLookup: isPhraseLookup,
                 skipModelId: skipModelId,
                 forceRefresh: forceRefresh
             )

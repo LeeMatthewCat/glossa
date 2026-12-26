@@ -1,6 +1,56 @@
 import Foundation
+#if canImport(NaturalLanguage)
+import NaturalLanguage
+#endif
 
-// MARK: - Phase 3-2: Lazy Chunked Phrase Scanning, Tap Arbitration & Coreference Resolution (#66 ~ #68)
+// MARK: - Phase 3-2 / Phase 7-4: Two-Layer Phrase Detection, Tap Arbitration & Coreference Resolution (#66 ~ #68, #176)
+
+private final class PhraseAlignmentLemmatizer: @unchecked Sendable {
+    static let shared = PhraseAlignmentLemmatizer()
+    private let lock = NSLock()
+    private var cache: [String: String] = [:]
+    #if canImport(NaturalLanguage)
+    private let tagger = NLTagger(tagSchemes: [.lemma])
+    #endif
+
+    func lemmatize(_ word: String) -> String {
+        let norm = WordTokenizer.normalizeSurfaceWord(word)
+        guard norm.count > 1, !norm.contains(" "), !norm.contains("-"),
+              !norm.utf8.contains(where: { $0 >= 48 && $0 <= 57 }) else {
+            return norm
+        }
+        if let hit = lock.withLock({ cache[norm] }) {
+            return hit
+        }
+        var resolved = norm
+        #if canImport(NaturalLanguage)
+        resolved = lock.withLock {
+            func tag(_ text: String, range: Range<String.Index>) -> String? {
+                tagger.string = text
+                tagger.setLanguage(.english, range: text.startIndex..<text.endIndex)
+                let (t, _) = tagger.tag(at: range.lowerBound, unit: .word, scheme: .lemma)
+                let raw = t?.rawValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                return (raw?.isEmpty == false) ? raw : nil
+            }
+            if let bare = tag(norm, range: norm.startIndex..<norm.endIndex), bare != norm {
+                return bare
+            }
+            let framed = "They \(norm) it."
+            if let r = framed.range(of: norm),
+               let contextual = tag(framed, range: r),
+               contextual != norm {
+                return contextual
+            }
+            return norm
+        }
+        #endif
+        lock.withLock {
+            if cache.count >= 4_096 { cache.removeAll(keepingCapacity: false) }
+            cache[norm] = resolved
+        }
+        return resolved
+    }
+}
 
 final class PhraseScanFailureStore: @unchecked Sendable {
     struct Record {
@@ -92,19 +142,24 @@ extension ReadingService {
         case invalidFormat
     }
 
-    /// Dynamically chooses how many focus units to scan per batch based on the model's `inputTokenLimit`.
+    /// Fixed 5-sentence chunk size for Layer 2 phrase auditing (ADR-0017 / #176).
+    public static let fixedPhraseScanChunkSize: Int = 5
+
+    /// Returns the fixed 5-sentence chunk size regardless of model `inputTokenLimit`.
     public static func phraseScanChunkSize(for inputTokenLimit: Int?) -> Int {
-        guard let limit = inputTokenLimit, limit > 0 else { return 24 }
-        if limit <= 2_048 { return 4 }
-        if limit <= 4_096 { return 8 }
-        if limit <= 8_192 { return 12 }
-        if limit <= 16_384 { return 16 }
-        if limit <= 32_768 { return 24 }
-        return 30
+        fixedPhraseScanChunkSize
+    }
+
+    public func hasUpToDatePhraseCache(articleId: String, focusIndex: Int) throws -> Bool {
+        guard let chunk = try userDB.fetchPhraseScanChunk(articleId: articleId, coveringFocusIndex: focusIndex) else {
+            return false
+        }
+        return AICacheVersion.isUpToDate(chunk.cacheVersion, target: AICacheVersion.phraseTarget)
     }
 
     public func cachedPhrases(articleId: String, focusIndex: Int? = nil) throws -> [DetectedPhrase] {
         let chunks = try userDB.fetchPhraseScanChunks(articleId: articleId)
+            .filter { AICacheVersion.isUpToDate($0.cacheVersion, target: AICacheVersion.phraseTarget) }
         var seenIds: Set<String> = []
         var result: [DetectedPhrase] = []
         for chunk in chunks {
@@ -116,6 +171,465 @@ extension ReadingService {
             }
         }
         return result
+    }
+
+    func resolvePhraseWordLemma(for surface: String) -> String {
+        let norm = WordTokenizer.normalizeSurfaceWord(surface)
+        guard !norm.isEmpty else { return "" }
+        let resolved = resolveSingleWordLemma(for: surface).lemma
+        if !resolved.isEmpty && resolved != norm {
+            return resolved
+        }
+        return PhraseAlignmentLemmatizer.shared.lemmatize(norm)
+    }
+
+    static func fallbackAlignmentLemma(for surface: String) -> String {
+        PhraseAlignmentLemmatizer.shared.lemmatize(surface)
+    }
+
+    // MARK: - Layer 1: 0ms Offline Dictionary & User-Saved Phrase Matching (#176)
+
+    /// Sentence-level Layer 1 detector matching user-saved phrases (continuous & discontinuous)
+    /// and clean offline reference dictionary phrases at 0ms without hitting the network.
+    public func detectLayer1Phrases(
+        focusIndex: Int,
+        tokens: [TextToken]
+    ) throws -> (all: [DetectedPhrase], savedProtected: [DetectedPhrase]) {
+        let wordTokens = tokens.filter(\.isWord)
+        guard wordTokens.count >= 2 else { return ([], []) }
+
+        var tokenIdToWordIndex: [Int: Int] = [:]
+        tokenIdToWordIndex.reserveCapacity(wordTokens.count)
+        for (idx, tok) in wordTokens.enumerated() {
+            tokenIdToWordIndex[tok.id] = idx
+        }
+
+        let savedRaw = try userDB.fetchSavedPhraseLemmas()
+        var savedContinuous: Set<String> = []
+        var savedDiscontinuous: [String] = []
+        for raw in savedRaw {
+            if PhraseNormalizer.isDiscontinuousPattern(raw) {
+                let normalized = PhraseNormalizer.normalize(raw)
+                if !normalized.isEmpty {
+                    savedDiscontinuous.append(normalized)
+                }
+            } else {
+                let words = raw
+                    .split(whereSeparator: \.isWhitespace)
+                    .map { WordTokenizer.normalizeSurfaceWord(String($0)) }
+                    .filter { !$0.isEmpty }
+                if words.count >= 2 {
+                    savedContinuous.insert(words.joined(separator: " "))
+                }
+            }
+        }
+        savedDiscontinuous.sort()
+
+        let dictCandidates = referenceDictionary?.candidatePhraseSet() ?? []
+        let dictMaxWords = referenceDictionary?.maxPhraseWordCount ?? 0
+        let savedMaxWords = savedContinuous.reduce(0) { max($0, $1.split(separator: " ").count) }
+        let maxContinuousLen = min(8, max(dictMaxWords, savedMaxWords))
+
+        var lemmaCache: [String: String] = [:]
+        func cachedWordLemma(for token: TextToken, norm: String) -> String {
+            if let hit = lemmaCache[norm] { return hit }
+            let resolved = resolvePhraseWordLemma(for: token.text)
+            lemmaCache[norm] = resolved
+            return resolved
+        }
+
+        func matchContinuousKey(wordSlice: [TextToken], in candidates: Set<String>) -> String? {
+            guard !candidates.isEmpty else { return nil }
+            let normalized = wordSlice.map { $0.normalizedWord ?? WordTokenizer.normalizeSurfaceWord($0.text) }
+            let exact = normalized.joined(separator: " ")
+            if candidates.contains(exact) { return exact }
+
+            let firstLemma = cachedWordLemma(for: wordSlice[0], norm: normalized[0])
+            if !firstLemma.isEmpty && firstLemma != normalized[0] {
+                let firstCandidate = ([firstLemma] + normalized.dropFirst()).joined(separator: " ")
+                if candidates.contains(firstCandidate) { return firstCandidate }
+            }
+
+            let allLemmas = zip(wordSlice, normalized)
+                .map { cachedWordLemma(for: $0.0, norm: $0.1) }
+                .joined(separator: " ")
+            if allLemmas != exact && candidates.contains(allLemmas) {
+                return allLemmas
+            }
+            return nil
+        }
+
+        var savedProtected: [DetectedPhrase] = []
+        var allMatches: [DetectedPhrase] = []
+        var seenAllIds: Set<String> = []
+        var seenSavedIds: Set<String> = []
+        var savedPositionsSet: Set<[Int]> = []
+
+        // 1. Contiguous matching within punctuation-free word runs
+        if maxContinuousLen >= 2 {
+            let runs = Self.contiguousSpanRuns(in: tokens, includeNumeric: false)
+            for run in runs where run.count >= 2 {
+                let upperLen = min(maxContinuousLen, run.count)
+                for len in stride(from: upperLen, through: 2, by: -1) {
+                    for start in 0...(run.count - len) {
+                        let slice = Array(run[start..<(start + len)])
+                        let positions = slice.compactMap { tokenIdToWordIndex[$0.id] }
+                        guard positions.count == len else { continue }
+                        let surface = Self.sliceSurfaceText(tokens: tokens, startId: slice.first!.id, endId: slice.last!.id)
+
+                        if let savedLemma = matchContinuousKey(wordSlice: slice, in: savedContinuous) {
+                            let phrase = DetectedPhrase(
+                                focusIndex: focusIndex,
+                                lemma: savedLemma,
+                                displayForm: surface,
+                                isDiscontinuous: false,
+                                wordPositions: positions,
+                                bridgePositions: [],
+                                provider: DetectedPhrase.offlineProvider,
+                                modelId: DetectedPhrase.layer1SavedModelId
+                            )
+                            savedPositionsSet.insert(positions)
+                            if seenSavedIds.insert(phrase.id).inserted {
+                                savedProtected.append(phrase)
+                            }
+                            if seenAllIds.insert(phrase.id).inserted {
+                                allMatches.append(phrase)
+                            }
+                            continue
+                        }
+
+                        if !savedPositionsSet.contains(positions),
+                           let dictLemma = matchContinuousKey(wordSlice: slice, in: dictCandidates) {
+                            let phrase = DetectedPhrase(
+                                focusIndex: focusIndex,
+                                lemma: dictLemma,
+                                displayForm: surface,
+                                isDiscontinuous: false,
+                                wordPositions: positions,
+                                bridgePositions: [],
+                                provider: DetectedPhrase.offlineProvider,
+                                modelId: DetectedPhrase.layer1DictModelId
+                            )
+                            if seenAllIds.insert(phrase.id).inserted {
+                                allMatches.append(phrase)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Discontinuous user-saved phrases (e.g. "take ... for granted")
+        if !savedDiscontinuous.isEmpty {
+            for savedLemma in savedDiscontinuous {
+                let segments = PhraseNormalizer.discontinuousSegments(of: savedLemma)
+                guard segments.count >= 2 else { continue }
+                var claimed: Set<[Int]> = []
+                while let positions = Self.alignPhraseSegmentsToWordPositions(
+                    segments: segments,
+                    in: wordTokens,
+                    excluding: claimed,
+                    maxBridgeWords: 10,
+                    resolveLemma: { self.resolvePhraseWordLemma(for: $0) }
+                ) {
+                    claimed.insert(positions)
+                    let bridge = PhraseNormalizer.computeBridgePositions(for: positions)
+                    let phrase = DetectedPhrase(
+                        focusIndex: focusIndex,
+                        lemma: savedLemma,
+                        displayForm: savedLemma,
+                        isDiscontinuous: true,
+                        wordPositions: positions,
+                        bridgePositions: bridge,
+                        provider: DetectedPhrase.offlineProvider,
+                        modelId: DetectedPhrase.layer1SavedModelId
+                    )
+                    if savedPositionsSet.insert(positions).inserted {
+                        allMatches.removeAll {
+                            $0.wordPositions == positions && $0.modelId == DetectedPhrase.layer1DictModelId
+                        }
+                    }
+                    if seenSavedIds.insert(phrase.id).inserted {
+                        savedProtected.append(phrase)
+                    }
+                    if seenAllIds.insert(phrase.id).inserted {
+                        allMatches.append(phrase)
+                    }
+                }
+            }
+        }
+
+        return (allMatches, savedProtected)
+    }
+
+    // MARK: - Programmatic Text-Span-to-Token-Index Alignment (#176)
+
+    /// Aligns a phrase described by surface `text`, discontinuous `segments`, or normalized `lemma`
+    /// back to 0-based indices into `tokens.filter(\.isWord)`.
+    /// When `coveringWordIndex` is provided, prefers an occurrence covering that word index.
+    public func alignPhraseTextToWordPositions(
+        text: String?,
+        segments: [String]?,
+        lemma: String,
+        in tokens: [TextToken],
+        coveringWordIndex: Int? = nil
+    ) -> [Int]? {
+        let words = tokens.filter(\.isWord)
+        let lemmatizer: (String) -> String = { self.resolvePhraseWordLemma(for: $0) }
+        guard let coveringWordIndex else {
+            return Self.alignPhraseTextToWordPositions(
+                text: text,
+                segments: segments,
+                lemma: lemma,
+                in: words,
+                excluding: [],
+                resolveLemma: lemmatizer
+            )
+        }
+
+        var claimed: Set<[Int]> = []
+        var firstMatch: [Int]? = nil
+        while let candidate = Self.alignPhraseTextToWordPositions(
+            text: text,
+            segments: segments,
+            lemma: lemma,
+            in: words,
+            excluding: claimed,
+            resolveLemma: lemmatizer
+        ) {
+            if firstMatch == nil { firstMatch = candidate }
+            if candidate.contains(coveringWordIndex) {
+                return candidate
+            }
+            if !claimed.insert(candidate).inserted {
+                break
+            }
+        }
+        return firstMatch
+    }
+
+    private static func tokenizeAlignmentSegmentWords(_ raw: String) -> [String] {
+        WordTokenizer.tokenize(raw)
+            .filter(\.isWord)
+            .map { $0.normalizedWord ?? WordTokenizer.normalizeSurfaceWord($0.text) }
+            .filter { !$0.isEmpty }
+    }
+
+    private static func parseCandidateAlignmentSegments(
+        text: String?,
+        segments: [String]?,
+        lemma: String
+    ) -> [[[String]]] {
+        var candidates: [[[String]]] = []
+
+        if let segments, !segments.isEmpty {
+            let parsed = segments.map(tokenizeAlignmentSegmentWords).filter { !$0.isEmpty }
+            if parsed.reduce(0, { $0 + $1.count }) >= 2 {
+                candidates.append(parsed)
+            }
+        } else if let text {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                let pieces: [String]
+                if trimmed.contains("...") || trimmed.contains("…") {
+                    pieces = trimmed
+                        .replacingOccurrences(of: "…", with: "...")
+                        .components(separatedBy: "...")
+                } else {
+                    pieces = [trimmed]
+                }
+                let parsed = pieces.map(tokenizeAlignmentSegmentWords).filter { !$0.isEmpty }
+                if parsed.reduce(0, { $0 + $1.count }) >= 2 {
+                    candidates.append(parsed)
+                }
+            }
+        }
+
+        let normLemma = PhraseNormalizer.normalize(lemma)
+        if !normLemma.isEmpty {
+            let lemmaSegs = PhraseNormalizer.discontinuousSegments(of: normLemma)
+            if lemmaSegs.reduce(0, { $0 + $1.count }) >= 2,
+               !candidates.contains(where: { $0 == lemmaSegs }) {
+                candidates.append(lemmaSegs)
+            }
+        }
+
+        return candidates
+    }
+
+    static func alignPhraseTextToWordPositions(
+        text: String?,
+        segments: [String]?,
+        lemma: String,
+        in words: [TextToken],
+        excluding claimedRanges: Set<[Int]> = [],
+        resolveLemma: (String) -> String
+    ) -> [Int]? {
+        let candidates = parseCandidateAlignmentSegments(text: text, segments: segments, lemma: lemma)
+        for segs in candidates {
+            if let aligned = alignPhraseSegmentsToWordPositions(
+                segments: segs,
+                in: words,
+                excluding: claimedRanges,
+                maxBridgeWords: 10,
+                resolveLemma: resolveLemma
+            ) {
+                return aligned
+            }
+        }
+        return nil
+    }
+
+    static func alignPhraseSegmentsToWordPositions(
+        segments: [[String]],
+        in words: [TextToken],
+        excluding claimedRanges: Set<[Int]> = [],
+        maxBridgeWords: Int = 10,
+        resolveLemma: (String) -> String
+    ) -> [Int]? {
+        let totalSegmentWords = segments.reduce(0) { $0 + $1.count }
+        guard !segments.isEmpty, totalSegmentWords >= 2, words.count >= totalSegmentWords else {
+            return nil
+        }
+
+        let wordNorms = words.map { $0.normalizedWord ?? WordTokenizer.normalizeSurfaceWord($0.text) }
+        var cachedWordLemmas: [String]? = nil
+        func getWordLemmas() -> [String] {
+            if let existing = cachedWordLemmas { return existing }
+            let computed = wordNorms.map(resolveLemma)
+            cachedWordLemmas = computed
+            return computed
+        }
+
+        func findStarts(for segWords: [String], exactOnly: Bool) -> [Int] {
+            let k = segWords.count
+            guard k > 0, k <= wordNorms.count else { return [] }
+            var starts: [Int] = []
+            if exactOnly {
+                for start in 0...(wordNorms.count - k) {
+                    var matched = true
+                    for offset in 0..<k {
+                        if wordNorms[start + offset] != segWords[offset] {
+                            matched = false
+                            break
+                        }
+                    }
+                    if matched { starts.append(start) }
+                }
+            } else {
+                let segLemmas = segWords.map(resolveLemma)
+                let wLemmas = getWordLemmas()
+                for start in 0...(wordNorms.count - k) {
+                    var matched = true
+                    for offset in 0..<k {
+                        if wordNorms[start + offset] != segWords[offset]
+                            && wLemmas[start + offset] != segLemmas[offset] {
+                            matched = false
+                            break
+                        }
+                    }
+                    if matched { starts.append(start) }
+                }
+            }
+            return starts
+        }
+
+        if segments.count == 1 {
+            let seg = segments[0]
+            let k = seg.count
+            for exactOnly in [true, false] {
+                for start in findStarts(for: seg, exactOnly: exactOnly) {
+                    let candidate = Array(start..<(start + k))
+                    if !claimedRanges.contains(candidate) {
+                        return candidate
+                    }
+                }
+            }
+            return nil
+        }
+
+        func findBestChain(exactOnly: Bool) -> [Int]? {
+            var startsPerSeg: [[Int]] = []
+            startsPerSeg.reserveCapacity(segments.count)
+            for seg in segments {
+                let starts = findStarts(for: seg, exactOnly: exactOnly)
+                guard !starts.isEmpty else { return nil }
+                startsPerSeg.append(starts)
+            }
+
+            var bestPositions: [Int]? = nil
+            var bestSpan = Int.max
+            var visitedNodes = 0
+            let maxVisitedNodes = 512
+            var chosenStarts: [Int] = []
+            chosenStarts.reserveCapacity(segments.count)
+
+            func dfs(segIdx: Int, prevEndExclusive: Int) {
+                guard visitedNodes < maxVisitedNodes else { return }
+                visitedNodes += 1
+
+                if segIdx == segments.count {
+                    var positions: [Int] = []
+                    positions.reserveCapacity(totalSegmentWords)
+                    for (idx, start) in chosenStarts.enumerated() {
+                        positions.append(contentsOf: start..<(start + segments[idx].count))
+                    }
+                    guard !claimedRanges.contains(positions),
+                          let first = positions.first,
+                          let last = positions.last else {
+                        return
+                    }
+                    let span = last - first
+                    if span < bestSpan
+                        || (span == bestSpan && first < (bestPositions?.first ?? Int.max)) {
+                        bestSpan = span
+                        bestPositions = positions
+                    }
+                    return
+                }
+
+                let segLen = segments[segIdx].count
+                for start in startsPerSeg[segIdx] {
+                    if segIdx > 0 {
+                        let gap = start - prevEndExclusive
+                        if gap < 0 { continue }
+                        if gap > maxBridgeWords { break }
+                    }
+                    chosenStarts.append(start)
+                    dfs(segIdx: segIdx + 1, prevEndExclusive: start + segLen)
+                    chosenStarts.removeLast()
+                }
+            }
+
+            dfs(segIdx: 0, prevEndExclusive: 0)
+            return bestPositions
+        }
+
+        if let exact = findBestChain(exactOnly: true) {
+            return exact
+        }
+        return findBestChain(exactOnly: false)
+    }
+
+    static func mergeSavedProtectedPhrases(
+        _ savedProtected: [DetectedPhrase],
+        into basePhrases: [DetectedPhrase]
+    ) -> [DetectedPhrase] {
+        guard !savedProtected.isEmpty else { return basePhrases }
+        var merged = basePhrases
+        var coveredPositions = Set(basePhrases.map {
+            "\($0.focusIndex)::\($0.wordPositions.map(String.init).joined(separator: ","))"
+        })
+
+        for saved in savedProtected {
+            let posKey = "\(saved.focusIndex)::\(saved.wordPositions.map(String.init).joined(separator: ","))"
+            if coveredPositions.contains(posKey) {
+                continue
+            }
+            merged.append(saved)
+            coveredPositions.insert(posKey)
+        }
+        return merged
     }
 
     /// Lazily scans only the uncached chunk covering `focusIndex` using the primary text AI priority queue
@@ -351,27 +865,40 @@ extension ReadingService {
         sentenceLines.reserveCapacity(range.count)
         for idx in range {
             let unit = units[idx]
+            let fullTokens = tokenize(unit: unit)
             let words: [TextToken]
             if let cachedWords = wordTokensByUnit[unit.index] {
                 words = cachedWords
             } else {
-                let tokenized = tokenize(unit: unit).filter(\.isWord)
+                let tokenized = fullTokens.filter(\.isWord)
                 wordTokensByUnit[unit.index] = tokenized
                 words = tokenized
             }
             guard !words.isEmpty else { continue }
-            let indexedWords = words.enumerated().map { "\($0.offset):\($0.element.text)" }.joined(separator: " ")
-            sentenceLines.append("[\(unit.index)] \(unit.text)\nWords: \(indexedWords)")
+
+            let layer1 = (try? detectLayer1Phrases(focusIndex: unit.index, tokens: fullTokens)) ?? (all: [], savedProtected: [])
+            var seenCandLemmas: Set<String> = []
+            let candidateLabels = layer1.all.compactMap { phrase -> String? in
+                seenCandLemmas.insert(phrase.lemma).inserted ? phrase.lemma : nil
+            }
+            if candidateLabels.isEmpty {
+                sentenceLines.append("[\(unit.index)] \(unit.text)")
+            } else {
+                let formatted = candidateLabels.map { "\"\($0)\"" }.joined(separator: ", ")
+                sentenceLines.append("[\(unit.index)] \(unit.text)\nOffline candidates: \(formatted)")
+            }
         }
 
         let blockText = sentenceLines.joined(separator: "\n")
         let systemPrompt = """
-        You are an English phrase and idiom detector for an English reading app.
-        Identify meaningful multi-word English phrases, phrasal verbs, fixed collocations, and idioms (including discontinuous phrases with intervening objects/modifiers like "take ... for granted").
-        Do NOT include proper nouns, ordinary free noun phrases, or single words.
-        For discontinuous phrases, normalize "lemma" using "..." for the gap (e.g. "take ... for granted") and list ONLY the constituent word indices in "word_positions" (0-based from the sentence's Words list).
+        You are an English phrase and idiom detector and auditor for an English reading app.
+        For each sentence below:
+        1. Audit any listed Offline candidates: keep genuine contextual phrases, phrasal verbs, fixed collocations, or idioms, and discard literal/non-idiomatic false positives in that sentence.
+        2. Add any genuine multi-word English phrases, phrasal verbs, fixed collocations, or idioms missed by the offline candidates, including discontinuous phrases with intervening objects/modifiers (e.g. "take ... for granted").
+        3. Do NOT include proper nouns, ordinary free noun phrases, or single words.
+        4. Do NOT count token indices. Return ONLY "focus_index", the exact matched surface text from the sentence ("text" for continuous phrases, or "segments" array of exact surface pieces in order for discontinuous phrases), and normalized "lemma" (using "..." for discontinuous gaps).
         Respond strictly in JSON:
-        {"phrases":[{"focus_index":2,"lemma":"in light of","word_positions":[0,1,2],"is_discontinuous":false}]}
+        {"phrases":[{"focus_index":0,"text":"take in","lemma":"take in"},{"focus_index":2,"segments":["took","for granted"],"lemma":"take ... for granted"}]}
         If none are found, return {"phrases":[]}.
         """
         let userPrompt = """
@@ -434,7 +961,8 @@ extension ReadingService {
             validFocusRange: resolvedRange,
             wordTokensByUnit: wordTokensByUnit,
             provider: response.provider.rawValue,
-            modelId: response.modelId
+            modelId: response.modelId,
+            resolveLemma: { self.resolvePhraseWordLemma(for: $0) }
         )
         return PhraseScanAttemptOutcome(
             response: response,
@@ -451,11 +979,20 @@ extension ReadingService {
         response: AITextGenerationResponse,
         invalidProviders: [AIProviderKind]
     ) throws -> ArticlePhraseScanOutcome {
+        var savedProtectedForRange: [DetectedPhrase] = []
+        for idx in range where idx >= 0 && idx < article.focusUnits.count {
+            let unit = article.focusUnits[idx]
+            let tokens = tokenize(unit: unit)
+            let (_, saved) = try detectLayer1Phrases(focusIndex: unit.index, tokens: tokens)
+            savedProtectedForRange.append(contentsOf: saved)
+        }
+        let protectedPhrases = Self.mergeSavedProtectedPhrases(savedProtectedForRange, into: phrases)
+
         _ = try userDB.upsertPhraseScanChunk(ArticlePhraseScanChunk(
             articleId: article.id,
             chunkStartIndex: range.lowerBound,
             chunkEndIndex: range.upperBound,
-            phrases: phrases,
+            phrases: protectedPhrases,
             provider: response.provider.rawValue,
             modelId: response.modelId,
             cacheVersion: AICacheVersion.phraseTarget,
@@ -464,7 +1001,7 @@ extension ReadingService {
         ))
         phraseFailureStore.clear(for: article.id, overlapping: range)
         return ArticlePhraseScanOutcome(
-            phrases: phrases,
+            phrases: protectedPhrases,
             newlyInvalidProviders: invalidProviders
         )
     }
@@ -518,14 +1055,16 @@ extension ReadingService {
         validFocusRange: ClosedRange<Int>,
         wordTokensByUnit: [Int: [TextToken]],
         provider: String,
-        modelId: String
+        modelId: String,
+        resolveLemma: (String) -> String = { ReadingService.fallbackAlignmentLemma(for: $0) }
     ) -> [DetectedPhrase] {
         switch parseDetectedPhrasesResult(
             raw: raw,
             validFocusRange: validFocusRange,
             wordTokensByUnit: wordTokensByUnit,
             provider: provider,
-            modelId: modelId
+            modelId: modelId,
+            resolveLemma: resolveLemma
         ) {
         case .valid(let phrases):
             return phrases
@@ -539,7 +1078,8 @@ extension ReadingService {
         validFocusRange: ClosedRange<Int>,
         wordTokensByUnit: [Int: [TextToken]],
         provider: String,
-        modelId: String
+        modelId: String,
+        resolveLemma: (String) -> String = { ReadingService.fallbackAlignmentLemma(for: $0) }
     ) -> PhraseScanParseResult {
         let jsonStr = extractJSONObjectString(from: raw)
         guard let data = jsonStr.data(using: .utf8),
@@ -567,6 +1107,7 @@ extension ReadingService {
         }
 
         var seenIds: Set<String> = []
+        var claimedByFocusAndKey: [String: Set<[Int]>] = [:]
         var results: [DetectedPhrase] = []
 
         for item in rawItems {
@@ -577,16 +1118,80 @@ extension ReadingService {
                 continue
             }
 
-            let rawPositions = jsonIntArray(in: item, keys: ["word_positions", "wordPositions"])
+            let rawSegments: [String]? = (item["segments"] as? [Any])
+                .map { arr in
+                    arr.compactMap { ($0 as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        .filter { !$0.isEmpty }
+                }
+                .flatMap { $0.isEmpty ? nil : $0 }
 
-            let validPositions = Array(Set(rawPositions.filter { $0 >= 0 && $0 < words.count })).sorted()
-            guard validPositions.count >= 2 else { continue }
+            let rawText: String? = ["text", "span", "surface", "matched_text", "matchedText"]
+                .compactMap { (item[$0] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty }
 
             let rawLemma = ((item["lemma"] as? String) ?? (item["phrase"] as? String) ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
+
+            let hasTextOrSegments = (rawSegments != nil) || (rawText != nil)
+            let hasExplicitWordPositionsKey = item["word_positions"] != nil || item["wordPositions"] != nil
+
+            let normalizedClaimKey: String = {
+                if !rawLemma.isEmpty {
+                    let norm = PhraseNormalizer.normalize(rawLemma)
+                    if !norm.isEmpty { return "\(focusIndex)::\(norm)" }
+                }
+                if let rawText { return "\(focusIndex)::\(rawText.lowercased())" }
+                if let rawSegments { return "\(focusIndex)::\(rawSegments.joined(separator: " ... ").lowercased())" }
+                return "\(focusIndex)::"
+            }()
+
+            let validPositions: [Int]
+            if hasTextOrSegments {
+                let claimed = claimedByFocusAndKey[normalizedClaimKey] ?? []
+                guard let aligned = alignPhraseTextToWordPositions(
+                    text: rawText,
+                    segments: rawSegments,
+                    lemma: rawLemma,
+                    in: words,
+                    excluding: claimed,
+                    resolveLemma: resolveLemma
+                ), aligned.count >= 2 else {
+                    continue
+                }
+                validPositions = aligned
+            } else if hasExplicitWordPositionsKey {
+                // Backward-compatible legacy fallback when payload provides explicit word_positions without text/segments
+                let rawPositions = jsonIntArray(in: item, keys: ["word_positions", "wordPositions"])
+                let filtered = Array(Set(rawPositions.filter { $0 >= 0 && $0 < words.count })).sorted()
+                guard filtered.count >= 2 else { continue }
+                validPositions = filtered
+            } else if !rawLemma.isEmpty {
+                let claimed = claimedByFocusAndKey[normalizedClaimKey] ?? []
+                guard let aligned = alignPhraseTextToWordPositions(
+                    text: nil,
+                    segments: nil,
+                    lemma: rawLemma,
+                    in: words,
+                    excluding: claimed,
+                    resolveLemma: resolveLemma
+                ), aligned.count >= 2 else {
+                    continue
+                }
+                validPositions = aligned
+            } else {
+                continue
+            }
+
             let bridge = PhraseNormalizer.computeBridgePositions(for: validPositions)
             let explicitDisc = (item["is_discontinuous"] as? Bool) ?? (item["isDiscontinuous"] as? Bool)
-            let isDiscontinuous = explicitDisc ?? !bridge.isEmpty
+            let isDiscontinuous: Bool
+            if hasTextOrSegments {
+                isDiscontinuous = !bridge.isEmpty
+                    || (rawSegments?.count ?? 0) >= 2
+                    || PhraseNormalizer.isDiscontinuousPattern(rawLemma)
+            } else {
+                isDiscontinuous = explicitDisc ?? (!bridge.isEmpty || PhraseNormalizer.isDiscontinuousPattern(rawLemma))
+            }
 
             let derivedLemma: String
             if !rawLemma.isEmpty {
@@ -604,9 +1209,13 @@ extension ReadingService {
                 displayForm = derivedLemma
             } else {
                 let rawDisplay = (item["display_form"] as? String) ?? (item["displayForm"] as? String)
-                displayForm = rawDisplay?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-                    ? rawDisplay!.trimmingCharacters(in: .whitespacesAndNewlines)
-                    : derivedLemma
+                if let trimmedDisplay = rawDisplay?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmedDisplay.isEmpty {
+                    displayForm = trimmedDisplay
+                } else if let rawText, !rawText.isEmpty {
+                    displayForm = rawText
+                } else {
+                    displayForm = derivedLemma
+                }
             }
 
             let phrase = DetectedPhrase(
@@ -619,6 +1228,7 @@ extension ReadingService {
                 provider: provider,
                 modelId: modelId
             )
+            claimedByFocusAndKey[normalizedClaimKey, default: []].insert(validPositions)
             if seenIds.insert(phrase.id).inserted {
                 results.append(phrase)
             }
@@ -628,6 +1238,82 @@ extension ReadingService {
     }
 
     // MARK: - Unified Tap Arbitration (ADR-0008: Proper Noun > Longest Phrase > Coreference > Word)
+
+    public struct ResolvedTapPhrase: Equatable, Sendable {
+        public let phrase: DetectedPhrase
+        public let tokenIds: [Int]
+        public let bridgeTokenIds: [Int]
+
+        public init(phrase: DetectedPhrase, tokenIds: [Int], bridgeTokenIds: [Int]) {
+            self.phrase = phrase
+            self.tokenIds = tokenIds
+            self.bridgeTokenIds = bridgeTokenIds
+        }
+    }
+
+    /// Resolves the longest phrase covering `tappedWordIndex` in `tokens`, using the authoritative
+    /// `"7-4"` AI cache (+ permanently protected saved phrases) when available and enabled, or
+    /// 0ms Layer 1 (offline dictionary + user-saved phrases) otherwise.
+    public func resolveBestPhraseForTap(
+        articleId: String,
+        focusIndex: Int,
+        tokens: [TextToken],
+        tappedWordIndex: Int
+    ) throws -> ResolvedTapPhrase? {
+        let wordTokens = tokens.filter(\.isWord)
+        guard tappedWordIndex >= 0 && tappedWordIndex < wordTokens.count else { return nil }
+        let config = try getAISettingsConfig()
+        return try resolveBestPhraseForTap(
+            articleId: articleId,
+            focusIndex: focusIndex,
+            tokens: tokens,
+            wordTokens: wordTokens,
+            tappedWordIndex: tappedWordIndex,
+            config: config
+        )
+    }
+
+    private func resolveBestPhraseForTap(
+        articleId: String,
+        focusIndex: Int,
+        tokens: [TextToken],
+        wordTokens: [TextToken],
+        tappedWordIndex: Int,
+        config: AISettingsConfig
+    ) throws -> ResolvedTapPhrase? {
+        let unitPhrases: [DetectedPhrase]
+        if config.isFeatureEffectiveEnabled(.phraseDetection),
+           try hasUpToDatePhraseCache(articleId: articleId, focusIndex: focusIndex) {
+            let cached = try cachedPhrases(articleId: articleId, focusIndex: focusIndex)
+            let (_, savedProtected) = try detectLayer1Phrases(focusIndex: focusIndex, tokens: tokens)
+            unitPhrases = Self.mergeSavedProtectedPhrases(savedProtected, into: cached)
+        } else {
+            unitPhrases = try detectLayer1Phrases(focusIndex: focusIndex, tokens: tokens).all
+        }
+
+        let matching = unitPhrases.filter { $0.wordPositions.contains(tappedWordIndex) }
+        guard let winner = matching.sorted(by: { lhs, rhs in
+            if lhs.wordPositions.count != rhs.wordPositions.count {
+                return lhs.wordPositions.count > rhs.wordPositions.count
+            }
+            let lhsSpan = (lhs.wordPositions.last ?? 0) - (lhs.wordPositions.first ?? 0)
+            let rhsSpan = (rhs.wordPositions.last ?? 0) - (rhs.wordPositions.first ?? 0)
+            if lhsSpan != rhsSpan { return lhsSpan > rhsSpan }
+            if lhs.isLayer1Saved != rhs.isLayer1Saved { return lhs.isLayer1Saved }
+            return (lhs.wordPositions.first ?? 0) < (rhs.wordPositions.first ?? 0)
+        }).first else {
+            return nil
+        }
+
+        let tokenIds = winner.wordPositions.compactMap { pos in
+            (pos >= 0 && pos < wordTokens.count) ? wordTokens[pos].id : nil
+        }
+        guard !tokenIds.isEmpty else { return nil }
+        let bridgeTokenIds = winner.bridgePositions.compactMap { pos in
+            (pos >= 0 && pos < wordTokens.count) ? wordTokens[pos].id : nil
+        }
+        return ResolvedTapPhrase(phrase: winner, tokenIds: tokenIds, bridgeTokenIds: bridgeTokenIds)
+    }
 
     /// Pure data-layer arbitration for tapping a word token in a reading focus unit.
     public func resolveReadingTap(
@@ -708,32 +1394,22 @@ extension ReadingService {
             config: config
         )
 
-        // 2. Second priority: Longest matching detected phrase (skipped when phrase detection is off or locked)
-        var bestPhrase: DetectedPhrase? = nil
-        var bestPhraseTokenIds: [Int] = []
-        var bestPhraseBridgeTokenIds: [Int] = []
-
-        if config.isFeatureEffectiveEnabled(.phraseDetection) {
-            let unitPhrases = try cachedPhrases(articleId: articleId, focusIndex: focusIndex)
-            let matching = unitPhrases.filter { $0.wordPositions.contains(tappedWordIndex) }
-            if let winner = matching.sorted(by: { lhs, rhs in
-                if lhs.wordPositions.count != rhs.wordPositions.count {
-                    return lhs.wordPositions.count > rhs.wordPositions.count
-                }
-                let lhsSpan = (lhs.wordPositions.last ?? 0) - (lhs.wordPositions.first ?? 0)
-                let rhsSpan = (rhs.wordPositions.last ?? 0) - (rhs.wordPositions.first ?? 0)
-                if lhsSpan != rhsSpan { return lhsSpan > rhsSpan }
-                return (lhs.wordPositions.first ?? 0) < (rhs.wordPositions.first ?? 0)
-            }).first {
-                bestPhrase = winner
-                bestPhraseTokenIds = winner.wordPositions.compactMap { pos in
-                    (pos >= 0 && pos < wordTokens.count) ? wordTokens[pos].id : nil
-                }
-                bestPhraseBridgeTokenIds = winner.bridgePositions.compactMap { pos in
-                    (pos >= 0 && pos < wordTokens.count) ? wordTokens[pos].id : nil
-                }
-            }
-        }
+        // 2. Second priority: Longest matching phrase
+        //    - When AI phrase detection is enabled AND up-to-date "7-4" cache exists:
+        //      use authoritative AI cache merged with current saved-protected phrases.
+        //    - Otherwise (not yet scanned, stale "3-2" cache, offline, no AI key, or AI toggle OFF):
+        //      run 0ms Layer 1 (offline dictionary + user-saved phrases).
+        let resolvedPhrase = try resolveBestPhraseForTap(
+            articleId: articleId,
+            focusIndex: focusIndex,
+            tokens: tokens,
+            wordTokens: wordTokens,
+            tappedWordIndex: tappedWordIndex,
+            config: config
+        )
+        let bestPhrase = resolvedPhrase?.phrase
+        let bestPhraseTokenIds = resolvedPhrase?.tokenIds ?? []
+        let bestPhraseBridgeTokenIds = resolvedPhrase?.bridgeTokenIds ?? []
 
         // 3. Third priority: Whitelisted coreference pronoun (disabled when coreference switch is off or locked)
         let normWord = tappedToken.normalizedWord ?? WordTokenizer.normalizeSurfaceWord(tappedToken.text)

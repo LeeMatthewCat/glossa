@@ -174,7 +174,7 @@ final class CacheVersionSchemaV5EdgeCaseTests: XCTestCase {
         try dstDB.importBackup(from: backupURL)
 
         XCTAssertEqual(try dstDB.fetchProperNounDetectionCache(articleId: article.id)?.cacheVersion, "3-3")
-        XCTAssertEqual(try dstDB.fetchPhraseScanChunk(articleId: article.id, coveringFocusIndex: 1)?.cacheVersion, "3-2")
+        XCTAssertEqual(try dstDB.fetchPhraseScanChunk(articleId: article.id, coveringFocusIndex: 1)?.cacheVersion, AICacheVersion.phraseTarget)
         XCTAssertEqual(try dstDB.fetchCoreferenceResolution(articleId: article.id, focusIndex: 2, tokenIndex: 0)?.cacheVersion, "3-2")
 
         // 驗證缺乏 article_proper_noun_detections.cache_version 的損壞 v5 備份會被拒絕
@@ -194,7 +194,7 @@ final class CacheVersionSchemaV5EdgeCaseTests: XCTestCase {
                     deleted_at REAL,
                     lang TEXT NOT NULL DEFAULT 'en'
                 );
-                PRAGMA user_version = 9;
+                PRAGMA user_version = \(UserDatabase.currentSchemaVersion);
                 """
             )
         }
@@ -258,6 +258,8 @@ final class CacheVersionSchemaV5EdgeCaseTests: XCTestCase {
         XCTAssertTrue(AICacheVersion.isUpToDate("3-3", target: "3-3"))
         XCTAssertTrue(AICacheVersion.isUpToDate("3-4", target: "3-3"))
         XCTAssertFalse(AICacheVersion.isUpToDate("3-2", target: "3-3"))
+        XCTAssertFalse(AICacheVersion.isUpToDate("3-2", target: "7-4"))
+        XCTAssertTrue(AICacheVersion.isUpToDate("7-4", target: "7-4"))
         XCTAssertFalse(AICacheVersion.isUpToDate("3-1", target: "3-2"))
 
         // 語意化版本 ("X.Y.Z") 與由 Phase 切換至語意化版本

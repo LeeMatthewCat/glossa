@@ -307,7 +307,7 @@ final class RapidFocusSwitchRaceTests: XCTestCase {
         let gate = NamedAsyncGate()
         let transport = GatedRaceAITransport { _, body in
             if body.contains("Sentences (focus_index in brackets):") {
-                // Lazy phrase scan chunk A (0...3) vs chunk B (4...7) for inputTokenLimit=2048 (chunkSize=4).
+                // Lazy phrase scan chunk A (0...4) vs chunk B (5...6) with fixed 5-sentence chunk size.
                 if body.contains("[1]") {
                     await gate.arriveAndWait(key: "phrase-chunk-a")
                     let json = #"{"phrases":[{"focus_index":1,"lemma":"take ... for granted","word_positions":[1,3,4],"is_discontinuous":true}]}"#
@@ -336,7 +336,7 @@ final class RapidFocusSwitchRaceTests: XCTestCase {
             apiKeyStore: InMemoryAPIKeyStore(initialKeys: [.google: "AIza-ok"])
         )
         let appState = AppState(service: service)
-        // inputTokenLimit: 2048 -> phraseScanChunkSize == 4 -> chunk A is 0...3, chunk B is 4...7.
+        // Fixed 5-sentence chunk size (ADR-0017): chunk A is 0...4, chunk B is 5...6.
         appState.addModelToAIQueue(AIModelConfig(provider: .google, modelId: "small-ctx-model", inputTokenLimit: 2_048))
 
         let article = try service.importArticle(
@@ -347,7 +347,7 @@ final class RapidFocusSwitchRaceTests: XCTestCase {
         )
         XCTAssertGreaterThanOrEqual(article.focusUnits.count, 6)
 
-        // Start slow translation + slow lazy phrase scan for focus unit 1 (chunk 0...3).
+        // Start slow translation + slow lazy phrase scan for focus unit 1 (chunk 0...4).
         let slowTrans1 = Task { @MainActor in
             await appState.translateFocusUnitWithAI(articleId: article.id, focusIndex: 1)
         }
@@ -357,7 +357,7 @@ final class RapidFocusSwitchRaceTests: XCTestCase {
         await gate.waitForArrival(key: "trans-u1")
         await gate.waitForArrival(key: "phrase-chunk-a")
 
-        // User rapidly skips to focus unit 5 (chunk 4...7) and triggers translation + phrase scan.
+        // User rapidly skips to focus unit 5 (chunk 5...6) and triggers translation + phrase scan.
         let fastTrans5 = Task { @MainActor in
             await appState.translateFocusUnitWithAI(articleId: article.id, focusIndex: 5)
         }
@@ -513,8 +513,7 @@ final class RapidFocusSwitchRaceTests: XCTestCase {
             apiKeyStore: InMemoryAPIKeyStore(initialKeys: [.google: "AIza-ok"])
         )
         let appState = AppState(service: service)
-        // large-ctx-model: inputTokenLimit=4096 -> chunkSize=8 (covers 0...6)
-        // small-ctx-model: inputTokenLimit=2048 -> chunkSize=4 (covers 4...6 for focusIndex=5)
+        // Fixed 5-sentence chunks (ADR-0017): focusIndex 1 scans 0...4, focusIndex 5 scans 5...6.
         appState.addModelToAIQueue(AIModelConfig(provider: .google, modelId: "large-ctx-model", inputTokenLimit: 4_096))
         appState.addModelToAIQueue(AIModelConfig(provider: .google, modelId: "small-ctx-model", inputTokenLimit: 2_048))
 

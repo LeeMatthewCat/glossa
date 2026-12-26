@@ -641,22 +641,22 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         return String(format: "%04d-%02d-%02d", y, m, d)
     }
 
-    private func orderedCandidateModels(
+    func orderedCandidateModels(
         in config: AISettingsConfig,
         queue: AIModelQueueKind,
         skipModelId: String?
     ) -> [AIModelConfig] {
         let enabled = config.models(for: queue).filter(\.isEnabled)
         guard let skipModelId, !skipModelId.isEmpty else { return enabled }
-        guard let idx = enabled.firstIndex(where: { $0.modelId == skipModelId || $0.id == skipModelId }) else {
-            return enabled
-        }
-        // Try models after the skipped one first, then wrap around before it; exclude the skipped model itself
-        // whenever any alternative model exists in the queue.
+        let idx = enabled.firstIndex(where: { $0.id == skipModelId })
+            ?? enabled.firstIndex(where: { $0.modelId == skipModelId })
+        guard let idx else { return enabled }
+        // Circular polling order (1 -> 2 -> 3 -> ... -> 1):
+        // try models after the skipped one first, then wrap around before it, and keep the skipped model
+        // as last-resort fallback if every alternative is unavailable, in cooldown, or invalid.
         let after = Array(enabled[(idx + 1)...])
         let before = Array(enabled[..<idx])
-        let alternatives = after + before
-        return alternatives.isEmpty ? [enabled[idx]] : alternatives
+        return after + before + [enabled[idx]]
     }
 
     private func precheckProviderCredentials(_ model: AIModelConfig, keyStore: any APIKeyStoring) throws -> Bool {
