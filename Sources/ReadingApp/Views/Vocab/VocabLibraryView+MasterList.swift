@@ -7,30 +7,30 @@ extension VocabLibraryView {
 
     var leftColumn: some View {
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 11) {
-                HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: s.pt(11)) {
+                HStack(alignment: .center, spacing: s.pt(8)) {
                     Text("單字庫")
-                        .font(.system(size: 20, weight: .bold))
+                        .font(s.font(20, weight: .bold))
                         .foregroundStyle(palette.inkPrimary)
-                        .padding(.leading, appState.sidebarCollapsed ? 38 : 0)
+                        .padding(.leading, appState.sidebarCollapsed ? s.pt(38) : 0)
 
-                    Spacer(minLength: 6)
+                    Spacer(minLength: s.pt(6))
 
                     Button {
                         showBatchImportSheet = true
                     } label: {
-                        HStack(spacing: 4) {
+                        HStack(spacing: s.pt(4)) {
                             Image(systemName: "plus")
-                                .font(.system(size: 11, weight: .bold))
+                                .font(s.icon(11, weight: .bold))
                             Text("批次加入")
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(s.font(12, weight: .semibold))
                         }
                         .foregroundStyle(palette.accent)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .padding(.horizontal, s.pt(10))
+                        .padding(.vertical, s.pt(5))
+                        .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
                                 .stroke(palette.accent.opacity(0.25), lineWidth: 1)
                         )
                     }
@@ -38,16 +38,16 @@ extension VocabLibraryView {
                     .help("批次貼上考前單字清單")
                 }
 
-                HStack(spacing: 7) {
+                HStack(spacing: s.pt(7)) {
                     searchField
                     iconFilterTriggerButton
                 }
 
                 categoryFilterSection
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 18)
-            .padding(.bottom, 12)
+            .padding(.horizontal, s.pt(16))
+            .padding(.top, s.pt(18))
+            .padding(.bottom, s.pt(12))
             .background(palette.bgCanvas)
             .overlay(alignment: .bottom) {
                 Rectangle()
@@ -86,7 +86,7 @@ extension VocabLibraryView {
                 } else {
                     ScrollViewReader { scrollProxy in
                         ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 2) {
+                            LazyVStack(alignment: .leading, spacing: s.pt(2)) {
                                 ForEach(items) { item in
                                     vocabRow(item)
                                         .id(VocabTarget(lemma: item.lemma, isProperNoun: item.isProperNoun))
@@ -96,25 +96,25 @@ extension VocabLibraryView {
                                     if !items.isEmpty {
                                         Divider()
                                             .overlay(palette.borderHairline)
-                                            .padding(.vertical, 8)
-                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, s.pt(8))
+                                            .padding(.horizontal, s.pt(6))
                                     }
 
                                     Text("詞典查詢結果（尚未收錄）")
-                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .font(s.font(11.5, weight: .semibold))
                                         .foregroundStyle(palette.inkMuted)
-                                        .padding(.horizontal, 11)
-                                        .padding(.top, items.isEmpty ? 4 : 2)
-                                        .padding(.bottom, 4)
+                                        .padding(.horizontal, s.pt(11))
+                                        .padding(.top, items.isEmpty ? s.pt(4) : s.pt(2))
+                                        .padding(.bottom, s.pt(4))
 
                                     ForEach(dictionaryCandidates) { candidate in
                                         dictionaryCandidateRow(candidate)
                                     }
                                 }
                             }
-                            .padding(.horizontal, 10)
-                            .padding(.top, 8)
-                            .padding(.bottom, 36)
+                            .padding(.horizontal, s.pt(10))
+                            .padding(.top, s.pt(8))
+                            .padding(.bottom, s.pt(36))
                         }
                         .onAppear {
                             if let target = selectedTarget {
@@ -136,14 +136,14 @@ extension VocabLibraryView {
     }
 
     private var searchField: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: s.pt(7)) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 13, weight: .medium))
+                .font(s.icon(13, weight: .medium))
                 .foregroundStyle(palette.inkMuted)
 
             TextField("搜尋單字庫或查新單字／片語…", text: $searchQuery)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
+                .font(s.font(13))
                 .foregroundStyle(palette.inkPrimary)
                 .onSubmit {
                     if items.isEmpty, let firstCandidate = dictionaryCandidates.first {
@@ -156,18 +156,18 @@ extension VocabLibraryView {
                     searchQuery = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 13))
+                        .font(s.icon(13, weight: .regular))
                         .foregroundStyle(palette.inkMuted)
                 }
                 .buttonStyle(.plain)
                 .help("清除搜尋")
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 34)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(.horizontal, s.pt(10))
+        .frame(height: s.pt(34))
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                 .stroke(palette.borderStrong, lineWidth: 1)
         )
     }
@@ -179,18 +179,18 @@ extension VocabLibraryView {
         return Button {
             isFilterDrawerOpen.toggle()
         } label: {
-            HStack(spacing: count > 0 ? 5 : 0) {
+            HStack(spacing: count > 0 ? s.pt(5) : 0) {
                 Image(systemName: "line.3.horizontal.decrease")
-                    .font(.system(size: 13.5, weight: .medium))
+                    .font(s.icon(13.5, weight: .medium))
 
                 if count > 0 {
                     Text("\(count)")
-                        .font(.system(size: 10.5, weight: .bold))
+                        .font(s.font(10.5, weight: .bold))
                         .monospacedDigit()
                         .contentTransition(.numericText())
                         .foregroundStyle(palette.accentInk)
-                        .frame(minWidth: 17, minHeight: 17)
-                        .padding(.horizontal, 3)
+                        .frame(minWidth: s.pt(17), minHeight: s.pt(17))
+                        .padding(.horizontal, s.pt(3))
                         .background(palette.accent, in: Capsule())
                         .transition(.scale(scale: 0.55).combined(with: .opacity))
                 }
@@ -200,16 +200,16 @@ extension VocabLibraryView {
                     ? palette.accent
                     : (isFilterTriggerHovered ? palette.inkPrimary : palette.inkSecondary)
             )
-            .padding(.horizontal, 9)
-            .frame(minWidth: 34, minHeight: 34, maxHeight: 34)
+            .padding(.horizontal, s.pt(9))
+            .frame(minWidth: s.pt(34), minHeight: s.pt(34), maxHeight: s.pt(34))
             .background(
                 isHighlighted
                     ? palette.accentSoft
                     : (isFilterTriggerHovered ? palette.bgHover : palette.bgSurface),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                     .stroke(isHighlighted ? palette.accent : palette.borderStrong, lineWidth: 1)
             )
             .contentShape(Rectangle())
@@ -231,7 +231,7 @@ extension VocabLibraryView {
     private var categoryFilterSection: some View {
         let primarySelection: VocabFilter? = Self.primaryCategoryFilters.contains(selectedFilter) ? selectedFilter : nil
 
-        return VStack(spacing: 6) {
+        return VStack(spacing: s.pt(6)) {
             SlidingSegmentedControl(
                 items: Self.primaryCategoryFilters,
                 selection: primarySelection,
@@ -248,22 +248,22 @@ extension VocabLibraryView {
                     selectedFilter = filter
                 }
             ) { filter, isSelected, ink in
-                HStack(spacing: 3) {
+                HStack(spacing: s.pt(3)) {
                     Text(filter.displayTitle)
-                        .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                        .font(s.font(12, weight: isSelected ? .semibold : .medium))
                         .foregroundStyle(ink)
                     Text("\(filteredCounts.count(for: filter))")
-                        .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
+                        .font(s.font(11, weight: isSelected ? .semibold : .regular))
                         .monospacedDigit()
                         .foregroundStyle(isSelected ? ink.opacity(0.88) : palette.inkMuted)
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
-                .padding(.vertical, 5)
-                .padding(.horizontal, 2)
+                .padding(.vertical, s.pt(5))
+                .padding(.horizontal, s.pt(2))
             }
 
-            HStack(spacing: 4) {
+            HStack(spacing: s.pt(4)) {
                 ForEach(Self.secondaryCategoryFilters, id: \.self) { filter in
                     secondaryCategoryTab(filter)
                 }
@@ -280,11 +280,11 @@ extension VocabLibraryView {
                 selectedFilter = filter
             }
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: s.pt(4)) {
                 Text(filter.displayTitle)
-                    .font(.system(size: 12, weight: isActive ? .semibold : .medium))
+                    .font(s.font(12, weight: isActive ? .semibold : .medium))
                 Text("\(filteredCounts.count(for: filter))")
-                    .font(.system(size: 11))
+                    .font(s.font(11))
                     .monospacedDigit()
                     .opacity(0.75)
             }
@@ -292,8 +292,8 @@ extension VocabLibraryView {
             .lineLimit(1)
             .minimumScaleFactor(0.85)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 5)
-            .padding(.horizontal, 4)
+            .padding(.vertical, s.pt(5))
+            .padding(.horizontal, s.pt(4))
         }
     }
 
@@ -315,29 +315,29 @@ extension VocabLibraryView {
             navStack.removeAll()
             selectedTarget = target
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: s.pt(10)) {
                 statusDot(entryKind: item.entryKind, familiarity: item.familiarity)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                VStack(alignment: .leading, spacing: s.pt(2)) {
+                    HStack(alignment: .firstTextBaseline, spacing: s.pt(6)) {
                         Text(item.displayForm)
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(s.font(15, weight: .semibold))
                             .foregroundStyle(palette.inkPrimary)
                             .lineLimit(1)
 
                         if !item.primaryPos.isEmpty {
                             let isPhrasePill = !item.isProperNoun && item.entryForm == .phrase
                             Text(item.primaryPos)
-                                .font(.system(size: 11, weight: .medium))
+                                .font(s.font(11, weight: .medium))
                                 .foregroundStyle(
                                     item.isProperNoun
                                         ? palette.hlProperDot
                                         : (isPhrasePill ? palette.phraseInk : palette.accent)
                                 )
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
+                                .padding(.horizontal, s.pt(5))
+                                .padding(.vertical, s.pt(1))
                                 .background(
-                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    RoundedRectangle(cornerRadius: s.pt(4), style: .continuous)
                                         .fill(
                                             item.isProperNoun
                                                 ? palette.hlProperSurface
@@ -348,16 +348,16 @@ extension VocabLibraryView {
 
                         if item.isFreeRoot {
                             Text("本身即字根")
-                                .font(.system(size: 9.5, weight: .medium))
+                                .font(s.font(9.5, weight: .medium))
                                 .foregroundStyle(palette.rootInk)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
+                                .padding(.horizontal, s.pt(5))
+                                .padding(.vertical, s.pt(1))
                                 .background(
-                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    RoundedRectangle(cornerRadius: s.pt(4), style: .continuous)
                                         .fill(palette.rootBg)
                                 )
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    RoundedRectangle(cornerRadius: s.pt(4), style: .continuous)
                                         .stroke(palette.rootBorder, lineWidth: 1)
                                 )
                                 .lineLimit(1)
@@ -366,7 +366,7 @@ extension VocabLibraryView {
                     }
 
                     Text(subtitle)
-                        .font(.system(size: 12.5))
+                        .font(s.font(12.5))
                         .foregroundStyle(palette.inkMuted)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -374,8 +374,8 @@ extension VocabLibraryView {
 
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 9)
+            .padding(.horizontal, s.pt(11))
+            .padding(.vertical, s.pt(9))
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -395,39 +395,39 @@ extension VocabLibraryView {
         ) {
             selectDictionaryCandidate(candidate)
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: s.pt(10)) {
                 Image(systemName: "plus.circle")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(s.icon(11, weight: .medium))
                     .foregroundStyle(isSelected ? palette.accent : palette.inkMuted)
-                    .frame(width: 10, height: 10)
+                    .frame(width: s.pt(10), height: s.pt(10))
 
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                VStack(alignment: .leading, spacing: s.pt(2)) {
+                    HStack(alignment: .firstTextBaseline, spacing: s.pt(6)) {
                         Text(candidate.displayForm)
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(s.font(15, weight: .semibold))
                             .foregroundStyle(palette.inkPrimary)
                             .lineLimit(1)
 
                         if !candidate.primaryPos.isEmpty {
                             Text(candidate.primaryPos)
-                                .font(.system(size: 11, weight: .medium))
+                                .font(s.font(11, weight: .medium))
                                 .foregroundStyle(palette.accent)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(palette.accentSoft))
+                                .padding(.horizontal, s.pt(5))
+                                .padding(.vertical, s.pt(1))
+                                .background(RoundedRectangle(cornerRadius: s.pt(4), style: .continuous).fill(palette.accentSoft))
                         }
 
                         if let surface = candidate.matchedFromSurface {
                             let labelSuffix = candidate.inflectionLabel.map { " · \($0)" } ?? ""
                             Text("來自 \(surface)\(labelSuffix)")
-                                .font(.system(size: 11))
+                                .font(s.font(11))
                                 .foregroundStyle(palette.inkMuted)
                                 .lineLimit(1)
                         }
                     }
 
                     Text(subtitle)
-                        .font(.system(size: 12.5))
+                        .font(s.font(12.5))
                         .foregroundStyle(palette.inkMuted)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -435,8 +435,8 @@ extension VocabLibraryView {
 
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 9)
+            .padding(.horizontal, s.pt(11))
+            .padding(.vertical, s.pt(9))
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -463,67 +463,67 @@ extension VocabLibraryView {
             }()
             Circle()
                 .fill(color)
-                .frame(width: 8, height: 8)
+                .frame(width: s.pt(8), height: s.pt(8))
         case .cramStaged:
             Circle()
                 .fill(palette.hlCramDot)
-                .frame(width: 8, height: 8)
+                .frame(width: s.pt(8), height: s.pt(8))
         case .posFamily:
             Circle()
-                .stroke(palette.hlPosFamilyDot, style: StrokeStyle(lineWidth: 1.5, dash: [2.4, 1.8]))
-                .frame(width: 8, height: 8)
+                .stroke(palette.hlPosFamilyDot, style: StrokeStyle(lineWidth: s.pt(1.5), dash: [s.pt(2.4), s.pt(1.8)]))
+                .frame(width: s.pt(8), height: s.pt(8))
         case .related:
             Circle()
-                .stroke(palette.hlRelatedDot, style: StrokeStyle(lineWidth: 1.5, dash: [2.4, 1.8]))
-                .frame(width: 8, height: 8)
+                .stroke(palette.hlRelatedDot, style: StrokeStyle(lineWidth: s.pt(1.5), dash: [s.pt(2.4), s.pt(1.8)]))
+                .frame(width: s.pt(8), height: s.pt(8))
         case .properNoun:
             Circle()
                 .fill(palette.hlProperDot)
-                .frame(width: 8, height: 8)
+                .frame(width: s.pt(8), height: s.pt(8))
         case .ignored:
             Circle()
                 .fill(palette.inkMuted.opacity(0.4))
-                .frame(width: 8, height: 8)
+                .frame(width: s.pt(8), height: s.pt(8))
         }
     }
 
     private var emptyListView: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: s.pt(10)) {
             Spacer()
             if appState.vocabCounts.all == 0 && searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Image(systemName: "character.book.closed")
-                    .font(.system(size: 28, weight: .light))
+                    .font(s.icon(28, weight: .light))
                     .foregroundStyle(palette.inkMuted.opacity(0.75))
                 Text("單字庫還是空的，去文章點字加入，或在上方搜尋英文單字直接新增")
-                    .font(.system(size: 13.5, weight: .medium))
+                    .font(s.font(13.5, weight: .medium))
                     .foregroundStyle(palette.inkSecondary)
                     .multilineTextAlignment(.center)
             } else if currentCriteria.isSecondaryFilterActive || !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Image(systemName: "line.3.horizontal.decrease.circle")
-                    .font(.system(size: 24, weight: .light))
+                    .font(s.icon(24, weight: .light))
                     .foregroundStyle(palette.inkMuted.opacity(0.75))
                 Text("目前篩選條件下沒有符合的單字")
-                    .font(.system(size: 13.5))
+                    .font(s.font(13.5))
                     .foregroundStyle(palette.inkMuted)
                     .multilineTextAlignment(.center)
                 Button("清除篩選條件") {
                     resetAllFilters()
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(s.font(12.5, weight: .semibold))
                 .foregroundStyle(palette.accent)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .padding(.horizontal, s.pt(12))
+                .padding(.vertical, s.pt(6))
+                .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
             } else {
                 Text("「\(selectedFilter.displayTitle)」分類目前沒有詞條。")
-                    .font(.system(size: 13.5))
+                    .font(s.font(13.5))
                     .foregroundStyle(palette.inkMuted)
                     .multilineTextAlignment(.center)
             }
             Spacer()
         }
-        .padding(.horizontal, 24)
+        .padding(.horizontal, s.pt(24))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

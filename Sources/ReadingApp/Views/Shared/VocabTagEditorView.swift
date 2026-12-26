@@ -14,6 +14,8 @@ struct VocabTagEditorView: View {
     @State private var isAdding: Bool = false
     @State private var draftTag: String = ""
     @FocusState private var isInputFocused: Bool
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     init(
         tags: [String],
@@ -42,8 +44,8 @@ struct VocabTagEditorView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 6) {
+        VStack(alignment: .leading, spacing: s.pt(6)) {
+            WrappingFlowLayout(horizontalSpacing: s.pt(6), verticalSpacing: s.pt(6)) {
                 ForEach(tags, id: \.self) { tag in
                     tagCapsule(tag)
                 }
@@ -55,15 +57,15 @@ struct VocabTagEditorView: View {
                         isAdding = true
                         isInputFocused = true
                     } label: {
-                        HStack(spacing: 3) {
+                        HStack(spacing: s.pt(3)) {
                             Image(systemName: "plus")
-                                .font(.system(size: compact ? 9.5 : 10, weight: .semibold))
+                                .font(s.icon(compact ? 9.5 : 10, weight: .semibold))
                             Text(tags.isEmpty ? "加上標籤" : "標籤")
-                                .font(.system(size: compact ? 11.5 : 12, weight: .medium))
+                                .font(s.font(compact ? 11.5 : 12, weight: .medium))
                         }
                         .foregroundStyle(palette.inkMuted)
-                        .padding(.horizontal, compact ? 8 : 9)
-                        .padding(.vertical, compact ? 3 : 4)
+                        .padding(.horizontal, s.pt(compact ? 8 : 9))
+                        .padding(.vertical, s.pt(compact ? 3 : 4))
                         .background(palette.bgSurfaceSoft.opacity(0.75), in: Capsule())
                         .overlay(
                             Capsule()
@@ -77,26 +79,26 @@ struct VocabTagEditorView: View {
 
             if isAdding && !filteredSuggestions.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 5) {
+                    HStack(spacing: s.pt(5)) {
                         Text("既有標籤")
-                            .font(.system(size: 11, weight: .medium))
+                            .font(s.font(11, weight: .medium))
                             .foregroundStyle(palette.inkMuted)
 
                         ForEach(filteredSuggestions.prefix(8)) { suggestion in
                             Button {
                                 commitTag(suggestion.name)
                             } label: {
-                                HStack(spacing: 3) {
+                                HStack(spacing: s.pt(3)) {
                                     Text("#\(suggestion.name)")
-                                        .font(.system(size: 11.5, weight: .medium))
+                                        .font(s.font(11.5, weight: .medium))
                                     Text("\(suggestion.entryCount)")
-                                        .font(.system(size: 10.5))
+                                        .font(s.font(10.5))
                                         .monospacedDigit()
                                         .foregroundStyle(palette.inkMuted)
                                 }
                                 .foregroundStyle(palette.inkSecondary)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
+                                .padding(.horizontal, s.pt(8))
+                                .padding(.vertical, s.pt(3))
                                 .background(palette.bgSurface, in: Capsule())
                                 .overlay(
                                     Capsule()
@@ -113,12 +115,12 @@ struct VocabTagEditorView: View {
     }
 
     private func tagCapsule(_ tag: String) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: s.pt(4)) {
             Text("#")
-                .font(.system(size: compact ? 11 : 11.5, weight: .semibold))
+                .font(s.font(compact ? 11 : 11.5, weight: .semibold))
                 .foregroundStyle(palette.inkMuted)
             Text(tag)
-                .font(.system(size: compact ? 11.5 : 12, weight: .medium))
+                .font(s.font(compact ? 11.5 : 12, weight: .medium))
                 .foregroundStyle(palette.inkSecondary)
                 .lineLimit(1)
 
@@ -126,17 +128,17 @@ struct VocabTagEditorView: View {
                 onRemoveTag(tag)
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 8.5, weight: .semibold))
+                    .font(s.icon(8.5, weight: .semibold))
                     .foregroundStyle(palette.inkMuted)
-                    .padding(2)
+                    .padding(s.pt(2))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("移除標籤「\(tag)」")
         }
-        .padding(.leading, compact ? 8 : 9)
-        .padding(.trailing, compact ? 5 : 6)
-        .padding(.vertical, compact ? 3 : 4)
+        .padding(.leading, s.pt(compact ? 8 : 9))
+        .padding(.trailing, s.pt(compact ? 5 : 6))
+        .padding(.vertical, s.pt(compact ? 3 : 4))
         .background(palette.bgSurfaceSoft, in: Capsule())
         .overlay(
             Capsule()
@@ -146,16 +148,16 @@ struct VocabTagEditorView: View {
 
     private var inlineInputPill: some View {
         let cleanedDraft = ReadingService.normalizeTagName(draftTag)
-        return HStack(spacing: 4) {
+        return HStack(spacing: s.pt(4)) {
             Text("#")
-                .font(.system(size: 11.5, weight: .semibold))
+                .font(s.font(11.5, weight: .semibold))
                 .foregroundStyle(palette.inkMuted)
 
             TextField("輸入標籤…", text: $draftTag)
                 .textFieldStyle(.plain)
-                .font(.system(size: compact ? 11.5 : 12))
+                .font(s.font(compact ? 11.5 : 12))
                 .foregroundStyle(palette.inkPrimary)
-                .frame(width: 92)
+                .frame(width: s.pt(92))
                 .focused($isInputFocused)
                 .onSubmit {
                     commitTag(draftTag)
@@ -169,14 +171,14 @@ struct VocabTagEditorView: View {
                 }
             } label: {
                 Image(systemName: cleanedDraft.isEmpty ? "xmark" : "checkmark")
-                    .font(.system(size: 9.5, weight: .bold))
+                    .font(s.icon(9.5, weight: .bold))
                     .foregroundStyle(cleanedDraft.isEmpty ? palette.inkMuted : palette.accent)
-                    .padding(2)
+                    .padding(s.pt(2))
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, compact ? 2.5 : 3.5)
+        .padding(.horizontal, s.pt(8))
+        .padding(.vertical, s.pt(compact ? 2.5 : 3.5))
         .background(palette.bgSurface, in: Capsule())
         .overlay(
             Capsule()

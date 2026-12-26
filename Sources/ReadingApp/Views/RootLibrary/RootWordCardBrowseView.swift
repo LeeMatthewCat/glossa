@@ -6,11 +6,13 @@ import ReadingCore
 
 struct RootWordCardBrowseView: View {
     @Bindable var appState: AppState
+    @Environment(\.interfaceScale) private var uiScale
     let detail: WordRootDetailSnapshot
     let cardIndex: Int
 
     private var palette: ThemePalette { appState.palette }
     private var summary: WordRootLibraryItem { detail.summary }
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
     private var word: WordRootLibraryWordItem? {
         guard detail.words.indices.contains(cardIndex) else { return nil }
         return detail.words[cardIndex]
@@ -26,7 +28,7 @@ struct RootWordCardBrowseView: View {
                     .frame(height: 1)
 
                 // Main full-bleed card stage (NO right-side outline or anchor rail)
-                HStack(alignment: .center, spacing: 14) {
+                HStack(alignment: .center, spacing: s.pt(14)) {
                     sideNavArrow(systemImage: "arrow.left", enabled: appState.canGoToPreviousRootCard) {
                         appState.goToPreviousRootCard()
                     }
@@ -38,8 +40,8 @@ struct RootWordCardBrowseView: View {
                         appState.goToNextRootCard()
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
+                .padding(.horizontal, s.pt(16))
+                .padding(.vertical, s.pt(14))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 Rectangle()
@@ -71,48 +73,79 @@ struct RootWordCardBrowseView: View {
             return min(1.0, Double(word.rank) / Double(summary.totalWordCount))
         }()
 
-        return HStack(spacing: 12) {
-            Button {
-                appState.returnToRootHome()
-            } label: {
-                Text("← 返回字根主頁：\(summary.surfaceForm)")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(palette.accent)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5)
-                    .background(palette.bgSurface, in: Capsule())
-                    .overlay(
-                        Capsule()
-                            .stroke(palette.borderHairline, lineWidth: 1)
-                    )
+        let backButton = Button {
+            appState.returnToRootHome()
+        } label: {
+            Text("← 返回字根主頁：\(summary.surfaceForm)")
+                .font(s.font(12.5, weight: .semibold))
+                .foregroundStyle(palette.accent)
+                .lineLimit(1)
+                .padding(.horizontal, s.pt(12))
+                .padding(.vertical, s.pt(5))
+                .background(palette.bgSurface, in: Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(palette.borderHairline, lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+
+        let progressTextView = Text(progressText)
+            .font(s.font(12.5, weight: .semibold))
+            .monospacedDigit()
+            .foregroundStyle(palette.inkPrimary)
+            .lineLimit(1)
+
+        let progressBar = GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(palette.bgSurfaceSoft)
+                Capsule()
+                    .fill(palette.accent)
+                    .frame(width: max(0, geo.size.width * progressRatio))
             }
-            .buttonStyle(.plain)
+        }
+        .frame(width: s.pt(90), height: s.pt(6))
 
-            Spacer(minLength: 12)
+        let rootMetaLabel = Text("\(summary.surfaceForm) · \(summary.coreMeaningZh)")
+            .font(s.font(12.5))
+            .foregroundStyle(palette.inkMuted)
+            .lineLimit(1)
 
-            Text(progressText)
-                .font(.system(size: 12.5, weight: .semibold))
-                .monospacedDigit()
-                .foregroundStyle(palette.inkPrimary)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: s.pt(12)) {
+                backButton
+                    .fixedSize()
 
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(palette.bgSurfaceSoft)
-                    Capsule()
-                        .fill(palette.accent)
-                        .frame(width: max(0, geo.size.width * progressRatio))
+                Spacer(minLength: s.pt(12))
+
+                progressTextView
+                    .fixedSize()
+
+                progressBar
+
+                rootMetaLabel
+                    .fixedSize()
+            }
+
+            VStack(alignment: .leading, spacing: s.pt(6)) {
+                HStack(spacing: s.pt(10)) {
+                    backButton
+                        .fixedSize()
+                    Spacer(minLength: s.pt(8))
+                    rootMetaLabel
+                }
+
+                HStack(spacing: s.pt(10)) {
+                    progressTextView
+                    Spacer(minLength: s.pt(8))
+                    progressBar
                 }
             }
-            .frame(width: 90, height: 6)
-
-            Text("\(summary.surfaceForm) · \(summary.coreMeaningZh)")
-                .font(.system(size: 12.5))
-                .foregroundStyle(palette.inkMuted)
-                .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 11)
+        .padding(.horizontal, s.pt(20))
+        .padding(.vertical, s.pt(11))
         .background(palette.bgCanvas)
     }
 
@@ -127,17 +160,17 @@ struct RootWordCardBrowseView: View {
 
         return VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: s.pt(18)) {
                     // Card top row: rank pill + hollow speaker + Vocab Detail link
                     HStack(alignment: .center) {
                         Text(word.isCommon
                              ? "常用字 #\(word.rank) / \(summary.commonWordCount)"
                              : "較不常用字 #\(word.rank) / \(summary.totalWordCount)")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(s.font(12, weight: .semibold))
                             .monospacedDigit()
                             .foregroundStyle(word.isCommon ? palette.rootInk : palette.inkSecondary)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
+                            .padding(.horizontal, s.pt(10))
+                            .padding(.vertical, s.pt(4))
                             .background(
                                 word.isCommon ? palette.rootBg : palette.bgSurfaceSoft,
                                 in: Capsule()
@@ -145,7 +178,7 @@ struct RootWordCardBrowseView: View {
 
                         Spacer()
 
-                        HStack(spacing: 10) {
+                        HStack(spacing: s.pt(10)) {
                             hollowSpeakerButton(
                                 text: word.lemma,
                                 helpText: "朗讀單字（R）"
@@ -156,7 +189,7 @@ struct RootWordCardBrowseView: View {
                                     appState.jumpFromRootLibraryToVocabDetail(lemma: word.lemma)
                                 } label: {
                                     Text("單字庫詳情 ↗")
-                                        .font(.system(size: 12.5, weight: .semibold))
+                                        .font(s.font(12.5, weight: .semibold))
                                         .foregroundStyle(palette.accent)
                                 }
                                 .buttonStyle(.plain)
@@ -165,17 +198,17 @@ struct RootWordCardBrowseView: View {
                     }
 
                     // Centered Inline Morpheme Word Blocks + IPA
-                    VStack(spacing: 10) {
+                    VStack(spacing: s.pt(10)) {
                         inlineMorphemeWordRow(word: word)
 
                         if let ipa = dictEntry?.ipa, !ipa.isEmpty {
                             Text(ipa)
-                                .font(.system(size: 15))
+                                .font(s.font(15))
                                 .foregroundStyle(palette.inkMuted)
                         }
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.top, 4)
+                    .padding(.top, s.pt(4))
 
                     // Expanded Morpheme Detail Drawer OR Semantic Breakdown Strip
                     if appState.rootCardMorphemeSelection != .none {
@@ -192,37 +225,34 @@ struct RootWordCardBrowseView: View {
                         examplesSection(word: word, examples: Array(examples.prefix(2)), dictEntry: dictEntry)
                     }
                 }
-                .padding(.horizontal, 28)
-                .padding(.top, 22)
-                .padding(.bottom, 20)
+                .padding(.horizontal, s.pt(28))
+                .padding(.top, s.pt(22))
+                .padding(.bottom, s.pt(20))
             }
 
             // Bottom Familiarity 3-Way Control ONLY (no collection status text or shortcut hint bar)
-            HStack {
-                Spacer()
-                FamiliaritySegmentedControl(
-                    current: currentFamiliarity,
-                    palette: palette
-                ) { familiarity in
-                    _ = appState.setRootCardFamiliarity(familiarity)
-                }
-                .frame(width: 286)
-                Spacer()
+            FamiliaritySegmentedControl(
+                current: currentFamiliarity,
+                palette: palette
+            ) { familiarity in
+                _ = appState.setRootCardFamiliarity(familiarity)
             }
-            .padding(.vertical, 14)
-            .padding(.horizontal, 24)
+            .frame(maxWidth: s.pt(286))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, s.pt(14))
+            .padding(.horizontal, s.pt(24))
             .overlay(alignment: .top) {
                 Rectangle()
                     .fill(palette.borderHairline)
                     .frame(height: 1)
             }
         }
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(15), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 15, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(15), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
-        .shadow(color: palette.cardShadow, radius: 6, x: 0, y: 2)
+        .shadow(color: palette.cardShadow, radius: s.pt(6), x: 0, y: s.pt(2))
     }
 
     // MARK: - Inline Morpheme Tiles (de | ject | ed)
@@ -230,24 +260,13 @@ struct RootWordCardBrowseView: View {
     @ViewBuilder
     private func inlineMorphemeWordRow(word: WordRootLibraryWordItem) -> some View {
         if let breakdown = word.breakdown, !breakdown.isFreeRoot, !breakdown.segments.isEmpty {
-            HStack(spacing: 6) {
-                ForEach(Array(breakdown.segments.enumerated()), id: \.offset) { _, segment in
-                    let isRoot = (segment.kind == .root)
-                    let isClickable = isRoot || appState.rootCardClickableAffixIds.contains(segment.morphemeId)
-                    let isSelected = isSegmentSelected(segment)
-                    let displayLetters = segment.surface.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: s.pt(6)) {
+                    morphemeSegmentsContent(breakdown.segments)
+                }
 
-                    morphemeWordTile(
-                        letters: displayLetters.isEmpty ? segment.surface : displayLetters,
-                        meaningZh: segment.meaningZh,
-                        isRoot: isRoot,
-                        isSelected: isSelected,
-                        isClickable: isClickable
-                    ) {
-                        withAnimation(.easeInOut(duration: 0.18)) {
-                            appState.selectRootCardMorpheme(segment)
-                        }
-                    }
+                WrappingFlowLayout(horizontalSpacing: s.pt(6), verticalSpacing: s.pt(6)) {
+                    morphemeSegmentsContent(breakdown.segments)
                 }
             }
         } else {
@@ -265,6 +284,28 @@ struct RootWordCardBrowseView: View {
             ) {
                 withAnimation(.easeInOut(duration: 0.18)) {
                     appState.selectRootCardFreeRootDetail()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func morphemeSegmentsContent(_ segments: [WordMorphemeSegment]) -> some View {
+        ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
+            let isRoot = (segment.kind == .root)
+            let isClickable = isRoot || appState.rootCardClickableAffixIds.contains(segment.morphemeId)
+            let isSelected = isSegmentSelected(segment)
+            let displayLetters = segment.surface.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+
+            morphemeWordTile(
+                letters: displayLetters.isEmpty ? segment.surface : displayLetters,
+                meaningZh: segment.meaningZh,
+                isRoot: isRoot,
+                isSelected: isSelected,
+                isClickable: isClickable
+            ) {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    appState.selectRootCardMorpheme(segment)
                 }
             }
         }
@@ -306,32 +347,34 @@ struct RootWordCardBrowseView: View {
         }()
         let underlineColor: Color = isRoot ? palette.rootActiveBg : palette.affixActiveBg
 
-        let tile = VStack(spacing: 3) {
+        let tile = VStack(spacing: s.pt(3)) {
             Text(letters)
-                .font(.custom("Georgia", size: 32).weight(.bold))
+                .font(s.customFont("Georgia", size: 32).weight(.bold))
                 .foregroundStyle(textColor)
                 .lineLimit(1)
+                .fixedSize()
 
             if !meaningZh.isEmpty {
                 Text(meaningZh)
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(s.font(11.5, weight: .medium))
                     .foregroundStyle(isSelected ? textColor.opacity(0.92) : textColor.opacity(0.85))
                     .lineLimit(1)
+                    .fixedSize()
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
-        .background(bgColor, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .padding(.horizontal, s.pt(14))
+        .padding(.top, s.pt(8))
+        .padding(.bottom, s.pt(10))
+        .background(bgColor, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
         .overlay(alignment: .bottom) {
             if !isSelected {
                 Rectangle()
                     .fill(underlineColor)
-                    .frame(height: 3)
+                    .frame(height: s.pt(3))
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
 
         if isClickable {
             Button(action: action) {
@@ -358,25 +401,25 @@ struct RootWordCardBrowseView: View {
             return "語意拆解翻譯：\(formula) → \(breakdown.bridgeZh)"
         }()
 
-        return HStack(alignment: .center, spacing: 12) {
+        return HStack(alignment: .center, spacing: s.pt(12)) {
             Text(displayText)
-                .font(.system(size: 13))
+                .font(s.font(13))
                 .foregroundStyle(palette.inkPrimary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: s.pt(8))
 
             Text("點擊上方任一詞素看詳情 ↗")
-                .font(.system(size: 12, weight: .medium))
+                .font(s.font(12, weight: .medium))
                 .foregroundStyle(palette.accent)
                 .fixedSize()
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, s.pt(14))
+        .padding(.vertical, s.pt(10))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
     }
@@ -400,29 +443,29 @@ struct RootWordCardBrowseView: View {
     }
 
     private func affixDetailDrawer(_ affixDetail: WordAffixDetailGroup) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .center, spacing: 8) {
-                WrappingFlowLayout(horizontalSpacing: 7, verticalSpacing: 4) {
+        VStack(alignment: .leading, spacing: s.pt(9)) {
+            HStack(alignment: .center, spacing: s.pt(8)) {
+                WrappingFlowLayout(horizontalSpacing: s.pt(7), verticalSpacing: s.pt(4)) {
                     Text(affixDetail.affix.headerTitle(forSurface: affixDetail.displaySurface))
-                        .font(.system(size: 13, weight: .bold))
+                        .font(s.font(13, weight: .bold))
                         .foregroundStyle(palette.affixInk)
 
                     ForEach(affixDetail.affix.categoriesZh, id: \.self) { category in
                         Text(category)
-                            .font(.system(size: 11))
+                            .font(s.font(11))
                             .foregroundStyle(palette.affixInk)
-                            .padding(.vertical, 2)
-                            .padding(.horizontal, 7)
-                            .background(palette.affixBg, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                            .padding(.vertical, s.pt(2))
+                            .padding(.horizontal, s.pt(7))
+                            .background(palette.affixBg, in: RoundedRectangle(cornerRadius: s.pt(5), style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                RoundedRectangle(cornerRadius: s.pt(5), style: .continuous)
                                     .stroke(palette.affixBorder, lineWidth: 1)
                             )
                     }
 
                     if !affixDetail.affix.originDisplayZh.isEmpty {
                         Text("· \(affixDetail.affix.originDisplayZh)")
-                            .font(.system(size: 12))
+                            .font(s.font(12))
                             .foregroundStyle(palette.inkMuted)
                     }
                 }
@@ -433,11 +476,11 @@ struct RootWordCardBrowseView: View {
                         appState.jumpFromRootCardToAffix(affixId: affixDetail.affix.affixId)
                     } label: {
                         Text("前往詞素庫查看 →")
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(s.font(11.5, weight: .semibold))
                             .foregroundStyle(palette.accentInk)
-                            .padding(.vertical, 3)
-                            .padding(.horizontal, 9)
-                            .background(palette.accent, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .padding(.vertical, s.pt(3))
+                            .padding(.horizontal, s.pt(9))
+                            .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .fixedSize()
@@ -449,7 +492,7 @@ struct RootWordCardBrowseView: View {
 
             if !affixDetail.affix.explanationZh.isEmpty {
                 Text(affixDetail.affix.explanationZh)
-                    .font(.system(size: 12.5))
+                    .font(s.font(12.5))
                     .foregroundStyle(palette.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -463,23 +506,23 @@ struct RootWordCardBrowseView: View {
             }
 
             if affixDetail.showsCommonSurfaceForms {
-                HStack(spacing: 6) {
+                HStack(spacing: s.pt(6)) {
                     Text("常見拼法：")
-                        .font(.system(size: 11.5))
+                        .font(s.font(11.5))
                         .foregroundStyle(palette.inkMuted)
                     Text(affixDetail.affix.surfaceFormsDisplayText)
-                        .font(.system(size: 11.5, weight: .bold))
+                        .font(s.font(11.5, weight: .bold))
                         .foregroundStyle(palette.inkSecondary)
                 }
-                .padding(.top, 4)
+                .padding(.top, s.pt(4))
             }
         }
-        .padding(.horizontal, 15)
-        .padding(.vertical, 12)
+        .padding(.horizontal, s.pt(15))
+        .padding(.vertical, s.pt(12))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.affixBg.opacity(0.35), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(palette.affixBg.opacity(0.35), in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                 .stroke(palette.affixBorder, lineWidth: 1)
         )
     }
@@ -495,10 +538,10 @@ struct RootWordCardBrowseView: View {
         let origin = group.root.originDisplayZh
         let meta = origin.isEmpty ? group.root.coreMeaningZh : "\(group.root.coreMeaningZh) · \(origin)"
 
-        return VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .center, spacing: 8) {
+        return VStack(alignment: .leading, spacing: s.pt(9)) {
+            HStack(alignment: .center, spacing: s.pt(8)) {
                 Text("同字根詞 · \(group.allomorph.surfaceForm)（\(meta)）")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(s.font(13, weight: .bold))
                     .foregroundStyle(palette.rootInk)
 
                 Spacer()
@@ -515,11 +558,11 @@ struct RootWordCardBrowseView: View {
             }
 
             if group.hasOtherActiveAllomorphs {
-                WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 4) {
+                WrappingFlowLayout(horizontalSpacing: s.pt(6), verticalSpacing: s.pt(4)) {
                     Text("同源變體：")
-                        .font(.system(size: 11.5))
+                        .font(s.font(11.5))
                         .foregroundStyle(palette.inkMuted)
-                        .padding(.vertical, 2)
+                        .padding(.vertical, s.pt(2))
 
                     ForEach(group.familyAllomorphs) { variant in
                         let isActive = variant.allomorphId == group.allomorph.allomorphId
@@ -529,13 +572,13 @@ struct RootWordCardBrowseView: View {
                             }
                         } label: {
                             Text(isActive ? variant.surfaceForm : "\(variant.surfaceForm) →")
-                                .font(.system(size: 11.5, weight: isActive ? .semibold : .regular))
+                                .font(s.font(11.5, weight: isActive ? .semibold : .regular))
                                 .foregroundStyle(isActive ? palette.variantActiveInk : palette.variantInk)
-                                .padding(.vertical, 2)
-                                .padding(.horizontal, 8)
+                                .padding(.vertical, s.pt(2))
+                                .padding(.horizontal, s.pt(8))
                                 .background(
                                     isActive ? palette.variantActiveBg : palette.variantBg,
-                                    in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    in: RoundedRectangle(cornerRadius: s.pt(5), style: .continuous)
                                 )
                         }
                         .buttonStyle(.plain)
@@ -543,12 +586,12 @@ struct RootWordCardBrowseView: View {
                 }
             }
         }
-        .padding(.horizontal, 15)
-        .padding(.vertical, 12)
+        .padding(.horizontal, s.pt(15))
+        .padding(.vertical, s.pt(12))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.rootBg.opacity(0.32), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(palette.rootBg.opacity(0.32), in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                 .stroke(palette.rootBorder, lineWidth: 1)
         )
     }
@@ -560,13 +603,13 @@ struct RootWordCardBrowseView: View {
             }
         } label: {
             Text("收合")
-                .font(.system(size: 11.5))
+                .font(s.font(11.5))
                 .foregroundStyle(palette.inkSecondary)
-                .padding(.vertical, 3)
-                .padding(.horizontal, 9)
-                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .padding(.vertical, s.pt(3))
+                .padding(.horizontal, s.pt(9))
+                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                         .stroke(palette.borderHairline, lineWidth: 1)
                 )
         }
@@ -574,35 +617,35 @@ struct RootWordCardBrowseView: View {
     }
 
     private func drawerSavedWordsRow(items: [SavedRootCognateItem]) -> some View {
-        WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 5) {
+        WrappingFlowLayout(horizontalSpacing: s.pt(6), verticalSpacing: s.pt(5)) {
             Text("你的單字庫：")
-                .font(.system(size: 11.5))
+                .font(s.font(11.5))
                 .foregroundStyle(palette.inkMuted)
-                .padding(.vertical, 3)
+                .padding(.vertical, s.pt(3))
 
             ForEach(items) { item in
                 Button {
                     appState.startSingleWordQuickPreview(lemma: item.lemma)
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: s.pt(5)) {
                         Circle()
                             .fill(savedItemDotColor(item))
-                            .frame(width: 6, height: 6)
+                            .frame(width: s.pt(6), height: s.pt(6))
                         Text(item.displayForm)
-                            .font(.system(size: 12, weight: .bold))
+                            .font(s.font(12, weight: .bold))
                             .foregroundStyle(palette.inkPrimary)
                         if !item.zhBrief.isEmpty {
                             Text(item.zhBrief)
-                                .font(.system(size: 12))
+                                .font(s.font(12))
                                 .foregroundStyle(palette.inkSecondary)
                                 .lineLimit(1)
                         }
                     }
-                    .padding(.vertical, 3)
-                    .padding(.horizontal, 9)
-                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .padding(.vertical, s.pt(3))
+                    .padding(.horizontal, s.pt(9))
+                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                             .stroke(palette.borderHairline, lineWidth: 1)
                     )
                 }
@@ -612,31 +655,31 @@ struct RootWordCardBrowseView: View {
     }
 
     private func drawerDictWordsRow(items: [WordRootCognateRecord], remainingCount: Int) -> some View {
-        WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 5) {
+        WrappingFlowLayout(horizontalSpacing: s.pt(6), verticalSpacing: s.pt(5)) {
             Text("高頻詞典詞：")
-                .font(.system(size: 11.5))
+                .font(s.font(11.5))
                 .foregroundStyle(palette.inkMuted)
-                .padding(.vertical, 3)
+                .padding(.vertical, s.pt(3))
 
             ForEach(items) { record in
                 HStack(spacing: 0) {
                     Button {
                         appState.startSingleWordQuickPreview(lemma: record.lemma)
                     } label: {
-                        HStack(spacing: 5) {
+                        HStack(spacing: s.pt(5)) {
                             Text(record.lemma)
-                                .font(.system(size: 12, weight: .bold))
+                                .font(s.font(12, weight: .bold))
                                 .foregroundStyle(palette.inkPrimary)
                             if !record.zhBrief.isEmpty {
                                 Text(record.zhBrief)
-                                    .font(.system(size: 12))
+                                    .font(s.font(12))
                                     .foregroundStyle(palette.inkSecondary)
                                     .lineLimit(1)
                             }
                         }
-                        .padding(.vertical, 3)
-                        .padding(.leading, 9)
-                        .padding(.trailing, 4)
+                        .padding(.vertical, s.pt(3))
+                        .padding(.leading, s.pt(9))
+                        .padding(.trailing, s.pt(4))
                     }
                     .buttonStyle(.plain)
 
@@ -644,18 +687,18 @@ struct RootWordCardBrowseView: View {
                         _ = appState.collectRootCardMorphemeCognate(lemma: record.lemma)
                     } label: {
                         Text("+")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(s.font(12, weight: .semibold))
                             .foregroundStyle(palette.inkSecondary)
-                            .padding(.vertical, 3)
-                            .padding(.leading, 3)
-                            .padding(.trailing, 9)
+                            .padding(.vertical, s.pt(3))
+                            .padding(.leading, s.pt(3))
+                            .padding(.trailing, s.pt(9))
                     }
                     .buttonStyle(.plain)
                     .help("加入「\(record.lemma)」至單字庫")
                 }
-                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                         .stroke(palette.borderHairline, lineWidth: 1)
                 )
             }
@@ -665,9 +708,9 @@ struct RootWordCardBrowseView: View {
                     appState.expandAllRootCardDictCognates()
                 } label: {
                     Text("展開其餘 \(remainingCount) 個字")
-                        .font(.system(size: 11.5))
+                        .font(s.font(11.5))
                         .foregroundStyle(palette.accent)
-                        .padding(.vertical, 3)
+                        .padding(.vertical, s.pt(3))
                 }
                 .buttonStyle(.plain)
             }
@@ -680,9 +723,9 @@ struct RootWordCardBrowseView: View {
         word: WordRootLibraryWordItem,
         dictEntry: DictionaryEntry?
     ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: s.pt(10)) {
             Text("釋義與詞形變化")
-                .font(.system(size: 13, weight: .semibold))
+                .font(s.font(13, weight: .semibold))
                 .foregroundStyle(palette.inkMuted)
 
             if let defs = dictEntry?.definitions, !defs.isEmpty {
@@ -696,42 +739,42 @@ struct RootWordCardBrowseView: View {
                     palette: palette
                 )
             } else if !word.zhBrief.isEmpty {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: s.pt(8)) {
                     if !word.primaryPos.isEmpty {
                         Text(word.primaryPos)
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(s.font(12, weight: .semibold))
                             .foregroundStyle(palette.accent)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 4))
+                            .padding(.horizontal, s.pt(6))
+                            .padding(.vertical, s.pt(2))
+                            .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(4)))
                     }
                     Text(word.zhBrief)
-                        .font(.system(size: 15.5, weight: .medium))
+                        .font(s.font(15.5, weight: .medium))
                         .foregroundStyle(palette.inkPrimary)
                 }
             }
 
             if let inflections = dictEntry?.inflections, !inflections.isEmpty {
-                WrappingFlowLayout(horizontalSpacing: 7, verticalSpacing: 6) {
+                WrappingFlowLayout(horizontalSpacing: s.pt(7), verticalSpacing: s.pt(6)) {
                     ForEach(Array(inflections.enumerated()), id: \.offset) { _, infl in
-                        HStack(spacing: 5) {
+                        HStack(spacing: s.pt(5)) {
                             Text(infl.label)
-                                .font(.system(size: 11.5))
+                                .font(s.font(11.5))
                                 .foregroundStyle(palette.inkMuted)
                             Text(infl.form)
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(s.font(12, weight: .semibold))
                                 .foregroundStyle(palette.inkPrimary)
                         }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .padding(.horizontal, s.pt(9))
+                        .padding(.vertical, s.pt(4))
+                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                                 .stroke(palette.borderHairline, lineWidth: 1)
                         )
                     }
                 }
-                .padding(.top, 2)
+                .padding(.top, s.pt(2))
             }
         }
     }
@@ -741,20 +784,20 @@ struct RootWordCardBrowseView: View {
         examples: [DictionaryExample],
         dictEntry: DictionaryEntry?
     ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: s.pt(10)) {
             Text("例句")
-                .font(.system(size: 13, weight: .semibold))
+                .font(s.font(13, weight: .semibold))
                 .foregroundStyle(palette.inkMuted)
 
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: s.pt(12)) {
                 ForEach(Array(examples.enumerated()), id: \.offset) { _, example in
-                    HStack(alignment: .top, spacing: 12) {
+                    HStack(alignment: .top, spacing: s.pt(12)) {
                         Rectangle()
                             .fill(palette.borderStrong)
-                            .frame(width: 2)
-                            .padding(.vertical, 2)
+                            .frame(width: s.pt(2))
+                            .padding(.vertical, s.pt(2))
 
-                        VStack(alignment: .leading, spacing: 4) {
+                        VStack(alignment: .leading, spacing: s.pt(4)) {
                             Text(
                                 ExampleHighlightRenderer.englishAttributedString(
                                     example.en,
@@ -762,18 +805,18 @@ struct RootWordCardBrowseView: View {
                                     surfaceForms: [word.lemma],
                                     inflections: dictEntry?.inflections.map(\.form) ?? [],
                                     resolveLemma: { appState.service.resolveLemma(for: $0).lemma },
-                                    font: .custom("Georgia", size: 15),
-                                    highlightFont: .custom("Georgia", size: 15).weight(.semibold),
+                                    font: s.customFont("Georgia", size: 15),
+                                    highlightFont: s.customFont("Georgia", size: 15).weight(.semibold),
                                     baseColor: palette.inkPrimary,
                                     palette: palette
                                 )
                             )
-                            .lineSpacing(3)
+                            .lineSpacing(s.pt(3))
                             .fixedSize(horizontal: false, vertical: true)
 
                             if !example.zh.isEmpty {
                                 Text(example.zh)
-                                    .font(.system(size: 13.5))
+                                    .font(s.font(13.5))
                                     .foregroundStyle(palette.inkSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -810,14 +853,14 @@ struct RootWordCardBrowseView: View {
     }
 
     private func bottomFooterBar(word: WordRootLibraryWordItem) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: s.pt(12)) {
             if summary.isQuizUnlocked {
                 Text(Self.footerPromptText(summary: summary, word: word))
-                    .font(.system(size: 12.5))
+                    .font(s.font(12.5))
                     .foregroundStyle(palette.inkSecondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
 
-                Spacer(minLength: 12)
+                Spacer(minLength: s.pt(12))
 
                 Button {
                     appState.launchRootQuizFromLibrary(
@@ -826,24 +869,25 @@ struct RootWordCardBrowseView: View {
                     )
                 } label: {
                     Text(Self.quizLaunchButtonTitle(scopeWordCount: summary.quizScopeWordCount))
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(s.font(12.5, weight: .semibold))
                         .foregroundStyle(palette.accentInk)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 7)
-                        .background(palette.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .padding(.horizontal, s.pt(14))
+                        .padding(.vertical, s.pt(7))
+                        .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
             } else {
                 Text(Self.footerPromptText(summary: summary, word: word))
-                    .font(.system(size: 12.5))
+                    .font(s.font(12.5))
                     .monospacedDigit()
                     .foregroundStyle(palette.inkMuted)
+                    .lineLimit(2)
                 Spacer()
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 10)
+        .padding(.horizontal, s.pt(20))
+        .padding(.vertical, s.pt(10))
         .background(palette.bgCanvas)
     }
 
@@ -855,15 +899,15 @@ struct RootWordCardBrowseView: View {
             appState.toggleSpeak(text)
         } label: {
             Image(systemName: "speaker.wave.2")
-                .font(.system(size: 13, weight: .medium))
+                .font(s.icon(13, weight: .medium))
                 .foregroundStyle(isActive ? palette.accent : palette.inkSecondary)
-                .frame(width: 28, height: 28)
+                .frame(width: s.pt(28), height: s.pt(28))
                 .background(
                     isActive ? palette.accentSoft : palette.bgSurfaceSoft,
-                    in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
                         .stroke(isActive ? palette.accent.opacity(0.35) : palette.borderHairline, lineWidth: 1)
                 )
         }
@@ -874,15 +918,15 @@ struct RootWordCardBrowseView: View {
     private func sideNavArrow(systemImage: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 14, weight: .semibold))
+                .font(s.icon(14, weight: .semibold))
                 .foregroundStyle(enabled ? palette.inkPrimary : palette.inkMuted.opacity(0.35))
-                .frame(width: 36, height: 36)
+                .frame(width: s.pt(36), height: s.pt(36))
                 .background(palette.bgSurface, in: Circle())
                 .overlay(
                     Circle()
                         .stroke(palette.borderHairline, lineWidth: 1)
                 )
-                .shadow(color: palette.cardShadow, radius: 3, x: 0, y: 1)
+                .shadow(color: palette.cardShadow, radius: s.pt(3), x: 0, y: s.pt(1))
         }
         .buttonStyle(.plain)
         .disabled(!enabled)

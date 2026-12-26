@@ -214,6 +214,7 @@ public struct OnboardingPreviewHostView: View {
                 .zIndex(40)
             }
         }
+        .interfaceZoomEnvironment(host.sandboxAppState.interfaceZoom)
         .onChange(of: controller.phase) { _, newPhase in
             if newPhase == .transitioningToMainApp || newPhase == .enteredMainApp {
                 host.syncOnboardingChoicesToSandboxIfNeeded()
@@ -314,9 +315,7 @@ public struct OnboardingPreviewHostView: View {
             }
         }()
 
-        return InterfaceScaledViewport(zoom: host.sandboxAppState.preferences.interfaceZoom) {
-            OnboardingPreviewRootView(controller: controller)
-        }
+        return OnboardingPreviewRootView(controller: controller)
             .offset(y: liftOffset)
             .scaleEffect(scale)
             .blur(radius: blurRadius)

@@ -7,9 +7,12 @@ import ReadingCore
 /// Reusable 3-segment Morpheme Familiarity control (`不會 / 不熟 / 已掌握`)
 /// writing directly to independent `morpheme_fsrs_states`.
 struct MorphemeFamiliaritySegmentedControl: View {
+    @Environment(\.interfaceScale) private var uiScale
     let selected: Familiarity?
     let palette: ThemePalette
     let onSelect: (Familiarity) -> Void
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     private static let tiers: [(Familiarity, String)] = [
         (.unknown, "不會"),
@@ -18,31 +21,30 @@ struct MorphemeFamiliaritySegmentedControl: View {
     ]
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: s.pt(2)) {
             ForEach(Self.tiers, id: \.0) { tier, title in
                 let isSelected = (selected == tier)
                 Button {
                     onSelect(tier)
                 } label: {
                     Text(title)
-                        .font(.system(size: 12, weight: isSelected ? .bold : .regular))
+                        .font(s.font(12, weight: isSelected ? .bold : .regular))
                         .foregroundStyle(isSelected ? activeInk(for: tier) : palette.inkSecondary)
-                        .frame(width: 68, height: 26)
+                        .frame(width: s.pt(68), height: s.pt(26))
                         .background(
                             isSelected ? activeBackground(for: tier) : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                         )
-                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .pointingHandHover()
             }
         }
-        .padding(3)
-        .frame(width: 214, height: 32)
-        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(s.pt(3))
+        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
     }
@@ -69,9 +71,11 @@ struct MorphemeFamiliaritySegmentedControl: View {
 /// multi-meaning cards, user's saved words, and high-frequency representative words with one-click `+` collect.
 struct MorphemeAffixDetailView: View {
     @Bindable var appState: AppState
+    @Environment(\.interfaceScale) private var uiScale
     let detail: MorphemeAffixDetailSnapshot
 
     private var palette: ThemePalette { appState.palette }
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
     private var accentColor: Color {
         detail.affix.kind == .prefix ? palette.affixInk : palette.variantInk
     }
@@ -81,7 +85,7 @@ struct MorphemeAffixDetailView: View {
             returnBar
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: s.pt(22)) {
                     heroHeader
 
                     if !detail.meaningCards.isEmpty {
@@ -96,9 +100,9 @@ struct MorphemeAffixDetailView: View {
 
                     highFrequencyWordsSection
                 }
-                .frame(maxWidth: 880, alignment: .leading)
-                .padding(.horizontal, 40)
-                .padding(.vertical, 28)
+                .frame(maxWidth: s.pt(880), alignment: .leading)
+                .padding(.horizontal, s.pt(40))
+                .padding(.vertical, s.pt(28))
                 .frame(maxWidth: .infinity, alignment: .top)
             }
         }
@@ -108,14 +112,15 @@ struct MorphemeAffixDetailView: View {
     // MARK: - Top Return Bar
 
     private var returnBar: some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: s.pt(12)) {
             Button {
                 appState.returnFromMorphemeDetail()
             } label: {
                 Text(appState.morphemeDetailBackButtonLabel(for: MorphemeKind(affixKind: detail.affix.kind)))
-                    .font(.system(size: 13, weight: .bold))
+                    .font(s.font(13, weight: .bold))
                     .foregroundStyle(palette.accent)
-                    .padding(.leading, appState.sidebarCollapsed ? 28 : 0)
+                    .lineLimit(1)
+                    .padding(.leading, appState.sidebarCollapsed ? s.pt(28) : 0)
             }
             .buttonStyle(.plain)
             .pointingHandHover()
@@ -123,11 +128,12 @@ struct MorphemeAffixDetailView: View {
             Spacer()
 
             Text(fsrsStatusLabel)
-                .font(.system(size: 12))
+                .font(s.font(12))
                 .foregroundStyle(palette.inkMuted)
+                .lineLimit(1)
         }
-        .padding(.horizontal, 32)
-        .frame(height: 44)
+        .padding(.horizontal, s.pt(32))
+        .frame(height: s.pt(44))
         .background(palette.bgSurfaceSoft)
         .overlay(alignment: .bottom) {
             Rectangle()
@@ -156,22 +162,22 @@ struct MorphemeAffixDetailView: View {
             return parts
         }()
 
-        return HStack(alignment: .top, spacing: 20) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
+        return HStack(alignment: .top, spacing: s.pt(20)) {
+            VStack(alignment: .leading, spacing: s.pt(6)) {
+                WrappingFlowLayout(horizontalSpacing: s.pt(12), verticalSpacing: s.pt(4)) {
                     Text(detail.displayForm)
-                        .font(.system(size: 34, weight: .bold))
+                        .font(s.font(34, weight: .bold))
                         .foregroundStyle(accentColor)
 
                     Text(metaParts.joined(separator: " · "))
-                        .font(.system(size: 13.5))
+                        .font(s.font(13.5))
                         .foregroundStyle(palette.inkMuted)
                         .lineLimit(2)
                 }
 
                 if detail.affix.hasMultipleSurfaceForms {
                     Text("拼法同化變體：\(detail.affix.surfaceFormsDisplayText)")
-                        .font(.system(size: 13))
+                        .font(s.font(13))
                         .foregroundStyle(palette.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -179,19 +185,18 @@ struct MorphemeAffixDetailView: View {
                 if detail.meaningCards.count > 1,
                    !detail.affix.explanationZh.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(detail.affix.explanationZh)
-                        .font(.system(size: 13.5))
+                        .font(s.font(13.5))
                         .foregroundStyle(palette.inkSecondary)
-                        .lineSpacing(3)
+                        .lineSpacing(s.pt(3))
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 2)
+                        .padding(.top, s.pt(2))
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            Spacer(minLength: 16)
-
-            VStack(alignment: .trailing, spacing: 6) {
+            VStack(alignment: .trailing, spacing: s.pt(6)) {
                 Text("詞素熟悉度")
-                    .font(.system(size: 12))
+                    .font(s.font(12))
                     .foregroundStyle(palette.inkMuted)
 
                 MorphemeFamiliaritySegmentedControl(
@@ -212,32 +217,34 @@ struct MorphemeAffixDetailView: View {
     // MARK: - Multi-Meaning Cards
 
     private var meaningCardsBlock: some View {
-        let columnsCount = detail.meaningCards.count >= 2 ? 2 : 1
+        let columns: [GridItem] = detail.meaningCards.count >= 2
+            ? [GridItem(.adaptive(minimum: s.pt(320)), spacing: s.pt(16))]
+            : [GridItem(.flexible())]
         return LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(), spacing: 16), count: columnsCount),
-            spacing: 16
+            columns: columns,
+            spacing: s.pt(16)
         ) {
             ForEach(detail.meaningCards) { card in
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: s.pt(6)) {
                     Text(card.title)
-                        .font(.system(size: 14.5, weight: .bold))
+                        .font(s.font(14.5, weight: .bold))
                         .foregroundStyle(palette.inkPrimary)
                         .fixedSize(horizontal: false, vertical: true)
 
                     if !card.detail.isEmpty {
                         Text(card.detail)
-                            .font(.system(size: 13))
+                            .font(s.font(13))
                             .foregroundStyle(palette.inkSecondary)
-                            .lineSpacing(3)
+                            .lineSpacing(s.pt(3))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 16)
+                .padding(.horizontal, s.pt(18))
+                .padding(.vertical, s.pt(16))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(12), style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(12), style: .continuous)
                         .stroke(palette.borderHairline, lineWidth: 1)
                 )
             }
@@ -247,28 +254,29 @@ struct MorphemeAffixDetailView: View {
     // MARK: - Saved Words Section
 
     private var savedWordsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: s.pt(10)) {
             Text("你的單字庫（\(detail.savedWords.count)）")
-                .font(.system(size: 15, weight: .bold))
+                .font(s.font(15, weight: .bold))
                 .monospacedDigit()
                 .foregroundStyle(palette.inkPrimary)
 
             if detail.savedWords.isEmpty {
                 Text("單字庫中尚未收錄含「\(detail.displayForm)」的詞條，可從下方高頻代表字點選 + 直接加入。")
-                    .font(.system(size: 13))
+                    .font(s.font(13))
                     .foregroundStyle(palette.inkMuted)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 14)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, s.pt(16))
+                    .padding(.vertical, s.pt(14))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                             .stroke(palette.borderHairline, lineWidth: 1)
                     )
             } else {
                 LazyVGrid(
-                    columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3),
-                    spacing: 12
+                    columns: [GridItem(.adaptive(minimum: s.pt(220)), spacing: s.pt(12))],
+                    spacing: s.pt(12)
                 ) {
                     ForEach(detail.savedWords) { word in
                         savedWordCard(word)
@@ -290,33 +298,33 @@ struct MorphemeAffixDetailView: View {
         return Button {
             appState.jumpFromAffixDetailToVocabDetail(lemma: word.lemma)
         } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .center, spacing: 6) {
+            VStack(alignment: .leading, spacing: s.pt(4)) {
+                HStack(alignment: .center, spacing: s.pt(6)) {
                     Text(word.displayForm)
-                        .font(.system(size: 14.5, weight: .bold))
+                        .font(s.font(14.5, weight: .bold))
                         .foregroundStyle(palette.inkPrimary)
                         .lineLimit(1)
-                    Spacer(minLength: 4)
+                    Spacer(minLength: s.pt(4))
                     Circle()
                         .fill(dotColor)
-                        .frame(width: 7, height: 7)
+                        .frame(width: s.pt(7), height: s.pt(7))
                 }
 
                 Text(subtitle)
-                    .font(.system(size: 12.5))
+                    .font(s.font(12.5))
                     .foregroundStyle(palette.inkSecondary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, s.pt(14))
+            .padding(.vertical, s.pt(12))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                     .stroke(palette.borderHairline, lineWidth: 1)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
         }
         .buttonStyle(.plain)
         .pointingHandHover()
@@ -325,33 +333,36 @@ struct MorphemeAffixDetailView: View {
     // MARK: - High-Frequency Representative Words
 
     private var highFrequencyWordsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
+        VStack(alignment: .leading, spacing: s.pt(10)) {
+            HStack(alignment: .firstTextBaseline, spacing: s.pt(12)) {
                 Text("高頻代表字")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(s.font(15, weight: .bold))
                     .foregroundStyle(palette.inkPrimary)
+                    .layoutPriority(1)
 
                 Spacer()
 
                 Text("點擊 + 直接加入單字庫（出處記為「詞素庫 · \(detail.displayForm)」）")
-                    .font(.system(size: 12))
+                    .font(s.font(12))
                     .foregroundStyle(palette.inkMuted)
+                    .multilineTextAlignment(.trailing)
             }
 
             if detail.highFrequencyWords.isEmpty {
                 Text("此詞綴的高頻代表字皆已收錄於你的單字庫。")
-                    .font(.system(size: 13))
+                    .font(s.font(13))
                     .foregroundStyle(palette.inkMuted)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 14)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, s.pt(16))
+                    .padding(.vertical, s.pt(14))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                             .stroke(palette.borderHairline, lineWidth: 1)
                     )
             } else {
-                VStack(spacing: 8) {
+                VStack(spacing: s.pt(8)) {
                     ForEach(detail.highFrequencyWords) { word in
                         highFrequencyWordRow(word)
                     }
@@ -364,23 +375,23 @@ struct MorphemeAffixDetailView: View {
         let formula = Self.detailedBreakdownLabel(word.breakdown)
         let posAndZh = [word.primaryPos, word.zhBrief].filter { !$0.isEmpty }.joined(separator: " ")
 
-        return HStack(alignment: .center, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
+        return HStack(alignment: .center, spacing: s.pt(12)) {
+            HStack(alignment: .firstTextBaseline, spacing: s.pt(12)) {
                 Text(word.lemma)
-                    .font(.system(size: 14.5, weight: .bold))
+                    .font(s.font(14.5, weight: .bold))
                     .foregroundStyle(palette.inkPrimary)
                     .fixedSize()
 
                 if !formula.isEmpty {
                     Text(formula)
-                        .font(.system(size: 12.5))
+                        .font(s.font(12.5))
                         .foregroundStyle(accentColor)
                         .lineLimit(1)
                 }
 
                 if !posAndZh.isEmpty {
                     Text(posAndZh)
-                        .font(.system(size: 13))
+                        .font(s.font(13))
                         .foregroundStyle(palette.inkSecondary)
                         .lineLimit(1)
                 }
@@ -394,12 +405,12 @@ struct MorphemeAffixDetailView: View {
                 )
             } label: {
                 Text("+")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(s.font(15, weight: .bold))
                     .foregroundStyle(palette.inkPrimary)
-                    .frame(width: 28, height: 28)
-                    .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .frame(width: s.pt(28), height: s.pt(28))
+                    .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
                             .stroke(palette.borderHairline, lineWidth: 1)
                     )
             }
@@ -407,12 +418,12 @@ struct MorphemeAffixDetailView: View {
             .pointingHandHover()
             .help("收錄「\(word.lemma)」進單字庫（出處：詞素庫 · \(detail.displayForm)）")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(minHeight: 52)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.horizontal, s.pt(16))
+        .padding(.vertical, s.pt(12))
+        .frame(minHeight: s.pt(52))
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
     }

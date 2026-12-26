@@ -65,26 +65,29 @@ struct CrossPageReturnBarView: View {
     let palette: ThemePalette
     let onReturn: () -> Void
 
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: s.pt(12)) {
             Button(action: onReturn) {
                 Text(entry.backButtonLabel)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(s.font(13, weight: .semibold))
                     .foregroundStyle(palette.accent)
                     .lineLimit(1)
             }
             .buttonStyle(.plain)
             .pointingHandHover()
 
-            Spacer(minLength: 12)
+            Spacer(minLength: s.pt(12))
 
             Text(entry.contextHintText)
-                .font(.system(size: 12))
+                .font(s.font(12))
                 .foregroundStyle(palette.inkMuted)
                 .lineLimit(1)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 9)
+        .padding(.horizontal, s.pt(20))
+        .padding(.vertical, s.pt(9))
         .frame(maxWidth: .infinity)
         .background(palette.bgSurfaceSoft)
         .overlay(alignment: .bottom) {
@@ -103,6 +106,9 @@ struct CapsuleProgressBar: View {
     let fill: Color
     let palette: ThemePalette
 
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     private var clamped: Double {
         min(1.0, max(0.0, fraction))
     }
@@ -114,11 +120,11 @@ struct CapsuleProgressBar: View {
                     .fill(palette.bgSurfaceSoft)
                 Capsule()
                     .fill(fill)
-                    .frame(width: max(clamped > 0 ? 6 : 0, geo.size.width * clamped))
+                    .frame(width: max(clamped > 0 ? s.pt(6) : 0, geo.size.width * clamped))
                     .animation(.easeOut(duration: 0.25), value: clamped)
             }
         }
-        .frame(height: 6)
+        .frame(height: s.pt(6))
     }
 }
 
@@ -143,10 +149,13 @@ struct ThemedActionButton: View {
     let palette: ThemePalette
     let action: () -> Void
 
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     private var cornerRadius: CGFloat {
         switch layout {
-        case .fullWidthCard: return 8
-        case .inline: return 7
+        case .fullWidthCard: return s.pt(8)
+        case .inline: return s.pt(7)
         }
     }
 
@@ -182,7 +191,7 @@ struct ThemedActionButton: View {
     var body: some View {
         Button(action: action) {
             labelContent
-                .font(.system(size: fontSize, weight: fontWeight))
+                .font(s.font(fontSize, weight: fontWeight))
                 .foregroundStyle(foregroundColor)
                 .background(
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -205,11 +214,11 @@ struct ThemedActionButton: View {
         case .fullWidthCard:
             Text(title)
                 .frame(maxWidth: .infinity)
-                .frame(height: 30)
+                .frame(height: s.pt(30))
         case .inline(let horizontalPadding):
             Text(title)
-                .padding(.horizontal, horizontalPadding)
-                .padding(.vertical, 7)
+                .padding(.horizontal, s.pt(horizontalPadding))
+                .padding(.vertical, s.pt(7))
         }
     }
 }
@@ -218,13 +227,16 @@ struct CloseIconButton: View {
     let palette: ThemePalette
     let action: () -> Void
 
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     var body: some View {
         Button(action: action) {
             Image(systemName: "xmark")
-                .font(.system(size: 12, weight: .semibold))
+                .font(s.icon(12, weight: .semibold))
                 .foregroundStyle(palette.inkMuted)
-                .frame(width: 28, height: 28)
-                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .frame(width: s.pt(28), height: s.pt(28))
+                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -239,15 +251,18 @@ struct SpeakerToggleButton: View {
     var helpText: String = "朗讀"
     let action: () -> Void
 
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     var body: some View {
         Button(action: action) {
             Image(systemName: isActive ? "speaker.wave.2.fill" : "speaker.wave.2")
-                .font(.system(size: iconSize, weight: .medium))
+                .font(s.icon(iconSize, weight: .medium))
                 .foregroundStyle(isActive ? palette.accent : palette.inkMuted)
-                .frame(width: buttonSize, height: buttonSize)
+                .frame(width: s.pt(buttonSize), height: s.pt(buttonSize))
                 .background(
                     isActive ? palette.accentSoft : palette.bgSurfaceSoft,
-                    in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    in: RoundedRectangle(cornerRadius: s.pt(cornerRadius), style: .continuous)
                 )
         }
         .buttonStyle(.plain)
@@ -260,6 +275,9 @@ struct FamiliaritySegmentedControl: View {
     let palette: ThemePalette
     var compact: Bool = false
     let onSelect: (Familiarity) -> Void
+
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         SlidingSegmentedControl(
@@ -276,10 +294,10 @@ struct FamiliaritySegmentedControl: View {
             onSelect: onSelect
         ) { fam, isSelected, ink in
             Text(fam.displayTitle)
-                .font(.system(size: compact ? 12 : 12.5, weight: isSelected ? .semibold : .medium))
+                .font(s.font(compact ? 12 : 12.5, weight: isSelected ? .semibold : .medium))
                 .foregroundStyle(ink)
                 .lineLimit(1)
-                .frame(height: compact ? 24 : 26)
+                .frame(height: s.pt(compact ? 24 : 26))
         }
     }
 }
@@ -291,19 +309,22 @@ struct SkippedVisualBlockContainer<Content: View>: View {
     let palette: ThemePalette
     @ViewBuilder let content: () -> Content
 
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(title)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(s.font(12.5, weight: .medium))
                     .foregroundStyle(palette.inkMuted)
                 Spacer()
                 Text(statusText)
-                    .font(.system(size: 12))
+                    .font(s.font(12))
                     .foregroundStyle(isErrorStatus ? palette.hlUnknownInk : palette.inkMuted)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
+            .padding(.horizontal, s.pt(14))
+            .padding(.vertical, s.pt(8))
             .background(palette.bgSurfaceSoft)
             .overlay(alignment: .bottom) {
                 Rectangle().fill(palette.borderHairline).frame(height: 1)
@@ -311,12 +332,12 @@ struct SkippedVisualBlockContainer<Content: View>: View {
 
             content()
         }
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .clipShape(RoundedRectangle(cornerRadius: s.pt(10)))
         .overlay(
-            RoundedRectangle(cornerRadius: 10)
+            RoundedRectangle(cornerRadius: s.pt(10))
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
-        .padding(.vertical, 16)
+        .padding(.vertical, s.pt(16))
     }
 }
 
@@ -335,6 +356,8 @@ struct WordTokenView: View {
     let onTap: () -> Void
 
     @State private var isHovered: Bool = false
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     private var backgroundFill: Color {
         if suppressBoxDecoration { return Color.clear }
@@ -362,20 +385,20 @@ struct WordTokenView: View {
             .font(isAccentHighlighted && style == .none ? font.weight(.semibold) : font)
             .strikethrough(strike)
             .foregroundStyle(isAccentHighlighted && style == .none ? palette.accent : palette.inkPrimary)
-            .padding(.horizontal, 2)
-            .padding(.vertical, 1)
-            .background(RoundedRectangle(cornerRadius: 5).fill(backgroundFill))
+            .padding(.horizontal, s.pt(2))
+            .padding(.vertical, s.pt(1))
+            .background(RoundedRectangle(cornerRadius: s.pt(5)).fill(backgroundFill))
             .overlay(alignment: .bottom) {
                 if let underlineColor = dashedUnderlineColor {
                     DashedUnderlineShape()
-                        .stroke(underlineColor, style: StrokeStyle(lineWidth: 1.6, dash: [4, 2.5]))
+                        .stroke(underlineColor, style: StrokeStyle(lineWidth: 1.6, dash: [s.pt(4), s.pt(2.5)]))
                         .frame(height: 2)
                         .padding(.horizontal, 1)
                 }
             }
             .overlay {
                 if isSelected && !suppressBoxDecoration {
-                    RoundedRectangle(cornerRadius: 5)
+                    RoundedRectangle(cornerRadius: s.pt(5))
                         .stroke(palette.wordSelectedRing, lineWidth: 1.8)
                 }
             }
@@ -396,12 +419,14 @@ struct HoverHighlightButton<Content: View>: View {
     @ViewBuilder let label: () -> Content
 
     @State private var isHovered = false
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         Button(action: action) {
             label()
                 .background(
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(cornerRadius), style: .continuous)
                         .fill(isSelected ? activeFill : (isHovered ? hoverFill : Color.clear))
                 )
                 .contentShape(Rectangle())

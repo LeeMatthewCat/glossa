@@ -62,6 +62,9 @@ struct SpeechSettingsSectionView: View {
     @State private var selectedSystemGroup: SystemVoiceAccentGroup? = nil
     @State private var voiceSearchQuery: String = ""
     @State private var showDeleteModelConfirmation: Bool = false
+    @Environment(\.interfaceScale) private var uiScale
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     init(appState: AppState, palette: ThemePalette, initiallyExpanded: Bool = false) {
         self.appState = appState
@@ -92,7 +95,7 @@ struct SpeechSettingsSectionView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: s.pt(22)) {
             engineAndVoiceGroup
             rateAndAutoSpeakGroup
         }
@@ -125,13 +128,13 @@ struct SpeechSettingsSectionView: View {
             VStack(spacing: 0) {
                 if supportsNeural {
                     dualEngineCardsSection
-                        .padding(.horizontal, 18)
-                        .padding(.top, 16)
-                        .padding(.bottom, 14)
+                        .padding(.horizontal, s.pt(18))
+                        .padding(.top, s.pt(16))
+                        .padding(.bottom, s.pt(14))
 
                     modelLifecycleBanner
-                        .padding(.horizontal, 18)
-                        .padding(.bottom, 16)
+                        .padding(.horizontal, s.pt(18))
+                        .padding(.bottom, s.pt(16))
 
                     rowDivider
                 }
@@ -147,7 +150,7 @@ struct SpeechSettingsSectionView: View {
     }
 
     private var dualEngineCardsSection: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: s.pt(12)) {
             engineCard(
                 kind: .system,
                 icon: "waveform",
@@ -221,23 +224,23 @@ struct SpeechSettingsSectionView: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: s.pt(8)) {
+                HStack(alignment: .center, spacing: s.pt(8)) {
                     Image(systemName: icon)
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(s.icon(13.5, weight: .semibold))
                         .foregroundStyle(isSelected ? palette.accent : palette.inkSecondary)
 
                     Text(title)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(s.font(14, weight: .semibold))
                         .foregroundStyle(isSelected ? palette.accent : palette.inkPrimary)
 
-                    Spacer(minLength: 4)
+                    Spacer(minLength: s.pt(4))
 
                     Text(badgeText)
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(s.font(11, weight: .semibold))
                         .foregroundStyle(badgeIsAccent ? palette.accent : palette.inkMuted)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2.5)
+                        .padding(.horizontal, s.pt(7))
+                        .padding(.vertical, s.pt(2.5))
                         .background(
                             (badgeIsAccent ? palette.accentSoft : palette.bgSurface),
                             in: Capsule()
@@ -251,21 +254,21 @@ struct SpeechSettingsSectionView: View {
                 }
 
                 Text(subtitle)
-                    .font(.system(size: 12))
+                    .font(s.font(12))
                     .foregroundStyle(palette.inkMuted)
-                    .lineSpacing(2)
+                    .lineSpacing(s.pt(2))
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 13)
-            .frame(maxWidth: .infinity, minHeight: 84, alignment: .topLeading)
+            .padding(.horizontal, s.pt(14))
+            .padding(.vertical, s.pt(13))
+            .frame(maxWidth: .infinity, minHeight: s.pt(84), alignment: .topLeading)
             .background(
                 isSelected ? palette.accentSoft : palette.bgSurfaceSoft,
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                     .stroke(isSelected ? palette.accent : palette.borderHairline, lineWidth: isSelected ? 1.5 : 1)
             )
             .contentShape(Rectangle())
@@ -279,66 +282,66 @@ struct SpeechSettingsSectionView: View {
     private var modelLifecycleBanner: some View {
         switch modelState {
         case .notDownloaded:
-            HStack(alignment: .center, spacing: 14) {
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .center, spacing: s.pt(14)) {
+                VStack(alignment: .leading, spacing: s.pt(2)) {
                     Text("按需下載本機神經語音模型（約 425 MB）")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(s.font(13, weight: .medium))
                         .foregroundStyle(palette.inkPrimary)
                     Text("不打包進安裝檔；首次一次性編譯完成後會自動清理原始檔並減半硬碟空間。")
-                        .font(.system(size: 12))
+                        .font(s.font(12))
                         .foregroundStyle(palette.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Spacer(minLength: 8)
+                Spacer(minLength: s.pt(8))
 
                 Button {
                     appState.startNeuralTTSModelDownload()
                 } label: {
                     Label("下載 TTS 朗讀模型", systemImage: "arrow.down.circle")
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(s.font(12.5, weight: .semibold))
                         .foregroundStyle(palette.accentInk)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(palette.accent, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .padding(.horizontal, s.pt(12))
+                        .padding(.vertical, s.pt(7))
+                        .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .pointingHandHover()
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
-            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .padding(.horizontal, s.pt(14))
+            .padding(.vertical, s.pt(11))
+            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                     .stroke(palette.borderHairline, lineWidth: 1)
             )
 
         case .downloading(let progress, let received, let total):
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .center, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: s.pt(8)) {
+                HStack(alignment: .center, spacing: s.pt(10)) {
+                    VStack(alignment: .leading, spacing: s.pt(2)) {
                         Text("步驟 1 / 2：下載 TTS 朗讀模型（\(Int((progress * 100).rounded()))%）")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(s.font(13, weight: .semibold))
                             .foregroundStyle(palette.inkPrimary)
                         Text("已下載 \(SpeechSettingsPresentationHelper.formatByteCount(received)) / \(SpeechSettingsPresentationHelper.formatByteCount(total))，期間閱讀區仍可正常使用系統朗讀")
-                            .font(.system(size: 12))
+                            .font(s.font(12))
                             .foregroundStyle(palette.inkMuted)
                     }
 
-                    Spacer(minLength: 8)
+                    Spacer(minLength: s.pt(8))
 
                     Button {
                         appState.cancelNeuralTTSModelDownload()
                     } label: {
                         Text("取消")
-                            .font(.system(size: 12.5, weight: .medium))
+                            .font(s.font(12.5, weight: .medium))
                             .foregroundStyle(palette.inkPrimary)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 5)
-                            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .padding(.horizontal, s.pt(11))
+                            .padding(.vertical, s.pt(5))
+                            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                                     .stroke(palette.borderStrong, lineWidth: 1)
                             )
                     }
@@ -350,25 +353,25 @@ struct SpeechSettingsSectionView: View {
                     .progressViewStyle(.linear)
                     .tint(palette.accent)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .padding(.horizontal, s.pt(14))
+            .padding(.vertical, s.pt(12))
+            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                     .stroke(palette.accent.opacity(0.35), lineWidth: 1)
             )
 
         case .compiling(let progress):
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: s.pt(8)) {
+                HStack(alignment: .center, spacing: s.pt(10)) {
                     ProgressView()
                         .controlSize(.small)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: s.pt(2)) {
                         Text("步驟 2 / 2：首次神經引擎最佳化編譯（約 10–30 秒）")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(s.font(13, weight: .semibold))
                             .foregroundStyle(palette.inkPrimary)
                         Text("僅第一次需要；完成後將自動清理可刪原始模型包並切換啟用 TTS 朗讀。")
-                            .font(.system(size: 12))
+                            .font(s.font(12))
                             .foregroundStyle(palette.inkMuted)
                     }
                     Spacer(minLength: 0)
@@ -378,87 +381,87 @@ struct SpeechSettingsSectionView: View {
                     .progressViewStyle(.linear)
                     .tint(palette.accent)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .padding(.horizontal, s.pt(14))
+            .padding(.vertical, s.pt(12))
+            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                     .stroke(palette.accent.opacity(0.35), lineWidth: 1)
             )
 
         case .failed(let message):
-            HStack(alignment: .center, spacing: 12) {
+            HStack(alignment: .center, spacing: s.pt(12)) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 14))
+                    .font(s.icon(14, weight: .regular))
                     .foregroundStyle(palette.hlUnknownDot)
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: s.pt(2)) {
                     Text("模型準備未完成")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(s.font(13, weight: .semibold))
                         .foregroundStyle(palette.inkPrimary)
                     Text(message)
-                        .font(.system(size: 12))
+                        .font(s.font(12))
                         .foregroundStyle(palette.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Spacer(minLength: 8)
+                Spacer(minLength: s.pt(8))
 
                 Button {
                     appState.startNeuralTTSModelDownload()
                 } label: {
                     Text("重試")
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(s.font(12.5, weight: .semibold))
                         .foregroundStyle(palette.accentInk)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(palette.accent, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .padding(.horizontal, s.pt(12))
+                        .padding(.vertical, s.pt(6))
+                        .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .pointingHandHover()
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
-            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .padding(.horizontal, s.pt(14))
+            .padding(.vertical, s.pt(11))
+            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                     .stroke(palette.hlUnknownDot.opacity(0.45), lineWidth: 1)
             )
 
         case .ready(let diskBytes):
-            HStack(alignment: .center, spacing: 12) {
+            HStack(alignment: .center, spacing: s.pt(12)) {
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 13.5))
+                    .font(s.icon(13.5, weight: .regular))
                     .foregroundStyle(palette.hlMasteredDot)
 
                 Text("本機模型已就緒（佔用 \(SpeechSettingsPresentationHelper.formatByteCount(diskBytes)) · 閒置 3 分鐘自動釋放記憶體）")
-                    .font(.system(size: 12))
+                    .font(s.font(12))
                     .foregroundStyle(palette.inkMuted)
 
-                Spacer(minLength: 8)
+                Spacer(minLength: s.pt(8))
 
                 Button {
                     showDeleteModelConfirmation = true
                 } label: {
                     Text("刪除模型")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(s.font(12, weight: .medium))
                         .foregroundStyle(palette.hlUnknownInk)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4.5)
-                        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .padding(.horizontal, s.pt(10))
+                        .padding(.vertical, s.pt(4.5))
+                        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                                 .stroke(palette.borderStrong, lineWidth: 1)
                         )
                 }
                 .buttonStyle(.plain)
                 .pointingHandHover()
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .padding(.horizontal, s.pt(14))
+            .padding(.vertical, s.pt(9))
+            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                     .stroke(palette.borderHairline, lineWidth: 1)
             )
         }
@@ -481,35 +484,35 @@ struct SpeechSettingsSectionView: View {
     }
 
     private var voiceSummaryRow: some View {
-        HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .center, spacing: s.pt(14)) {
+            VStack(alignment: .leading, spacing: s.pt(2)) {
                 Text("目前\(activeEngine.displayTitle)聲線")
-                    .font(.system(size: 14.5, weight: .medium))
+                    .font(s.font(14.5, weight: .medium))
                     .foregroundStyle(palette.inkPrimary)
                 Text(activeVoiceSummaryTitle)
-                    .font(.system(size: 12.5))
+                    .font(s.font(12.5))
                     .foregroundStyle(palette.inkMuted)
             }
 
-            Spacer(minLength: 12)
+            Spacer(minLength: s.pt(12))
 
             Button {
                 withAnimation(.easeOut(duration: 0.18)) {
                     isVoiceDrawerExpanded.toggle()
                 }
             } label: {
-                HStack(spacing: 5) {
+                HStack(spacing: s.pt(5)) {
                     Text(isVoiceDrawerExpanded ? "收合清單" : "展開挑選")
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(s.font(12.5, weight: .semibold))
                     Image(systemName: isVoiceDrawerExpanded ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 10.5, weight: .semibold))
+                        .font(s.icon(10.5, weight: .semibold))
                 }
                 .foregroundStyle(palette.accent)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 6)
-                .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .padding(.horizontal, s.pt(11))
+                .padding(.vertical, s.pt(6))
+                .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
                         .stroke(palette.accent.opacity(0.35), lineWidth: 1)
                 )
                 .contentShape(Rectangle())
@@ -517,14 +520,14 @@ struct SpeechSettingsSectionView: View {
             .buttonStyle(.plain)
             .pointingHandHover()
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 14)
+        .padding(.horizontal, s.pt(18))
+        .padding(.vertical, s.pt(14))
     }
 
     private var inlineVoiceDrawer: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: s.pt(12)) {
             // Filter pills + search field
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: s.pt(10)) {
                 if activeEngine == .localNeural {
                     neuralGroupFilterPills
                 } else {
@@ -535,12 +538,12 @@ struct SpeechSettingsSectionView: View {
             }
 
             if let voiceErr = composite?.voiceDownloadError {
-                HStack(spacing: 6) {
+                HStack(spacing: s.pt(6)) {
                     Image(systemName: "exclamationmark.circle")
-                        .font(.system(size: 12))
+                        .font(s.icon(12, weight: .regular))
                         .foregroundStyle(palette.hlUnknownDot)
                     Text(voiceErr)
-                        .font(.system(size: 12))
+                        .font(s.font(12))
                         .foregroundStyle(palette.hlUnknownInk)
                 }
             }
@@ -548,20 +551,20 @@ struct SpeechSettingsSectionView: View {
             if activeEngine == .localNeural {
                 neuralVoiceGrid
                 Text("點擊任一聲線即會立即試聽並套用；未選用的試聽暫存聲線會在收合清單或離開設定頁時自動清理（保留目前聲線與預設 af_heart）。")
-                    .font(.system(size: 11.5))
+                    .font(s.font(11.5))
                     .foregroundStyle(palette.inkMuted)
             } else {
                 systemVoiceGrid
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 14)
+        .padding(.horizontal, s.pt(18))
+        .padding(.vertical, s.pt(14))
         .background(palette.bgCanvas.opacity(0.45))
     }
 
     private var neuralGroupFilterPills: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+            HStack(spacing: s.pt(6)) {
                 filterPill(
                     title: "全部（\(NeuralVoiceCatalog.allVoices.count)）",
                     isSelected: selectedNeuralGroup == nil
@@ -584,7 +587,7 @@ struct SpeechSettingsSectionView: View {
 
     private var systemGroupFilterPills: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+            HStack(spacing: s.pt(6)) {
                 filterPill(
                     title: "全部（\(systemVoices.count)）",
                     isSelected: selectedSystemGroup == nil
@@ -608,10 +611,10 @@ struct SpeechSettingsSectionView: View {
     private func filterPill(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                .font(s.font(12, weight: isSelected ? .semibold : .medium))
                 .foregroundStyle(isSelected ? palette.accent : palette.inkSecondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
+                .padding(.horizontal, s.pt(10))
+                .padding(.vertical, s.pt(5))
                 .background(
                     isSelected ? palette.accentSoft : palette.bgSurface,
                     in: Capsule()
@@ -625,30 +628,30 @@ struct SpeechSettingsSectionView: View {
     }
 
     private var voiceSearchField: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: s.pt(8)) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 12.5))
+                .font(s.icon(12.5, weight: .regular))
                 .foregroundStyle(palette.inkMuted)
             TextField("搜尋聲線名稱、口音或風格…", text: $voiceSearchQuery)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
+                .font(s.font(13))
                 .foregroundStyle(palette.inkPrimary)
             if !voiceSearchQuery.isEmpty {
                 Button {
                     voiceSearchQuery = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 12))
+                        .font(s.icon(12, weight: .regular))
                         .foregroundStyle(palette.inkMuted)
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(.horizontal, s.pt(10))
+        .padding(.vertical, s.pt(7))
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
     }
@@ -659,18 +662,18 @@ struct SpeechSettingsSectionView: View {
             query: voiceSearchQuery
         )
         let columns = [
-            GridItem(.flexible(), spacing: 10, alignment: .top),
-            GridItem(.flexible(), spacing: 10, alignment: .top)
+            GridItem(.flexible(), spacing: s.pt(10), alignment: .top),
+            GridItem(.flexible(), spacing: s.pt(10), alignment: .top)
         ]
 
         return Group {
             if filtered.isEmpty {
                 Text("找不到符合「\(voiceSearchQuery)」的 TTS 朗讀聲線")
-                    .font(.system(size: 12.5))
+                    .font(s.font(12.5))
                     .foregroundStyle(palette.inkMuted)
-                    .padding(.vertical, 12)
+                    .padding(.vertical, s.pt(12))
             } else {
-                LazyVGrid(columns: columns, spacing: 10) {
+                LazyVGrid(columns: columns, spacing: s.pt(10)) {
                     ForEach(filtered) { voice in
                         neuralVoiceCard(voice)
                     }
@@ -688,56 +691,56 @@ struct SpeechSettingsSectionView: View {
         return Button {
             appState.selectNeuralSpeechVoice(voice.id, previewText: SettingsView.speechPreviewSentence)
         } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .center, spacing: 6) {
+            VStack(alignment: .leading, spacing: s.pt(6)) {
+                HStack(alignment: .center, spacing: s.pt(6)) {
                     Text(voice.displayName)
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(s.font(13.5, weight: .semibold))
                         .foregroundStyle(isSelected ? palette.accent : palette.inkPrimary)
                         .lineLimit(1)
 
                     Text(voice.group.shortAccentLabel)
-                        .font(.system(size: 10.5, weight: .medium))
+                        .font(s.font(10.5, weight: .medium))
                         .foregroundStyle(palette.inkSecondary)
-                        .padding(.horizontal, 5.5)
-                        .padding(.vertical, 1.5)
+                        .padding(.horizontal, s.pt(5.5))
+                        .padding(.vertical, s.pt(1.5))
                         .background(palette.bgSurfaceSoft, in: Capsule())
 
                     if voice.isDefault {
                         Text("預設")
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .font(s.font(10.5, weight: .semibold))
                             .foregroundStyle(palette.accent)
-                            .padding(.horizontal, 5.5)
-                            .padding(.vertical, 1.5)
+                            .padding(.horizontal, s.pt(5.5))
+                            .padding(.vertical, s.pt(1.5))
                             .background(palette.accentSoft, in: Capsule())
                     }
 
-                    Spacer(minLength: 4)
+                    Spacer(minLength: s.pt(4))
 
                     if isPreviewing {
                         Image(systemName: "speaker.wave.2.fill")
-                            .font(.system(size: 11.5))
+                            .font(s.icon(11.5, weight: .regular))
                             .foregroundStyle(palette.accent)
                     } else if isSelected {
                         Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 12.5))
+                            .font(s.icon(12.5, weight: .regular))
                             .foregroundStyle(palette.accent)
                     } else if isDownloaded {
                         Text("已就緒")
-                            .font(.system(size: 10.5))
+                            .font(s.font(10.5))
                             .foregroundStyle(palette.inkMuted)
                     } else {
-                        HStack(spacing: 3) {
+                        HStack(spacing: s.pt(3)) {
                             Image(systemName: "arrow.down.circle")
-                                .font(.system(size: 10.5))
+                                .font(s.icon(10.5, weight: .regular))
                             Text("0.5 MB")
-                                .font(.system(size: 10.5))
+                                .font(s.font(10.5))
                         }
                         .foregroundStyle(palette.inkMuted)
                     }
                 }
 
                 Text("\(voice.styleNote) · \(voice.id)")
-                    .font(.system(size: 11.5))
+                    .font(s.font(11.5))
                     .foregroundStyle(palette.inkMuted)
                     .lineLimit(1)
 
@@ -747,15 +750,15 @@ struct SpeechSettingsSectionView: View {
                         .tint(palette.accent)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            .padding(.horizontal, s.pt(12))
+            .padding(.vertical, s.pt(10))
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 isSelected ? palette.accentSoft : palette.bgSurface,
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                     .stroke(isSelected ? palette.accent : palette.borderHairline, lineWidth: isSelected ? 1.5 : 1)
             )
             .contentShape(Rectangle())
@@ -772,64 +775,64 @@ struct SpeechSettingsSectionView: View {
         )
         let activeId = composite?.resolvedSystemVoiceDescriptor()?.id
         let columns = [
-            GridItem(.flexible(), spacing: 10, alignment: .top),
-            GridItem(.flexible(), spacing: 10, alignment: .top)
+            GridItem(.flexible(), spacing: s.pt(10), alignment: .top),
+            GridItem(.flexible(), spacing: s.pt(10), alignment: .top)
         ]
 
         return Group {
             if filtered.isEmpty {
                 Text("找不到符合條件的系統英文聲線")
-                    .font(.system(size: 12.5))
+                    .font(s.font(12.5))
                     .foregroundStyle(palette.inkMuted)
-                    .padding(.vertical, 12)
+                    .padding(.vertical, s.pt(12))
             } else {
-                LazyVGrid(columns: columns, spacing: 10) {
+                LazyVGrid(columns: columns, spacing: s.pt(10)) {
                     ForEach(filtered) { voice in
                         let isSelected = activeId == voice.id
                         let isPreviewing = appState.isSpeaking && composite?.previewingVoiceId == voice.id
                         Button {
                             appState.selectSystemSpeechVoice(voice.id, previewText: SettingsView.speechPreviewSentence)
                         } label: {
-                            HStack(alignment: .center, spacing: 8) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack(spacing: 6) {
+                            HStack(alignment: .center, spacing: s.pt(8)) {
+                                VStack(alignment: .leading, spacing: s.pt(3)) {
+                                    HStack(spacing: s.pt(6)) {
                                         Text(voice.name)
-                                            .font(.system(size: 13.5, weight: .semibold))
+                                            .font(s.font(13.5, weight: .semibold))
                                             .foregroundStyle(isSelected ? palette.accent : palette.inkPrimary)
                                             .lineLimit(1)
                                         Text(voice.localeBadge)
-                                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                            .font(s.font(10.5, weight: .medium, design: .monospaced))
                                             .foregroundStyle(palette.inkSecondary)
-                                            .padding(.horizontal, 5)
-                                            .padding(.vertical, 1)
+                                            .padding(.horizontal, s.pt(5))
+                                            .padding(.vertical, s.pt(1))
                                             .background(palette.bgSurfaceSoft, in: Capsule())
                                     }
                                     Text("\(voice.accentGroup.displayTitle) · \(voice.qualityLabel)")
-                                        .font(.system(size: 11.5))
+                                        .font(s.font(11.5))
                                         .foregroundStyle(palette.inkMuted)
                                 }
 
-                                Spacer(minLength: 4)
+                                Spacer(minLength: s.pt(4))
 
                                 if isPreviewing {
                                     Image(systemName: "speaker.wave.2.fill")
-                                        .font(.system(size: 11.5))
+                                        .font(s.icon(11.5, weight: .regular))
                                         .foregroundStyle(palette.accent)
                                 } else if isSelected {
                                     Image(systemName: "checkmark.circle.fill")
-                                        .font(.system(size: 12.5))
+                                        .font(s.icon(12.5, weight: .regular))
                                         .foregroundStyle(palette.accent)
                                 }
                             }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 10)
+                            .padding(.horizontal, s.pt(12))
+                            .padding(.vertical, s.pt(10))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(
                                 isSelected ? palette.accentSoft : palette.bgSurface,
-                                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                             )
                             .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                                     .stroke(isSelected ? palette.accent : palette.borderHairline, lineWidth: isSelected ? 1.5 : 1)
                             )
                             .contentShape(Rectangle())
@@ -851,7 +854,7 @@ struct SpeechSettingsSectionView: View {
                     title: "朗讀速度",
                     subtitle: "套用於整句、查詞與例句朗讀（目前為「\(appState.preferences.speechRate.displayTitle)」）"
                 ) {
-                    HStack(spacing: 10) {
+                    HStack(spacing: s.pt(10)) {
                         speechRateSelector
                         speechPreviewButton
                     }
@@ -901,7 +904,7 @@ struct SpeechSettingsSectionView: View {
     }
 
     private var speechRateSelector: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: s.pt(2)) {
             ForEach(SpeechRate.allCases, id: \.self) { rate in
                 let selected = appState.preferences.speechRate == rate
                 Button {
@@ -909,22 +912,22 @@ struct SpeechSettingsSectionView: View {
                     appState.speak(SettingsView.speechPreviewSentence)
                 } label: {
                     Text(rate.displayTitle)
-                        .font(.system(size: 12.5, weight: selected ? .semibold : .medium))
+                        .font(s.font(12.5, weight: selected ? .semibold : .medium))
                         .foregroundStyle(selected ? palette.inkPrimary : palette.inkSecondary)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
+                        .padding(.horizontal, s.pt(9))
+                        .padding(.vertical, s.pt(5))
                         .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                                 .fill(selected ? palette.bgSurface : Color.clear)
-                                .shadow(color: selected ? Color.black.opacity(0.08) : .clear, radius: 2, y: 1)
+                                .shadow(color: selected ? Color.black.opacity(0.08) : .clear, radius: s.pt(2), y: 1)
                         )
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(3)
-        .themedSurface(fill: palette.bgSurfaceSoft, border: palette.borderHairline, cornerRadius: 8)
+        .padding(s.pt(3))
+        .themedSurface(fill: palette.bgSurfaceSoft, border: palette.borderHairline, cornerRadius: s.pt(8))
     }
 
     private var speechPreviewButton: some View {
@@ -932,21 +935,21 @@ struct SpeechSettingsSectionView: View {
         return Button {
             appState.toggleSpeak(SettingsView.speechPreviewSentence)
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: s.pt(4)) {
                 Image(systemName: isPreviewing ? "stop.fill" : "speaker.wave.2")
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(s.icon(11.5, weight: .semibold))
                 Text(isPreviewing ? "停止" : "試聽")
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(s.font(12.5, weight: .medium))
             }
             .foregroundStyle(isPreviewing ? palette.accent : palette.inkPrimary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.horizontal, s.pt(10))
+            .padding(.vertical, s.pt(6))
             .background(
                 isPreviewing ? palette.accentSoft : palette.bgSurfaceSoft,
-                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
                     .stroke(isPreviewing ? palette.accent : palette.borderStrong, lineWidth: 1)
             )
         }
@@ -957,16 +960,16 @@ struct SpeechSettingsSectionView: View {
     // MARK: - Local Chrome Helpers
 
     private func settingsGroup<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: s.pt(10)) {
             Text(title)
-                .font(.system(size: 13.5, weight: .semibold))
+                .font(s.font(13.5, weight: .semibold))
                 .foregroundStyle(palette.inkSecondary)
 
             content()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(11), style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(11), style: .continuous)
                         .stroke(palette.borderHairline, lineWidth: 1)
                 )
         }
@@ -977,23 +980,23 @@ struct SpeechSettingsSectionView: View {
         subtitle: String,
         @ViewBuilder control: () -> Control
     ) -> some View {
-        HStack(alignment: .center, spacing: 18) {
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .center, spacing: s.pt(18)) {
+            VStack(alignment: .leading, spacing: s.pt(2)) {
                 Text(title)
-                    .font(.system(size: 14.5, weight: .medium))
+                    .font(s.font(14.5, weight: .medium))
                     .foregroundStyle(palette.inkPrimary)
                 Text(subtitle)
-                    .font(.system(size: 12.5))
+                    .font(s.font(12.5))
                     .foregroundStyle(palette.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Spacer(minLength: 12)
+            Spacer(minLength: s.pt(12))
 
             control()
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 14)
+        .padding(.horizontal, s.pt(18))
+        .padding(.vertical, s.pt(14))
     }
 
     private var rowDivider: some View {

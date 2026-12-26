@@ -103,6 +103,7 @@ public struct QuizView: View {
     private let fixedReferenceDate: Date?
     @State private var keyMonitor: Any? = nil
     @State private var hintTranslationRequest: OfflineBatchTranslationRequest? = nil
+    @Environment(\.interfaceScale) private var uiScale
 
     public init(appState: AppState, referenceDate: Date? = nil) {
         self.appState = appState
@@ -110,6 +111,7 @@ public struct QuizView: View {
     }
 
     private var palette: ThemePalette { appState.palette }
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
     private var currentNow: Date { fixedReferenceDate ?? Date() }
 
     private var isShowingHomeStage: Bool {
@@ -128,35 +130,43 @@ public struct QuizView: View {
             if appState.isMorphemeQuizActive {
                 MorphemeQuizView(appState: appState, referenceDate: fixedReferenceDate)
             } else if isShowingHomeStage {
-                ScrollView {
-                    quizHomeStage
-                        .frame(maxWidth: 760, alignment: .leading)
-                        .padding(.horizontal, 44)
-                        .padding(.top, 40)
-                        .padding(.bottom, 110)
-                        .frame(maxWidth: .infinity, alignment: .top)
+                GeometryReader { geo in
+                    let isCompactHomeWidth = geo.size.width < s.pt(700)
+                    ScrollView {
+                        quizHomeStage(isCompactWidth: isCompactHomeWidth)
+                            .frame(maxWidth: s.pt(760), alignment: .leading)
+                            .padding(.horizontal, isCompactHomeWidth ? s.pt(24) : s.pt(44))
+                            .padding(.top, s.pt(40))
+                            .padding(.bottom, s.pt(110))
+                            .frame(maxWidth: .infinity, alignment: .top)
+                    }
                 }
             } else {
                 GeometryReader { geo in
+                    let isCompactWidth = geo.size.width < s.pt(700)
+                    let isCompactHeight = geo.size.height < s.pt(560)
+                    let outerHPad = isCompactWidth ? s.pt(16) : s.pt(36)
+                    let outerVPad = isCompactHeight ? s.pt(16) : s.pt(32)
+
                     ScrollView {
                         VStack {
                             switch appState.quizStage {
                             case .home:
-                                quizHomeStage
+                                quizHomeStage(isCompactWidth: isCompactWidth)
                             case .card, .wrapup:
                                 if let card = appState.currentQuizCard {
-                                    quizCardStage(card: card)
+                                    quizCardStage(card: card, availableSize: geo.size)
                                 } else {
-                                    quizHomeStage
+                                    quizHomeStage(isCompactWidth: isCompactWidth)
                                 }
                             case .checkpoint:
-                                quizCheckpointStage
+                                quizCheckpointStage(availableSize: geo.size)
                             case .done:
-                                quizDoneStage
+                                quizDoneStage(availableSize: geo.size)
                             }
                         }
-                        .padding(.horizontal, 36)
-                        .padding(.vertical, 32)
+                        .padding(.horizontal, outerHPad)
+                        .padding(.vertical, outerVPad)
                         .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .center)
                     }
                 }
@@ -192,21 +202,21 @@ public struct QuizView: View {
 
     // MARK: - Home Screen ("每日複習" + "標籤刷題") (#54)
 
-    private var quizHomeStage: some View {
-        VStack(alignment: .leading, spacing: 28) {
+    private func quizHomeStage(isCompactWidth: Bool) -> some View {
+        VStack(alignment: .leading, spacing: s.pt(28)) {
             Text("測驗")
-                .font(.system(size: 26, weight: .bold))
-                .tracking(-0.5)
+                .font(s.font(26, weight: .bold))
+                .tracking(-0.5 * s.scale)
                 .foregroundStyle(palette.inkPrimary)
-                .padding(.leading, appState.sidebarCollapsed ? 24 : 0)
+                .padding(.leading, appState.sidebarCollapsed ? s.pt(24) : 0)
 
             dailyReviewSection
 
             rootQuizSection
 
-            morphemeQuizSection
+            morphemeQuizSection(isCompactWidth: isCompactWidth)
 
-            tagCramSection
+            tagCramSection(isCompactWidth: isCompactWidth)
         }
     }
 
@@ -262,7 +272,7 @@ public struct QuizView: View {
     }
 
     private var dailyReviewSection: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: s.pt(12)) {
             if let inProgressDaily = appState.quizHomeSummary.inProgressDailySession {
                 inProgressDailyQuizCard(inProgressDaily)
             }
@@ -276,30 +286,30 @@ public struct QuizView: View {
         buttonTitle: String,
         action: @escaping () -> Void
     ) -> some View {
-        HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 5) {
+        HStack(alignment: .center, spacing: s.pt(16)) {
+            VStack(alignment: .leading, spacing: s.pt(5)) {
                 Text(title)
-                    .font(.system(size: 15, weight: .bold))
+                    .font(s.font(15, weight: .bold))
                     .foregroundStyle(palette.inkPrimary)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Text(retentionText)
-                    .font(.system(size: 12.5))
+                    .font(s.font(12.5))
                     .monospacedDigit()
                     .foregroundStyle(palette.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Spacer(minLength: 16)
+            Spacer(minLength: s.pt(16))
 
             QuizHomePrimaryButton(title: buttonTitle, palette: palette, action: action)
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 16)
+        .padding(.horizontal, s.pt(22))
+        .padding(.vertical, s.pt(16))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.hlLearningBg.opacity(0.45), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .background(palette.hlLearningBg.opacity(0.45), in: RoundedRectangle(cornerRadius: s.pt(13), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(13), style: .continuous)
                 .stroke(palette.hlLearningDot.opacity(0.6), lineWidth: 1)
         )
     }
@@ -337,10 +347,10 @@ public struct QuizView: View {
         let hasDue = summary.totalDailyDueCount > 0 || summary.nextRoundCount > 0
 
         return VStack(spacing: 0) {
-            HStack(alignment: .center, spacing: 20) {
-                VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: s.pt(20)) {
+                VStack(alignment: .leading, spacing: s.pt(6)) {
                     Text("每日複習")
-                        .font(.system(size: 18, weight: .bold))
+                        .font(s.font(18, weight: .bold))
                         .foregroundStyle(palette.inkPrimary)
 
                     Text(
@@ -349,12 +359,13 @@ public struct QuizView: View {
                             excludedByRootQuizCount: appState.rootQuizHomeSummary.dailyExcludedByRootQuizCount
                         )
                     )
-                        .font(.system(size: 14))
+                        .font(s.font(14))
                         .monospacedDigit()
                         .foregroundStyle(palette.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Spacer(minLength: 16)
+                Spacer(minLength: s.pt(16))
 
                 if hasDue {
                     QuizHomePrimaryButton(title: "開始每日複習", palette: palette) {
@@ -370,14 +381,14 @@ public struct QuizView: View {
                     }
                 }
             }
-            .padding(.horizontal, 26)
-            .padding(.vertical, 24)
+            .padding(.horizontal, s.pt(26))
+            .padding(.vertical, s.pt(24))
 
             Rectangle()
                 .fill(palette.borderHairline)
                 .frame(height: 1)
 
-            HStack(spacing: 18) {
+            HStack(spacing: s.pt(18)) {
                 QuizHomeScopeToggle(
                     title: "包含其他詞性",
                     count: summary.posFamilyAvailableCount,
@@ -400,21 +411,21 @@ public struct QuizView: View {
 
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 26)
-            .padding(.vertical, 12)
+            .padding(.horizontal, s.pt(26))
+            .padding(.vertical, s.pt(12))
             .background(palette.bgSurfaceSoft)
         }
         .background(palette.bgSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: s.pt(14), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(14), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
         .shadow(
             color: palette.cardShadow,
-            radius: palette.colorScheme == .dark ? 6 : 3,
+            radius: s.pt(palette.colorScheme == .dark ? 6 : 3),
             x: 0,
-            y: palette.colorScheme == .dark ? 2 : 1
+            y: s.pt(palette.colorScheme == .dark ? 2 : 1)
         )
     }
 
@@ -424,20 +435,22 @@ public struct QuizView: View {
     private var rootQuizSection: some View {
         let rootHome = appState.rootQuizHomeSummary
         if !rootHome.inProgressSessions.isEmpty || !rootHome.unlockedRoots.isEmpty || !rootHome.lockedRoots.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: s.pt(12)) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("字根測驗")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(s.font(14, weight: .semibold))
                         .foregroundStyle(palette.inkSecondary)
 
-                    Spacer(minLength: 12)
+                    Spacer(minLength: s.pt(12))
 
                     Text("僅已看完常用字的字根可開考 · 與每日複習當日雙向去重")
-                        .font(.system(size: 12))
+                        .font(s.font(12))
                         .foregroundStyle(palette.inkMuted)
+                        .multilineTextAlignment(.trailing)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
-                VStack(spacing: 10) {
+                VStack(spacing: s.pt(10)) {
                     ForEach(rootHome.inProgressSessions) { session in
                         inProgressRootQuizCard(session)
                     }
@@ -472,26 +485,26 @@ public struct QuizView: View {
             return "常用 \(deck.commonWordCount) 字已看完 · 單字庫 \(deck.savedWordCount) 字 · 可選僅考單字庫或全部都考"
         }()
 
-        return HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 7) {
+        return HStack(alignment: .center, spacing: s.pt(16)) {
+            VStack(alignment: .leading, spacing: s.pt(5)) {
+                HStack(spacing: s.pt(7)) {
                     Circle()
                         .fill(palette.hlMasteredDot)
-                        .frame(width: 7.5, height: 7.5)
+                        .frame(width: s.pt(7.5), height: s.pt(7.5))
                     Text("\(deck.surfaceForm) · \(deck.coreMeaningZh)")
-                        .font(.system(size: 15.5, weight: .semibold))
+                        .font(s.font(15.5, weight: .semibold))
                         .foregroundStyle(palette.inkPrimary)
                         .lineLimit(1)
                 }
 
                 Text(subtitle)
-                    .font(.system(size: 12.5))
+                    .font(s.font(12.5))
                     .monospacedDigit()
                     .foregroundStyle(palette.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Spacer(minLength: 16)
+            Spacer(minLength: s.pt(16))
 
             if isPrimary {
                 QuizHomePrimaryButton(title: "開始測驗", palette: palette) {
@@ -513,19 +526,19 @@ public struct QuizView: View {
                 }
             }
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 16)
+        .padding(.horizontal, s.pt(22))
+        .padding(.vertical, s.pt(16))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(13), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(13), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
         .shadow(
             color: palette.cardShadow,
-            radius: palette.colorScheme == .dark ? 6 : 3,
+            radius: s.pt(palette.colorScheme == .dark ? 6 : 3),
             x: 0,
-            y: palette.colorScheme == .dark ? 2 : 1
+            y: s.pt(palette.colorScheme == .dark ? 2 : 1)
         )
     }
 
@@ -537,126 +550,143 @@ public struct QuizView: View {
             return "尚未開始瀏覽常用字（共 \(deck.commonWordCount) 字），看完常用字即可解鎖字根測驗"
         }()
 
-        return HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 5) {
+        return HStack(alignment: .center, spacing: s.pt(16)) {
+            VStack(alignment: .leading, spacing: s.pt(5)) {
                 Text("\(deck.surfaceForm) · \(deck.coreMeaningZh)（尚未解鎖）")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(s.font(15, weight: .semibold))
                     .foregroundStyle(palette.inkSecondary)
                     .lineLimit(1)
 
                 Text(subtitle)
-                    .font(.system(size: 12.5))
+                    .font(s.font(12.5))
                     .monospacedDigit()
                     .foregroundStyle(palette.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Spacer(minLength: 16)
+            Spacer(minLength: s.pt(16))
 
             QuizHomeSecondaryButton(title: "前往詞素庫", palette: palette) {
                 appState.openRootLibrary(allomorphId: deck.allomorphId)
             }
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 15)
+        .padding(.horizontal, s.pt(22))
+        .padding(.vertical, s.pt(15))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(13), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(13), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
     }
 
     // MARK: - Independent Morpheme Quiz Section on Home (Phase 6-3.5, #148)
 
-    private var morphemeQuizSection: some View {
+    private func morphemeQuizSection(isCompactWidth: Bool) -> some View {
         let summary = appState.morphemeQuizHomeSummary
         let dueCount = summary.dueTotalCount
 
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("詞素測驗")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(palette.inkSecondary)
-
-                Spacer(minLength: 12)
-
-                Text("採獨立詞素 FSRS，不計入左側測驗紅點")
-                    .font(.system(size: 12))
-                    .foregroundStyle(palette.inkMuted)
+        let infoColumn = VStack(alignment: .leading, spacing: s.pt(5)) {
+            HStack(spacing: s.pt(7)) {
+                Circle()
+                    .fill(dueCount > 0 ? palette.affixInk : palette.inkMuted.opacity(0.5))
+                    .frame(width: s.pt(7.5), height: s.pt(7.5))
+                Text(dueCount > 0 ? "今日詞素到期複習：\(dueCount) 個" : "今日尚無到期詞素")
+                    .font(s.font(15.5, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(palette.inkPrimary)
+                    .lineLimit(1)
             }
 
-            VStack(spacing: 10) {
+            Text(
+                dueCount > 0
+                    ? "字根 \(summary.dueRootCount) · 前綴 \(summary.duePrefixCount) · 後綴 \(summary.dueSuffixCount) · 四選一辨識測驗（採獨立詞素 FSRS，不計入左側測驗紅點）"
+                    : "字根、前綴與後綴四選一辨識測驗 · 採獨立詞素 FSRS，不計入左側測驗紅點"
+            )
+            .font(s.font(12.5))
+            .monospacedDigit()
+            .foregroundStyle(palette.inkMuted)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+
+        let newQuizButton = QuizHomeSecondaryButton(
+            title: "抽考高頻新詞素（\(summary.defaultNewQuizCount) 題）",
+            palette: palette
+        ) {
+            _ = appState.startMorphemeQuiz(
+                mode: .highFreqNew,
+                scope: .all,
+                launchedFromMorphemeLibrary: false,
+                now: currentNow
+            )
+        }
+
+        let dueReviewButton = QuizHomePrimaryButton(
+            title: "開始到期複習（\(dueCount)）",
+            isDisabled: dueCount == 0,
+            palette: palette
+        ) {
+            _ = appState.startMorphemeQuiz(
+                mode: .dueReview,
+                scope: .all,
+                launchedFromMorphemeLibrary: false,
+                now: currentNow
+            )
+        }
+
+        return VStack(alignment: .leading, spacing: s.pt(12)) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("詞素測驗")
+                    .font(s.font(14, weight: .semibold))
+                    .foregroundStyle(palette.inkSecondary)
+
+                Spacer(minLength: s.pt(12))
+
+                Text("採獨立詞素 FSRS，不計入左側測驗紅點")
+                    .font(s.font(12))
+                    .foregroundStyle(palette.inkMuted)
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            VStack(spacing: s.pt(10)) {
                 if let session = summary.activeSession {
                     unfinishedMorphemeQuizBanner(session)
                 }
 
-                HStack(alignment: .center, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 7) {
-                            Circle()
-                                .fill(dueCount > 0 ? palette.affixInk : palette.inkMuted.opacity(0.5))
-                                .frame(width: 7.5, height: 7.5)
-                            Text(dueCount > 0 ? "今日詞素到期複習：\(dueCount) 個" : "今日尚無到期詞素")
-                                .font(.system(size: 15.5, weight: .semibold))
-                                .monospacedDigit()
-                                .foregroundStyle(palette.inkPrimary)
-                                .lineLimit(1)
+                Group {
+                    if isCompactWidth {
+                        VStack(alignment: .leading, spacing: s.pt(12)) {
+                            infoColumn
+                            WrappingFlowLayout(horizontalSpacing: s.pt(8), verticalSpacing: s.pt(8)) {
+                                newQuizButton
+                                dueReviewButton
+                            }
                         }
-
-                        Text(
-                            dueCount > 0
-                                ? "字根 \(summary.dueRootCount) · 前綴 \(summary.duePrefixCount) · 後綴 \(summary.dueSuffixCount) · 四選一辨識測驗（採獨立詞素 FSRS，不計入左側測驗紅點）"
-                                : "字根、前綴與後綴四選一辨識測驗 · 採獨立詞素 FSRS，不計入左側測驗紅點"
-                        )
-                        .font(.system(size: 12.5))
-                        .monospacedDigit()
-                        .foregroundStyle(palette.inkMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    Spacer(minLength: 16)
-
-                    HStack(spacing: 8) {
-                        QuizHomeSecondaryButton(
-                            title: "抽考高頻新詞素（\(summary.defaultNewQuizCount) 題）",
-                            palette: palette
-                        ) {
-                            _ = appState.startMorphemeQuiz(
-                                mode: .highFreqNew,
-                                scope: .all,
-                                launchedFromMorphemeLibrary: false,
-                                now: currentNow
-                            )
-                        }
-
-                        QuizHomePrimaryButton(
-                            title: "開始到期複習（\(dueCount)）",
-                            isDisabled: dueCount == 0,
-                            palette: palette
-                        ) {
-                            _ = appState.startMorphemeQuiz(
-                                mode: .dueReview,
-                                scope: .all,
-                                launchedFromMorphemeLibrary: false,
-                                now: currentNow
-                            )
+                    } else {
+                        HStack(alignment: .center, spacing: s.pt(16)) {
+                            infoColumn
+                            Spacer(minLength: s.pt(16))
+                            HStack(spacing: s.pt(8)) {
+                                newQuizButton
+                                dueReviewButton
+                            }
                         }
                     }
                 }
-                .padding(.horizontal, 22)
-                .padding(.vertical, 18)
+                .padding(.horizontal, s.pt(22))
+                .padding(.vertical, s.pt(18))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(13), style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(13), style: .continuous)
                         .stroke(palette.borderHairline, lineWidth: 1)
                 )
                 .shadow(
                     color: palette.cardShadow,
-                    radius: palette.colorScheme == .dark ? 6 : 3,
+                    radius: s.pt(palette.colorScheme == .dark ? 6 : 3),
                     x: 0,
-                    y: palette.colorScheme == .dark ? 2 : 1
+                    y: s.pt(palette.colorScheme == .dark ? 2 : 1)
                 )
             }
         }
@@ -679,16 +709,16 @@ public struct QuizView: View {
         }
     }
 
-    private var tagCramSection: some View {
+    private func tagCramSection(isCompactWidth: Bool) -> some View {
         let inProgressTagSessions = appState.quizHomeSummary.inProgressTagCramSessions
 
-        return VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: s.pt(12)) {
             Text("標籤刷題")
-                .font(.system(size: 14, weight: .semibold))
+                .font(s.font(14, weight: .semibold))
                 .foregroundStyle(palette.inkSecondary)
 
             if !inProgressTagSessions.isEmpty {
-                VStack(spacing: 10) {
+                VStack(spacing: s.pt(10)) {
                     ForEach(inProgressTagSessions) { session in
                         inProgressTagCramQuizCard(session)
                     }
@@ -698,9 +728,9 @@ public struct QuizView: View {
             if appState.vocabTags.isEmpty {
                 tagEmptyCard
             } else {
-                VStack(spacing: 10) {
+                VStack(spacing: s.pt(10)) {
                     ForEach(appState.vocabTags) { tag in
-                        tagDeckCard(tag)
+                        tagDeckCard(tag, isCompactWidth: isCompactWidth)
                     }
                 }
             }
@@ -718,88 +748,117 @@ public struct QuizView: View {
         }
     }
 
-    private func tagDeckCard(_ tag: VocabTagSummary) -> some View {
+    private func tagDeckCard(_ tag: VocabTagSummary, isCompactWidth: Bool) -> some View {
         let metaText = tag.cramCount > 0
             ? "\(tag.entryCount) 詞 · 考前暫存 \(tag.cramCount) 詞"
             : "\(tag.entryCount) 詞"
         let showHandoff = tag.cramCount > 0 && !tag.isHandedOff(at: currentNow)
 
-        return HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text("# \(tag.name)")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(palette.inkPrimary)
-                    .lineLimit(1)
+        let infoColumn = VStack(alignment: .leading, spacing: s.pt(5)) {
+            Text("# \(tag.name)")
+                .font(s.font(16, weight: .semibold))
+                .foregroundStyle(palette.inkPrimary)
+                .lineLimit(1)
 
-                Text(metaText)
-                    .font(.system(size: 13))
-                    .monospacedDigit()
-                    .foregroundStyle(palette.inkMuted)
-            }
+            Text(metaText)
+                .font(s.font(13))
+                .monospacedDigit()
+                .foregroundStyle(palette.inkMuted)
+        }
 
-            Spacer(minLength: 16)
-
-            HStack(spacing: 8) {
-                if showHandoff {
-                    QuizHomeSecondaryButton(title: "轉入長期複習", palette: palette) {
-                        appState.handOffTagToLongTermReview(tagName: tag.name, now: currentNow)
+        return Group {
+            if isCompactWidth && showHandoff {
+                VStack(alignment: .leading, spacing: s.pt(12)) {
+                    infoColumn
+                    WrappingFlowLayout(horizontalSpacing: s.pt(8), verticalSpacing: s.pt(8)) {
+                        QuizHomeSecondaryButton(title: "轉入長期複習", palette: palette) {
+                            appState.handOffTagToLongTermReview(tagName: tag.name, now: currentNow)
+                        }
+                        QuizHomePrimaryButton(title: "開始刷題", palette: palette) {
+                            appState.startTagCramQuiz(tagName: tag.name, now: currentNow)
+                        }
                     }
                 }
+            } else {
+                HStack(alignment: .center, spacing: s.pt(16)) {
+                    infoColumn
 
-                QuizHomePrimaryButton(title: "開始刷題", palette: palette) {
-                    appState.startTagCramQuiz(tagName: tag.name, now: currentNow)
+                    Spacer(minLength: s.pt(16))
+
+                    HStack(spacing: s.pt(8)) {
+                        if showHandoff {
+                            QuizHomeSecondaryButton(title: "轉入長期複習", palette: palette) {
+                                appState.handOffTagToLongTermReview(tagName: tag.name, now: currentNow)
+                            }
+                        }
+
+                        QuizHomePrimaryButton(title: "開始刷題", palette: palette) {
+                            appState.startTagCramQuiz(tagName: tag.name, now: currentNow)
+                        }
+                    }
                 }
             }
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 18)
+        .padding(.horizontal, s.pt(22))
+        .padding(.vertical, s.pt(18))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(13), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(13), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
         .shadow(
             color: palette.cardShadow,
-            radius: palette.colorScheme == .dark ? 6 : 3,
+            radius: s.pt(palette.colorScheme == .dark ? 6 : 3),
             x: 0,
-            y: palette.colorScheme == .dark ? 2 : 1
+            y: s.pt(palette.colorScheme == .dark ? 2 : 1)
         )
     }
 
     private var tagEmptyCard: some View {
-        HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
+        HStack(alignment: .center, spacing: s.pt(16)) {
+            VStack(alignment: .leading, spacing: s.pt(4)) {
                 Text("尚未建立詞條標籤")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(s.font(15, weight: .semibold))
                     .foregroundStyle(palette.inkSecondary)
 
                 Text("在單字庫批次加入或替詞條貼上標籤後，即可在這裡刷題")
-                    .font(.system(size: 13))
+                    .font(s.font(13))
                     .foregroundStyle(palette.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Spacer(minLength: 16)
+            Spacer(minLength: s.pt(16))
 
             QuizHomeSecondaryButton(title: "前往單字庫", palette: palette) {
                 appState.openVocabLibrary()
             }
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 26)
+        .padding(.horizontal, s.pt(24))
+        .padding(.vertical, s.pt(26))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(13), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .stroke(palette.borderStrong, style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+            RoundedRectangle(cornerRadius: s.pt(13), style: .continuous)
+                .stroke(palette.borderStrong, style: StrokeStyle(lineWidth: 1, dash: [s.pt(5), s.pt(4)]))
         )
     }
 
     // MARK: - Flashcard Stage (Layout B: side arrows + revision banner, no keycaps)
 
     // @elyx .scratch/phase6-2-root-library-quiz/root-quiz-complete-flow.elyx#quizCardFront
-    private func quizCardStage(card: QuizCardItem) -> some View {
+    private func quizCardStage(card: QuizCardItem, availableSize: CGSize) -> some View {
+        let isCompactWidth = availableSize.width < s.pt(700)
+        let isCompactHeight = availableSize.height < s.pt(560)
+        let outerVPad = isCompactHeight ? s.pt(16) : s.pt(32)
+        let arrowSpacing = isCompactWidth ? s.pt(10) : s.pt(18)
+        let topBarHorizontalPad = isCompactWidth ? (s.pt(42) + arrowSpacing) : s.pt(62)
+        let cardHorizontalPad = isCompactWidth ? s.pt(24) : s.pt(40)
+        let cardVerticalPad = isCompactHeight ? s.pt(22) : s.pt(34)
+        let cardMinHeight = isCompactHeight
+            ? min(s.pt(400), max(s.pt(280), availableSize.height - outerVPad * 2 - s.pt(90)))
+            : s.pt(400)
+
         let priorOffset = appState.quizActivePriorAnsweredCount
         let totalCount = appState.activeQuizOverallTotalCount
         let currentNum = min(priorOffset + appState.quizViewIndex + 1, max(1, totalCount))
@@ -818,54 +877,62 @@ public struct QuizView: View {
 
         let isFromRootReturn = appState.isRootQuizMode && appState.hasRootLibraryReturnEntry
 
-        return VStack(spacing: 14) {
-            // Top bar
-            HStack(spacing: 10) {
-                Button {
-                    appState.requestExitActiveQuiz(now: currentNow)
-                } label: {
-                    if isFromRootReturn, let returnEntry = appState.activeCrossPageReturnEntry {
-                        Text(returnEntry.quizBackButtonLabel)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(palette.accent)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 5)
-                            .background(palette.bgSurfaceSoft, in: Capsule())
-                            .overlay(
-                                Capsule()
-                                    .stroke(palette.rootBorder, lineWidth: 1)
-                            )
-                    } else {
-                        HStack(spacing: 5) {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 12, weight: .semibold))
-                            Text("返回測驗首頁")
-                                .font(.system(size: 13.5, weight: .medium))
-                        }
-                        .foregroundStyle(palette.inkSecondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .contentShape(Rectangle())
-                    }
+        let backButton = Button {
+            appState.requestExitActiveQuiz(now: currentNow)
+        } label: {
+            if isFromRootReturn, let returnEntry = appState.activeCrossPageReturnEntry {
+                Text(returnEntry.quizBackButtonLabel)
+                    .font(s.font(13, weight: .semibold))
+                    .foregroundStyle(palette.accent)
+                    .padding(.horizontal, s.pt(12))
+                    .padding(.vertical, s.pt(5))
+                    .background(palette.bgSurfaceSoft, in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .stroke(palette.rootBorder, lineWidth: 1)
+                    )
+            } else {
+                HStack(spacing: s.pt(5)) {
+                    Image(systemName: "chevron.left")
+                        .font(s.icon(12, weight: .semibold))
+                    Text("返回測驗首頁")
+                        .font(s.font(13.5, weight: .medium))
                 }
-                .buttonStyle(.plain)
-                .pointingHandHover()
+                .foregroundStyle(palette.inkSecondary)
+                .padding(.horizontal, s.pt(8))
+                .padding(.vertical, s.pt(5))
+                .contentShape(Rectangle())
+            }
+        }
+        .buttonStyle(.plain)
+        .pointingHandHover()
 
-                Spacer()
+        return VStack(spacing: s.pt(14)) {
+            // Top bar
+            VStack(spacing: s.pt(8)) {
+                HStack(spacing: s.pt(10)) {
+                    backButton
 
-                if appState.isRootQuizMode {
+                    Spacer()
+
+                    if appState.isRootQuizMode && !isCompactWidth {
+                        rootQuizScopeToggleBar
+                    }
+
+                    Text(progressText)
+                        .font(s.font(13.5, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(palette.inkMuted)
+                }
+
+                if appState.isRootQuizMode && isCompactWidth {
                     rootQuizScopeToggleBar
                 }
-
-                Text(progressText)
-                    .font(.system(size: 13.5, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(palette.inkMuted)
             }
-            .padding(.horizontal, 62)
+            .padding(.horizontal, topBarHorizontalPad)
 
             // Layout B: Left arrow + (Revision Banner + Centered Flashcard) + Right arrow
-            HStack(alignment: .center, spacing: 18) {
+            HStack(alignment: .center, spacing: arrowSpacing) {
                 sideArrowButton(
                     symbol: "arrow.left",
                     enabled: appState.canRewindQuizCard,
@@ -875,7 +942,7 @@ public struct QuizView: View {
                     appState.goToPreviousQuizCard()
                 }
 
-                VStack(spacing: 10) {
+                VStack(spacing: s.pt(10)) {
                     if appState.isRevisingQuizCard, let hist = appState.currentQuizCardHistory {
                         revisionBanner(record: hist, priorOffset: priorOffset)
                     }
@@ -883,7 +950,7 @@ public struct QuizView: View {
                     // Centered flashcard surface
                     VStack(spacing: 0) {
                         // Micro-badge + monochrome system speaker button
-                        HStack(spacing: 10) {
+                        HStack(spacing: s.pt(10)) {
                             sourceBadge(for: card)
                             Spacer()
                             Button {
@@ -891,12 +958,12 @@ public struct QuizView: View {
                             } label: {
                                 let isActive = appState.isSpeaking && appState.speakingText == card.displayWord
                                 Image(systemName: "speaker.wave.2")
-                                    .font(.system(size: 15, weight: .medium))
+                                    .font(s.icon(15, weight: .medium))
                                     .foregroundStyle(isActive ? palette.accent : palette.inkSecondary)
-                                    .frame(width: 34, height: 34)
+                                    .frame(width: s.pt(34), height: s.pt(34))
                                     .background(
                                         isActive ? palette.accentSoft : palette.bgSurfaceSoft,
-                                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                                     )
                             }
                             .buttonStyle(.plain)
@@ -905,21 +972,21 @@ public struct QuizView: View {
                         }
 
                         // Centered English headword + IPA (aligns front 42pt vs flipped 38pt hierarchy with Root Quiz #163)
-                        VStack(spacing: appState.quizFlipped ? 6 : 8) {
+                        VStack(spacing: s.pt(appState.quizFlipped ? 6 : 8)) {
                             Text(card.displayWord)
-                                .font(.custom("Georgia", size: appState.quizFlipped ? 38 : 42).weight(.semibold))
+                                .font(s.customFont("Georgia", size: appState.quizFlipped ? 38 : 42).weight(.semibold))
                                 .foregroundStyle(palette.inkPrimary)
                                 .multilineTextAlignment(.center)
                                 .textSelection(.enabled)
 
                             if !card.ipa.isEmpty {
                                 Text(card.ipa)
-                                    .font(.system(size: appState.quizFlipped ? 14 : 15))
+                                    .font(s.font(appState.quizFlipped ? 14 : 15))
                                     .foregroundStyle(palette.inkMuted)
                             }
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.top, appState.quizFlipped ? 16 : 22)
+                        .padding(.top, s.pt(appState.quizFlipped ? 16 : 22))
 
                         // Hint actions & cloze/revealed example box (persists across Space reveal)
                         hintSection(card: card)
@@ -928,22 +995,22 @@ public struct QuizView: View {
                             backAnswerSection(card: card)
                         }
 
-                        Spacer(minLength: 24)
+                        Spacer(minLength: s.pt(isCompactHeight ? 16 : 24))
 
                         // Bottom action area: optional reveal + 2-key or 3-key rating row (no keycaps)
-                        VStack(spacing: 10) {
+                        VStack(spacing: s.pt(10)) {
                             if !appState.quizFlipped {
                                 Button {
                                     appState.revealQuizAnswer()
                                 } label: {
                                     Text("顯示答案")
-                                        .font(.system(size: 14.5, weight: .semibold))
+                                        .font(s.font(14.5, weight: .semibold))
                                         .foregroundStyle(palette.inkPrimary)
                                         .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 10)
-                                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                        .padding(.vertical, s.pt(10))
+                                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
                                         .overlay(
-                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                                                 .stroke(palette.borderStrong, lineWidth: 1)
                                         )
                                 }
@@ -954,15 +1021,15 @@ public struct QuizView: View {
                             ratingButtonRow(for: card)
                         }
                     }
-                    .padding(.horizontal, 40)
-                    .padding(.vertical, 34)
-                    .frame(maxWidth: .infinity, minHeight: 400, alignment: .top)
-                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .padding(.horizontal, cardHorizontalPad)
+                    .padding(.vertical, cardVerticalPad)
+                    .frame(maxWidth: .infinity, minHeight: cardMinHeight, alignment: .top)
+                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(18), style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        RoundedRectangle(cornerRadius: s.pt(18), style: .continuous)
                             .stroke(palette.borderHairline, lineWidth: 1)
                     )
-                    .shadow(color: palette.cardShadow, radius: 18, x: 0, y: 8)
+                    .shadow(color: palette.cardShadow, radius: s.pt(18), x: 0, y: s.pt(8))
 
                     if appState.isRootQuizMode,
                        let scopeCaption = Self.rootQuizScopeCaption(
@@ -972,13 +1039,14 @@ public struct QuizView: View {
                            excludedByDailyCount: appState.quizActiveRootExcludedByDailyCount
                        ) {
                         Text(scopeCaption)
-                            .font(.system(size: 12))
+                            .font(s.font(12))
                             .monospacedDigit()
                             .foregroundStyle(palette.inkMuted)
-                            .padding(.top, 2)
+                            .multilineTextAlignment(.center)
+                            .padding(.top, s.pt(2))
                     }
                 }
-                .frame(maxWidth: 680)
+                .frame(maxWidth: s.pt(680))
 
                 sideArrowButton(
                     symbol: "arrow.right",
@@ -990,11 +1058,11 @@ public struct QuizView: View {
                 }
             }
         }
-        .frame(maxWidth: 800)
+        .frame(maxWidth: s.pt(800))
     }
 
     private var rootQuizScopeToggleBar: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: s.pt(3)) {
             scopeSegmentButton(
                 mode: .collectedOnly,
                 title: "僅考單字庫 \(appState.quizActiveRootCollectedCount)"
@@ -1004,7 +1072,7 @@ public struct QuizView: View {
                 title: "全部都考 \(appState.quizActiveRootAllWordsCount)"
             )
         }
-        .padding(3)
+        .padding(s.pt(3))
         .background(palette.bgSurfaceSoft, in: Capsule())
         .overlay(
             Capsule()
@@ -1018,11 +1086,11 @@ public struct QuizView: View {
             appState.switchRootQuizScopeMode(mode, now: currentNow)
         } label: {
             Text(title)
-                .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                .font(s.font(12, weight: isSelected ? .semibold : .medium))
                 .monospacedDigit()
                 .foregroundStyle(isSelected ? palette.accent : palette.inkMuted)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
+                .padding(.horizontal, s.pt(10))
+                .padding(.vertical, s.pt(4))
                 .background(
                     isSelected ? palette.bgSurface : Color.clear,
                     in: Capsule()
@@ -1040,18 +1108,18 @@ public struct QuizView: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
+                .font(s.icon(15, weight: .semibold))
                 .foregroundStyle(highlighted ? palette.accent : (enabled ? palette.inkPrimary : palette.inkMuted.opacity(0.45)))
-                .frame(width: 42, height: 42)
+                .frame(width: s.pt(42), height: s.pt(42))
                 .background(
                     Circle()
                         .fill(highlighted ? palette.accentSoft : palette.bgSurface)
                 )
                 .overlay(
                     Circle()
-                        .stroke(highlighted ? palette.accent : palette.borderHairline, lineWidth: highlighted ? 1.4 : 1)
+                        .stroke(highlighted ? palette.accent : palette.borderHairline, lineWidth: highlighted ? max(1, s.pt(1.4)) : 1)
                 )
-                .shadow(color: enabled ? palette.cardShadow : .clear, radius: 8, x: 0, y: 3)
+                .shadow(color: enabled ? palette.cardShadow : .clear, radius: s.pt(8), x: 0, y: s.pt(3))
         }
         .buttonStyle(.plain)
         .pointingHandHover()
@@ -1064,36 +1132,37 @@ public struct QuizView: View {
         let viewingNumber = priorOffset + appState.quizViewIndex + 1
         let activeNumber = priorOffset + appState.quizActiveIndex + 1
 
-        return HStack(spacing: 12) {
+        return HStack(spacing: s.pt(12)) {
             Text("正在檢視／修正第 \(viewingNumber) 題（原評為「\(record.chosenRating.displayTitle)」）")
-                .font(.system(size: 13, weight: .medium))
+                .font(s.font(13, weight: .medium))
                 .foregroundStyle(palette.inkPrimary)
+                .fixedSize(horizontal: false, vertical: true)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: s.pt(8))
 
             Button {
                 appState.jumpToActiveQuizCard()
             } label: {
                 Text("回到第 \(activeNumber) 題")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(s.font(12.5, weight: .semibold))
                     .foregroundStyle(palette.accent)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .padding(.horizontal, s.pt(10))
+                    .padding(.vertical, s.pt(5))
+                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
                             .stroke(palette.accent.opacity(0.45), lineWidth: 1)
                     )
             }
             .buttonStyle(.plain)
             .pointingHandHover()
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
+        .padding(.horizontal, s.pt(14))
+        .padding(.vertical, s.pt(9))
         .frame(maxWidth: .infinity)
-        .background(palette.hlLearningBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(palette.hlLearningBg, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                 .stroke(palette.hlLearningDot.opacity(0.45), lineWidth: 1)
         )
     }
@@ -1223,13 +1292,14 @@ public struct QuizView: View {
             isEarlyPractice: appState.quizIsEarlyPractice
         )
 
-        return HStack(spacing: 6) {
+        return HStack(spacing: s.pt(6)) {
             Circle()
                 .fill(dotColor)
-                .frame(width: 7.5, height: 7.5)
+                .frame(width: s.pt(7.5), height: s.pt(7.5))
             Text(label)
-                .font(.system(size: 13))
+                .font(s.font(13))
                 .foregroundStyle(palette.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -1239,21 +1309,21 @@ public struct QuizView: View {
 
         return Group {
             if showToggle || appState.quizShowHint {
-                VStack(spacing: 12) {
+                VStack(spacing: s.pt(12)) {
                     if showToggle || showExpandedControls {
-                        HStack(spacing: 8) {
+                        HStack(spacing: s.pt(8)) {
                             if showToggle {
                                 Button {
                                     appState.toggleQuizHint()
                                 } label: {
                                     Text(appState.quizShowHint ? "隱藏例句" : "顯示例句")
-                                        .font(.system(size: 13.5, weight: .medium))
+                                        .font(s.font(13.5, weight: .medium))
                                         .foregroundStyle(palette.inkSecondary)
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 7)
-                                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                        .padding(.horizontal, s.pt(14))
+                                        .padding(.vertical, s.pt(7))
+                                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
                                         .overlay(
-                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                                                 .stroke(palette.borderHairline, lineWidth: 1)
                                         )
                                 }
@@ -1267,16 +1337,16 @@ public struct QuizView: View {
                                     }
                                 } label: {
                                     Text(appState.quizShowHintTranslation ? "隱藏翻譯" : "翻譯例句")
-                                        .font(.system(size: 13.5, weight: .medium))
+                                        .font(s.font(13.5, weight: .medium))
                                         .foregroundStyle(appState.quizShowHintTranslation ? palette.accent : palette.inkSecondary)
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 7)
+                                        .padding(.horizontal, s.pt(14))
+                                        .padding(.vertical, s.pt(7))
                                         .background(
                                             appState.quizShowHintTranslation ? palette.accentSoft : palette.bgSurfaceSoft,
-                                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                                         )
                                         .overlay(
-                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                                                 .stroke(appState.quizShowHintTranslation ? palette.accent.opacity(0.45) : palette.borderHairline, lineWidth: 1)
                                         )
                                 }
@@ -1286,25 +1356,25 @@ public struct QuizView: View {
                                     appState.toggleSpeak(hint.sentence)
                                 } label: {
                                     Text("朗讀例句")
-                                        .font(.system(size: 13.5, weight: .medium))
+                                        .font(s.font(13.5, weight: .medium))
                                         .foregroundStyle(palette.inkSecondary)
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 7)
-                                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                        .padding(.horizontal, s.pt(14))
+                                        .padding(.vertical, s.pt(7))
+                                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
                                         .overlay(
-                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                                                 .stroke(palette.borderHairline, lineWidth: 1)
                                         )
                                 }
                                 .buttonStyle(.plain)
                             }
                         }
-                        .padding(.top, 22)
+                        .padding(.top, s.pt(22))
                     }
 
                     if appState.quizShowHint {
                         if let hint = card.hintSentence {
-                            VStack(alignment: .leading, spacing: 8) {
+                            VStack(alignment: .leading, spacing: s.pt(8)) {
                                 Text(
                                     ExampleHighlightRenderer.englishAttributedString(
                                         hint.sentence,
@@ -1312,13 +1382,13 @@ public struct QuizView: View {
                                         surfaceForms: hint.matchedSurfaceForms + [card.displayWord],
                                         inflections: card.dictionaryEntry?.inflections.map(\.form) ?? [],
                                         resolveLemma: { appState.service.resolveLemma(for: $0).lemma },
-                                        font: .custom("Georgia", size: 17),
-                                        highlightFont: .custom("Georgia", size: 17).weight(.semibold),
+                                        font: s.customFont("Georgia", size: 17),
+                                        highlightFont: s.customFont("Georgia", size: 17).weight(.semibold),
                                         baseColor: palette.inkPrimary,
                                         palette: palette
                                     )
                                 )
-                                .lineSpacing(5)
+                                .lineSpacing(s.pt(5))
                                 .fixedSize(horizontal: false, vertical: true)
 
                                 if appState.quizShowHintTranslation {
@@ -1326,22 +1396,22 @@ public struct QuizView: View {
                                 }
 
                                 Text(hint.sourceLabel)
-                                    .font(.system(size: 12))
+                                    .font(s.font(12))
                                     .foregroundStyle(palette.inkMuted)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 14)
-                            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .padding(.horizontal, s.pt(16))
+                            .padding(.vertical, s.pt(14))
+                            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                                     .stroke(palette.borderHairline, lineWidth: 1)
                             )
                         } else {
                             Text("此詞目前尚無出處文章原句或詞典例句。")
-                                .font(.system(size: 13))
+                                .font(s.font(13))
                                 .foregroundStyle(palette.inkMuted)
-                                .padding(.top, 4)
+                                .padding(.top, s.pt(4))
                         }
                     }
                 }
@@ -1353,16 +1423,16 @@ public struct QuizView: View {
     @ViewBuilder
     private func hintTranslationContent(card: QuizCardItem) -> some View {
         if appState.quizHintTranslationLoading {
-            HStack(spacing: 6) {
+            HStack(spacing: s.pt(6)) {
                 ProgressView()
                     .controlSize(.mini)
                 Text("正在翻譯例句…")
-                    .font(.system(size: 13))
+                    .font(s.font(13))
                     .foregroundStyle(palette.inkMuted)
             }
         } else if let error = appState.quizHintTranslationError, !error.isEmpty {
             Text(error)
-                .font(.system(size: 12.5))
+                .font(s.font(12.5))
                 .foregroundStyle(palette.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
@@ -1391,23 +1461,23 @@ public struct QuizView: View {
                         definitions: card.definitions,
                         zhBrief: card.dictionaryEntry?.zhBrief ?? "",
                         mode: mode,
-                        font: .system(size: 14.5),
-                        highlightFont: .system(size: 14.5, weight: .semibold),
+                        font: s.font(14.5),
+                        highlightFont: s.font(14.5, weight: .semibold),
                         baseColor: palette.inkSecondary,
                         palette: palette
                     )
                 )
-                .lineSpacing(4)
+                .lineSpacing(s.pt(4))
                 .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
     private func backAnswerSection(card: QuizCardItem) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: s.pt(14)) {
             Divider()
                 .overlay(palette.borderHairline)
-                .padding(.top, 20)
+                .padding(.top, s.pt(20))
 
             if !card.definitions.isEmpty {
                 CollapsibleDefinitionsView(
@@ -1420,22 +1490,22 @@ public struct QuizView: View {
                     palette: palette
                 )
             } else if let brief = card.dictionaryEntry?.zhBrief, !brief.isEmpty {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: s.pt(8)) {
                     if let pos = card.dictionaryEntry?.primaryPos, !pos.isEmpty {
                         Text(pos)
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(s.font(12, weight: .semibold))
                             .foregroundStyle(palette.accent)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 4))
+                            .padding(.horizontal, s.pt(6))
+                            .padding(.vertical, s.pt(2))
+                            .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(4)))
                     }
                     Text(brief)
-                        .font(.system(size: 16, weight: .medium))
+                        .font(s.font(16, weight: .medium))
                         .foregroundStyle(palette.inkPrimary)
                 }
             } else {
                 Text("離線詞典尚無此詞釋義。")
-                    .font(.system(size: 14))
+                    .font(s.font(14))
                     .foregroundStyle(palette.inkMuted)
             }
 
@@ -1447,7 +1517,7 @@ public struct QuizView: View {
             }
 
             if !appState.quizShowHint, let hint = card.hintSentence, hint.isFromArticle {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: s.pt(4)) {
                     Text(
                         ExampleHighlightRenderer.englishAttributedString(
                             hint.sentence,
@@ -1455,29 +1525,29 @@ public struct QuizView: View {
                             surfaceForms: hint.matchedSurfaceForms + [card.displayWord],
                             inflections: card.dictionaryEntry?.inflections.map(\.form) ?? [],
                             resolveLemma: { appState.service.resolveLemma(for: $0).lemma },
-                            font: .custom("Georgia", size: 15.5),
-                            highlightFont: .custom("Georgia", size: 15.5).weight(.semibold),
+                            font: s.customFont("Georgia", size: 15.5),
+                            highlightFont: s.customFont("Georgia", size: 15.5).weight(.semibold),
                             baseColor: palette.inkPrimary,
                             palette: palette
                         )
                     )
-                    .lineSpacing(4)
+                    .lineSpacing(s.pt(4))
                     .fixedSize(horizontal: false, vertical: true)
                     Text(hint.sourceLabel)
-                        .font(.system(size: 12))
+                        .font(s.font(12))
                         .foregroundStyle(palette.inkMuted)
                 }
-                .padding(.horizontal, 13)
-                .padding(.vertical, 10)
+                .padding(.horizontal, s.pt(13))
+                .padding(.vertical, s.pt(10))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
             }
 
             let backExamples = Self.visibleBackExamples(card: card, isHintVisible: appState.quizShowHint)
             if !backExamples.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: s.pt(8)) {
                     ForEach(Array(backExamples.enumerated()), id: \.offset) { _, example in
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: s.pt(2)) {
                             Text(
                                 ExampleHighlightRenderer.englishAttributedString(
                                     example.en,
@@ -1485,8 +1555,8 @@ public struct QuizView: View {
                                     surfaceForms: [card.displayWord],
                                     inflections: card.dictionaryEntry?.inflections.map(\.form) ?? [],
                                     resolveLemma: { appState.service.resolveLemma(for: $0).lemma },
-                                    font: .custom("Georgia", size: 15),
-                                    highlightFont: .custom("Georgia", size: 15).weight(.semibold),
+                                    font: s.customFont("Georgia", size: 15),
+                                    highlightFont: s.customFont("Georgia", size: 15).weight(.semibold),
                                     baseColor: palette.inkSecondary,
                                     palette: palette
                                 )
@@ -1499,8 +1569,8 @@ public struct QuizView: View {
                                         definitions: card.definitions,
                                         zhBrief: card.dictionaryEntry?.zhBrief ?? "",
                                         mode: .highlighted,
-                                        font: .system(size: 13.5),
-                                        highlightFont: .system(size: 13.5, weight: .semibold),
+                                        font: s.font(13.5),
+                                        highlightFont: s.font(13.5, weight: .semibold),
                                         baseColor: palette.inkMuted,
                                         palette: palette
                                     )
@@ -1510,7 +1580,7 @@ public struct QuizView: View {
                         }
                     }
                 }
-                .padding(.top, 4)
+                .padding(.top, s.pt(4))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1523,42 +1593,42 @@ public struct QuizView: View {
         breakdown: WordRootBreakdown,
         masteredAnchors: [SavedRootCognateItem]
     ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 5) {
+        VStack(alignment: .leading, spacing: s.pt(8)) {
+            WrappingFlowLayout(horizontalSpacing: s.pt(6), verticalSpacing: s.pt(5)) {
                 Text("字根拆解")
-                    .font(.system(size: 12, weight: .bold))
+                    .font(s.font(12, weight: .bold))
                     .foregroundStyle(palette.rootInk)
 
                 if breakdown.isFreeRoot {
                     Text("本身即字根 · \(breakdown.primaryAllomorphSurfaceForm) \(breakdown.primaryRoot.coreMeaningZh)")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(s.font(12, weight: .semibold))
                         .foregroundStyle(palette.rootInk)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 2)
-                        .background(palette.rootBg, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .padding(.horizontal, s.pt(8))
+                        .padding(.vertical, s.pt(2))
+                        .background(palette.rootBg, in: RoundedRectangle(cornerRadius: s.pt(5), style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            RoundedRectangle(cornerRadius: s.pt(5), style: .continuous)
                                 .stroke(palette.rootBorder, lineWidth: 1)
                         )
                 } else {
                     ForEach(Array(breakdown.segments.enumerated()), id: \.offset) { idx, seg in
                         if idx > 0 {
                             Text("+")
-                                .font(.system(size: 12))
+                                .font(s.font(12))
                                 .foregroundStyle(palette.inkMuted)
                         }
                         let isRoot = (seg.kind == .root)
                         Text("\(seg.surface) \(seg.meaningZh)")
-                            .font(.system(size: 12, weight: isRoot ? .bold : .regular))
+                            .font(s.font(12, weight: isRoot ? .bold : .regular))
                             .foregroundStyle(isRoot ? palette.rootInk : palette.affixInk)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
+                            .padding(.horizontal, s.pt(7))
+                            .padding(.vertical, s.pt(2))
                             .background(
                                 isRoot ? palette.rootBg : palette.affixBg,
-                                in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                in: RoundedRectangle(cornerRadius: s.pt(5), style: .continuous)
                             )
                             .overlay(
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                RoundedRectangle(cornerRadius: s.pt(5), style: .continuous)
                                     .stroke(isRoot ? palette.rootBorder : palette.affixBorder, lineWidth: 1)
                             )
                     }
@@ -1566,46 +1636,46 @@ public struct QuizView: View {
 
                 if !breakdown.bridgeZh.isEmpty {
                     Text(breakdown.bridgeZh)
-                        .font(.system(size: 12))
+                        .font(s.font(12))
                         .foregroundStyle(palette.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
             if !masteredAnchors.isEmpty {
-                WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 5) {
+                WrappingFlowLayout(horizontalSpacing: s.pt(6), verticalSpacing: s.pt(5)) {
                     Text("已掌握的同字根錨點：")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(s.font(12, weight: .semibold))
                         .foregroundStyle(palette.hlMasteredInk)
-                        .padding(.vertical, 2)
+                        .padding(.vertical, s.pt(2))
 
                     ForEach(masteredAnchors) { anchor in
-                        HStack(spacing: 5) {
+                        HStack(spacing: s.pt(5)) {
                             Circle()
                                 .fill(palette.hlMasteredDot)
-                                .frame(width: 6, height: 6)
+                                .frame(width: s.pt(6), height: s.pt(6))
                             Text(anchor.zhBrief.isEmpty ? anchor.displayForm : "\(anchor.displayForm)（\(anchor.zhBrief)）")
-                                .font(.system(size: 12, weight: .medium))
+                                .font(s.font(12, weight: .medium))
                                 .foregroundStyle(palette.inkPrimary)
                                 .lineLimit(1)
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .padding(.horizontal, s.pt(8))
+                        .padding(.vertical, s.pt(3))
+                        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                                 .stroke(palette.borderHairline, lineWidth: 1)
                         )
                     }
                 }
             }
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 10)
+        .padding(.horizontal, s.pt(13))
+        .padding(.vertical, s.pt(10))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
     }
@@ -1620,8 +1690,8 @@ public struct QuizView: View {
             let goodSub = appState.service.previewRootQuizIntervalLabel(for: card, rating: .good, now: currentNow)
 
             if card.isUncollectedInRootQuiz {
-                VStack(spacing: 12) {
-                    HStack(spacing: 12) {
+                VStack(spacing: s.pt(12)) {
+                    HStack(spacing: s.pt(12)) {
                         rateButton(
                             title: "不會（純練習）",
                             subtitle: againSub,
@@ -1660,7 +1730,7 @@ public struct QuizView: View {
 
         case .dailyWrapup, .dailyEarlyPractice, .daily:
             if card.usesThreeKeyInitialRating {
-                HStack(spacing: 10) {
+                HStack(spacing: s.pt(10)) {
                     rateButton(
                         title: "不會",
                         subtitle: appState.service.previewExtendedIntervalLabel(for: .unknown),
@@ -1720,7 +1790,7 @@ public struct QuizView: View {
         goodSubtitle: String,
         prevChoice: QuizRating?
     ) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: s.pt(12)) {
             rateButton(
                 title: "不會",
                 subtitle: againSubtitle,
@@ -1756,20 +1826,23 @@ public struct QuizView: View {
     ) -> some View {
         let strokeBase = borderColor ?? accentColor
         return Button(action: action) {
-            VStack(spacing: 4) {
+            VStack(spacing: s.pt(4)) {
                 Text(title)
-                    .font(.system(size: 15.5, weight: .semibold))
+                    .font(s.font(15.5, weight: .semibold))
                     .foregroundStyle(accentColor)
                 Text(subtitle)
-                    .font(.system(size: 12))
+                    .font(s.font(12))
                     .foregroundStyle(palette.inkMuted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .background(tintBackground.opacity(isPrevChoice ? 0.85 : 0.62), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .padding(.horizontal, s.pt(8))
+            .padding(.vertical, s.pt(12))
+            .background(tintBackground.opacity(isPrevChoice ? 0.85 : 0.62), in: RoundedRectangle(cornerRadius: s.pt(11), style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .stroke(isPrevChoice ? strokeBase : strokeBase.opacity(0.35), lineWidth: isPrevChoice ? 2 : 1)
+                RoundedRectangle(cornerRadius: s.pt(11), style: .continuous)
+                    .stroke(isPrevChoice ? strokeBase : strokeBase.opacity(0.35), lineWidth: isPrevChoice ? s.pt(2) : 1)
             )
             .contentShape(Rectangle())
         }
@@ -1781,12 +1854,13 @@ public struct QuizView: View {
 
     // @elyx .scratch/phase6-2-root-library-quiz/root-quiz-complete-flow.elyx#quizCardBackUncollected
     private func uncollectedQuickCollectBox(surfaceForm: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: s.pt(10)) {
             Text("或順手加入單字庫並直接定級（點選即完成本題，首次出處記為「詞素庫 · \(surfaceForm)」）")
-                .font(.system(size: 12, weight: .medium))
+                .font(s.font(12, weight: .medium))
                 .foregroundStyle(palette.rootInk)
+                .fixedSize(horizontal: false, vertical: true)
 
-            HStack(spacing: 10) {
+            HStack(spacing: s.pt(10)) {
                 rateButton(
                     title: "+ 不會",
                     subtitle: "本輪重考 · 明天到期",
@@ -1818,11 +1892,11 @@ public struct QuizView: View {
                 }
             }
         }
-        .padding(14)
+        .padding(s.pt(14))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.rootBg.opacity(0.45), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(palette.rootBg.opacity(0.45), in: RoundedRectangle(cornerRadius: s.pt(12), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(12), style: .continuous)
                 .stroke(palette.rootBorder, lineWidth: 1)
         )
     }
@@ -1852,6 +1926,60 @@ public struct QuizView: View {
             "確定要暫時離開嗎？已作答的 \(answered) 題會立刻寫入 FSRS 排程，剩餘 \(remaining) 題將保留讓你稍後繼續作答。"
         }
 
+        let modalCard = VStack(alignment: .leading, spacing: s.pt(16)) {
+            Text(titleText)
+                .font(s.font(17, weight: .bold))
+                .foregroundStyle(palette.inkPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text(bodyText)
+                .font(s.font(14))
+                .foregroundStyle(palette.inkSecondary)
+                .lineSpacing(s.pt(4))
+                .fixedSize(horizontal: false, vertical: true)
+
+            if isMidnightGrace {
+                VStack(alignment: .leading, spacing: s.pt(5)) {
+                    Text("跨午夜進度保護已啟用（目前 \(nowClock)）")
+                        .font(s.font(13.5, weight: .bold))
+                        .foregroundStyle(palette.hlLearningInk)
+
+                    Text("因距離今日結束不足 1 小時，本次未完成進度已自動延長保留至 \(expiryClock)，不會在午夜立刻失效。")
+                        .font(s.font(12.5))
+                        .foregroundStyle(palette.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(s.pt(12))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(palette.hlLearningBg.opacity(0.45), in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
+                        .stroke(palette.hlLearningDot.opacity(0.6), lineWidth: 1)
+                )
+            }
+
+            HStack(spacing: s.pt(10)) {
+                Spacer()
+
+                QuizHomeSecondaryButton(title: "暫時退出並保留進度", palette: palette) {
+                    _ = appState.confirmExitActiveQuizAndSaveProgress(now: currentNow)
+                }
+
+                QuizHomePrimaryButton(title: "繼續作答", palette: palette) {
+                    appState.cancelExitActiveQuiz()
+                }
+            }
+            .padding(.top, s.pt(4))
+        }
+        .padding(s.pt(26))
+        .frame(maxWidth: s.pt(500), alignment: .leading)
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(16), style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: s.pt(16), style: .continuous)
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
+        .shadow(color: Color.black.opacity(0.2), radius: s.pt(24), x: 0, y: s.pt(8))
+
         return ZStack {
             Color.black.opacity(0.32)
                 .ignoresSafeArea()
@@ -1859,79 +1987,41 @@ public struct QuizView: View {
                     appState.cancelExitActiveQuiz()
                 }
 
-            VStack(alignment: .leading, spacing: 16) {
-                Text(titleText)
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(palette.inkPrimary)
-
-                Text(bodyText)
-                    .font(.system(size: 14))
-                    .foregroundStyle(palette.inkSecondary)
-                    .lineSpacing(4)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if isMidnightGrace {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("跨午夜進度保護已啟用（目前 \(nowClock)）")
-                            .font(.system(size: 13.5, weight: .bold))
-                            .foregroundStyle(palette.hlLearningInk)
-
-                        Text("因距離今日結束不足 1 小時，本次未完成進度已自動延長保留至 \(expiryClock)，不會在午夜立刻失效。")
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(palette.inkSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(palette.hlLearningBg.opacity(0.45), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .stroke(palette.hlLearningDot.opacity(0.6), lineWidth: 1)
-                    )
+            ViewThatFits(in: .vertical) {
+                modalCard
+                ScrollView {
+                    modalCard
                 }
-
-                HStack(spacing: 10) {
-                    Spacer()
-
-                    QuizHomeSecondaryButton(title: "暫時退出並保留進度", palette: palette) {
-                        _ = appState.confirmExitActiveQuizAndSaveProgress(now: currentNow)
-                    }
-
-                    QuizHomePrimaryButton(title: "繼續作答", palette: palette) {
-                        appState.cancelExitActiveQuiz()
-                    }
-                }
-                .padding(.top, 4)
             }
-            .padding(26)
-            .frame(maxWidth: 500, alignment: .leading)
-            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(palette.borderHairline, lineWidth: 1)
-            )
-            .shadow(color: Color.black.opacity(0.2), radius: 24, x: 0, y: 8)
+            .padding(s.pt(24))
         }
     }
 
     // MARK: - Checkpoint & Done Stages (#37)
 
-    private var quizCheckpointStage: some View {
+    private func quizCheckpointStage(availableSize: CGSize) -> some View {
+        let isCompactWidth = availableSize.width < s.pt(700)
+        let isCompactHeight = availableSize.height < s.pt(560)
+        let outerVPad = isCompactHeight ? s.pt(16) : s.pt(32)
+        let cardMinHeight = isCompactHeight
+            ? min(s.pt(380), max(s.pt(260), availableSize.height - outerVPad * 2 - s.pt(80)))
+            : s.pt(380)
+
         let nextPlan = appState.previewNextQuizRoundPlan()
         let freshCount = nextPlan.freshDueLemmas.count
         let carryCount = nextPlan.carryOverLemmas.count
         let totalWrongAccum = appState.quizAccumulatedWrongLemmas.count
 
-        return VStack(spacing: 14) {
+        return VStack(spacing: s.pt(14)) {
             HStack {
                 Button {
                     appState.returnToQuizHome()
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: s.pt(5)) {
                         Image(systemName: "chevron.left")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(s.icon(12, weight: .semibold))
                         Text("返回測驗首頁")
-                            .font(.system(size: 13.5, weight: .medium))
+                            .font(s.font(13.5, weight: .medium))
                     }
                     .foregroundStyle(palette.inkSecondary)
                 }
@@ -1940,56 +2030,58 @@ public struct QuizView: View {
                 Spacer()
 
                 Text("已完成第 \(appState.quizRoundNumber) 輪 · 本次累計 \(appState.quizTotalReviewed) 題")
-                    .font(.system(size: 13.5))
+                    .font(s.font(13.5))
                     .monospacedDigit()
                     .foregroundStyle(palette.inkMuted)
             }
 
-            VStack(spacing: 18) {
+            VStack(spacing: s.pt(18)) {
                 Text("恭喜，完成 \(appState.quizRoundAnswered) 題了！\n還有力氣繼續嗎？")
-                    .font(.custom("Georgia", size: 28).weight(.semibold))
+                    .font(s.customFont("Georgia", size: 28).weight(.semibold))
                     .foregroundStyle(palette.inkPrimary)
                     .multilineTextAlignment(.center)
-                    .lineSpacing(4)
+                    .lineSpacing(s.pt(4))
 
-                HStack(spacing: 20) {
-                    HStack(spacing: 6) {
-                        Circle().fill(palette.hlUnknownDot).frame(width: 8, height: 8)
+                HStack(spacing: s.pt(20)) {
+                    HStack(spacing: s.pt(6)) {
+                        Circle().fill(palette.hlUnknownDot).frame(width: s.pt(8), height: s.pt(8))
                         Text("不會 \(appState.quizRoundAgainCount)")
                     }
-                    HStack(spacing: 6) {
-                        Circle().fill(palette.hlMasteredDot).frame(width: 8, height: 8)
+                    HStack(spacing: s.pt(6)) {
+                        Circle().fill(palette.hlMasteredDot).frame(width: s.pt(8), height: s.pt(8))
                         Text("會 \(appState.quizRoundGoodCount)")
                     }
                 }
-                .font(.system(size: 14.5, weight: .medium))
+                .font(s.font(14.5, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(palette.inkSecondary)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 11)
-                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(.horizontal, s.pt(18))
+                .padding(.vertical, s.pt(11))
+                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
 
                 Text(
                     nextPlan.totalCount > 0
                         ? "繼續下一輪會抽取下 \(freshCount) 個新到期單字\(carryCount > 0 ? "，並穿插 \(carryCount) 個上一輪「不會」的單字" : "")。"
                         : "目前已經沒有更多新到期單字可以續輪。"
                 )
-                .font(.system(size: 14))
+                .font(s.font(14))
                 .foregroundStyle(palette.inkSecondary)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: 420)
+                .frame(maxWidth: s.pt(420))
+                .fixedSize(horizontal: false, vertical: true)
 
-                VStack(spacing: 10) {
+                VStack(spacing: s.pt(10)) {
                     if nextPlan.totalCount > 0 {
                         Button {
                             appState.continueNextQuizRound()
                         } label: {
                             Text("繼續下一輪（\(nextPlan.totalCount) 題）")
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(s.font(15, weight: .semibold))
                                 .foregroundStyle(palette.accentInk)
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                                .background(palette.accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .padding(.horizontal, s.pt(12))
+                                .padding(.vertical, s.pt(12))
+                                .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
                         }
                         .buttonStyle(.plain)
                     }
@@ -2002,35 +2094,44 @@ public struct QuizView: View {
                                 ? "先到這邊，進入錯題收尾（重考 \(totalWrongAccum) 個不會單字）"
                                 : "先到這邊，結束今天測驗"
                         )
-                        .font(.system(size: 14.5, weight: .medium))
+                        .font(s.font(14.5, weight: .medium))
+                        .multilineTextAlignment(.center)
                         .foregroundStyle(palette.inkPrimary)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
-                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .padding(.horizontal, s.pt(12))
+                        .padding(.vertical, s.pt(11))
+                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                                 .stroke(palette.borderStrong, lineWidth: 1)
                         )
                     }
                     .buttonStyle(.plain)
                 }
-                .frame(maxWidth: 360)
-                .padding(.top, 4)
+                .frame(maxWidth: s.pt(360))
+                .padding(.top, s.pt(4))
             }
-            .padding(.horizontal, 40)
-            .padding(.vertical, 44)
-            .frame(maxWidth: .infinity, minHeight: 380)
-            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(.horizontal, isCompactWidth ? s.pt(24) : s.pt(40))
+            .padding(.vertical, isCompactHeight ? s.pt(28) : s.pt(44))
+            .frame(maxWidth: .infinity, minHeight: cardMinHeight)
+            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(18), style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(18), style: .continuous)
                     .stroke(palette.borderHairline, lineWidth: 1)
             )
-            .shadow(color: palette.cardShadow, radius: 18, x: 0, y: 8)
+            .shadow(color: palette.cardShadow, radius: s.pt(18), x: 0, y: s.pt(8))
         }
-        .frame(maxWidth: 680)
+        .frame(maxWidth: s.pt(680))
     }
 
-    private var quizDoneStage: some View {
+    private func quizDoneStage(availableSize: CGSize) -> some View {
+        let isCompactWidth = availableSize.width < s.pt(700)
+        let isCompactHeight = availableSize.height < s.pt(560)
+        let outerVPad = isCompactHeight ? s.pt(16) : s.pt(32)
+        let cardMinHeight = isCompactHeight
+            ? min(s.pt(360), max(s.pt(240), availableSize.height - outerVPad * 2 - s.pt(40)))
+            : s.pt(360)
+
         let hasMoreDue = appState.quizHomeSummary.nextRoundCount > 0
         let canReturnToRoot = appState.isRootQuizMode && appState.hasRootLibraryReturnEntry
 
@@ -2055,102 +2156,118 @@ public struct QuizView: View {
             )
         }
 
-        return VStack(spacing: 18) {
+        return VStack(spacing: s.pt(18)) {
             Text(doneTitle)
-                .font(.custom("Georgia", size: 30).weight(.semibold))
+                .font(s.customFont("Georgia", size: 30).weight(.semibold))
                 .foregroundStyle(palette.inkPrimary)
+                .multilineTextAlignment(.center)
 
             Text(doneSubtitle)
-                .font(.system(size: 15))
+                .font(s.font(15))
                 .foregroundStyle(palette.inkSecondary)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: 440)
+                .frame(maxWidth: s.pt(440))
+                .fixedSize(horizontal: false, vertical: true)
 
-            HStack(spacing: 10) {
-                if canReturnToRoot, let returnEntry = appState.activeCrossPageReturnEntry {
-                    Button {
-                        appState.returnToQuizHome(now: currentNow)
-                        _ = appState.popCrossPageReturn()
-                    } label: {
-                        Text(returnEntry.backButtonLabel)
-                            .font(.system(size: 14.5, weight: .semibold))
-                            .foregroundStyle(palette.accentInk)
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 10)
-                            .background(palette.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: s.pt(10)) {
+                    quizDoneActionButtons(canReturnToRoot: canReturnToRoot, restartTitle: restartTitle)
                 }
-
-                Button {
-                    appState.restartQuizFromDone(now: currentNow)
-                } label: {
-                    Text(restartTitle)
-                        .font(.system(size: 14.5, weight: canReturnToRoot ? .medium : .semibold))
-                        .foregroundStyle(canReturnToRoot ? palette.inkPrimary : palette.accentInk)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 10)
-                        .background(
-                            canReturnToRoot ? palette.bgSurfaceSoft : palette.accent,
-                            in: RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        )
-                        .overlay {
-                            if canReturnToRoot {
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .stroke(palette.borderStrong, lineWidth: 1)
-                            }
-                        }
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    appState.clearCrossPageReturnStack()
-                    appState.returnToQuizHome(now: currentNow)
-                } label: {
-                    Text("回到測驗首頁")
-                        .font(.system(size: 14.5, weight: .medium))
-                        .foregroundStyle(palette.inkPrimary)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .stroke(palette.borderStrong, lineWidth: 1)
-                        )
-                }
-                .buttonStyle(.plain)
-
-                if !canReturnToRoot {
-                    Button {
-                        appState.clearCrossPageReturnStack()
-                        appState.returnToQuizHome(now: currentNow)
-                        appState.destination = .articles
-                    } label: {
-                        Text("回到閱讀")
-                            .font(.system(size: 14.5, weight: .medium))
-                            .foregroundStyle(palette.inkPrimary)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .stroke(palette.borderStrong, lineWidth: 1)
-                            )
-                    }
-                    .buttonStyle(.plain)
+                VStack(spacing: s.pt(10)) {
+                    quizDoneActionButtons(canReturnToRoot: canReturnToRoot, restartTitle: restartTitle)
                 }
             }
-            .padding(.top, 6)
+            .padding(.top, s.pt(6))
         }
-        .padding(.horizontal, 40)
-        .padding(.vertical, 48)
-        .frame(maxWidth: 680, minHeight: 360)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.horizontal, isCompactWidth ? s.pt(24) : s.pt(40))
+        .padding(.vertical, isCompactHeight ? s.pt(28) : s.pt(48))
+        .frame(maxWidth: s.pt(680), minHeight: cardMinHeight)
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(18), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(18), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
-        .shadow(color: palette.cardShadow, radius: 18, x: 0, y: 8)
+        .shadow(color: palette.cardShadow, radius: s.pt(18), x: 0, y: s.pt(8))
+    }
+
+    @ViewBuilder
+    private func quizDoneActionButtons(canReturnToRoot: Bool, restartTitle: String) -> some View {
+        if canReturnToRoot, let returnEntry = appState.activeCrossPageReturnEntry {
+            Button {
+                appState.returnToQuizHome(now: currentNow)
+                _ = appState.popCrossPageReturn()
+            } label: {
+                Text(returnEntry.backButtonLabel)
+                    .font(s.font(14.5, weight: .semibold))
+                    .foregroundStyle(palette.accentInk)
+                    .padding(.horizontal, s.pt(18))
+                    .padding(.vertical, s.pt(10))
+                    .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+        }
+
+        Button {
+            appState.restartQuizFromDone(now: currentNow)
+        } label: {
+            Text(restartTitle)
+                .font(s.font(14.5, weight: canReturnToRoot ? .medium : .semibold))
+                .foregroundStyle(canReturnToRoot ? palette.inkPrimary : palette.accentInk)
+                .padding(.horizontal, s.pt(18))
+                .padding(.vertical, s.pt(10))
+                .background(
+                    canReturnToRoot ? palette.bgSurfaceSoft : palette.accent,
+                    in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
+                )
+                .overlay {
+                    if canReturnToRoot {
+                        RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
+                            .stroke(palette.borderStrong, lineWidth: 1)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+
+        Button {
+            appState.clearCrossPageReturnStack()
+            appState.returnToQuizHome(now: currentNow)
+        } label: {
+            Text("回到測驗首頁")
+                .font(s.font(14.5, weight: .medium))
+                .foregroundStyle(palette.inkPrimary)
+                .padding(.horizontal, s.pt(16))
+                .padding(.vertical, s.pt(10))
+                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
+                        .stroke(palette.borderStrong, lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+
+        if !canReturnToRoot {
+            Button {
+                appState.clearCrossPageReturnStack()
+                appState.returnToQuizHome(now: currentNow)
+                appState.destination = .articles
+            } label: {
+                Text("回到閱讀")
+                    .font(s.font(14.5, weight: .medium))
+                    .foregroundStyle(palette.inkPrimary)
+                    .padding(.horizontal, s.pt(16))
+                    .padding(.vertical, s.pt(10))
+                    .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
+                            .stroke(palette.borderStrong, lineWidth: 1)
+                    )
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+        }
     }
 
     // MARK: - Keyboard Monitor
@@ -2238,21 +2355,24 @@ private struct QuizHomePrimaryButton: View {
     let palette: ThemePalette
     let action: () -> Void
 
+    @Environment(\.interfaceScale) private var uiScale
     @State private var isHovered: Bool = false
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 14, weight: .semibold))
+                .font(s.font(14, weight: .semibold))
                 .foregroundStyle(palette.accentInk)
                 .lineLimit(1)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 9)
+                .padding(.horizontal, s.pt(18))
+                .padding(.vertical, s.pt(9))
                 .background(
                     (isHovered && !isDisabled ? palette.accentHover : palette.accent),
-                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)
@@ -2267,25 +2387,28 @@ private struct QuizHomeSecondaryButton: View {
     let palette: ThemePalette
     let action: () -> Void
 
+    @Environment(\.interfaceScale) private var uiScale
     @State private var isHovered: Bool = false
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(s.font(13, weight: .semibold))
                 .foregroundStyle(isHovered && !isDisabled ? palette.inkPrimary : palette.inkSecondary)
                 .lineLimit(1)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
+                .padding(.horizontal, s.pt(14))
+                .padding(.vertical, s.pt(8))
                 .background(
                     (isHovered && !isDisabled ? palette.bgHover : palette.bgSurfaceSoft),
-                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                         .stroke(palette.borderHairline, lineWidth: 1)
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)
@@ -2302,37 +2425,40 @@ private struct QuizHomeScopeToggle: View {
     let palette: ThemePalette
     let action: () -> Void
 
+    @Environment(\.interfaceScale) private var uiScale
     @State private var isHovered: Bool = false
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 7) {
+            HStack(spacing: s.pt(7)) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(4), style: .continuous)
                         .fill(isChecked ? palette.accent : palette.bgSurface)
-                        .frame(width: 15, height: 15)
+                        .frame(width: s.pt(15), height: s.pt(15))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                .stroke(isChecked ? palette.accent : palette.borderStrong, lineWidth: 1.5)
+                            RoundedRectangle(cornerRadius: s.pt(4), style: .continuous)
+                                .stroke(isChecked ? palette.accent : palette.borderStrong, lineWidth: s.pt(1.5))
                         )
 
                     if isChecked {
                         Image(systemName: "checkmark")
-                            .font(.system(size: 9.5, weight: .bold))
+                            .font(s.icon(9.5, weight: .bold))
                             .foregroundStyle(palette.accentInk)
                     }
                 }
 
                 Circle()
                     .fill(dotColor)
-                    .frame(width: 7, height: 7)
+                    .frame(width: s.pt(7), height: s.pt(7))
 
                 Text(title)
-                    .font(.system(size: 13, weight: isChecked ? .medium : .regular))
+                    .font(s.font(13, weight: isChecked ? .medium : .regular))
                     .foregroundStyle(isChecked || isHovered ? palette.inkPrimary : palette.inkSecondary)
 
                 Text("\(count)")
-                    .font(.system(size: 12.5))
+                    .font(s.font(12.5))
                     .monospacedDigit()
                     .foregroundStyle(palette.inkMuted)
             }

@@ -6,13 +6,13 @@ extension VocabLibraryView {
     // MARK: - Inline Filter Drawer & Collapsed Filter Strip (#46, #47)
 
     var inlineFilterDrawer: some View {
-        let dateColumns = Array(repeating: GridItem(.flexible(), spacing: 5), count: 3)
+        let dateColumns = Array(repeating: GridItem(.flexible(), spacing: s.pt(5)), count: 3)
 
-        return VStack(alignment: .leading, spacing: 11) {
+        return VStack(alignment: .leading, spacing: s.pt(11)) {
             // 0. Entry Form 3-way Sliding Segmented Control (全部 / 單字 / 片語, #69)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: s.pt(6)) {
                 Text("詞條型態")
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(s.font(11.5, weight: .semibold))
                     .foregroundStyle(palette.inkMuted)
 
                 SlidingSegmentedControl(
@@ -25,29 +25,31 @@ extension VocabLibraryView {
                     }
                 ) { form, isSelected, ink in
                     Text(form.displayTitle)
-                        .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                        .font(s.font(12, weight: isSelected ? .semibold : .medium))
                         .foregroundStyle(ink)
-                        .padding(.vertical, 5)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .padding(.vertical, s.pt(5))
                 }
             }
 
             // 1. Date Presets + Expandable Themed Mini Calendar
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: s.pt(6)) {
                 HStack {
                     Text("加入日期")
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .font(s.font(11.5, weight: .semibold))
                         .foregroundStyle(palette.inkMuted)
                     Spacer()
                     if dateFilterPreset != .all {
                         Text(dateFilterBadgeLabel)
-                            .font(.system(size: 11.5, weight: .medium))
+                            .font(s.font(11.5, weight: .medium))
                             .monospacedDigit()
                             .foregroundStyle(palette.accent)
                     }
                 }
 
                 VStack(spacing: 0) {
-                    LazyVGrid(columns: dateColumns, spacing: 5) {
+                    LazyVGrid(columns: dateColumns, spacing: s.pt(5)) {
                         ForEach(DateFilterPreset.allCases, id: \.self) { preset in
                             let isActive = dateFilterPreset == preset
                             Button {
@@ -57,16 +59,16 @@ extension VocabLibraryView {
                                 }
                             } label: {
                                 Text(preset.displayTitle)
-                                    .font(.system(size: 12, weight: isActive ? .semibold : .medium))
+                                    .font(s.font(12, weight: isActive ? .semibold : .medium))
                                     .foregroundStyle(isActive ? palette.accent : palette.inkSecondary)
                                     .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 5)
+                                    .padding(.vertical, s.pt(5))
                                     .background(
                                         isActive ? palette.accentSoft : palette.bgSurface,
-                                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                                     )
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                                             .stroke(isActive ? palette.accent : palette.borderHairline, lineWidth: 1)
                                     )
                                     .contentShape(Rectangle())
@@ -90,15 +92,15 @@ extension VocabLibraryView {
                             displayedMonth: $calendarMonth,
                             today: Date()
                         )
-                        .padding(.top, 8)
+                        .padding(.top, s.pt(8))
                     }
                 }
             }
 
             // 2. Origin 4-way Sliding Segmented Control
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: s.pt(6)) {
                 Text("出處")
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(s.font(11.5, weight: .semibold))
                     .foregroundStyle(palette.inkMuted)
 
                 SlidingSegmentedControl(
@@ -111,20 +113,22 @@ extension VocabLibraryView {
                     }
                 ) { origin, isSelected, ink in
                     Text(shortOriginTitle(origin))
-                        .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                        .font(s.font(12, weight: isSelected ? .semibold : .medium))
                         .foregroundStyle(ink)
-                        .padding(.vertical, 5)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .padding(.vertical, s.pt(5))
                 }
             }
 
             // 3. Inline Scrollable Article List
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: s.pt(6)) {
                 Text("出現文章")
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(s.font(11.5, weight: .semibold))
                     .foregroundStyle(palette.inkMuted)
 
                 ScrollView {
-                    VStack(spacing: 1) {
+                    VStack(spacing: s.pt(1)) {
                         articleOptionRow(
                             key: "all",
                             title: "全部文章",
@@ -145,8 +149,8 @@ extension VocabLibraryView {
                             Rectangle()
                                 .fill(palette.borderHairline)
                                 .frame(height: 1)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 3)
+                                .padding(.horizontal, s.pt(6))
+                                .padding(.vertical, s.pt(3))
 
                             ForEach(appState.articles) { article in
                                 articleOptionRow(
@@ -159,24 +163,24 @@ extension VocabLibraryView {
                             }
                         }
                     }
-                    .padding(4)
+                    .padding(s.pt(4))
                 }
-                .frame(maxHeight: 120)
-                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .frame(maxHeight: s.pt(120))
+                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                         .stroke(palette.borderHairline, lineWidth: 1)
                 )
             }
 
             // 4. Single-Select Tag Filter (#49)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: s.pt(6)) {
                 Text("詞條標籤")
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(s.font(11.5, weight: .semibold))
                     .foregroundStyle(palette.inkMuted)
 
                 ScrollView {
-                    VStack(spacing: 1) {
+                    VStack(spacing: s.pt(1)) {
                         tagOptionRow(
                             key: "all",
                             title: "全部標籤",
@@ -201,8 +205,8 @@ extension VocabLibraryView {
                             Rectangle()
                                 .fill(palette.borderHairline)
                                 .frame(height: 1)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 3)
+                                .padding(.horizontal, s.pt(6))
+                                .padding(.vertical, s.pt(3))
 
                             ForEach(appState.vocabTags) { summary in
                                 tagOptionRow(
@@ -217,19 +221,19 @@ extension VocabLibraryView {
                             }
                         }
                     }
-                    .padding(4)
+                    .padding(s.pt(4))
                 }
-                .frame(maxHeight: 120)
-                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .frame(maxHeight: s.pt(120))
+                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                         .stroke(palette.borderHairline, lineWidth: 1)
                 )
             }
 
             // 5. Drawer Footer: Match Count + 取消 (clear & close) + 完成 (keep & close)
-            HStack(spacing: 8) {
-                HStack(spacing: 3) {
+            HStack(spacing: s.pt(8)) {
+                HStack(spacing: s.pt(3)) {
                     Text("符合")
                         .foregroundStyle(palette.inkSecondary)
                     Text("\(items.count)")
@@ -239,7 +243,7 @@ extension VocabLibraryView {
                     Text("詞")
                         .foregroundStyle(palette.inkSecondary)
                 }
-                .font(.system(size: 12, weight: .medium))
+                .font(s.font(12, weight: .medium))
 
                 Spacer()
 
@@ -253,33 +257,33 @@ extension VocabLibraryView {
                     isFilterDrawerOpen = false
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 12, weight: .medium))
+                .font(s.font(12, weight: .medium))
                 .foregroundStyle(palette.inkSecondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4.5)
-                .background(Color.clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .padding(.horizontal, s.pt(10))
+                .padding(.vertical, s.pt(4.5))
+                .background(Color.clear, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
                 .contentShape(Rectangle())
 
                 Button("完成") {
                     isFilterDrawerOpen = false
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 12, weight: .semibold))
+                .font(s.font(12, weight: .semibold))
                 .foregroundStyle(palette.accentInk)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 4.5)
-                .background(palette.accent, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .padding(.horizontal, s.pt(12))
+                .padding(.vertical, s.pt(4.5))
+                .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
                 .contentShape(Rectangle())
             }
-            .padding(.top, 10)
+            .padding(.top, s.pt(10))
             .overlay(alignment: .top) {
                 Rectangle()
                     .fill(palette.borderHairline)
                     .frame(height: 1)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, s.pt(16))
+        .padding(.vertical, s.pt(12))
     }
 
     private func tagOptionRow(
@@ -292,30 +296,30 @@ extension VocabLibraryView {
     ) -> some View {
         let isHovered = hoveredTagOptionKey == key
 
-        return HStack(spacing: 4) {
+        return HStack(spacing: s.pt(4)) {
             Button(action: action) {
-                HStack(spacing: 7) {
+                HStack(spacing: s.pt(7)) {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .frame(width: 13)
+                        .font(s.icon(10.5, weight: .semibold))
+                        .frame(width: s.pt(13))
                         .opacity(isSelected ? 1 : 0)
 
                     Text(title)
-                        .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                        .font(s.font(12, weight: isSelected ? .semibold : .regular))
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                     if let count {
                         Text("\(count)")
-                            .font(.system(size: 11))
+                            .font(s.font(11))
                             .monospacedDigit()
                             .foregroundStyle(isSelected ? palette.accent : palette.inkMuted)
                     }
                 }
                 .foregroundStyle(isSelected ? palette.accent : (isHovered ? palette.inkPrimary : palette.inkSecondary))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5.5)
+                .padding(.horizontal, s.pt(8))
+                .padding(.vertical, s.pt(5.5))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -334,9 +338,9 @@ extension VocabLibraryView {
                     }
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 10.5, weight: .semibold))
+                        .font(s.icon(10.5, weight: .semibold))
                         .foregroundStyle(palette.inkMuted)
-                        .frame(width: 22, height: 22)
+                        .frame(width: s.pt(22), height: s.pt(22))
                         .contentShape(Rectangle())
                 }
                 .menuStyle(.borderlessButton)
@@ -347,7 +351,7 @@ extension VocabLibraryView {
             }
         }
         .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                 .fill(isSelected ? palette.accentSoft : (isHovered ? palette.bgHover : Color.clear))
         )
         .onHover { hovering in
@@ -372,23 +376,23 @@ extension VocabLibraryView {
         let isHovered = hoveredArticleOptionKey == key
 
         return Button(action: action) {
-            HStack(spacing: 7) {
+            HStack(spacing: s.pt(7)) {
                 Image(systemName: "checkmark")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .frame(width: 13)
+                    .font(s.icon(10.5, weight: .semibold))
+                    .frame(width: s.pt(13))
                     .opacity(isSelected ? 1 : 0)
 
                 Text(title)
-                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                    .font(s.font(12, weight: isSelected ? .semibold : .regular))
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .foregroundStyle(isSelected ? palette.accent : (isHovered ? palette.inkPrimary : palette.inkSecondary))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5.5)
+            .padding(.horizontal, s.pt(8))
+            .padding(.vertical, s.pt(5.5))
             .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                     .fill(isSelected ? palette.accentSoft : (isHovered ? palette.bgHover : Color.clear))
             )
             .contentShape(Rectangle())
@@ -431,8 +435,8 @@ extension VocabLibraryView {
     }
 
     var activeFilterSummaryStrip: some View {
-        HStack(alignment: .center, spacing: 8) {
-            WrappingFlowLayout(horizontalSpacing: 5, verticalSpacing: 5) {
+        HStack(alignment: .center, spacing: s.pt(8)) {
+            WrappingFlowLayout(horizontalSpacing: s.pt(5), verticalSpacing: s.pt(5)) {
                 if formFilter != .all {
                     activeFilterChip(label: formFilter.displayTitle) {
                         formFilter = .all
@@ -463,38 +467,38 @@ extension VocabLibraryView {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             Text("\(items.count) 詞")
-                .font(.system(size: 11.5, weight: .semibold))
+                .font(s.font(11.5, weight: .semibold))
                 .monospacedDigit()
                 .foregroundStyle(palette.accent)
                 .fixedSize()
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 7)
+        .padding(.horizontal, s.pt(14))
+        .padding(.vertical, s.pt(7))
     }
 
     private func activeFilterChip(label: String, onRemove: @escaping () -> Void) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: s.pt(4)) {
             Text(label)
-                .font(.system(size: 11.5, weight: .medium))
+                .font(s.font(11.5, weight: .medium))
                 .foregroundStyle(palette.accent)
                 .lineLimit(1)
                 .truncationMode(.tail)
 
             Button(action: onRemove) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(s.icon(9, weight: .semibold))
                     .foregroundStyle(palette.inkMuted)
-                    .padding(2)
+                    .padding(s.pt(2))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("移除此條件")
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 3)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .padding(.horizontal, s.pt(7))
+        .padding(.vertical, s.pt(3))
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
     }

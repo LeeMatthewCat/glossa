@@ -215,12 +215,15 @@ struct OnboardingMeasuredSentence: @unchecked Sendable {
     let clusters: [MeasuredCluster]
     let horizontalSpacing: CGFloat
     let verticalSpacing: CGFloat
+    let wordPadH: CGFloat
+    let wordPadV: CGFloat
 
     struct CacheKey: Hashable {
         let unitId: Int
         let sizeHalfPt: Int
         let weightCode: Int
         let accentSignature: Int
+        let scaleHalfPct: Int
     }
 
     @MainActor
@@ -238,10 +241,12 @@ struct OnboardingMeasuredSentence: @unchecked Sendable {
         fontSize: CGFloat,
         fontWeight: Font.Weight,
         accentIds: Set<Int>,
-        highlightStyles: [Int: HighlightStyle]
+        highlightStyles: [Int: HighlightStyle],
+        interfaceScale: CGFloat = 1.0
     ) -> OnboardingMeasuredSentence {
         let baseWeightCode = OnboardingCTLineCache.weightCode(for: fontWeight)
         let sizeHalfPt = Int((fontSize * 2.0).rounded())
+        let scaleHalfPct = Int((max(0.5, interfaceScale) * 200.0).rounded())
         var accentSig = 0
         if !accentIds.isEmpty {
             for id in accentIds where (highlightStyles[id] ?? HighlightStyle.none) == HighlightStyle.none {
@@ -252,12 +257,16 @@ struct OnboardingMeasuredSentence: @unchecked Sendable {
             unitId: unitId,
             sizeHalfPt: sizeHalfPt,
             weightCode: baseWeightCode,
-            accentSignature: accentSig
+            accentSignature: accentSig,
+            scaleHalfPct: scaleHalfPct
         )
         if let cached = cache[cacheKey] {
             return cached
         }
 
+        let s = InterfaceScaler(interfaceScale)
+        let padH = s.pt(2)
+        let padV = s.pt(1)
         let baseKey = OnboardingCTLineCache.fontKey(fontSize: fontSize, weightCode: baseWeightCode)
         let semiboldKey = OnboardingCTLineCache.fontKey(fontSize: fontSize, weightCode: max(baseWeightCode, 1))
 
@@ -276,8 +285,8 @@ struct OnboardingMeasuredSentence: @unchecked Sendable {
                     let style = highlightStyles[token.id] ?? .none
                     let isAccentSemibold = accentIds.contains(token.id) && style == .none
                     let m = OnboardingCTLineCache.line(for: token.text, fontKey: isAccentSemibold ? semiboldKey : baseKey)
-                    let w = m.width + 4 // .padding(.horizontal, 2)
-                    let h = m.lineHeight + 2 // .padding(.vertical, 1)
+                    let w = m.width + padH * 2
+                    let h = m.lineHeight + padV * 2
                     pieces.append(MeasuredPiece(
                         kind: .word(tokenId: token.id),
                         line: m.line,
@@ -322,8 +331,10 @@ struct OnboardingMeasuredSentence: @unchecked Sendable {
 
         let built = OnboardingMeasuredSentence(
             clusters: measuredClusters,
-            horizontalSpacing: max(4, fontSize * 0.27),
-            verticalSpacing: fontSize * 0.34
+            horizontalSpacing: max(s.pt(4), fontSize * 0.27),
+            verticalSpacing: fontSize * 0.34,
+            wordPadH: padH,
+            wordPadV: padV
         )
         cache[cacheKey] = built
         return built
@@ -468,6 +479,8 @@ struct OnboardingAnchorReportSpec: Equatable {
 /// 導覽專用極速句子繪製器：1:1 還原主 App `WordTokenView` + `WrappingFlowLayout` 的排版、柔和螢光筆、專有名詞虛線、選取外框與單字模擬鼠標定位，
 /// 將 13 句無互動 SwiftUI 視圖節點壓縮為快取 `CTLine` Canvas，切換主題、縮放側欄與推進節拍近乎零開銷。
 struct OnboardingTokenizedSentenceView: View, Equatable {
+    @Environment(\.interfaceScale) private var uiScale
+
     let unit: OnboardingUnit
     let fontSize: CGFloat
     let fontWeight: Font.Weight
@@ -530,6 +543,8 @@ struct OnboardingTokenizedSentenceView: View, Equatable {
         lhs.anchorReport == rhs.anchorReport
     }
 
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     private struct ResolvedRenderState {
         let styles: [Int: HighlightStyle]
         let selectedIds: Set<Int>
@@ -587,7 +602,8 @@ struct OnboardingTokenizedSentenceView: View, Equatable {
             fontSize: fontSize,
             fontWeight: fontWeight,
             accentIds: accentIds,
-            highlightStyles: styles
+            highlightStyles: styles,
+            interfaceScale: uiScale
         )
         return ResolvedRenderState(
             styles: styles,
@@ -634,15 +650,15 @@ struct OnboardingTokenizedSentenceView: View, Equatable {
                         let isCorefHighlighted = corefHighlightedIds.contains(tokenId)
 
                         if isCorefHighlighted {
-                            let pillRect = rect.insetBy(dx: -2, dy: -1)
-                            let pillPath = Path(roundedRect: pillRect, cornerRadius: 6)
+                            let pillRect = rect.insetBy(dx: -measured.wordPadH, dy: -measured.wordPadV)
+                            let pillPath = Path(roundedRect: pillRect, cornerRadius: s.pt(6))
                             context.fill(pillPath, with: .color(palette.corefBg))
-                            context.stroke(pillPath, with: .color(palette.corefBorder), lineWidth: 1.5)
+                            context.stroke(pillPath, with: .color(palette.corefBorder), lineWidth: max(1, 1.5 * uiScale))
                         } else if isProperSelected {
-                            let pillRect = rect.insetBy(dx: -2, dy: -1)
-                            let pillPath = Path(roundedRect: pillRect, cornerRadius: 6)
+                            let pillRect = rect.insetBy(dx: -measured.wordPadH, dy: -measured.wordPadV)
+                            let pillPath = Path(roundedRect: pillRect, cornerRadius: s.pt(6))
                             context.fill(pillPath, with: .color(palette.hlProperSurface))
-                            context.stroke(pillPath, with: .color(palette.hlProperBorder), lineWidth: 1.5)
+                            context.stroke(pillPath, with: .color(palette.hlProperBorder), lineWidth: max(1, 1.5 * uiScale))
                         } else {
                             let bgColor: Color? = {
                                 if piece.isSemiboldAccent { return palette.accentSoft }
@@ -654,7 +670,7 @@ struct OnboardingTokenizedSentenceView: View, Equatable {
                                 }
                             }()
                             if let bgColor {
-                                context.fill(Path(roundedRect: rect, cornerRadius: 5), with: .color(bgColor))
+                                context.fill(Path(roundedRect: rect, cornerRadius: s.pt(5)), with: .color(bgColor))
                             }
                         }
 
@@ -666,21 +682,21 @@ struct OnboardingTokenizedSentenceView: View, Equatable {
                         }
                         if let underlineColor {
                             var dashPath = Path()
-                            let uy = rect.maxY - 1
-                            dashPath.move(to: CGPoint(x: rect.minX + 1, y: uy))
-                            dashPath.addLine(to: CGPoint(x: rect.maxX - 1, y: uy))
-                            context.stroke(dashPath, with: .color(underlineColor), style: StrokeStyle(lineWidth: 1.6, dash: [4, 2.5]))
+                            let uy = rect.maxY - s.pt(1)
+                            dashPath.move(to: CGPoint(x: rect.minX + s.pt(1), y: uy))
+                            dashPath.addLine(to: CGPoint(x: rect.maxX - s.pt(1), y: uy))
+                            context.stroke(dashPath, with: .color(underlineColor), style: StrokeStyle(lineWidth: max(1, 1.6 * uiScale), dash: [s.pt(4), s.pt(2.5)]))
                         }
 
                         if isSelected {
                             context.stroke(
-                                Path(roundedRect: rect, cornerRadius: 5),
+                                Path(roundedRect: rect, cornerRadius: s.pt(5)),
                                 with: .color(palette.wordSelectedRing),
-                                lineWidth: 1.8
+                                lineWidth: max(1, 1.8 * uiScale)
                             )
                         }
 
-                        textDraws.append((piece.line, rect.minX + 2, rect.minY + 1 + piece.ascent, piece.isSemiboldAccent))
+                        textDraws.append((piece.line, rect.minX + measured.wordPadH, rect.minY + measured.wordPadV + piece.ascent, piece.isSemiboldAccent))
 
                     case .nonWord:
                         textDraws.append((piece.line, rect.minX, rect.minY + piece.ascent, false))

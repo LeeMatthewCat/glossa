@@ -5,10 +5,12 @@ import ReadingCore
 
 struct RootHomeOverviewView: View {
     @Bindable var appState: AppState
+    @Environment(\.interfaceScale) private var uiScale
     let detail: WordRootDetailSnapshot
 
     private var palette: ThemePalette { appState.palette }
     private var summary: WordRootLibraryItem { detail.summary }
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -16,7 +18,7 @@ struct RootHomeOverviewView: View {
 
             ScrollViewReader { scrollProxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: s.pt(16)) {
                         heroHeader
 
                         statCardsRow
@@ -41,9 +43,9 @@ struct RootHomeOverviewView: View {
                             uncommonWordsPreviewCard
                         }
                     }
-                    .frame(maxWidth: 920, alignment: .leading)
-                    .padding(.horizontal, 40)
-                    .padding(.vertical, 22)
+                    .frame(maxWidth: s.pt(920), alignment: .leading)
+                    .padding(.horizontal, s.pt(40))
+                    .padding(.vertical, s.pt(22))
                     .frame(maxWidth: .infinity, alignment: .top)
                 }
                 .onAppear {
@@ -63,14 +65,15 @@ struct RootHomeOverviewView: View {
     // MARK: - Top Return Bar (#rootDetailPage)
 
     private var returnBar: some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: s.pt(12)) {
             Button {
                 appState.returnFromMorphemeDetail()
             } label: {
                 Text(appState.morphemeDetailBackButtonLabel(for: .root))
-                    .font(.system(size: 13, weight: .bold))
+                    .font(s.font(13, weight: .bold))
                     .foregroundStyle(palette.accent)
-                    .padding(.leading, appState.sidebarCollapsed ? 28 : 0)
+                    .lineLimit(1)
+                    .padding(.leading, appState.sidebarCollapsed ? s.pt(28) : 0)
             }
             .buttonStyle(.plain)
             .pointingHandHover()
@@ -78,11 +81,12 @@ struct RootHomeOverviewView: View {
             Spacer()
 
             Text(rootFSRSStatusLabel)
-                .font(.system(size: 12))
+                .font(s.font(12))
                 .foregroundStyle(palette.inkMuted)
+                .lineLimit(1)
         }
-        .padding(.horizontal, 32)
-        .frame(height: 44)
+        .padding(.horizontal, s.pt(32))
+        .frame(height: s.pt(44))
         .background(palette.bgSurfaceSoft)
         .overlay(alignment: .bottom) {
             Rectangle()
@@ -108,15 +112,15 @@ struct RootHomeOverviewView: View {
     // MARK: - Hero Header
 
     private var heroHeader: some View {
-        HStack(alignment: .top, spacing: 20) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(alignment: .top, spacing: s.pt(20)) {
+            VStack(alignment: .leading, spacing: s.pt(8)) {
+                WrappingFlowLayout(horizontalSpacing: s.pt(12), verticalSpacing: s.pt(6)) {
                     Text(summary.surfaceForm)
-                        .font(.custom("Georgia", size: 34).weight(.bold))
+                        .font(s.customFont("Georgia", size: 34).weight(.bold))
                         .foregroundStyle(palette.inkPrimary)
 
                     Text(summary.coreMeaningZh)
-                        .font(.system(size: 19, weight: .bold))
+                        .font(s.font(19, weight: .bold))
                         .foregroundStyle(palette.accent)
 
                     let originChip = summary.originChipDisplayZh.isEmpty
@@ -124,10 +128,10 @@ struct RootHomeOverviewView: View {
                         : summary.originChipDisplayZh
                     if !originChip.isEmpty {
                         Text(originChip)
-                            .font(.system(size: 12, weight: .medium))
+                            .font(s.font(12, weight: .medium))
                             .foregroundStyle(palette.rootInk)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 4)
+                            .padding(.horizontal, s.pt(12))
+                            .padding(.vertical, s.pt(4))
                             .background(palette.rootBg, in: Capsule())
                             .overlay(
                                 Capsule()
@@ -138,17 +142,17 @@ struct RootHomeOverviewView: View {
 
                 if !summary.explanationZh.isEmpty {
                     Text(summary.explanationZh)
-                        .font(.system(size: 13.5))
+                        .font(s.font(13.5))
                         .foregroundStyle(palette.inkSecondary)
-                        .lineSpacing(4)
+                        .lineSpacing(s.pt(4))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            VStack(alignment: .trailing, spacing: 5) {
+            VStack(alignment: .trailing, spacing: s.pt(5)) {
                 Text("詞素熟悉度")
-                    .font(.system(size: 11.5))
+                    .font(s.font(11.5))
                     .foregroundStyle(palette.inkMuted)
 
                 MorphemeFamiliaritySegmentedControl(
@@ -169,16 +173,19 @@ struct RootHomeOverviewView: View {
     // MARK: - 3-Column Equal-Width Stat Cards
 
     private var statCardsRow: some View {
-        HStack(spacing: 12) {
+        LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: s.pt(225)), spacing: s.pt(12))],
+            spacing: s.pt(12)
+        ) {
             // Card 1: Total words + dynamic common cutoff
             statCard(title: "收錄詞彙") {
                 Text("\(summary.totalWordCount) 字")
-                    .font(.system(size: 22, weight: .bold))
+                    .font(s.font(22, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(palette.inkPrimary)
 
                 Text("常用字 \(summary.commonWordCount)（上限 \(WordRootLibraryPolicy.maxCommonWordCount)）· 較不常用 \(summary.uncommonWordCount)")
-                    .font(.system(size: 12))
+                    .font(s.font(12))
                     .monospacedDigit()
                     .foregroundStyle(palette.inkMuted)
                     .lineLimit(2)
@@ -187,12 +194,12 @@ struct RootHomeOverviewView: View {
             // Card 2: In user vocab library
             statCard(title: "已在單字庫") {
                 Text("\(summary.savedWordCount) 字")
-                    .font(.system(size: 22, weight: .bold))
+                    .font(s.font(22, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(palette.accent)
 
                 Text("不會 \(summary.unknownWordCount) · 不熟 \(summary.learningWordCount) · 已掌握 \(summary.masteredWordCount)")
-                    .font(.system(size: 12))
+                    .font(s.font(12))
                     .monospacedDigit()
                     .foregroundStyle(palette.inkMuted)
                     .lineLimit(2)
@@ -201,13 +208,13 @@ struct RootHomeOverviewView: View {
             // Card 3: Reading & quiz unlock status (+ inline 進入測驗 → when unlocked)
             statCard(title: "閱讀與測驗狀態") {
                 if summary.isQuizUnlocked {
-                    HStack(alignment: .center, spacing: 8) {
+                    HStack(alignment: .center, spacing: s.pt(8)) {
                         Text("已解鎖測驗")
-                            .font(.system(size: 18, weight: .bold))
+                            .font(s.font(18, weight: .bold))
                             .foregroundStyle(palette.hlMasteredInk)
                             .lineLimit(1)
 
-                        Spacer(minLength: 4)
+                        Spacer(minLength: s.pt(4))
 
                         Button {
                             appState.launchRootQuizFromLibrary(
@@ -216,39 +223,39 @@ struct RootHomeOverviewView: View {
                             )
                         } label: {
                             Text("進入測驗 →")
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(s.font(12, weight: .semibold))
                                 .foregroundStyle(palette.accentInk)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(palette.accent, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                .padding(.horizontal, s.pt(10))
+                                .padding(.vertical, s.pt(5))
+                                .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
                         }
                         .buttonStyle(.plain)
                         .fixedSize()
                     }
 
                     Text("已瀏覽 \(summary.viewedCount) / \(summary.totalWordCount) 字（常用字已完成）")
-                        .font(.system(size: 12))
+                        .font(s.font(12))
                         .monospacedDigit()
                         .foregroundStyle(palette.inkMuted)
                         .lineLimit(2)
                 } else if summary.progressStatus == .inProgress {
                     Text("\(summary.viewedCommonCount) / \(summary.commonWordCount) 常用字")
-                        .font(.system(size: 19, weight: .bold))
+                        .font(s.font(19, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(palette.hlLearningInk)
 
                     Text("尚餘 \(summary.remainingCommonWordCount) 字即解鎖字根測驗")
-                        .font(.system(size: 12))
+                        .font(s.font(12))
                         .monospacedDigit()
                         .foregroundStyle(palette.inkMuted)
                         .lineLimit(2)
                 } else {
                     Text("尚未開始")
-                        .font(.system(size: 19, weight: .bold))
+                        .font(s.font(19, weight: .bold))
                         .foregroundStyle(palette.inkMuted)
 
                     Text("看完 \(summary.commonWordCount) 個常用字即解鎖字根測驗")
-                        .font(.system(size: 12))
+                        .font(s.font(12))
                         .monospacedDigit()
                         .foregroundStyle(palette.inkMuted)
                         .lineLimit(2)
@@ -258,18 +265,18 @@ struct RootHomeOverviewView: View {
     }
 
     private func statCard<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: s.pt(6)) {
             Text(title)
-                .font(.system(size: 12, weight: .medium))
+                .font(s.font(12, weight: .medium))
                 .foregroundStyle(palette.inkMuted)
             content()
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.horizontal, s.pt(16))
+        .padding(.vertical, s.pt(14))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(12), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(12), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
     }
@@ -277,11 +284,11 @@ struct RootHomeOverviewView: View {
     // MARK: - Cognate Variants Strip
 
     private var cognateVariantsStrip: some View {
-        WrappingFlowLayout(horizontalSpacing: 8, verticalSpacing: 6) {
+        WrappingFlowLayout(horizontalSpacing: s.pt(8), verticalSpacing: s.pt(6)) {
             Text("同源變體：")
-                .font(.system(size: 12.5, weight: .medium))
+                .font(s.font(12.5, weight: .medium))
                 .foregroundStyle(palette.inkMuted)
-                .padding(.vertical, 4)
+                .padding(.vertical, s.pt(4))
 
             ForEach(detail.familyAllomorphs) { variant in
                 let isActive = variant.allomorphId == summary.allomorphId
@@ -302,10 +309,10 @@ struct RootHomeOverviewView: View {
                     }
                 } label: {
                     Text(title)
-                        .font(.system(size: 12.5, weight: isActive ? .semibold : .medium))
+                        .font(s.font(12.5, weight: isActive ? .semibold : .medium))
                         .foregroundStyle(isActive ? palette.rootActiveInk : palette.variantInk)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 5)
+                        .padding(.horizontal, s.pt(11))
+                        .padding(.vertical, s.pt(5))
                         .background(
                             isActive ? palette.rootActiveBg : palette.variantBg,
                             in: Capsule()
@@ -351,76 +358,112 @@ struct RootHomeOverviewView: View {
 
         let progressSubtitle = Self.progressSubtitle(summary: summary)
 
-        return HStack(alignment: .center, spacing: 20) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(progressTitle)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(palette.inkPrimary)
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: s.pt(20)) {
+                VStack(alignment: .leading, spacing: s.pt(8)) {
+                    Text(progressTitle)
+                        .font(s.font(14, weight: .semibold))
+                        .foregroundStyle(palette.inkPrimary)
+                        .lineLimit(1)
+                        .fixedSize()
 
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(palette.bgSurfaceSoft)
-                        Capsule()
-                            .fill(summary.isQuizUnlocked ? palette.accent : palette.hlLearningDot)
-                            .frame(width: max(0, geo.size.width * ratio))
-                    }
-                }
-                .frame(height: 6)
+                    progressBarView(ratio: ratio)
 
-                Text(progressSubtitle)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(palette.inkMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            HStack(spacing: 8) {
-                if summary.isQuizUnlocked {
-                    Button {
-                        appState.openRootCardBrowse(at: summary.lastViewedIndex)
-                    } label: {
-                        Text("進入字卡瀏覽 →")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(palette.accentInk)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(palette.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    Text("尚未解鎖測驗（剩 \(summary.remainingCommonWordCount) 字）")
-                        .font(.system(size: 12.5, weight: .medium))
+                    Text(progressSubtitle)
+                        .font(s.font(12.5))
                         .foregroundStyle(palette.inkMuted)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .stroke(palette.borderHairline, lineWidth: 1)
-                        )
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                    Button {
-                        appState.resumeRootCardBrowse()
-                    } label: {
-                        Text(summary.viewedCount > 0 ? "從第 \(summary.nextResumeIndex + 1) 個繼續看 →" : "開始字卡瀏覽 →")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(palette.accentInk)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(palette.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
+                HStack(spacing: s.pt(8)) {
+                    progressActionButtons
+                }
+                .fixedSize()
+            }
+
+            VStack(alignment: .leading, spacing: s.pt(12)) {
+                VStack(alignment: .leading, spacing: s.pt(8)) {
+                    Text(progressTitle)
+                        .font(s.font(14, weight: .semibold))
+                        .foregroundStyle(palette.inkPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    progressBarView(ratio: ratio)
+
+                    Text(progressSubtitle)
+                        .font(s.font(12.5))
+                        .foregroundStyle(palette.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                WrappingFlowLayout(horizontalSpacing: s.pt(8), verticalSpacing: s.pt(8)) {
+                    progressActionButtons
                 }
             }
-            .fixedSize()
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 16)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.horizontal, s.pt(18))
+        .padding(.vertical, s.pt(16))
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(12), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(12), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
+    }
+
+    private func progressBarView(ratio: Double) -> some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(palette.bgSurfaceSoft)
+                Capsule()
+                    .fill(summary.isQuizUnlocked ? palette.accent : palette.hlLearningDot)
+                    .frame(width: max(0, geo.size.width * ratio))
+            }
+        }
+        .frame(height: s.pt(6))
+    }
+
+    @ViewBuilder
+    private var progressActionButtons: some View {
+        if summary.isQuizUnlocked {
+            Button {
+                appState.openRootCardBrowse(at: summary.lastViewedIndex)
+            } label: {
+                Text("進入字卡瀏覽 →")
+                    .font(s.font(13, weight: .semibold))
+                    .foregroundStyle(palette.accentInk)
+                    .padding(.horizontal, s.pt(14))
+                    .padding(.vertical, s.pt(8))
+                    .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
+            }
+            .buttonStyle(.plain)
+        } else {
+            Text("尚未解鎖測驗（剩 \(summary.remainingCommonWordCount) 字）")
+                .font(s.font(12.5, weight: .medium))
+                .foregroundStyle(palette.inkMuted)
+                .padding(.horizontal, s.pt(12))
+                .padding(.vertical, s.pt(8))
+                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
+                        .stroke(palette.borderHairline, lineWidth: 1)
+                )
+
+            Button {
+                appState.resumeRootCardBrowse()
+            } label: {
+                Text(summary.viewedCount > 0 ? "從第 \(summary.nextResumeIndex + 1) 個繼續看 →" : "開始字卡瀏覽 →")
+                    .font(s.font(13, weight: .semibold))
+                    .foregroundStyle(palette.accentInk)
+                    .padding(.horizontal, s.pt(14))
+                    .padding(.vertical, s.pt(8))
+                    .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     // MARK: - Resume Preview Card (#rootHomeResume)
@@ -431,18 +474,18 @@ struct RootHomeOverviewView: View {
         let endIdx = min(detail.commonWords.count, startIdx + 3)
         let previewSlice = Array(detail.commonWords[startIdx..<endIdx])
 
-        return VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: s.pt(14)) {
             HStack {
                 Text("續看預覽（上次停在第 \(summary.viewedCommonCount) 字）")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(s.font(14, weight: .semibold))
                     .foregroundStyle(palette.inkPrimary)
                 Spacer()
                 Text("點任一單字直接跳至該張字卡")
-                    .font(.system(size: 12))
+                    .font(s.font(12))
                     .foregroundStyle(palette.inkMuted)
             }
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 10)], spacing: 10) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: s.pt(220)), spacing: s.pt(10))], spacing: s.pt(10)) {
                 ForEach(previewSlice) { word in
                     let badge: (String, Bool)? = {
                         if word.rank == summary.viewedCommonCount { return ("上次看到此處", false) }
@@ -453,10 +496,10 @@ struct RootHomeOverviewView: View {
                 }
             }
         }
-        .padding(18)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(s.pt(18))
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(12), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(12), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
     }
@@ -464,53 +507,53 @@ struct RootHomeOverviewView: View {
     // MARK: - Common Words Preview Card (#rootHomeOverview)
 
     private var commonWordsPreviewCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: s.pt(14)) {
             HStack {
                 Text("常用字總覽預覽（\(detail.commonWords.count) 字 · 依詞頻排序）")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(s.font(14, weight: .semibold))
                     .foregroundStyle(palette.inkPrimary)
                 Spacer()
                 Text("點任一單字直接跳至該張字卡")
-                    .font(.system(size: 12))
+                    .font(s.font(12))
                     .foregroundStyle(palette.inkMuted)
             }
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 10)], spacing: 10) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: s.pt(220)), spacing: s.pt(10))], spacing: s.pt(10)) {
                 ForEach(detail.commonWords) { word in
                     wordMiniCard(word: word, trailingBadge: nil)
                 }
             }
         }
-        .padding(18)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(s.pt(18))
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(12), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(12), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
     }
 
     private var uncommonWordsPreviewCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: s.pt(12)) {
             HStack {
                 Text("較不常用字（\(detail.uncommonWords.count) 字）")
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(s.font(13.5, weight: .semibold))
                     .foregroundStyle(palette.inkSecondary)
                 Spacer()
                 Text("往後瀏覽會動態加入字根測驗範圍")
-                    .font(.system(size: 12))
+                    .font(s.font(12))
                     .foregroundStyle(palette.inkMuted)
             }
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 10)], spacing: 10) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: s.pt(220)), spacing: s.pt(10))], spacing: s.pt(10)) {
                 ForEach(detail.uncommonWords) { word in
                     wordMiniCard(word: word, trailingBadge: nil)
                 }
             }
         }
-        .padding(18)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(s.pt(18))
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(12), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(12), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
     }
@@ -529,23 +572,23 @@ struct RootHomeOverviewView: View {
         let formula = Self.morphemeFormula(for: word)
         let subline = formula.isEmpty ? word.zhBrief : "\(formula)  ·  \(word.zhBrief)"
 
-        return VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
+        return VStack(alignment: .leading, spacing: s.pt(5)) {
+            HStack(spacing: s.pt(6)) {
                 Button {
                     appState.openRootCardBrowse(at: word.rank - 1)
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: s.pt(6)) {
                         Circle()
                             .fill(familiarityDotColor(for: word.vocabEntry))
-                            .frame(width: 6, height: 6)
+                            .frame(width: s.pt(6), height: s.pt(6))
 
                         Text("#\(word.rank)")
-                            .font(.system(size: 11.5, weight: .medium))
+                            .font(s.font(11.5, weight: .medium))
                             .monospacedDigit()
                             .foregroundStyle(palette.inkMuted)
 
                         Text(word.lemma)
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(s.font(14, weight: .semibold))
                             .foregroundStyle(palette.inkPrimary)
                             .lineLimit(1)
                     }
@@ -556,10 +599,10 @@ struct RootHomeOverviewView: View {
 
                 if let badge = effectiveBadge {
                     Text(badge.text)
-                        .font(.system(size: 11, weight: badge.emphasized ? .semibold : .regular))
+                        .font(s.font(11, weight: badge.emphasized ? .semibold : .regular))
                         .foregroundStyle(badge.emphasized ? palette.rootInk : palette.inkMuted)
-                        .padding(.horizontal, badge.emphasized ? 7 : 0)
-                        .padding(.vertical, badge.emphasized ? 2 : 0)
+                        .padding(.horizontal, badge.emphasized ? s.pt(7) : 0)
+                        .padding(.vertical, badge.emphasized ? s.pt(2) : 0)
                         .background(
                             badge.emphasized ? palette.rootBg : Color.clear,
                             in: Capsule()
@@ -570,17 +613,17 @@ struct RootHomeOverviewView: View {
                         appState.jumpFromRootLibraryToVocabDetail(lemma: word.lemma)
                     } label: {
                         Text("單字庫詳情 →")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(s.font(11, weight: .semibold))
                             .foregroundStyle(palette.accentInk)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(palette.accent, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                            .padding(.horizontal, s.pt(7))
+                            .padding(.vertical, s.pt(2))
+                            .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(5), style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .fixedSize()
                 } else {
                     Text("→")
-                        .font(.system(size: 12))
+                        .font(s.font(12))
                         .foregroundStyle(palette.inkMuted)
                 }
             }
@@ -589,7 +632,7 @@ struct RootHomeOverviewView: View {
                 appState.openRootCardBrowse(at: word.rank - 1)
             } label: {
                 Text(subline)
-                    .font(.system(size: 12))
+                    .font(s.font(12))
                     .foregroundStyle(palette.inkSecondary)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -597,12 +640,12 @@ struct RootHomeOverviewView: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.horizontal, s.pt(12))
+        .padding(.vertical, s.pt(10))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                 .stroke(
                     isHighlighted || (effectiveBadge?.emphasized == true) ? palette.rootBorder : palette.borderHairline,
                     lineWidth: isHighlighted ? 1.5 : 1

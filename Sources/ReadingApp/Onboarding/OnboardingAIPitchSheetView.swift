@@ -4,6 +4,8 @@ import SwiftUI
 /// Phase 4-2 第 4 句 AI 語境升級與四條安心保障詢問彈窗（#100）：
 /// 預設選中 Google AI Studio（附免費額度推薦標籤），支援切換全部 5 種供應商與自訂端點網址，並完整呈現 4 條隱私與限流承諾。
 public struct OnboardingAIPitchSheetView: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     public let selectedProvider: AIProviderKind
     @Binding public var apiKeyDraft: String
     @Binding public var customBaseURLDraft: String
@@ -11,11 +13,15 @@ public struct OnboardingAIPitchSheetView: View {
     public let errorMessage: String?
     public let clauses: [OnboardingAIReassuranceClause]
     public let palette: ThemePalette
+    public let availableSize: CGSize?
     public let onSelectProvider: (AIProviderKind) -> Void
     public let onVerifyAndConnect: () -> Void
     public let onDeclineOffline: () -> Void
 
     @State private var isKeyRevealed: Bool = false
+    @State private var middleContentHeight: CGFloat? = nil
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     public init(
         selectedProvider: AIProviderKind,
@@ -25,6 +31,7 @@ public struct OnboardingAIPitchSheetView: View {
         errorMessage: String?,
         clauses: [OnboardingAIReassuranceClause],
         palette: ThemePalette,
+        availableSize: CGSize? = nil,
         onSelectProvider: @escaping (AIProviderKind) -> Void,
         onVerifyAndConnect: @escaping () -> Void,
         onDeclineOffline: @escaping () -> Void
@@ -36,70 +43,97 @@ public struct OnboardingAIPitchSheetView: View {
         self.errorMessage = errorMessage
         self.clauses = clauses
         self.palette = palette
+        self.availableSize = availableSize
         self.onSelectProvider = onSelectProvider
         self.onVerifyAndConnect = onVerifyAndConnect
         self.onDeclineOffline = onDeclineOffline
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 0) {
             headerSection
+                .padding(.horizontal, s.pt(26))
+                .padding(.top, s.pt(24))
+                .padding(.bottom, s.pt(14))
+                .fixedSize(horizontal: false, vertical: true)
 
-            providerSelectorSection
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: s.pt(18)) {
+                    providerSelectorSection
 
-            credentialsInputSection
+                    credentialsInputSection
 
-            if let errorMessage, !errorMessage.isEmpty {
-                errorBanner(errorMessage)
+                    if let errorMessage, !errorMessage.isEmpty {
+                        errorBanner(errorMessage)
+                    }
+
+                    reassuranceClausesSection
+                }
+                .padding(.horizontal, s.pt(26))
+                .padding(.top, s.pt(4))
+                .padding(.bottom, s.pt(18))
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.height
+                } action: { newHeight in
+                    if newHeight > 1, abs((middleContentHeight ?? 0) - newHeight) > 0.5 {
+                        middleContentHeight = newHeight
+                    }
+                }
             }
-
-            reassuranceClausesSection
+            .frame(maxHeight: middleContentHeight)
 
             Divider()
                 .overlay(palette.borderHairline)
+                .padding(.horizontal, s.pt(26))
 
             bottomActionBar
+                .padding(.horizontal, s.pt(26))
+                .padding(.top, s.pt(16))
+                .padding(.bottom, s.pt(22))
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 26)
-        .padding(.top, 24)
-        .padding(.bottom, 22)
-        .frame(maxWidth: 640, alignment: .leading)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .interfaceScaledSheet(
+            baseWidth: 640,
+            baseMaxHeight: 680,
+            availableSize: availableSize,
+            alignment: .leading
+        )
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(18), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(18), style: .continuous)
                 .stroke(palette.borderStrong, lineWidth: 1)
         )
         .shadow(
             color: Color.black.opacity(palette.colorScheme == .dark ? 0.42 : 0.16),
-            radius: 28,
+            radius: s.pt(28),
             x: 0,
-            y: 12
+            y: s.pt(12)
         )
     }
 
     // MARK: - Header
 
     private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: s.pt(8)) {
+            HStack(spacing: s.pt(6)) {
                 Image(systemName: "sparkles")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(s.icon(11, weight: .semibold))
                 Text("語境翻譯升級")
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(s.font(11.5, weight: .semibold))
             }
             .foregroundStyle(palette.accent)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
+            .padding(.horizontal, s.pt(10))
+            .padding(.vertical, s.pt(4))
             .background(palette.accentSoft, in: Capsule())
 
             Text("接入 AI 模型，升級當句語境翻譯")
-                .font(.system(size: 21, weight: .bold))
+                .font(s.font(21, weight: .bold))
                 .foregroundStyle(palette.inkPrimary)
 
             Text("離線翻譯沒有前後文時，偶爾會把 between the lines 這類片語照字面直譯。接入自己的 AI 金鑰後，系統會結合文章標題與前後句語境，翻出自然道地的中文。")
-                .font(.system(size: 13.5))
+                .font(s.font(13.5))
                 .foregroundStyle(palette.inkSecondary)
-                .lineSpacing(3)
+                .lineSpacing(s.pt(3))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -107,12 +141,12 @@ public struct OnboardingAIPitchSheetView: View {
     // MARK: - 5-Provider Selector Tabs
 
     private var providerSelectorSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: s.pt(8)) {
             Text("選擇模型供應商")
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(s.font(12.5, weight: .semibold))
                 .foregroundStyle(palette.inkSecondary)
 
-            WrappingFlowLayout(horizontalSpacing: 7, verticalSpacing: 7) {
+            WrappingFlowLayout(horizontalSpacing: s.pt(7), verticalSpacing: s.pt(7)) {
                 ForEach(AIProviderKind.allCases) { provider in
                     providerTabPill(for: provider)
                 }
@@ -126,31 +160,31 @@ public struct OnboardingAIPitchSheetView: View {
         return Button {
             onSelectProvider(provider)
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: s.pt(6)) {
                 Text(onboardingLabel(for: provider))
-                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                    .font(s.font(12.5, weight: isSelected ? .semibold : .medium))
                     .foregroundStyle(isSelected ? palette.accent : palette.inkPrimary)
 
                 if provider == .google {
                     Text("推薦 · 免費額度好申請")
-                        .font(.system(size: 10.5, weight: .semibold))
+                        .font(s.font(10.5, weight: .semibold))
                         .foregroundStyle(isSelected ? palette.accentInk : palette.accent)
-                        .padding(.horizontal, 6.5)
-                        .padding(.vertical, 2)
+                        .padding(.horizontal, s.pt(6.5))
+                        .padding(.vertical, s.pt(2))
                         .background(
                             isSelected ? palette.accent : palette.accentSoft,
                             in: Capsule()
                         )
                 }
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 6.5)
+            .padding(.horizontal, s.pt(11))
+            .padding(.vertical, s.pt(6.5))
             .background(
                 isSelected ? palette.accentSoft : palette.bgSurfaceSoft,
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                     .stroke(
                         isSelected ? palette.accent : palette.borderHairline,
                         lineWidth: isSelected ? 1.3 : 1
@@ -176,8 +210,8 @@ public struct OnboardingAIPitchSheetView: View {
     // MARK: - API Key & Custom Base URL Inputs
 
     private var credentialsInputSection: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: s.pt(9)) {
+            HStack(spacing: s.pt(8)) {
                 Group {
                     if isKeyRevealed {
                         TextField(
@@ -196,7 +230,7 @@ public struct OnboardingAIPitchSheetView: View {
                     }
                 }
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
+                .font(s.font(13))
                 .foregroundStyle(palette.inkPrimary)
                 .onSubmit {
                     if !isVerifying {
@@ -208,18 +242,18 @@ public struct OnboardingAIPitchSheetView: View {
                     isKeyRevealed.toggle()
                 } label: {
                     Image(systemName: isKeyRevealed ? "eye.slash" : "eye")
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(s.icon(12.5, weight: .medium))
                         .foregroundStyle(palette.inkMuted)
-                        .frame(width: 24, height: 24)
+                        .frame(width: s.pt(24), height: s.pt(24))
                 }
                 .buttonStyle(.plain)
                 .help(isKeyRevealed ? "隱藏金鑰內容" : "顯示金鑰內容")
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 7)
-            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .padding(.horizontal, s.pt(11))
+            .padding(.vertical, s.pt(7))
+            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                     .stroke(
                         (errorMessage?.isEmpty == false) ? palette.hlUnknownDot : palette.borderStrong,
                         lineWidth: 1
@@ -227,20 +261,20 @@ public struct OnboardingAIPitchSheetView: View {
             )
 
             if selectedProvider.supportsCustomBaseURL {
-                HStack(spacing: 8) {
+                HStack(spacing: s.pt(8)) {
                     Text("端點網址")
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(s.font(12.5, weight: .medium))
                         .foregroundStyle(palette.inkMuted)
 
                     TextField("例如 http://localhost:11434/v1", text: $customBaseURLDraft)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 13))
+                        .font(s.font(13))
                         .foregroundStyle(palette.inkPrimary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6.5)
-                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .padding(.horizontal, s.pt(10))
+                        .padding(.vertical, s.pt(6.5))
+                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
                                 .stroke(palette.borderHairline, lineWidth: 1)
                         )
                 }
@@ -249,37 +283,37 @@ public struct OnboardingAIPitchSheetView: View {
     }
 
     private func errorBanner(_ message: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
+        HStack(alignment: .firstTextBaseline, spacing: s.pt(7)) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 12))
+                .font(s.icon(12, weight: .regular))
                 .foregroundStyle(palette.hlUnknownDot)
             Text(message)
-                .font(.system(size: 12.5, weight: .medium))
+                .font(s.font(12.5, weight: .medium))
                 .foregroundStyle(palette.hlUnknownInk)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8.5)
-        .background(palette.hlUnknownBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(.horizontal, s.pt(12))
+        .padding(.vertical, s.pt(8.5))
+        .background(palette.hlUnknownBg, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
     }
 
     // MARK: - 4 Reassurance Clauses Grid
 
     private var reassuranceClausesSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: s.pt(10)) {
+            HStack(spacing: s.pt(6)) {
                 Image(systemName: "checkmark.shield.fill")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(s.icon(12.5, weight: .semibold))
                     .foregroundStyle(palette.hlMasteredDot)
                 Text("隱私與額度安心保障")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(s.font(12.5, weight: .semibold))
                     .foregroundStyle(palette.inkSecondary)
             }
 
-            VStack(spacing: 10) {
+            VStack(spacing: s.pt(10)) {
                 ForEach(0..<((clauses.count + 1) / 2), id: \.self) { row in
-                    HStack(alignment: .top, spacing: 10) {
+                    HStack(alignment: .top, spacing: s.pt(10)) {
                         reassuranceClauseCard(clauses[row * 2])
                         if row * 2 + 1 < clauses.count {
                             reassuranceClauseCard(clauses[row * 2 + 1])
@@ -292,16 +326,16 @@ public struct OnboardingAIPitchSheetView: View {
     }
 
     private func reassuranceClauseCard(_ clause: OnboardingAIReassuranceClause) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 7) {
+        VStack(alignment: .leading, spacing: s.pt(6)) {
+            HStack(spacing: s.pt(7)) {
                 Image(systemName: symbolName(forClauseId: clause.id))
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(s.icon(12, weight: .semibold))
                     .foregroundStyle(palette.accent)
-                    .frame(width: 24, height: 24)
-                    .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .frame(width: s.pt(24), height: s.pt(24))
+                    .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
 
                 Text(clause.title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(s.font(13, weight: .semibold))
                     .foregroundStyle(palette.inkPrimary)
                     .lineLimit(1)
 
@@ -309,16 +343,16 @@ public struct OnboardingAIPitchSheetView: View {
             }
 
             Text(clause.detail)
-                .font(.system(size: 12))
+                .font(s.font(12))
                 .foregroundStyle(palette.inkSecondary)
-                .lineSpacing(2.5)
+                .lineSpacing(s.pt(2.5))
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(11)
+        .padding(s.pt(11))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
     }
@@ -336,16 +370,16 @@ public struct OnboardingAIPitchSheetView: View {
     // MARK: - Bottom Action Bar
 
     private var bottomActionBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: s.pt(10)) {
             Button(action: onDeclineOffline) {
                 Text("先不用，維持離線翻譯")
-                    .font(.system(size: 13.5, weight: .medium))
+                    .font(s.font(13.5, weight: .medium))
                     .foregroundStyle(palette.inkSecondary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
-                    .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .padding(.horizontal, s.pt(14))
+                    .padding(.vertical, s.pt(9))
+                    .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                             .stroke(palette.borderStrong, lineWidth: 1)
                     )
                     .contentShape(Rectangle())
@@ -354,24 +388,24 @@ public struct OnboardingAIPitchSheetView: View {
             .pointingHandHover()
             .disabled(isVerifying)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: s.pt(8))
 
             Button(action: onVerifyAndConnect) {
-                HStack(spacing: 7) {
+                HStack(spacing: s.pt(7)) {
                     if isVerifying {
                         ProgressView()
                             .controlSize(.small)
                     } else {
                         Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 13.5, weight: .semibold))
+                            .font(s.icon(13.5, weight: .semibold))
                     }
                     Text("驗證並接入")
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(s.font(13.5, weight: .semibold))
                 }
                 .foregroundStyle(palette.accentInk)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 9)
-                .background(palette.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .padding(.horizontal, s.pt(18))
+                .padding(.vertical, s.pt(9))
+                .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

@@ -44,9 +44,11 @@ public enum RootLibraryKeyboardRouter {
 /// Morpheme Hub Home (Scheme B) -> Root / Prefix / Suffix Atlas (Scheme C) -> Full-Width Detail Pages.
 struct RootLibraryView: View {
     @Bindable var appState: AppState
+    @Environment(\.interfaceScale) private var uiScale
     @State private var keyMonitor: Any? = nil
 
     private var palette: ThemePalette { appState.palette }
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -89,6 +91,7 @@ struct RootLibraryView: View {
                     appState.destination = .quiz
                 }
             )
+            .environment(\.interfaceScale, uiScale)
         }
     }
 

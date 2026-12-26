@@ -7,86 +7,89 @@ struct UpdateFlatBookBannerGraphic: View {
     static let promoVisualId = "glossa.app.update.book"
 
     let palette: ThemePalette
+    @Environment(\.interfaceScale) private var uiScale
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                 .fill(palette.accent)
-                .frame(width: 124, height: 86)
+                .frame(width: s.pt(124), height: s.pt(86))
 
             // Left Page (55×74 at x:6, y:6)
             ZStack(alignment: .topLeading) {
                 UnevenRoundedRectangle(
-                    topLeadingRadius: 5,
-                    bottomLeadingRadius: 5,
-                    bottomTrailingRadius: 2,
-                    topTrailingRadius: 2
+                    topLeadingRadius: s.pt(5),
+                    bottomLeadingRadius: s.pt(5),
+                    bottomTrailingRadius: s.pt(2),
+                    topTrailingRadius: s.pt(2)
                 )
                 .fill(palette.bgCanvas)
-                .frame(width: 55, height: 74)
+                .frame(width: s.pt(55), height: s.pt(74))
 
                 Text("Aa")
-                    .font(.system(size: 24, weight: .bold))
+                    .font(s.font(24, weight: .bold))
                     .foregroundStyle(palette.inkPrimary)
-                    .offset(x: 10, y: 11)
+                    .offset(x: s.pt(10), y: s.pt(11))
 
                 Capsule()
                     .fill(palette.borderStrong)
-                    .frame(width: 32, height: 3)
-                    .offset(x: 11, y: 45)
+                    .frame(width: s.pt(32), height: s.pt(3))
+                    .offset(x: s.pt(11), y: s.pt(45))
 
                 Capsule()
                     .fill(palette.borderStrong)
-                    .frame(width: 22, height: 3)
-                    .offset(x: 11, y: 53)
+                    .frame(width: s.pt(22), height: s.pt(3))
+                    .offset(x: s.pt(11), y: s.pt(53))
             }
-            .offset(x: 6, y: 6)
+            .offset(x: s.pt(6), y: s.pt(6))
 
             // Spine (2×74 at x:61, y:6)
             Rectangle()
                 .fill(palette.borderHairline)
-                .frame(width: 2, height: 74)
-                .offset(x: 61, y: 6)
+                .frame(width: s.pt(2), height: s.pt(74))
+                .offset(x: s.pt(61), y: s.pt(6))
 
             // Right Page (55×74 at x:63, y:6)
             ZStack(alignment: .topLeading) {
                 UnevenRoundedRectangle(
-                    topLeadingRadius: 2,
-                    bottomLeadingRadius: 2,
-                    bottomTrailingRadius: 5,
-                    topTrailingRadius: 5
+                    topLeadingRadius: s.pt(2),
+                    bottomLeadingRadius: s.pt(2),
+                    bottomTrailingRadius: s.pt(5),
+                    topTrailingRadius: s.pt(5)
                 )
                 .fill(palette.bgCanvas)
-                .frame(width: 55, height: 74)
+                .frame(width: s.pt(55), height: s.pt(74))
 
                 Capsule()
                     .fill(palette.hlUnknownDot)
-                    .frame(width: 28, height: 7)
-                    .offset(x: 16, y: 13)
+                    .frame(width: s.pt(28), height: s.pt(7))
+                    .offset(x: s.pt(16), y: s.pt(13))
 
                 Capsule()
                     .fill(palette.borderStrong)
-                    .frame(width: 35, height: 3)
-                    .offset(x: 10, y: 25)
+                    .frame(width: s.pt(35), height: s.pt(3))
+                    .offset(x: s.pt(10), y: s.pt(25))
 
                 Capsule()
                     .fill(palette.hlLearningDot)
-                    .frame(width: 28, height: 7)
-                    .offset(x: 12, y: 33)
+                    .frame(width: s.pt(28), height: s.pt(7))
+                    .offset(x: s.pt(12), y: s.pt(33))
 
                 Capsule()
                     .fill(palette.borderStrong)
-                    .frame(width: 35, height: 3)
-                    .offset(x: 10, y: 45)
+                    .frame(width: s.pt(35), height: s.pt(3))
+                    .offset(x: s.pt(10), y: s.pt(45))
 
                 Capsule()
                     .fill(palette.hlMasteredDot)
-                    .frame(width: 26, height: 7)
-                    .offset(x: 10, y: 53)
+                    .frame(width: s.pt(26), height: s.pt(7))
+                    .offset(x: s.pt(10), y: s.pt(53))
             }
-            .offset(x: 63, y: 6)
+            .offset(x: s.pt(63), y: s.pt(6))
         }
-        .frame(width: 124, height: 86)
+        .frame(width: s.pt(124), height: s.pt(86))
         .accessibilityHidden(true)
     }
 }

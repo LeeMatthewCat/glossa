@@ -70,6 +70,7 @@ public struct MorphemeQuizView: View {
     @Bindable var appState: AppState
     private let fixedReferenceDate: Date?
     @State private var keyMonitor: Any? = nil
+    @Environment(\.interfaceScale) private var uiScale
 
     public init(appState: AppState, referenceDate: Date? = nil) {
         self.appState = appState
@@ -77,33 +78,39 @@ public struct MorphemeQuizView: View {
     }
 
     private var palette: ThemePalette { appState.palette }
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
     private var currentNow: Date { fixedReferenceDate ?? Date() }
 
     public var body: some View {
         GeometryReader { geo in
+            let isCompactHeight = geo.size.height < s.pt(580)
+            let isCompactWidth = geo.size.width < s.pt(680)
+            let outerHPad = isCompactWidth ? s.pt(20) : s.pt(36)
+            let outerVPad = isCompactHeight ? s.pt(16) : s.pt(32)
+
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: s.pt(isCompactHeight ? 12 : 16)) {
                     topHeader
 
                     switch appState.morphemeQuizStage {
                     case .question:
                         if let question = appState.currentMorphemeQuizQuestion {
-                            questionStageContent(question: question)
+                            questionStageContent(question: question, availableSize: geo.size)
                         }
                     case .feedback:
                         if let question = appState.currentMorphemeQuizQuestion,
                            let result = appState.morphemeQuizLastAnswerResult {
-                            feedbackStageContent(question: question, result: result)
+                            feedbackStageContent(question: question, result: result, availableSize: geo.size)
                         }
                     case .summary:
-                        summaryStageContent
+                        summaryStageContent(availableSize: geo.size)
                     case .inactive:
                         EmptyView()
                     }
                 }
-                .frame(maxWidth: 680)
-                .padding(.horizontal, 36)
-                .padding(.vertical, 32)
+                .frame(maxWidth: s.pt(680))
+                .padding(.horizontal, outerHPad)
+                .padding(.vertical, outerVPad)
                 .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .center)
             }
         }
@@ -132,7 +139,7 @@ public struct MorphemeQuizView: View {
             return "詞素測驗 · \(appState.morphemeQuizDisplayQuestionNumber) / \(appState.morphemeQuizOverallTotalCount)"
         }()
 
-        return HStack(alignment: .center, spacing: 12) {
+        return HStack(alignment: .center, spacing: s.pt(12)) {
             Button {
                 if appState.morphemeQuizStage == .summary {
                     appState.finishMorphemeQuizAndReturn(now: currentNow)
@@ -141,108 +148,120 @@ public struct MorphemeQuizView: View {
                 }
             } label: {
                 Text(appState.morphemeQuizBackButtonLabel)
-                    .font(.system(size: 13.5, weight: .bold))
+                    .font(s.font(13.5, weight: .bold))
                     .foregroundStyle(palette.inkSecondary)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 5)
+                    .padding(.horizontal, s.pt(4))
+                    .padding(.vertical, s.pt(5))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .pointingHandHover()
 
-            Spacer(minLength: 12)
+            Spacer(minLength: s.pt(12))
 
-            HStack(spacing: 12) {
+            HStack(spacing: s.pt(12)) {
                 Text(appState.morphemeQuizModePillText)
-                    .font(.system(size: 11.5))
+                    .font(s.font(11.5))
                     .foregroundStyle(palette.inkSecondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .padding(.horizontal, s.pt(10))
+                    .padding(.vertical, s.pt(4))
+                    .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
                             .stroke(palette.borderHairline, lineWidth: 1)
                     )
 
                 Text(progressText)
-                    .font(.system(size: 13))
+                    .font(s.font(13))
                     .monospacedDigit()
                     .foregroundStyle(palette.inkMuted)
             }
         }
-        .frame(maxWidth: 680)
+        .frame(maxWidth: s.pt(680))
     }
 
     // MARK: - Question Stage (#morphemeQuizQuestion)
 
     // @elyx .scratch/phase6-3-morpheme-library-quiz/morpheme-library-complete-flow.elyx#morphemeQuizQuestion
-    private func questionStageContent(question: MorphemeQuizQuestion) -> some View {
-        VStack(spacing: 16) {
+    private func questionStageContent(question: MorphemeQuizQuestion, availableSize: CGSize) -> some View {
+        let isCompactHeight = availableSize.height < s.pt(580)
+        let outerVPad = isCompactHeight ? s.pt(16) : s.pt(32)
+        let stemMinHeight = isCompactHeight
+            ? min(s.pt(270), max(s.pt(160), availableSize.height - outerVPad * 2 - s.pt(270)))
+            : s.pt(270)
+        let optionBaseMinHeight: CGFloat = isCompactHeight ? 60 : 82
+
+        return VStack(spacing: s.pt(isCompactHeight ? 12 : 16)) {
             VStack(spacing: 0) {
-                HStack(alignment: .center, spacing: 12) {
-                    HStack(spacing: 6) {
+                HStack(alignment: .center, spacing: s.pt(12)) {
+                    HStack(spacing: s.pt(6)) {
                         Circle()
                             .fill(kindDotColor(for: question.kind))
-                            .frame(width: 8, height: 8)
+                            .frame(width: s.pt(8), height: s.pt(8))
                         Text("\(question.kind.labelZh) · 獨立詞素 FSRS")
-                            .font(.system(size: 13))
+                            .font(s.font(13))
                             .foregroundStyle(palette.inkMuted)
                     }
 
-                    Spacer(minLength: 12)
+                    Spacer(minLength: s.pt(12))
 
                     Text("鍵盤 1–4 作答")
-                        .font(.system(size: 12))
+                        .font(s.font(12))
                         .foregroundStyle(palette.inkMuted)
                 }
 
-                Spacer(minLength: 16)
+                Spacer(minLength: s.pt(isCompactHeight ? 10 : 16))
 
                 Text(question.stem)
-                    .font(.custom("Georgia", size: 42).weight(.bold))
+                    .font(s.customFont("Georgia", size: 42).weight(.bold))
                     .foregroundStyle(palette.inkPrimary)
                     .multilineTextAlignment(.center)
                     .textSelection(.enabled)
 
-                Spacer(minLength: 16)
+                Spacer(minLength: s.pt(isCompactHeight ? 10 : 16))
 
                 Text(question.promptLineZh)
-                    .font(.system(size: 13.5))
+                    .font(s.font(13.5))
                     .foregroundStyle(palette.inkMuted)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 38)
-            .padding(.vertical, 28)
-            .frame(maxWidth: .infinity, minHeight: 270)
-            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(.horizontal, s.pt(38))
+            .padding(.vertical, s.pt(isCompactHeight ? 20 : 28))
+            .frame(maxWidth: .infinity, minHeight: stemMinHeight)
+            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(18), style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(18), style: .continuous)
                     .stroke(palette.borderHairline, lineWidth: 1)
             )
             .shadow(
                 color: palette.cardShadow,
-                radius: palette.colorScheme == .dark ? 8 : 4,
+                radius: s.pt(palette.colorScheme == .dark ? 8 : 4),
                 x: 0,
-                y: 2
+                y: s.pt(2)
             )
 
-            VStack(spacing: 12) {
-                optionRow(question: question, indices: [0, 1])
-                optionRow(question: question, indices: [2, 3])
+            VStack(spacing: s.pt(isCompactHeight ? 10 : 12)) {
+                optionRow(question: question, indices: [0, 1], baseMinHeight: optionBaseMinHeight)
+                optionRow(question: question, indices: [2, 3], baseMinHeight: optionBaseMinHeight)
             }
-            .frame(maxWidth: 680)
+            .frame(maxWidth: s.pt(680))
         }
     }
 
-    private func optionRow(question: MorphemeQuizQuestion, indices: [Int]) -> some View {
-        HStack(spacing: 12) {
+    private func optionRow(
+        question: MorphemeQuizQuestion,
+        indices: [Int],
+        baseMinHeight: CGFloat
+    ) -> some View {
+        HStack(spacing: s.pt(12)) {
             ForEach(indices, id: \.self) { index in
                 if question.options.indices.contains(index) {
                     MorphemeQuizQuestionOptionButton(
                         number: index + 1,
                         text: question.options[index].text,
-                        palette: palette
+                        palette: palette,
+                        baseMinHeight: baseMinHeight
                     ) {
                         _ = appState.answerCurrentMorphemeQuizQuestion(optionIndex: index, now: currentNow)
                     }
@@ -256,99 +275,103 @@ public struct MorphemeQuizView: View {
     // @elyx .scratch/phase6-3-morpheme-library-quiz/morpheme-library-complete-flow.elyx#morphemeQuizFeedback
     private func feedbackStageContent(
         question: MorphemeQuizQuestion,
-        result: MorphemeQuizAnswerResult
+        result: MorphemeQuizAnswerResult,
+        availableSize: CGSize
     ) -> some View {
+        let isCompactHeight = availableSize.height < s.pt(580)
         let originSuffix = question.originDisplayZh.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? ""
             : " · \(question.originDisplayZh)"
 
-        return VStack(spacing: 16) {
+        return VStack(spacing: s.pt(isCompactHeight ? 12 : 16)) {
             // Collapsed question stem card (minHeight 164, no promptLine)
             VStack(spacing: 0) {
-                HStack(alignment: .center, spacing: 12) {
-                    HStack(spacing: 6) {
+                HStack(alignment: .center, spacing: s.pt(12)) {
+                    HStack(spacing: s.pt(6)) {
                         Circle()
                             .fill(result.isCorrect ? palette.hlMasteredDot : palette.hlUnknownDot)
-                            .frame(width: 8, height: 8)
+                            .frame(width: s.pt(8), height: s.pt(8))
                         Text("\(question.kind.labelZh)\(originSuffix)")
-                            .font(.system(size: 13))
+                            .font(s.font(13))
                             .foregroundStyle(palette.inkMuted)
                     }
 
-                    Spacer(minLength: 12)
+                    Spacer(minLength: s.pt(12))
 
                     Text(result.isCorrect ? "答對" : "答錯")
-                        .font(.system(size: 12.5, weight: .bold))
+                        .font(s.font(12.5, weight: .bold))
                         .foregroundStyle(result.isCorrect ? palette.hlMasteredInk : palette.hlUnknownInk)
                 }
 
-                Spacer(minLength: 12)
+                Spacer(minLength: s.pt(isCompactHeight ? 8 : 12))
 
                 Text(question.stem)
-                    .font(.custom("Georgia", size: 38).weight(.bold))
+                    .font(s.customFont("Georgia", size: 38).weight(.bold))
                     .foregroundStyle(palette.inkPrimary)
                     .multilineTextAlignment(.center)
                     .textSelection(.enabled)
 
-                Spacer(minLength: 12)
+                Spacer(minLength: s.pt(isCompactHeight ? 8 : 12))
             }
-            .padding(.horizontal, 34)
-            .padding(.vertical, 22)
-            .frame(maxWidth: .infinity, minHeight: 164)
-            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(.horizontal, s.pt(34))
+            .padding(.vertical, s.pt(isCompactHeight ? 16 : 22))
+            .frame(maxWidth: .infinity, minHeight: s.pt(isCompactHeight ? 130 : 164))
+            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(18), style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(18), style: .continuous)
                     .stroke(palette.borderHairline, lineWidth: 1)
             )
             .shadow(
                 color: palette.cardShadow,
-                radius: palette.colorScheme == .dark ? 8 : 4,
+                radius: s.pt(palette.colorScheme == .dark ? 8 : 4),
                 x: 0,
-                y: 2
+                y: s.pt(2)
             )
 
             // Collapsed 2x2 options grid (gap 10, minHeight 68)
-            VStack(spacing: 10) {
-                feedbackOptionRow(question: question, result: result, indices: [0, 1])
-                feedbackOptionRow(question: question, result: result, indices: [2, 3])
+            VStack(spacing: s.pt(10)) {
+                feedbackOptionRow(question: question, result: result, indices: [0, 1], isCompactHeight: isCompactHeight)
+                feedbackOptionRow(question: question, result: result, indices: [2, 3], isCompactHeight: isCompactHeight)
             }
-            .frame(maxWidth: 680)
+            .frame(maxWidth: s.pt(680))
 
             // Explanation feedback panel (inline · separated, no chips)
             feedbackExplanationPanel(question: question)
 
             // Bottom action row
-            HStack(alignment: .center, spacing: 12) {
+            HStack(alignment: .center, spacing: s.pt(12)) {
                 Text(result.fsrsSummaryZh)
-                    .font(.system(size: 13))
+                    .font(s.font(13))
                     .foregroundStyle(result.isCorrect ? palette.hlMasteredInk : palette.hlUnknownInk)
                     .fixedSize(horizontal: false, vertical: true)
 
-                Spacer(minLength: 12)
+                Spacer(minLength: s.pt(12))
 
                 Button {
                     appState.advanceMorphemeQuizQuestion()
                 } label: {
                     Text(appState.isLastMorphemeQuizQuestion ? "查看結果（Enter） →" : "下一題（Enter） →")
-                        .font(.system(size: 13.5, weight: .bold))
+                        .font(s.font(13.5, weight: .bold))
+                        .lineLimit(1)
                         .foregroundStyle(palette.accentInk)
-                        .padding(.horizontal, 22)
-                        .padding(.vertical, 10)
-                        .background(palette.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .padding(.horizontal, s.pt(22))
+                        .padding(.vertical, s.pt(10))
+                        .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .pointingHandHover()
             }
-            .frame(maxWidth: 680)
+            .frame(maxWidth: s.pt(680))
         }
     }
 
     private func feedbackOptionRow(
         question: MorphemeQuizQuestion,
         result: MorphemeQuizAnswerResult,
-        indices: [Int]
+        indices: [Int],
+        isCompactHeight: Bool
     ) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: s.pt(10)) {
             ForEach(indices, id: \.self) { index in
                 if question.options.indices.contains(index) {
                     feedbackOptionCell(
@@ -356,7 +379,8 @@ public struct MorphemeQuizView: View {
                         text: question.options[index].text,
                         isCorrectOption: index == question.correctIndex,
                         isWrongSelection: !result.isCorrect && index == result.selectedIndex,
-                        answeredCorrectly: result.isCorrect
+                        answeredCorrectly: result.isCorrect,
+                        isCompactHeight: isCompactHeight
                     )
                 }
             }
@@ -368,7 +392,8 @@ public struct MorphemeQuizView: View {
         text: String,
         isCorrectOption: Bool,
         isWrongSelection: Bool,
-        answeredCorrectly: Bool
+        answeredCorrectly: Bool,
+        isCompactHeight: Bool
     ) -> some View {
         let backgroundColor: Color = {
             if isCorrectOption { return palette.hlMasteredBg }
@@ -392,34 +417,35 @@ public struct MorphemeQuizView: View {
             return nil
         }()
 
-        return HStack(alignment: .center, spacing: 12) {
-            HStack(alignment: .center, spacing: 12) {
+        return HStack(alignment: .center, spacing: s.pt(12)) {
+            HStack(alignment: .center, spacing: s.pt(12)) {
                 Text("\(number)")
-                    .font(.system(size: 13, weight: isHighlighted ? .bold : .regular))
+                    .font(s.font(13, weight: isHighlighted ? .bold : .regular))
                     .monospacedDigit()
                     .foregroundStyle(textColor)
 
                 Text(text)
-                    .font(.system(size: 14, weight: isHighlighted ? .bold : .regular))
+                    .font(s.font(14, weight: isHighlighted ? .bold : .regular))
                     .foregroundStyle(textColor)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Spacer(minLength: 8)
+            Spacer(minLength: s.pt(8))
 
             if let trailingMark {
                 Text(trailingMark)
-                    .font(.system(size: 12.5, weight: .bold))
+                    .font(s.font(12.5, weight: .bold))
                     .foregroundStyle(textColor)
+                    .fixedSize()
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
-        .background(backgroundColor, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .padding(.horizontal, s.pt(18))
+        .padding(.vertical, s.pt(isCompactHeight ? 10 : 12))
+        .frame(maxWidth: .infinity, minHeight: s.pt(isCompactHeight ? 54 : 68), alignment: .leading)
+        .background(backgroundColor, in: RoundedRectangle(cornerRadius: s.pt(11), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(11), style: .continuous)
                 .stroke(borderColor, lineWidth: 1)
         )
     }
@@ -432,34 +458,34 @@ public struct MorphemeQuizView: View {
         let hasExample = !question.exampleSummaryZh.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
         if hasFullMeanings || hasVariant || hasExample {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: s.pt(10)) {
                 if hasFullMeanings {
                     Text(fullMeanings)
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(s.font(13.5, weight: .semibold))
                         .foregroundStyle(palette.inkPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
                 if hasVariant {
                     Text(question.variantLineZh)
-                        .font(.system(size: 13.5, weight: .bold))
+                        .font(s.font(13.5, weight: .bold))
                         .foregroundStyle(palette.inkPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
                 if hasExample {
                     Text(question.exampleSummaryZh)
-                        .font(.system(size: 13))
+                        .font(s.font(13))
                         .foregroundStyle(palette.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
-            .frame(maxWidth: 680, alignment: .leading)
-            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal, s.pt(20))
+            .padding(.vertical, s.pt(16))
+            .frame(maxWidth: s.pt(680), alignment: .leading)
+            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(12), style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(12), style: .continuous)
                     .stroke(palette.borderHairline, lineWidth: 1)
             )
         }
@@ -467,51 +493,58 @@ public struct MorphemeQuizView: View {
 
     // MARK: - Summary Stage
 
-    private var summaryStageContent: some View {
+    private func summaryStageContent(availableSize: CGSize) -> some View {
+        let isCompactHeight = availableSize.height < s.pt(580)
+        let isCompactWidth = availableSize.width < s.pt(680)
+        let outerVPad = isCompactHeight ? s.pt(16) : s.pt(32)
+        let cardMinHeight = isCompactHeight
+            ? min(s.pt(340), max(s.pt(240), availableSize.height - outerVPad * 2 - s.pt(90)))
+            : s.pt(340)
+
         let answered = appState.morphemeQuizOverallAnsweredCount
         let correct = appState.morphemeQuizOverallCorrectCount
         let wrong = max(0, answered - correct)
         let accuracy = appState.morphemeQuizAccuracyPercent
         let returnTitle = appState.morphemeQuizLaunchedFromLibrary ? "返回詞素庫" : "返回測驗首頁"
 
-        return VStack(spacing: 20) {
+        return VStack(spacing: s.pt(20)) {
             Text("詞素測驗完成！")
-                .font(.custom("Georgia", size: 30).weight(.bold))
+                .font(s.customFont("Georgia", size: 30).weight(.bold))
                 .foregroundStyle(palette.inkPrimary)
 
-            HStack(spacing: 20) {
+            HStack(spacing: s.pt(20)) {
                 Text("答對率 \(accuracy)%")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(s.font(15, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(palette.inkPrimary)
 
-                HStack(spacing: 6) {
-                    Circle().fill(palette.hlMasteredDot).frame(width: 8, height: 8)
+                HStack(spacing: s.pt(6)) {
+                    Circle().fill(palette.hlMasteredDot).frame(width: s.pt(8), height: s.pt(8))
                     Text("答對 \(correct)")
                 }
 
-                HStack(spacing: 6) {
-                    Circle().fill(palette.hlUnknownDot).frame(width: 8, height: 8)
+                HStack(spacing: s.pt(6)) {
+                    Circle().fill(palette.hlUnknownDot).frame(width: s.pt(8), height: s.pt(8))
                     Text("答錯 \(wrong)")
                 }
 
                 Text("共 \(answered) 題")
             }
-            .font(.system(size: 14, weight: .medium))
+            .font(s.font(14, weight: .medium))
             .monospacedDigit()
             .foregroundStyle(palette.inkSecondary)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, s.pt(20))
+            .padding(.vertical, s.pt(12))
+            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
 
             Text("本輪作答已即時更新獨立詞素 FSRS 排程，與單字庫及左側測驗紅點完全隔離。")
-                .font(.system(size: 14))
+                .font(s.font(14))
                 .foregroundStyle(palette.inkSecondary)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: 460)
+                .frame(maxWidth: s.pt(460))
                 .fixedSize(horizontal: false, vertical: true)
 
-            HStack(spacing: 12) {
+            HStack(spacing: s.pt(12)) {
                 Button {
                     _ = appState.startMorphemeQuiz(
                         mode: .highFreqNew,
@@ -521,13 +554,13 @@ public struct MorphemeQuizView: View {
                     )
                 } label: {
                     Text("再抽考 10 題")
-                        .font(.system(size: 13.5, weight: .medium))
+                        .font(s.font(13.5, weight: .medium))
                         .foregroundStyle(palette.inkPrimary)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 10)
-                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .padding(.horizontal, s.pt(18))
+                        .padding(.vertical, s.pt(10))
+                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                                 .stroke(palette.borderStrong, lineWidth: 1)
                         )
                 }
@@ -538,30 +571,30 @@ public struct MorphemeQuizView: View {
                     appState.finishMorphemeQuizAndReturn(now: currentNow)
                 } label: {
                     Text(returnTitle)
-                        .font(.system(size: 13.5, weight: .bold))
+                        .font(s.font(13.5, weight: .bold))
                         .foregroundStyle(palette.accentInk)
-                        .padding(.horizontal, 22)
-                        .padding(.vertical, 10)
-                        .background(palette.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .padding(.horizontal, s.pt(22))
+                        .padding(.vertical, s.pt(10))
+                        .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .pointingHandHover()
             }
-            .padding(.top, 4)
+            .padding(.top, s.pt(4))
         }
-        .padding(.horizontal, 40)
-        .padding(.vertical, 48)
-        .frame(maxWidth: 680, minHeight: 340)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.horizontal, isCompactWidth ? s.pt(24) : s.pt(40))
+        .padding(.vertical, isCompactHeight ? s.pt(28) : s.pt(48))
+        .frame(maxWidth: s.pt(680), minHeight: cardMinHeight)
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(18), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(18), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
         .shadow(
             color: palette.cardShadow,
-            radius: palette.colorScheme == .dark ? 12 : 8,
+            radius: s.pt(palette.colorScheme == .dark ? 12 : 8),
             x: 0,
-            y: 4
+            y: s.pt(4)
         )
     }
 
@@ -573,6 +606,81 @@ public struct MorphemeQuizView: View {
         let total = appState.morphemeQuizOverallTotalCount
         let remaining = appState.morphemeQuizRemainingCount
 
+        let modalCard = VStack(alignment: .leading, spacing: s.pt(16)) {
+            Text("詞素測驗尚未完成（已完成 \(answered) / \(total) 題）")
+                .font(s.font(18, weight: .bold))
+                .foregroundStyle(palette.inkPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("確定要暫時離開嗎？已作答的 \(answered) 題會立即寫入獨立詞素 FSRS 排程，剩餘 \(remaining) 題將保留於今日進度中供稍後接續。")
+                .font(s.font(13.5))
+                .foregroundStyle(palette.inkSecondary)
+                .lineSpacing(s.pt(4))
+                .fixedSize(horizontal: false, vertical: true)
+
+            VStack(alignment: .leading, spacing: s.pt(4)) {
+                Text("跨午夜 +1 小時保護規則")
+                    .font(s.font(13, weight: .bold))
+                    .foregroundStyle(palette.hlLearningInk)
+
+                Text("若退出時距今日結束不足 1 小時，未完成進度自動延長保留 1 小時，不會在午夜清空。")
+                    .font(s.font(12.5))
+                    .foregroundStyle(palette.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, s.pt(14))
+            .padding(.vertical, s.pt(12))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(palette.hlLearningBg, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
+                    .stroke(palette.hlLearningDot, lineWidth: 1)
+            )
+
+            HStack(spacing: s.pt(12)) {
+                Spacer()
+
+                Button {
+                    _ = appState.confirmExitMorphemeQuiz(now: currentNow)
+                } label: {
+                    Text("暫時退出並保留進度")
+                        .font(s.font(13))
+                        .foregroundStyle(palette.inkSecondary)
+                        .padding(.horizontal, s.pt(16))
+                        .padding(.vertical, s.pt(9))
+                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
+                                .stroke(palette.borderHairline, lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+                .pointingHandHover()
+
+                Button {
+                    appState.cancelExitMorphemeQuiz()
+                } label: {
+                    Text("繼續作答")
+                        .font(s.font(13.5, weight: .bold))
+                        .foregroundStyle(palette.accentInk)
+                        .padding(.horizontal, s.pt(20))
+                        .padding(.vertical, s.pt(9))
+                        .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .pointingHandHover()
+            }
+        }
+        .padding(.horizontal, s.pt(32))
+        .padding(.vertical, s.pt(28))
+        .frame(maxWidth: s.pt(520), alignment: .leading)
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(16), style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: s.pt(16), style: .continuous)
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
+        .shadow(color: Color.black.opacity(0.22), radius: s.pt(24), x: 0, y: s.pt(8))
+
         return ZStack {
             Color.black.opacity(0.38)
                 .ignoresSafeArea()
@@ -580,80 +688,13 @@ public struct MorphemeQuizView: View {
                     appState.cancelExitMorphemeQuiz()
                 }
 
-            VStack(alignment: .leading, spacing: 16) {
-                Text("詞素測驗尚未完成（已完成 \(answered) / \(total) 題）")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(palette.inkPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text("確定要暫時離開嗎？已作答的 \(answered) 題會立即寫入獨立詞素 FSRS 排程，剩餘 \(remaining) 題將保留於今日進度中供稍後接續。")
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(palette.inkSecondary)
-                    .lineSpacing(4)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("跨午夜 +1 小時保護規則")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(palette.hlLearningInk)
-
-                    Text("若退出時距今日結束不足 1 小時，未完成進度自動延長保留 1 小時，不會在午夜清空。")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(palette.inkSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(palette.hlLearningBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(palette.hlLearningDot, lineWidth: 1)
-                )
-
-                HStack(spacing: 12) {
-                    Spacer()
-
-                    Button {
-                        _ = appState.confirmExitMorphemeQuiz(now: currentNow)
-                    } label: {
-                        Text("暫時退出並保留進度")
-                            .font(.system(size: 13))
-                            .foregroundStyle(palette.inkSecondary)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 9)
-                            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .stroke(palette.borderHairline, lineWidth: 1)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .pointingHandHover()
-
-                    Button {
-                        appState.cancelExitMorphemeQuiz()
-                    } label: {
-                        Text("繼續作答")
-                            .font(.system(size: 13.5, weight: .bold))
-                            .foregroundStyle(palette.accentInk)
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 9)
-                            .background(palette.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .pointingHandHover()
+            ViewThatFits(in: .vertical) {
+                modalCard
+                ScrollView {
+                    modalCard
                 }
             }
-            .padding(.horizontal, 32)
-            .padding(.vertical, 28)
-            .frame(maxWidth: 520, alignment: .leading)
-            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(palette.borderHairline, lineWidth: 1)
-            )
-            .shadow(color: Color.black.opacity(0.22), radius: 24, x: 0, y: 8)
+            .padding(s.pt(24))
         }
     }
 
@@ -720,38 +761,42 @@ private struct MorphemeQuizQuestionOptionButton: View {
     let number: Int
     let text: String
     let palette: ThemePalette
+    var baseMinHeight: CGFloat = 82
     let action: () -> Void
 
+    @Environment(\.interfaceScale) private var uiScale
     @State private var isHovered: Bool = false
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         Button(action: action) {
-            HStack(alignment: .center, spacing: 14) {
+            HStack(alignment: .center, spacing: s.pt(14)) {
                 Text("\(number)")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(s.font(13, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(isHovered ? palette.accent : palette.inkMuted)
 
                 Text(text)
-                    .font(.system(size: 14.5))
+                    .font(s.font(14.5))
                     .foregroundStyle(palette.inkPrimary)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
-            .frame(maxWidth: .infinity, minHeight: 82, alignment: .leading)
+            .padding(.horizontal, s.pt(20))
+            .padding(.vertical, s.pt(baseMinHeight < 70 ? 12 : 16))
+            .frame(maxWidth: .infinity, minHeight: s.pt(baseMinHeight), alignment: .leading)
             .background(
                 isHovered ? palette.bgSurfaceSoft : palette.bgSurface,
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                in: RoundedRectangle(cornerRadius: s.pt(12), style: .continuous)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(12), style: .continuous)
                     .stroke(isHovered ? palette.borderStrong : palette.borderHairline, lineWidth: 1)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: s.pt(12), style: .continuous))
         }
         .buttonStyle(.plain)
         .pointingHandHover { isHovered = $0 }

@@ -88,6 +88,9 @@ private struct AnimatedCollapsibleDrawer<Content: View>: View, @preconcurrency A
     let bottomBorderColor: Color?
     let content: () -> Content
 
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     var animatableData: CGFloat {
         get { progress }
         set { progress = newValue }
@@ -127,7 +130,7 @@ private struct AnimatedCollapsibleDrawer<Content: View>: View, @preconcurrency A
                     startPoint: .top,
                     endPoint: .bottom
                 )
-                .frame(height: 5)
+                .frame(height: s.pt(5))
                 .opacity(metrics.chromeOpacity)
                 .allowsHitTesting(false)
             }
@@ -158,6 +161,8 @@ struct CollapsibleDrawer<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     private var drawerAnimation: Animation {
         if reduceMotion {
@@ -171,7 +176,7 @@ struct CollapsibleDrawer<Content: View>: View {
         AnimatedCollapsibleDrawer(
             isExpanded: isExpanded,
             progress: isExpanded ? 1 : 0,
-            driftDistance: driftDistance,
+            driftDistance: s.pt(driftDistance),
             reduceMotion: reduceMotion,
             surfaceBackground: surfaceBackground,
             topShadowColor: topShadowColor,
@@ -239,6 +244,8 @@ struct SlidingSegmentedControl<Value: Hashable, Content: View>: View {
 
     @State private var lastValidIndex: Int
     @State private var hoveredItem: Value? = nil
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     init(
         items: [Value],
@@ -307,16 +314,16 @@ struct SlidingSegmentedControl<Value: Hashable, Content: View>: View {
                 let count = max(items.count, 1)
                 let slotWidth = geo.size.width / CGFloat(count)
 
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                     .fill(thumbTone.thumbFill(in: palette))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                             .stroke(thumbTone.thumbBorder(in: palette), lineWidth: 1)
                     )
                     .shadow(
                         color: thumbTone.usesShadow ? palette.cardShadow : .clear,
-                        radius: 2,
-                        y: 1
+                        radius: s.pt(2),
+                        y: s.pt(1)
                     )
                     .frame(width: max(slotWidth, 0), height: geo.size.height)
                     .offset(x: CGFloat(currentIdx) * slotWidth)
@@ -326,10 +333,10 @@ struct SlidingSegmentedControl<Value: Hashable, Content: View>: View {
                     .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.18), value: isThumbVisible)
             }
         }
-        .padding(3)
-        .background(trackBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(s.pt(3))
+        .background(trackBackground, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
         .onChange(of: selectedIndex) { _, newValue in
@@ -452,6 +459,8 @@ struct VocabMiniCalendarView: View {
     var calendar: Calendar = .current
 
     @State private var hoveredDayId: String? = nil
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     private var normalizedBounds: (start: Date, end: Date) {
         if let picking = pickingStart {
@@ -478,11 +487,11 @@ struct VocabMiniCalendarView: View {
         let hasSpan = bounds.start < bounds.end
         let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
 
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: s.pt(6)) {
             // Header: Month + Nav
-            HStack(spacing: 4) {
+            HStack(spacing: s.pt(4)) {
                 Text("\(displayedYear) 年 \(displayedMonth) 月")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(s.font(12.5, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(palette.inkPrimary)
 
@@ -508,12 +517,12 @@ struct VocabMiniCalendarView: View {
                     endDate = todayStart
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .medium))
+                .font(s.font(11, weight: .medium))
                 .foregroundStyle(palette.inkMuted)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
+                .padding(.horizontal, s.pt(6))
+                .padding(.vertical, s.pt(3))
                 .background(
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(4), style: .continuous)
                         .fill(Color.clear)
                 )
                 .contentShape(Rectangle())
@@ -532,20 +541,20 @@ struct VocabMiniCalendarView: View {
             }
 
             // Range Hint
-            HStack(spacing: 6) {
+            HStack(spacing: s.pt(6)) {
                 Text(rangeHintText)
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(s.font(11.5, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(palette.accent)
                     .lineLimit(1)
 
-                Spacer(minLength: 4)
+                Spacer(minLength: s.pt(4))
 
                 Text("點兩下選區間")
-                    .font(.system(size: 11))
+                    .font(s.font(11))
                     .foregroundStyle(palette.inkMuted)
             }
-            .padding(.bottom, 5)
+            .padding(.bottom, s.pt(5))
             .overlay(alignment: .bottom) {
                 Rectangle()
                     .fill(palette.borderHairline)
@@ -553,18 +562,18 @@ struct VocabMiniCalendarView: View {
             }
 
             // Weekday Header
-            LazyVGrid(columns: columns, spacing: 2) {
+            LazyVGrid(columns: columns, spacing: s.pt(2)) {
                 ForEach(VocabMiniCalendarModel.weekdays, id: \.self) { weekday in
                     Text(weekday)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(s.font(11, weight: .medium))
                         .foregroundStyle(palette.inkMuted)
                         .frame(maxWidth: .infinity)
-                        .padding(.bottom, 2)
+                        .padding(.bottom, s.pt(2))
                 }
             }
 
             // Day Cells
-            LazyVGrid(columns: columns, spacing: 2) {
+            LazyVGrid(columns: columns, spacing: s.pt(2)) {
                 ForEach(cells) { cell in
                     let isStart = cell.date == bounds.start
                     let isEnd = cell.date == bounds.end
@@ -605,15 +614,15 @@ struct VocabMiniCalendarView: View {
                             }
 
                             if isEndpoint {
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                                     .fill(palette.accent)
                             } else if isHovered && !isInRange {
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                                     .fill(palette.bgHover)
                             }
 
                             Text("\(cell.day)")
-                                .font(.system(size: 12, weight: isEndpoint ? .semibold : .regular))
+                                .font(s.font(12, weight: isEndpoint ? .semibold : .regular))
                                 .monospacedDigit()
                                 .foregroundStyle(
                                     isEndpoint
@@ -624,12 +633,12 @@ struct VocabMiniCalendarView: View {
                             if isToday && !isEndpoint {
                                 Circle()
                                     .fill(palette.accent)
-                                    .frame(width: 4, height: 4)
-                                    .offset(y: 9)
+                                    .frame(width: s.pt(4), height: s.pt(4))
+                                    .offset(y: s.pt(9))
                             }
                         }
                         .frame(maxWidth: .infinity)
-                        .frame(height: 26)
+                        .frame(height: s.pt(26))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -639,10 +648,10 @@ struct VocabMiniCalendarView: View {
                 }
             }
         }
-        .padding(10)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .padding(s.pt(10))
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
     }
@@ -650,10 +659,10 @@ struct VocabMiniCalendarView: View {
     private func miniNavButton(icon: String, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 10.5, weight: .semibold))
+                .font(s.icon(10.5, weight: .semibold))
                 .foregroundStyle(palette.inkSecondary)
-                .frame(width: 22, height: 22)
-                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .frame(width: s.pt(22), height: s.pt(22))
+                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(5), style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -103,24 +103,213 @@ final class Phase73InterfaceZoomFlowTests: XCTestCase {
         XCTAssertEqual(relaunchedState.preferences.fontSize, .large)
     }
 
-    func testLogicalViewportScalingAndRootShellRenderAcrossZoomLevels() throws {
+    func testNativeVectorScalerAndRootShellRenderAcrossAllDestinationsAndZoomLevels() throws {
         let (_, appState, _) = try makeHost(dbPath: ":memory:")
-        appState.destination = .settings
-        appState.selectedSettingsTab = .appearance
+        let article = try appState.service.importArticle(
+            title: "Vector Scaling Check",
+            rawBody: "Native vector layout keeps typography sharp at every zoom level."
+        )
+        appState.reloadAll()
 
-        let container = CGSize(width: 920, height: 620)
+        // 1. InterfaceScaler 100% 等同原值，80% / 130% 等比例縮放且對齊 0.5pt Retina 格線
+        let s100 = InterfaceScaler(1.0)
+        XCTAssertEqual(s100.pt(216), 216, accuracy: 0.001)
+        XCTAssertEqual(s100.pt(12.5), 12.5, accuracy: 0.001)
+        XCTAssertEqual(s100.fontSize(14), 14, accuracy: 0.001)
+
+        let s80 = InterfaceScaler(CGFloat(InterfaceZoom.p80.scaleFactor))
+        XCTAssertEqual(s80.pt(216), 173, accuracy: 0.001)
+        XCTAssertEqual(s80.fontSize(14), 11.2, accuracy: 0.001)
+
+        let s130 = InterfaceScaler(CGFloat(InterfaceZoom.p130.scaleFactor))
+        XCTAssertEqual(s130.pt(216), 281, accuracy: 0.001)
+        XCTAssertEqual((s130.pt(12.5) * 2).rounded(), s130.pt(12.5) * 2, accuracy: 0.001)
+        XCTAssertEqual(s130.fontSize(14), 18.2, accuracy: 0.001)
+
+        // 2. 所有主分頁在最小視窗（920×620）與 80% / 100% / 130% 下皆可正常排版渲染
+        let destinations: [MainDestination] = [
+            .articles,
+            .reader(articleId: article.id),
+            .vocab,
+            .rootLibrary,
+            .quiz,
+            .settings
+        ]
+        let minWindow = CGSize(width: 920, height: 620)
         for zoom in [InterfaceZoom.p80, .p100, .p130] {
-            let logical = RootShellView.logicalViewportSize(containerSize: container, zoom: zoom)
-            XCTAssertEqual(logical.width * CGFloat(zoom.scaleFactor), container.width, accuracy: 0.01)
-            XCTAssertEqual(logical.height * CGFloat(zoom.scaleFactor), container.height, accuracy: 0.01)
-
             appState.setInterfaceZoom(zoom)
-            let hosting = NSHostingView(rootView: RootShellView(appState: appState))
-            hosting.frame = NSRect(origin: .zero, size: container)
-            hosting.layoutSubtreeIfNeeded()
-            hosting.displayIfNeeded()
-            XCTAssertGreaterThan(hosting.bounds.width, 0)
-            XCTAssertGreaterThan(hosting.bounds.height, 0)
+            for destination in destinations {
+                appState.destination = destination
+                let hosting = NSHostingView(rootView: RootShellView(appState: appState))
+                hosting.frame = NSRect(origin: .zero, size: minWindow)
+                hosting.layoutSubtreeIfNeeded()
+                hosting.displayIfNeeded()
+                XCTAssertGreaterThan(hosting.bounds.width, 0)
+                XCTAssertGreaterThan(hosting.bounds.height, 0)
+            }
+        }
+    }
+
+    func testNoOuterScaleEffectViewportOrSheetStretchRemains() throws {
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        while !FileManager.default.fileExists(atPath: dir.appendingPathComponent("Package.swift").path) {
+            let parent = dir.deletingLastPathComponent()
+            if parent.path == dir.path {
+                XCTFail("Could not locate Package.swift")
+                return
+            }
+            dir = parent
+        }
+
+        let filesToCheck = [
+            "Sources/ReadingApp/Views/RootShellView.swift",
+            "Sources/ReadingApp/Onboarding/OnboardingSandboxHost.swift",
+            "Sources/ReadingApp/Onboarding/OnboardingAIPitchSheetView.swift",
+            "Sources/ReadingApp/Views/Library/AddArticleSheet.swift",
+            "Sources/ReadingApp/Views/Vocab/BatchImportSheetView.swift",
+            "Sources/ReadingApp/Views/Vocab/QuickPreviewSheetView.swift",
+            "Sources/ReadingApp/Views/Settings/AISettingsSectionView.swift"
+        ]
+        for relPath in filesToCheck {
+            let content = try String(contentsOf: dir.appendingPathComponent(relPath), encoding: .utf8)
+            XCTAssertFalse(content.contains("InterfaceScaledViewport"), "\(relPath) 不得殘留外層圖層拉伸 InterfaceScaledViewport")
+            XCTAssertFalse(content.contains("interfaceZoomedSheet"), "\(relPath) 不得殘留外層圖層拉伸 interfaceZoomedSheet")
+            XCTAssertFalse(content.contains("InterfaceScaledSheetLayout"), "\(relPath) 不得殘留外層圖層拉伸 InterfaceScaledSheetLayout")
+            XCTAssertFalse(content.contains("preferences.interfaceZoom.scaleFactor"), "\(relPath) 應統一由共用環境讀取縮放倍率")
+        }
+
+        let onboardingFiles = [
+            "Sources/ReadingApp/Onboarding/OnboardingLookupAndVocabViews.swift",
+            "Sources/ReadingApp/Onboarding/OnboardingPhase43Views.swift",
+            "Sources/ReadingApp/Onboarding/OnboardingTokenizedSentenceView.swift",
+            "Sources/ReadingApp/Onboarding/OnboardingOfflineBlunderView.swift",
+            "Sources/ReadingApp/Onboarding/OnboardingReaderStageView.swift",
+            "Sources/ReadingApp/Onboarding/OnboardingPreviewRootView.swift"
+        ]
+        for relPath in onboardingFiles {
+            let content = try String(contentsOf: dir.appendingPathComponent(relPath), encoding: .utf8)
+            XCTAssertFalse(content.contains("interfaceScale == 1.0"), "\(relPath) 不得殘留雙軌縮放退回判斷")
+            XCTAssertFalse(content.contains("var interfaceScale: CGFloat"), "\(relPath) 導覽視圖不得保留外部傳入縮放參數")
+        }
+
+        let scaleHelperContent = try String(
+            contentsOf: dir.appendingPathComponent("Sources/ReadingApp/Theme/InterfaceScale.swift"),
+            encoding: .utf8
+        )
+        XCTAssertFalse(scaleHelperContent.contains("func insets("), "InterfaceScale.swift 不得殘留未使用的 insets 工具宣告")
+    }
+
+    func testOfflineWebRendererCacheKeysDifferentiatePageZoomIndependentlyOfFontSize() {
+        let key80 = OfflineRichSnapshotCache.cacheKey(
+            mode: .mathBlock,
+            theme: .paper,
+            fontSize: 20,
+            pageZoom: CGFloat(InterfaceZoom.p80.scaleFactor),
+            source: "E = mc^2"
+        )
+        let key100 = OfflineRichSnapshotCache.cacheKey(
+            mode: .mathBlock,
+            theme: .paper,
+            fontSize: 20,
+            pageZoom: CGFloat(InterfaceZoom.p100.scaleFactor),
+            source: "E = mc^2"
+        )
+        let key130 = OfflineRichSnapshotCache.cacheKey(
+            mode: .mathBlock,
+            theme: .paper,
+            fontSize: 20,
+            pageZoom: CGFloat(InterfaceZoom.p130.scaleFactor),
+            source: "E = mc^2"
+        )
+        let keyLargeFont100 = OfflineRichSnapshotCache.cacheKey(
+            mode: .mathBlock,
+            theme: .paper,
+            fontSize: 26,
+            pageZoom: CGFloat(InterfaceZoom.p100.scaleFactor),
+            source: "E = mc^2"
+        )
+
+        XCTAssertNotEqual(key80, key100)
+        XCTAssertNotEqual(key100, key130)
+        XCTAssertNotEqual(key100, keyLargeFont100)
+        XCTAssertNotEqual(key130, keyLargeFont100)
+    }
+
+    func testSheetBoundsCapHeightSafelyOnThirteenInchLaptopAt130Percent() {
+        let laptop13Visible = CGSize(width: 1280, height: 720)
+        let short13Window = CGSize(width: 920, height: 620)
+        let maxExpectedHeight = laptop13Visible.height - 84 // 636pt
+        let maxExpectedShortHeight = short13Window.height - 84 // 536pt
+
+        // 1. 驗證 availableSheetArea 不會高估偏矮視窗，也不會超出螢幕可見區
+        XCTAssertEqual(
+            InterfaceScaleLayout.availableSheetArea(hostWindowSize: short13Window, screenVisibleSize: laptop13Visible),
+            short13Window
+        )
+        XCTAssertEqual(
+            InterfaceScaleLayout.availableSheetArea(hostWindowSize: CGSize(width: 1220, height: 820), screenVisibleSize: laptop13Visible),
+            CGSize(width: 1220, height: 720)
+        )
+        XCTAssertEqual(
+            InterfaceScaleLayout.availableSheetArea(hostWindowSize: nil, screenVisibleSize: nil),
+            InterfaceScaleLayout.defaultFallbackAvailableSize
+        )
+
+        let specs: [(String, CGFloat, CGFloat?, CGFloat?, CGFloat?)] = [
+            ("AddArticleSheet", 580, 430, 540, 620),
+            ("BatchImportSheetView", 540, 400, 530, 620),
+            ("QuickPreviewSheetView", 560, 500, 500, 500),
+            ("AIProviderConfigSheet", 550, 450, nil, 650),
+            ("OnboardingAIPitchSheetView", 640, nil, nil, 680)
+        ]
+
+        for (name, baseW, baseMinH, baseIdealH, baseMaxH) in specs {
+            let b80 = InterfaceScaleLayout.sheetBounds(
+                baseWidth: baseW,
+                baseMinHeight: baseMinH,
+                baseIdealHeight: baseIdealH,
+                baseMaxHeight: baseMaxH,
+                scale: CGFloat(InterfaceZoom.p80.scaleFactor),
+                availableSize: laptop13Visible
+            )
+            let b100 = InterfaceScaleLayout.sheetBounds(
+                baseWidth: baseW,
+                baseMinHeight: baseMinH,
+                baseIdealHeight: baseIdealH,
+                baseMaxHeight: baseMaxH,
+                scale: CGFloat(InterfaceZoom.p100.scaleFactor),
+                availableSize: laptop13Visible
+            )
+            let b130 = InterfaceScaleLayout.sheetBounds(
+                baseWidth: baseW,
+                baseMinHeight: baseMinH,
+                baseIdealHeight: baseIdealH,
+                baseMaxHeight: baseMaxH,
+                scale: CGFloat(InterfaceZoom.p130.scaleFactor),
+                availableSize: laptop13Visible
+            )
+            let b130Short = InterfaceScaleLayout.sheetBounds(
+                baseWidth: baseW,
+                baseMinHeight: baseMinH,
+                baseIdealHeight: baseIdealH,
+                baseMaxHeight: baseMaxH,
+                scale: CGFloat(InterfaceZoom.p130.scaleFactor),
+                availableSize: short13Window
+            )
+
+            XCTAssertEqual(b80.width, (baseW * 0.8).rounded(), "\(name) 80% 寬度應等比例縮小")
+            XCTAssertEqual(b100.width, baseW, "\(name) 100% 寬度應維持原值")
+            XCTAssertEqual(b130.width, (baseW * 1.3).rounded(), "\(name) 130% 寬度應等比例放大")
+            XCTAssertLessThanOrEqual(b130.width, laptop13Visible.width - 64, "\(name) 130% 寬度不得超出 13 吋螢幕")
+            XCTAssertLessThanOrEqual(b130.maxHeight, maxExpectedHeight, "\(name) 130% 最大高度須受 13 吋可用高度上限保護")
+            XCTAssertLessThanOrEqual(b130Short.width, short13Window.width - 64, "\(name) 130% 在偏矮視窗不得超出寬度上限")
+            XCTAssertLessThanOrEqual(b130Short.maxHeight, maxExpectedShortHeight, "\(name) 130% 在偏矮視窗須受高度上限保護")
+            if let minH = b130.minHeight {
+                XCTAssertLessThanOrEqual(minH, b130.maxHeight, "\(name) 130% 最小高度不得超過最大高度")
+            }
+            if let minH = b130Short.minHeight {
+                XCTAssertLessThanOrEqual(minH, b130Short.maxHeight, "\(name) 130% 偏矮視窗最小高度不得超過最大高度")
+            }
         }
     }
 
@@ -181,12 +370,17 @@ final class Phase73InterfaceZoomFlowTests: XCTestCase {
         )
         appState.quickPreviewSession = previewSession
 
-        func measureFittingSize<V: View>(_ view: V) -> CGSize {
-            let hosting = NSHostingView(rootView: view)
-            hosting.layoutSubtreeIfNeeded()
-            return hosting.fittingSize
+        struct LiveZoomHost<Content: View>: View {
+            @Bindable var appState: AppState
+            let content: () -> Content
+
+            var body: some View {
+                content()
+                    .interfaceZoomEnvironment(appState.interfaceZoom)
+            }
         }
 
+        let short13Window = CGSize(width: 920, height: 620)
         let sheetCases: [(String, CGFloat, () -> AnyView)] = [
             ("AddArticleSheet", 580, { AnyView(AddArticleSheet(appState: appState)) }),
             ("BatchImportSheetView", 540, {
@@ -213,23 +407,108 @@ final class Phase73InterfaceZoomFlowTests: XCTestCase {
                     allowProviderSwitching: true,
                     onDismiss: {}
                 ))
+            }),
+            ("OnboardingAIPitchSheetView", 640, {
+                AnyView(OnboardingAIPitchSheetView(
+                    selectedProvider: .google,
+                    apiKeyDraft: .constant(""),
+                    customBaseURLDraft: .constant(""),
+                    isVerifying: false,
+                    errorMessage: nil,
+                    clauses: OnboardingPhase42Fixtures.aiReassuranceClauses,
+                    palette: appState.palette,
+                    availableSize: short13Window,
+                    onSelectProvider: { _ in },
+                    onVerifyAndConnect: {},
+                    onDeclineOffline: {}
+                ))
             })
         ]
 
+        // 驗證已開啟狀態下即時切換縮放（100% -> 130% -> 80% -> 100%）會同步更新面板尺寸且遵守高度上限
         for (name, baseWidth, makeSheet) in sheetCases {
-            appState.setInterfaceZoom(.p80)
-            let size80 = measureFittingSize(makeSheet())
             appState.setInterfaceZoom(.p100)
-            let size100 = measureFittingSize(makeSheet())
+            let hosting = NSHostingView(rootView: LiveZoomHost(appState: appState, content: makeSheet))
+            hosting.layoutSubtreeIfNeeded()
+            let size100 = hosting.fittingSize
+
             appState.setInterfaceZoom(.p130)
-            let size130 = measureFittingSize(makeSheet())
+            hosting.layoutSubtreeIfNeeded()
+            let size130 = hosting.fittingSize
+
+            appState.setInterfaceZoom(.p80)
+            hosting.layoutSubtreeIfNeeded()
+            let size80 = hosting.fittingSize
+
+            appState.setInterfaceZoom(.p100)
+            hosting.layoutSubtreeIfNeeded()
+            let sizeReset = hosting.fittingSize
 
             XCTAssertEqual(size100.width, baseWidth, accuracy: 2.0, "\(name) 100% 寬度不符")
-            XCTAssertEqual(size80.width, baseWidth * 0.8, accuracy: 2.0, "\(name) 80% 寬度未同步縮放")
-            XCTAssertEqual(size130.width, baseWidth * 1.3, accuracy: 2.0, "\(name) 130% 寬度未同步縮放")
-            XCTAssertLessThan(size80.height, size100.height, "\(name) 80% 高度應小於 100%")
-            XCTAssertGreaterThan(size130.height, size100.height, "\(name) 130% 高度應大於 100%")
+            XCTAssertEqual(size80.width, (baseWidth * 0.8).rounded(), accuracy: 2.0, "\(name) 80% 寬度未即時縮小")
+            XCTAssertEqual(size130.width, (baseWidth * 1.3).rounded(), accuracy: 2.0, "\(name) 130% 寬度未即時放大")
+            XCTAssertEqual(sizeReset.width, baseWidth, accuracy: 2.0, "\(name) ⌘0 重設後寬度未還原")
+            XCTAssertLessThan(size80.height, size130.height, "\(name) 80% 高度應小於 130%")
+            if name == "OnboardingAIPitchSheetView" {
+                XCTAssertLessThanOrEqual(size130.height, short13Window.height - 84 + 1, "\(name) 130% 在偏矮 13 吋視窗不得超出安全高度上限")
+            } else {
+                XCTAssertLessThan(size80.height, size100.height, "\(name) 80% 高度應小於 100%")
+                XCTAssertGreaterThan(size130.height, size100.height, "\(name) 130% 高度應大於 100%")
+            }
         }
+    }
+
+    func testOnboardingEquatableViewsFollowEnvironmentScaleAndSupportLocal100Lock() throws {
+        let palette = ThemePalette.forTheme(.paper)
+        let (_, appState, _) = try makeHost(dbPath: ":memory:")
+
+        struct EquatableScaleProbeView: View {
+            @Bindable var appState: AppState
+            let palette: ThemePalette
+            let lockLocal100: Bool
+
+            var body: some View {
+                VStack(alignment: .leading, spacing: 8) {
+                    OnboardingKeycapBadge(label: "T", caption: "展開中文翻譯", isHighlighted: true, palette: palette)
+                        .equatable()
+                    OnboardingWarmCalloutCard(
+                        systemImage: "sparkles",
+                        title: "語境翻譯",
+                        detail: "確認 Equatable 導覽元件只讀取共用環境倍率。",
+                        palette: palette
+                    )
+                    .equatable()
+                }
+                .environment(\.interfaceScale, lockLocal100 ? 1.0 : CGFloat(appState.interfaceZoom.scaleFactor))
+            }
+        }
+
+        appState.setInterfaceZoom(.p100)
+        let dynamicHost = NSHostingView(rootView: EquatableScaleProbeView(appState: appState, palette: palette, lockLocal100: false))
+        dynamicHost.layoutSubtreeIfNeeded()
+        let dynamic100 = dynamicHost.fittingSize
+
+        appState.setInterfaceZoom(.p130)
+        dynamicHost.layoutSubtreeIfNeeded()
+        let dynamic130 = dynamicHost.fittingSize
+
+        appState.setInterfaceZoom(.p80)
+        dynamicHost.layoutSubtreeIfNeeded()
+        let dynamic80 = dynamicHost.fittingSize
+
+        XCTAssertGreaterThan(dynamic130.width, dynamic100.width, "Equatable 導覽元件應即時隨環境縮放放大")
+        XCTAssertLessThan(dynamic80.width, dynamic100.width, "Equatable 導覽元件應即時隨環境縮放縮小")
+
+        // 刻意在 130% 外層下將局部鎖定為 100%，不得被誤改回外層倍率
+        appState.setInterfaceZoom(.p130)
+        let lockedHost = NSHostingView(
+            rootView: EquatableScaleProbeView(appState: appState, palette: palette, lockLocal100: true)
+                .interfaceZoomEnvironment(.p130)
+        )
+        lockedHost.layoutSubtreeIfNeeded()
+        let lockedSize = lockedHost.fittingSize
+        XCTAssertEqual(lockedSize.width, dynamic100.width, accuracy: 1.5, "局部鎖定 100% 應維持 100% 尺寸")
+        XCTAssertEqual(lockedSize.height, dynamic100.height, accuracy: 1.5, "局部鎖定 100% 應維持 100% 高度")
     }
 
     func testUnshiftedCommandEqualsShortcutMatchesZoomInOnly() {

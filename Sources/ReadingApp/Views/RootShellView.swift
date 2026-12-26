@@ -2,88 +2,12 @@ import AppKit
 import SwiftUI
 import ReadingCore
 
-struct InterfaceScaledViewport<Content: View>: View {
-    let zoom: InterfaceZoom
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        let scale = CGFloat(zoom.scaleFactor)
-        GeometryReader { proxy in
-            let safeWidth = max(1, proxy.size.width)
-            let safeHeight = max(1, proxy.size.height)
-            let logical = RootShellView.logicalViewportSize(containerSize: proxy.size, zoom: zoom)
-
-            content()
-                .frame(width: logical.width, height: logical.height, alignment: .topLeading)
-                .scaleEffect(scale, anchor: .topLeading)
-                .frame(width: safeWidth, height: safeHeight, alignment: .topLeading)
-                .clipped()
-        }
-    }
-}
-
-struct InterfaceScaledSheetLayout: Layout {
-    let scale: CGFloat
-
-    func sizeThatFits(
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) -> CGSize {
-        guard let child = subviews.first else { return .zero }
-        let safeScale = max(0.1, scale)
-        let unscaledProposal = ProposedViewSize(
-            width: proposal.width.map { $0 / safeScale },
-            height: proposal.height.map { $0 / safeScale }
-        )
-        let childSize = child.sizeThatFits(unscaledProposal)
-        return CGSize(
-            width: childSize.width * safeScale,
-            height: childSize.height * safeScale
-        )
-    }
-
-    func placeSubviews(
-        in bounds: CGRect,
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) {
-        guard let child = subviews.first else { return }
-        let safeScale = max(0.1, scale)
-        let unscaledProposal = ProposedViewSize(
-            width: bounds.width / safeScale,
-            height: bounds.height / safeScale
-        )
-        let childSize = child.sizeThatFits(unscaledProposal)
-        child.place(
-            at: CGPoint(x: bounds.midX, y: bounds.midY),
-            anchor: .center,
-            proposal: ProposedViewSize(childSize)
-        )
-    }
-}
-
-extension View {
-    /// Scales standalone macOS sheets in sync with overall interface zoom (`80%`–`130%`)
-    /// while keeping view identity stable across live zoom changes (#172).
-    func interfaceZoomedSheet(_ zoom: InterfaceZoom) -> some View {
-        let scale = CGFloat(zoom.scaleFactor)
-        return InterfaceScaledSheetLayout(scale: scale) {
-            self.scaleEffect(scale, anchor: .center)
-        }
-        .clipped()
-    }
-}
-
 public struct RootShellView: View {
     @Bindable var appState: AppState
 
     public init(appState: AppState) {
         self.appState = appState
     }
-
-    private var palette: ThemePalette { appState.palette }
 
     public static func shouldHideSidebarForFocus(
         destination: MainDestination,
@@ -92,62 +16,65 @@ public struct RootShellView: View {
         destination == .quiz && isMorphemeQuizActive
     }
 
+    private var palette: ThemePalette { appState.palette }
+
+    public var body: some View {
+        RootShellContentView(appState: appState)
+            .interfaceZoomEnvironment(appState.interfaceZoom)
+            .background(palette.bgCanvas)
+            .background(WindowThemeAccessor(palette: palette))
+            .toolbarBackground(palette.windowTitlebarColor, for: .windowToolbar)
+            .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
+            .toolbarColorScheme(palette.colorScheme, for: .windowToolbar)
+            .preferredColorScheme(palette.colorScheme)
+    }
+}
+
+private struct RootShellContentView: View {
+    @Bindable var appState: AppState
+    @Environment(\.interfaceScale) private var uiScale
+
+    private var palette: ThemePalette { appState.palette }
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     private var isDistractionFreeMorphemeQuiz: Bool {
-        Self.shouldHideSidebarForFocus(
+        RootShellView.shouldHideSidebarForFocus(
             destination: appState.destination,
             isMorphemeQuizActive: appState.isMorphemeQuizActive
         )
     }
 
-    public static func logicalViewportSize(
-        containerSize: CGSize,
-        zoom: InterfaceZoom
-    ) -> CGSize {
-        let scale = CGFloat(zoom.scaleFactor)
-        let safeWidth = max(1, containerSize.width)
-        let safeHeight = max(1, containerSize.height)
-        return CGSize(width: safeWidth / scale, height: safeHeight / scale)
-    }
-
-    public var body: some View {
-        InterfaceScaledViewport(zoom: appState.preferences.interfaceZoom) {
-            ZStack(alignment: .bottom) {
-                HStack(spacing: 0) {
-                    if !appState.sidebarCollapsed && !isDistractionFreeMorphemeQuiz {
-                        sidebarView
-                            .frame(width: 216)
-                            .transition(.move(edge: .leading).combined(with: .opacity))
-                    }
-
-                    mainWorkspace
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            HStack(spacing: 0) {
+                if !appState.sidebarCollapsed && !isDistractionFreeMorphemeQuiz {
+                    sidebarView
+                        .frame(width: s.pt(216))
+                        .transition(.move(edge: .leading).combined(with: .opacity))
                 }
-                .background(palette.bgCanvas)
-                .animation(.easeOut(duration: 0.2), value: appState.sidebarCollapsed)
-                .animation(.easeOut(duration: 0.2), value: isDistractionFreeMorphemeQuiz)
+
+                mainWorkspace
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .background(palette.bgCanvas)
+            .animation(.easeOut(duration: 0.2), value: appState.sidebarCollapsed)
+            .animation(.easeOut(duration: 0.2), value: isDistractionFreeMorphemeQuiz)
         }
-        .background(palette.bgCanvas)
-        .background(WindowThemeAccessor(palette: palette))
-        .toolbarBackground(palette.windowTitlebarColor, for: .windowToolbar)
-        .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
-        .toolbarColorScheme(palette.colorScheme, for: .windowToolbar)
-        .preferredColorScheme(palette.colorScheme)
     }
 
     // MARK: - Left Sidebar
 
     private var sidebarView: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 9) {
+            HStack(spacing: s.pt(9)) {
                 OnboardingFlatIconView(
                     theme: appState.preferences.theme,
-                    size: 26,
+                    size: s.pt(26),
                     showSquircleTile: true
                 )
 
                 Text("Glossa")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(s.font(15, weight: .semibold))
                     .foregroundStyle(palette.inkPrimary)
 
                 Spacer()
@@ -158,19 +85,19 @@ public struct RootShellView: View {
                     }
                 } label: {
                     Image(systemName: "sidebar.left")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(s.icon(13, weight: .medium))
                         .foregroundStyle(palette.inkMuted)
-                        .frame(width: 26, height: 26)
-                        .background(Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                        .frame(width: s.pt(26), height: s.pt(26))
+                        .background(Color.clear, in: RoundedRectangle(cornerRadius: s.pt(6)))
                 }
                 .buttonStyle(.plain)
                 .help("收合側邊欄")
             }
-            .padding(.horizontal, 10)
-            .padding(.top, 14)
-            .padding(.bottom, 18)
+            .padding(.horizontal, s.pt(10))
+            .padding(.top, s.pt(14))
+            .padding(.bottom, s.pt(18))
 
-            VStack(spacing: 3) {
+            VStack(spacing: s.pt(3)) {
                 sidebarNavButton(
                     title: "文章庫",
                     systemImage: "doc.text",
@@ -216,13 +143,13 @@ public struct RootShellView: View {
                 palette: palette,
                 promoVisualBuilder: { visualId, palette in
                     guard visualId == UpdateFlatBookBannerGraphic.promoVisualId else { return nil }
-                    return AnyView(UpdateFlatBookBannerGraphic(palette: palette).padding(.top, 15))
+                    return AnyView(UpdateFlatBookBannerGraphic(palette: palette).padding(.top, s.pt(15)))
                 }
             )
 
             Divider()
                 .overlay(palette.borderHairline)
-                .padding(.bottom, 10)
+                .padding(.bottom, s.pt(10))
 
             sidebarNavButton(
                 title: "設定",
@@ -233,8 +160,8 @@ public struct RootShellView: View {
                 appState.requestNavigateFromSidebar(to: .settings)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 14)
+        .padding(.horizontal, s.pt(12))
+        .padding(.bottom, s.pt(14))
         .frame(maxHeight: .infinity)
         .background(palette.bgSidebar)
         .overlay(alignment: .trailing) {
@@ -260,36 +187,37 @@ public struct RootShellView: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: s.pt(10)) {
                 Image(systemName: systemImage)
-                    .font(.system(size: 14, weight: isActive ? .semibold : .medium))
-                    .frame(width: 18)
+                    .font(s.icon(14, weight: isActive ? .semibold : .medium))
+                    .frame(width: s.pt(18))
                 Text(title)
-                    .font(.system(size: 14, weight: isActive ? .semibold : .medium))
+                    .font(s.font(14, weight: isActive ? .semibold : .medium))
+                    .lineLimit(1)
                 Spacer()
                 if let count {
                     if isDueBadge {
                         Text("\(count)")
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(s.font(11.5, weight: .semibold))
                             .monospacedDigit()
                             .foregroundStyle(palette.accentInk)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
+                            .padding(.horizontal, s.pt(7))
+                            .padding(.vertical, s.pt(2))
                             .background(palette.hlUnknownDot, in: Capsule())
                     } else {
                         Text(count.formatted())
-                            .font(.system(size: 12.5, weight: .medium))
+                            .font(s.font(12.5, weight: .medium))
                             .monospacedDigit()
                             .foregroundStyle(isActive ? palette.accent : palette.inkMuted)
                     }
                 }
             }
             .foregroundStyle(isActive ? palette.accent : palette.inkSecondary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(.horizontal, s.pt(10))
+            .padding(.vertical, s.pt(8))
             .background(
                 isActive ? palette.bgActive : Color.clear,
-                in: RoundedRectangle(cornerRadius: 8)
+                in: RoundedRectangle(cornerRadius: s.pt(8))
             )
             .contentShape(Rectangle())
         }
@@ -330,8 +258,8 @@ public struct RootShellView: View {
         .overlay(alignment: .bottomLeading) {
             if appState.sidebarCollapsed && !isDistractionFreeMorphemeQuiz && appState.shouldShowCollapsedSidebarUpdateIndicator {
                 collapsedSidebarUpdateIndicator
-                    .padding(.leading, 14)
-                    .padding(.bottom, 14)
+                    .padding(.leading, s.pt(14))
+                    .padding(.bottom, s.pt(14))
                     .transition(.scale(scale: 0.85).combined(with: .opacity))
             }
         }
@@ -355,10 +283,10 @@ public struct RootShellView: View {
                         .trim(from: 0, to: min(1.0, max(0.0, fraction)))
                         .stroke(
                             presentation.badgeKind == .success ? palette.hlMasteredDot : palette.accent,
-                            style: StrokeStyle(lineWidth: 2, lineCap: .round)
+                            style: StrokeStyle(lineWidth: s.pt(2), lineCap: .round)
                         )
                         .rotationEffect(.degrees(-90))
-                        .padding(2)
+                        .padding(s.pt(2))
                 }
 
                 SidebarNoticeBadgeView(
@@ -367,7 +295,7 @@ public struct RootShellView: View {
                     palette: palette
                 )
             }
-            .frame(width: 32, height: 32)
+            .frame(width: s.pt(32), height: s.pt(32))
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -383,18 +311,18 @@ public struct RootShellView: View {
             }
         } label: {
             Image(systemName: "sidebar.left")
-                .font(.system(size: 14, weight: .medium))
+                .font(s.icon(14, weight: .medium))
                 .foregroundStyle(palette.inkSecondary)
-                .frame(width: 30, height: 30)
-                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 7))
+                .frame(width: s.pt(30), height: s.pt(30))
+                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(7)))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 7)
+                    RoundedRectangle(cornerRadius: s.pt(7))
                         .stroke(palette.borderHairline, lineWidth: 1)
                 )
         }
         .buttonStyle(.plain)
-        .padding(.top, 14)
-        .padding(.leading, 14)
+        .padding(.top, s.pt(14))
+        .padding(.leading, s.pt(14))
         .help("展開側邊欄")
     }
 }

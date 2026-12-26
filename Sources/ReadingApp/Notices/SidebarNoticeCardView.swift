@@ -13,6 +13,8 @@ struct SidebarNoticeStackContainerView: View {
     var promoVisualBuilder: ((String, ThemePalette) -> AnyView?)? = nil
 
     @State private var frontCardHeight: CGFloat = 0
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     private var reduceMotion: Bool {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -44,8 +46,8 @@ struct SidebarNoticeStackContainerView: View {
                         }
                     }
                 }
-                .padding(.top, queue.topPeekPadding)
-                .padding(.bottom, SidebarNoticeMotionTokens.anchorBottomSpacing)
+                .padding(.top, s.pt(queue.topPeekPadding))
+                .padding(.bottom, s.pt(SidebarNoticeMotionTokens.anchorBottomSpacing))
                 .transition(cardContainerTransition)
             }
         }
@@ -127,15 +129,15 @@ struct SidebarNoticeStackContainerView: View {
             let layout = Self.backCardLayout(for: layer, frontCardHeight: frontCardHeight)
             // 後方卡片以頂邊對齊主卡向上錯開 10px/19px，並裁切高度不超過主卡底邊，絕不露底。
             card
-                .frame(width: SidebarNoticeMotionTokens.cardWidth * layer.scale, alignment: .top)
+                .frame(width: s.pt(SidebarNoticeMotionTokens.cardWidth) * layer.scale, alignment: .top)
                 .frame(height: layout.clippedHeight, alignment: .top)
-                .clipShape(RoundedRectangle(cornerRadius: layer.cornerRadius, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: s.pt(layer.cornerRadius), style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: layer.cornerRadius, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(layer.cornerRadius), style: .continuous)
                         .strokeBorder(palette.borderHairline, lineWidth: 1)
                 )
                 .opacity(layer.opacity)
-                .offset(y: layer.yOffset)
+                .offset(y: s.pt(layer.yOffset))
                 .transition(.opacity)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -313,6 +315,8 @@ struct SidebarNoticeCardView: View {
     var promoVisualBuilder: ((String, ThemePalette) -> AnyView?)? = nil
 
     @State private var motion = SidebarNoticeCardMotionController()
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     private var reduceMotion: Bool {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -333,7 +337,7 @@ struct SidebarNoticeCardView: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: s.pt(cornerRadius), style: .continuous)
         cardContent
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(palette.bgSurface)
@@ -419,13 +423,13 @@ struct SidebarNoticeCardView: View {
             Rectangle()
                 .fill(palette.borderHairline)
                 .frame(height: 1)
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(alignment: .center, spacing: 6) {
+            VStack(alignment: .leading, spacing: s.pt(7)) {
+                HStack(alignment: .center, spacing: s.pt(6)) {
                     Text(title)
-                        .font(.system(size: 13.5, weight: .bold))
+                        .font(s.font(13.5, weight: .bold))
                         .foregroundStyle(palette.inkPrimary)
                         .lineLimit(1)
-                    Spacer(minLength: 4)
+                    Spacer(minLength: s.pt(4))
                     SidebarNoticeCircleButton(
                         symbolName: "xmark",
                         symbolSize: 9.5,
@@ -443,7 +447,7 @@ struct SidebarNoticeCardView: View {
                     queue.handlePromoTap(id: item.id)
                 } label: {
                     Text(description)
-                        .font(.system(size: 11.5))
+                        .font(s.font(11.5))
                         .foregroundStyle(palette.inkMuted)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -463,9 +467,9 @@ struct SidebarNoticeCardView: View {
                     queue.handlePrimaryAction(id: item.id)
                 }
             }
-            .padding(.top, 10)
-            .padding(.horizontal, 11)
-            .padding(.bottom, 11)
+            .padding(.top, s.pt(10))
+            .padding(.horizontal, s.pt(11))
+            .padding(.bottom, s.pt(11))
         }
     }
 
@@ -485,24 +489,24 @@ struct SidebarNoticeCardView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 76)
+        .frame(height: s.pt(76))
         .clipped()
     }
 
     private func genericPromoSlot(label: String) -> some View {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
+        RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
             .fill(palette.bgCanvas)
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                     .strokeBorder(palette.borderStrong, lineWidth: 1)
             )
             .overlay(
                 Text(label)
-                    .font(.system(size: 11, weight: .bold))
+                    .font(s.font(11, weight: .bold))
                     .foregroundStyle(palette.inkMuted)
             )
-            .frame(width: 124, height: 48)
-            .padding(.top, 14)
+            .frame(width: s.pt(124), height: s.pt(48))
+            .padding(.top, s.pt(14))
     }
 
     // MARK: - Template B: Task Progress Card
@@ -513,23 +517,23 @@ struct SidebarNoticeCardView: View {
             return false
         }()
 
-        return VStack(alignment: .leading, spacing: isFailed ? 9 : 11) {
+        return VStack(alignment: .leading, spacing: s.pt(isFailed ? 9 : 11)) {
             // 單行垂直置中標題列（無二級狀態副標）
-            HStack(alignment: .center, spacing: 6) {
+            HStack(alignment: .center, spacing: s.pt(6)) {
                 SidebarNoticeBadgeView(
                     kind: item.badgeKind ?? .download,
                     isPulsing: item.isDownloadBadgePulsing && !reduceMotion,
                     palette: palette
                 )
                 Text(title)
-                    .font(.system(size: 11.5, weight: .bold))
+                    .font(s.font(11.5, weight: .bold))
                     .foregroundStyle(palette.inkPrimary)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                Spacer(minLength: 4)
+                Spacer(minLength: s.pt(4))
                 taskTrailingControls(for: state)
             }
-            .frame(minHeight: 22)
+            .frame(minHeight: s.pt(22))
 
             switch state {
             case .downloading(let progress, let remainingText, _):
@@ -564,7 +568,7 @@ struct SidebarNoticeCardView: View {
                 }
             case .failed(let message, let retryTitle, _):
                 Text(message)
-                    .font(.system(size: 11))
+                    .font(s.font(11))
                     .foregroundStyle(palette.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
                 ThemedActionButton(
@@ -578,7 +582,7 @@ struct SidebarNoticeCardView: View {
                 }
             }
         }
-        .padding(11)
+        .padding(s.pt(11))
     }
 
     @ViewBuilder
@@ -596,7 +600,7 @@ struct SidebarNoticeCardView: View {
                 default: return false
                 }
             }()
-            HStack(spacing: 4) {
+            HStack(spacing: s.pt(4)) {
                 if showPauseOrPlay {
                     // 同一結構身份切換 pause.fill / play.fill，確保原生 .symbolEffect(.replace) 正確動畫
                     SidebarNoticeCircleButton(
@@ -646,7 +650,7 @@ struct SidebarNoticeCardView: View {
         let clamped = min(1.0, max(0.0, progress))
         let pct = Int((clamped * 100).rounded())
 
-        return VStack(alignment: .leading, spacing: 7) {
+        return VStack(alignment: .leading, spacing: s.pt(7)) {
             CapsuleProgressBar(
                 fraction: clamped,
                 fill: isCompleted ? palette.hlMasteredDot : palette.accent,
@@ -655,13 +659,13 @@ struct SidebarNoticeCardView: View {
 
             HStack(alignment: .center) {
                 Text("\(pct)%")
-                    .font(.system(size: 11.5, weight: .bold))
+                    .font(s.font(11.5, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(isCompleted ? palette.hlMasteredDot : palette.inkPrimary)
-                Spacer(minLength: 4)
+                Spacer(minLength: s.pt(4))
                 if !rightText.isEmpty {
                     Text(rightText)
-                        .font(.system(size: 11))
+                        .font(s.font(11))
                         .monospacedDigit()
                         .foregroundStyle(isCompleted ? palette.hlMasteredInk : palette.inkMuted)
                 }
@@ -679,15 +683,15 @@ struct SidebarNoticeCardView: View {
         action: SidebarNoticeAction?
     ) -> some View {
         let showsCloseButton = item.showsCloseButton
-        return VStack(alignment: .leading, spacing: action == nil ? 6 : 8) {
-            HStack(alignment: .center, spacing: 6) {
+        return VStack(alignment: .leading, spacing: s.pt(action == nil ? 6 : 8)) {
+            HStack(alignment: .center, spacing: s.pt(6)) {
                 SidebarNoticeBadgeView(kind: badge, isPulsing: false, palette: palette)
                 Text(title)
-                    .font(.system(size: 12, weight: .bold))
+                    .font(s.font(12, weight: .bold))
                     .foregroundStyle(palette.inkPrimary)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                Spacer(minLength: showsCloseButton ? 4 : 0)
+                Spacer(minLength: showsCloseButton ? s.pt(4) : 0)
                 if showsCloseButton {
                     SidebarNoticeCircleButton(
                         symbolName: "xmark",
@@ -701,11 +705,11 @@ struct SidebarNoticeCardView: View {
                     }
                 }
             }
-            .frame(minHeight: showsCloseButton ? 22 : 18)
+            .frame(minHeight: s.pt(showsCloseButton ? 22 : 18))
 
             if !description.isEmpty {
                 Text(description)
-                    .font(.system(size: 11))
+                    .font(s.font(11))
                     .foregroundStyle(palette.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -726,7 +730,7 @@ struct SidebarNoticeCardView: View {
                 }
             }
         }
-        .padding(12)
+        .padding(s.pt(12))
     }
 
     // MARK: - Complete Wave Overlay
@@ -765,6 +769,8 @@ struct SidebarNoticeBadgeView: View {
     let palette: ThemePalette
 
     @State private var pulseDown: Bool = false
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         ZStack {
@@ -776,12 +782,12 @@ struct SidebarNoticeBadgeView: View {
                 )
 
             Image(systemName: kind.symbolName)
-                .font(.system(size: 10, weight: kind == .info ? .semibold : .bold))
+                .font(s.icon(10, weight: kind == .info ? .semibold : .bold))
                 .foregroundStyle(kind.foregroundColor(in: palette))
                 .contentTransition(.symbolEffect(.replace.downUp.byLayer))
-                .offset(y: (kind == .download && isPulsing && pulseDown) ? 1.5 : 0)
+                .offset(y: (kind == .download && isPulsing && pulseDown) ? s.pt(1.5) : 0)
         }
-        .frame(width: 18, height: 18)
+        .frame(width: s.pt(18), height: s.pt(18))
         .onAppear {
             updatePulseState()
         }
@@ -817,17 +823,20 @@ struct SidebarNoticeCircleButton: View {
     let accessibilityLabel: String
     let action: () -> Void
 
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     var body: some View {
         Button(action: action) {
             ZStack {
                 Circle()
                     .fill(palette.bgSurfaceSoft)
                 Image(systemName: symbolName)
-                    .font(.system(size: symbolSize, weight: .bold))
+                    .font(s.icon(symbolSize, weight: .bold))
                     .foregroundStyle(foreground)
                     .contentTransition(.symbolEffect(.replace))
             }
-            .frame(width: 22, height: 22)
+            .frame(width: s.pt(22), height: s.pt(22))
             .contentShape(Circle())
         }
         .buttonStyle(.plain)

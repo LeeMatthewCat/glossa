@@ -3,21 +3,23 @@ import ReadingCore
 
 /// 4-1 導覽左側設定欄（280pt，對齊主 App 左側導覽欄語彙，僅於步驟 ① ② ③ 動畫滑出）。
 struct OnboardingSidebarView: View {
+    @Environment(\.interfaceScale) private var uiScale
     @Bindable var controller: OnboardingController
 
     private var palette: ThemePalette { controller.palette }
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     private var paneTransition: AnyTransition {
         .asymmetric(
-            insertion: .opacity.combined(with: .offset(x: 10)),
-            removal: .opacity.combined(with: .offset(x: -10))
+            insertion: .opacity.combined(with: .offset(x: s.pt(10))),
+            removal: .opacity.combined(with: .offset(x: -s.pt(10)))
         )
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             stepProgressHeader
-                .padding(.bottom, 22)
+                .padding(.bottom, s.pt(22))
 
             Group {
                 switch controller.phase {
@@ -34,10 +36,10 @@ struct OnboardingSidebarView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .animation(.easeOut(duration: 0.22), value: controller.phase)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 24)
-        .padding(.bottom, 22)
-        .frame(width: 280)
+        .padding(.horizontal, s.pt(20))
+        .padding(.top, s.pt(24))
+        .padding(.bottom, s.pt(22))
+        .frame(width: s.pt(280))
         .frame(maxHeight: .infinity)
         .background(palette.bgSidebar)
         .overlay(alignment: .trailing) {
@@ -51,7 +53,7 @@ struct OnboardingSidebarView: View {
 
     private var stepProgressHeader: some View {
         let currentIdx = controller.phase.settingsStepIndex ?? 1
-        return HStack(spacing: 4) {
+        return HStack(spacing: s.pt(4)) {
             stepDotButton(title: "主題", stepIndex: 1, currentIndex: currentIdx, target: .themeSelection)
             progressConnector
             stepDotButton(title: "字級", stepIndex: 2, currentIndex: currentIdx, target: .fontSizeSelection)
@@ -64,7 +66,7 @@ struct OnboardingSidebarView: View {
         Rectangle()
             .fill(palette.borderHairline)
             .frame(height: 1)
-            .frame(minWidth: 10, maxWidth: .infinity)
+            .frame(minWidth: s.pt(10), maxWidth: .infinity)
     }
 
     private func stepDotButton(
@@ -80,21 +82,21 @@ struct OnboardingSidebarView: View {
                 controller.jumpToSettingsStep(target)
             }
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: s.pt(5)) {
                 Circle()
                     .fill(isCurrent ? palette.accent : (isDone ? palette.accent.opacity(0.55) : palette.borderStrong))
-                    .frame(width: 7, height: 7)
+                    .frame(width: s.pt(7), height: s.pt(7))
                     .scaleEffect(isCurrent ? 1.2 : 1.0)
 
                 Text(title)
-                    .font(.system(size: 12, weight: isCurrent ? .semibold : .medium))
+                    .font(s.font(12, weight: isCurrent ? .semibold : .medium))
                     .foregroundStyle(isCurrent ? palette.inkPrimary : palette.inkMuted)
                     .lineLimit(1)
             }
             .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, 4)
-            .padding(.vertical, 4)
-            .background(Color.clear, in: RoundedRectangle(cornerRadius: 6))
+            .padding(.horizontal, s.pt(4))
+            .padding(.vertical, s.pt(4))
+            .background(Color.clear, in: RoundedRectangle(cornerRadius: s.pt(6)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -108,19 +110,21 @@ struct OnboardingSidebarView: View {
         VStack(alignment: .leading, spacing: 0) {
             paneHeader(title: "挑選紙張底色")
 
-            VStack(spacing: 11) {
-                ForEach(Self.themeOrder, id: \.self) { theme in
-                    themeSpecimenCard(theme: theme, subtitle: theme.onboardingSubtitle)
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: s.pt(11)) {
+                    ForEach(Self.themeOrder, id: \.self) { theme in
+                        themeSpecimenCard(theme: theme, subtitle: theme.onboardingSubtitle)
+                    }
                 }
+                .padding(.vertical, s.pt(2))
             }
-
-            Spacer(minLength: 16)
 
             primaryButton(title: "下一步：調整字級", fullWidth: true) {
                 withAnimation(.easeOut(duration: 0.24)) {
                     controller.goToNextSettingsStep()
                 }
             }
+            .padding(.top, s.pt(14))
         }
     }
 
@@ -133,23 +137,23 @@ struct OnboardingSidebarView: View {
                 controller.selectTheme(theme)
             }
         } label: {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: s.pt(10)) {
                 // 迷你書頁縮圖：呈現紙色、襯線 Aa、主題點綴條與紅／黃／藍虛線螢光筆縮影
-                VStack(alignment: .leading, spacing: 7) {
+                VStack(alignment: .leading, spacing: s.pt(7)) {
                     HStack(alignment: .firstTextBaseline) {
                         Text("Aa")
-                            .font(.custom("Georgia-Bold", size: 17))
+                            .font(s.customFont("Georgia-Bold", size: 17))
                             .foregroundStyle(specimenPalette.inkPrimary)
                         Spacer()
                         Capsule()
                             .fill(specimenPalette.accent)
-                            .frame(width: 24, height: 4)
+                            .frame(width: s.pt(24), height: s.pt(4))
                     }
 
                     Canvas { context, size in
                         let w = size.width
-                        let spacing: CGFloat = 4
-                        let barH: CGFloat = 4.5
+                        let spacing: CGFloat = s.pt(4)
+                        let barH: CGFloat = s.pt(4.5)
                         let r = barH / 2
                         let gray = specimenPalette.inkPrimary.opacity(0.22)
 
@@ -165,7 +169,7 @@ struct OnboardingSidebarView: View {
                         context.fill(Path(roundedRect: CGRect(x: x1c, y: 0, width: w1c, height: barH), cornerRadius: r), with: .color(gray))
 
                         // 第 2 縮影行：紅螢光 + 灰線 + 藍虛線底線
-                        let y2: CGFloat = 10
+                        let y2: CGFloat = s.pt(10)
                         let x2a: CGFloat = 0
                         let w2a = w * 0.24
                         let x2b = x2a + w2a + spacing
@@ -175,17 +179,17 @@ struct OnboardingSidebarView: View {
                         context.fill(Path(roundedRect: CGRect(x: x2a, y: y2, width: w2a, height: barH), cornerRadius: r), with: .color(specimenPalette.hlUnknownDot.opacity(0.52)))
                         context.fill(Path(roundedRect: CGRect(x: x2b, y: y2, width: w2b, height: barH), cornerRadius: r), with: .color(gray))
                         var dash = Path()
-                        dash.move(to: CGPoint(x: x2c, y: y2 + 4))
-                        dash.addLine(to: CGPoint(x: x2c + w2c, y: y2 + 4))
-                        context.stroke(dash, with: .color(specimenPalette.hlProperLine), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: [3, 2.5]))
+                        dash.move(to: CGPoint(x: x2c, y: y2 + s.pt(4)))
+                        dash.addLine(to: CGPoint(x: x2c + w2c, y: y2 + s.pt(4)))
+                        context.stroke(dash, with: .color(specimenPalette.hlProperLine), style: StrokeStyle(lineWidth: max(1, 1.6 * uiScale), lineCap: .round, dash: [s.pt(3), s.pt(2.5)]))
                     }
-                    .frame(height: 15)
+                    .frame(height: s.pt(15))
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 11)
-                .background(specimenPalette.bgCanvas, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .padding(.horizontal, s.pt(12))
+                .padding(.vertical, s.pt(11))
+                .background(specimenPalette.bgCanvas, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                         .stroke(
                             theme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.08),
                             lineWidth: 1
@@ -194,22 +198,22 @@ struct OnboardingSidebarView: View {
 
                 HStack(alignment: .firstTextBaseline) {
                     Text(theme.labelZh)
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(s.font(13.5, weight: .semibold))
                         .foregroundStyle(palette.inkPrimary)
                     Spacer()
                     Text(subtitle)
-                        .font(.system(size: 11.5))
+                        .font(s.font(11.5))
                         .foregroundStyle(palette.inkMuted)
                 }
             }
-            .padding(.horizontal, 13)
-            .padding(.vertical, 12)
-            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .padding(.horizontal, s.pt(13))
+            .padding(.vertical, s.pt(12))
+            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(11), style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(11), style: .continuous)
                     .stroke(isSelected ? palette.accent : palette.borderHairline, lineWidth: isSelected ? 1.8 : 1.2)
             )
-            .shadow(color: isSelected ? palette.cardShadow.opacity(1.5) : .clear, radius: 10, x: 0, y: 4)
+            .shadow(color: isSelected ? palette.cardShadow.opacity(1.5) : .clear, radius: s.pt(10), x: 0, y: s.pt(4))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -228,15 +232,16 @@ struct OnboardingSidebarView: View {
         VStack(alignment: .leading, spacing: 0) {
             paneHeader(title: "調整文字大小")
 
-            VStack(spacing: 9) {
-                ForEach(Self.fontScaleCards, id: \.size) { item in
-                    fontScaleCard(size: item.size, feel: item.feel)
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: s.pt(9)) {
+                    ForEach(Self.fontScaleCards, id: \.size) { item in
+                        fontScaleCard(size: item.size, feel: item.feel)
+                    }
                 }
+                .padding(.vertical, s.pt(2))
             }
 
-            Spacer(minLength: 16)
-
-            HStack(spacing: 8) {
+            HStack(spacing: s.pt(8)) {
                 ghostButton(title: "上一步") {
                     withAnimation(.easeOut(duration: 0.24)) {
                         controller.goToPreviousSettingsStep()
@@ -248,6 +253,7 @@ struct OnboardingSidebarView: View {
                     }
                 }
             }
+            .padding(.top, s.pt(14))
         }
     }
 
@@ -259,36 +265,36 @@ struct OnboardingSidebarView: View {
                 controller.selectFontSize(size)
             }
         } label: {
-            HStack(alignment: .center, spacing: 12) {
+            HStack(alignment: .center, spacing: s.pt(12)) {
                 Text("Aa")
-                    .font(.custom("Georgia-Bold", size: size.bodyFontSize))
+                    .font(s.customFont("Georgia-Bold", size: size.bodyFontSize))
                     .foregroundStyle(palette.inkPrimary)
-                    .frame(width: 40, alignment: .leading)
+                    .frame(width: s.pt(40), alignment: .leading)
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: s.pt(2)) {
                     Text(size.labelZh)
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(s.font(13.5, weight: .semibold))
                         .foregroundStyle(palette.inkPrimary)
                     Text(feel)
-                        .font(.system(size: 11.5))
+                        .font(s.font(11.5))
                         .foregroundStyle(palette.inkMuted)
                 }
 
                 Spacer()
 
                 Text("\(Int(size.bodyFontSize)) pt")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(s.font(12, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(palette.inkMuted)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
+            .padding(.horizontal, s.pt(14))
+            .padding(.vertical, s.pt(11))
             .background(
                 isSelected ? palette.bgActive : palette.bgSurface,
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                     .stroke(isSelected ? palette.accent : palette.borderHairline, lineWidth: isSelected ? 1.8 : 1.2)
             )
             .contentShape(Rectangle())
@@ -302,25 +308,28 @@ struct OnboardingSidebarView: View {
         VStack(alignment: .leading, spacing: 0) {
             paneHeader(title: "設定朗讀語速")
 
-            OnboardingAcousticWaveCard(
-                speechRate: controller.selectedSpeechRate,
-                isSpeaking: controller.isSpeaking,
-                palette: palette,
-                onToggleAudition: {
-                    controller.toggleSpeechAudition()
-                }
-            )
-            .padding(.bottom, 12)
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    OnboardingAcousticWaveCard(
+                        speechRate: controller.selectedSpeechRate,
+                        isSpeaking: controller.isSpeaking,
+                        palette: palette,
+                        onToggleAudition: {
+                            controller.toggleSpeechAudition()
+                        }
+                    )
+                    .padding(.bottom, s.pt(12))
 
-            VStack(spacing: 6) {
-                ForEach(Array(SpeechRate.allCases.enumerated()), id: \.element) { index, rate in
-                    tempoRow(rate: rate, litBars: index + 1)
+                    VStack(spacing: s.pt(6)) {
+                        ForEach(Array(SpeechRate.allCases.enumerated()), id: \.element) { index, rate in
+                            tempoRow(rate: rate, litBars: index + 1)
+                        }
+                    }
                 }
+                .padding(.vertical, s.pt(2))
             }
 
-            Spacer(minLength: 16)
-
-            HStack(spacing: 8) {
+            HStack(spacing: s.pt(8)) {
                 ghostButton(title: "上一步") {
                     withAnimation(.easeOut(duration: 0.24)) {
                         controller.goToPreviousSettingsStep()
@@ -332,6 +341,7 @@ struct OnboardingSidebarView: View {
                     }
                 }
             }
+            .padding(.top, s.pt(14))
         }
     }
 
@@ -343,35 +353,35 @@ struct OnboardingSidebarView: View {
             }
         } label: {
             HStack {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: s.pt(8)) {
                     Text(rate.displayTitle)
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(s.font(13.5, weight: .semibold))
                         .foregroundStyle(palette.inkPrimary)
                     Text(rate.onboardingMultiplierLabel)
-                        .font(.system(size: 11.5))
+                        .font(s.font(11.5))
                         .monospacedDigit()
                         .foregroundStyle(palette.inkMuted)
                 }
 
                 Spacer()
 
-                HStack(alignment: .bottom, spacing: 3) {
+                HStack(alignment: .bottom, spacing: s.pt(3)) {
                     ForEach(1...5, id: \.self) { idx in
-                        RoundedRectangle(cornerRadius: 1.5)
+                        RoundedRectangle(cornerRadius: s.pt(1.5))
                             .fill(idx <= litBars ? palette.accent : palette.borderStrong)
-                            .frame(width: 3, height: CGFloat(4) + CGFloat(idx - 1) * 2.5)
+                            .frame(width: s.pt(3), height: s.pt(CGFloat(4) + CGFloat(idx - 1) * 2.5))
                     }
                 }
-                .frame(height: 14, alignment: .bottom)
+                .frame(height: s.pt(14), alignment: .bottom)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
+            .padding(.horizontal, s.pt(12))
+            .padding(.vertical, s.pt(9))
             .background(
                 isSelected ? palette.bgActive : palette.bgSurface,
-                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                     .stroke(isSelected ? palette.accent : palette.borderHairline, lineWidth: isSelected ? 1.8 : 1.2)
             )
             .contentShape(Rectangle())
@@ -383,20 +393,20 @@ struct OnboardingSidebarView: View {
 
     private func paneHeader(title: String) -> some View {
         Text(title)
-            .font(.system(size: 19, weight: .semibold))
+            .font(s.font(19, weight: .semibold))
             .foregroundStyle(palette.inkPrimary)
-            .padding(.bottom, 16)
+            .padding(.bottom, s.pt(16))
     }
 
     private func primaryButton(title: String, fullWidth: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(s.font(13, weight: .semibold))
                 .foregroundStyle(palette.accentInk)
                 .frame(maxWidth: fullWidth ? .infinity : nil)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(palette.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .padding(.horizontal, s.pt(14))
+                .padding(.vertical, s.pt(9))
+                .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -405,13 +415,13 @@ struct OnboardingSidebarView: View {
     private func ghostButton(title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 13, weight: .medium))
+                .font(s.font(13, weight: .medium))
                 .foregroundStyle(palette.inkSecondary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8.5)
-                .background(Color.clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .padding(.horizontal, s.pt(12))
+                .padding(.vertical, s.pt(8.5))
+                .background(Color.clear, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                         .stroke(palette.borderStrong, lineWidth: 1)
                 )
                 .contentShape(Rectangle())
@@ -422,10 +432,14 @@ struct OnboardingSidebarView: View {
 
 /// 步驟 ③ 左側即時動態聲波視窗：波形流動速度真實對應所選語速倍率。
 private struct OnboardingAcousticWaveCard: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let speechRate: SpeechRate
     let isSpeaking: Bool
     let palette: ThemePalette
     let onToggleAudition: () -> Void
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     private static let barCount = 18
     private static let baseHeights: [Double] = [
@@ -435,7 +449,7 @@ private struct OnboardingAcousticWaveCard: View {
     ]
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: s.pt(10)) {
             TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isSpeaking)) { timeline in
                 let elapsed = timeline.date.timeIntervalSinceReferenceDate
                 // 波形僅於朗讀播放中才波動，流速隨語速倍率成正比加快；未播放時維持靜止。
@@ -443,7 +457,7 @@ private struct OnboardingAcousticWaveCard: View {
 
                 Canvas { context, size in
                     let count = Self.barCount
-                    let spacing: CGFloat = 3
+                    let spacing: CGFloat = s.pt(3)
                     let barWidth = max(1, (size.width - spacing * CGFloat(count - 1)) / CGFloat(count))
                     let cornerRadius = barWidth / 2
                     let fillStyle: GraphicsContext.Shading = .color(palette.accent.opacity(isSpeaking ? 0.92 : 0.34))
@@ -458,15 +472,15 @@ private struct OnboardingAcousticWaveCard: View {
                         } else {
                             normalized = max(0.18, base * 0.65)
                         }
-                        let barHeight = CGFloat(normalized) * 38.0
+                        let barHeight = CGFloat(normalized) * s.pt(38.0)
                         let x = CGFloat(idx) * (barWidth + spacing)
                         let y = (size.height - barHeight) * 0.5
                         let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
                         context.fill(Path(roundedRect: rect, cornerRadius: cornerRadius), with: fillStyle)
                     }
                 }
-                .frame(height: 40)
-                .padding(.horizontal, 2)
+                .frame(height: s.pt(40))
+                .padding(.horizontal, s.pt(2))
                 .animation(.easeOut(duration: 0.22), value: isSpeaking)
             }
 
@@ -476,37 +490,37 @@ private struct OnboardingAcousticWaveCard: View {
 
             HStack {
                 Text("\(speechRate.displayTitle) · \(speechRate.onboardingMultiplierLabel)")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(s.font(12.5, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(palette.inkSecondary)
 
                 Spacer()
 
                 Button(action: onToggleAudition) {
-                    HStack(spacing: 5) {
+                    HStack(spacing: s.pt(5)) {
                         Image(systemName: isSpeaking ? "stop.fill" : "speaker.wave.2.fill")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(s.icon(11, weight: .semibold))
                         Text(isSpeaking ? "停止" : "試聽")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(s.font(12, weight: .semibold))
                     }
                     .foregroundStyle(isSpeaking ? palette.accentInk : palette.accent)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
+                    .padding(.horizontal, s.pt(10))
+                    .padding(.vertical, s.pt(5))
                     .background(
                         isSpeaking ? palette.accent : palette.accentSoft,
-                        in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
                     )
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 14)
-        .padding(.bottom, 12)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .padding(.horizontal, s.pt(14))
+        .padding(.top, s.pt(14))
+        .padding(.bottom, s.pt(12))
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(11), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(11), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
     }

@@ -7,41 +7,50 @@ struct QuickPreviewSheetView: View {
     let onFinish: (String?) -> Void
     let onStartTagCram: (String) -> Void
 
+    @Environment(\.interfaceScale) private var uiScale
+
     private var palette: ThemePalette { appState.palette }
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         VStack(spacing: 0) {
             if let session = appState.quickPreviewSession,
                let card = session.currentItem {
                 topBar(session: session)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 ScrollView {
                     cardBody(card: card)
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 20)
+                        .padding(.horizontal, s.pt(24))
+                        .padding(.vertical, s.pt(20))
                 }
 
                 bottomControls(session: session, card: card)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .frame(width: 560, height: 500)
         .background(palette.bgCanvas)
-        .interfaceZoomedSheet(appState.preferences.interfaceZoom)
+        .interfaceScaledSheet(
+            baseWidth: 560,
+            baseMinHeight: 500,
+            baseIdealHeight: 500,
+            baseMaxHeight: 500
+        )
         .preferredColorScheme(palette.colorScheme)
     }
 
     private func topBar(session: QuickPreviewSession) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: s.pt(10)) {
             Text("快速預覽")
-                .font(.system(size: 16, weight: .bold))
+                .font(s.font(16, weight: .bold))
                 .foregroundStyle(palette.inkPrimary)
 
             if let tag = session.tagName, !tag.isEmpty {
                 Text("#\(tag)")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(s.font(12, weight: .medium))
                     .foregroundStyle(palette.inkSecondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
+                    .padding(.horizontal, s.pt(8))
+                    .padding(.vertical, s.pt(3))
                     .background(palette.bgSurfaceSoft, in: Capsule())
                     .overlay(Capsule().stroke(palette.borderStrong, lineWidth: 1))
             }
@@ -50,7 +59,7 @@ struct QuickPreviewSheetView: View {
 
             if !session.isSingleWordPreview {
                 Text("\(session.currentIndex + 1) / \(session.items.count)")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(s.font(13, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(palette.inkSecondary)
             }
@@ -62,8 +71,8 @@ struct QuickPreviewSheetView: View {
             }
             .help("關閉快速預覽")
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 14)
+        .padding(.horizontal, s.pt(22))
+        .padding(.vertical, s.pt(14))
         .background(palette.bgSurfaceSoft)
         .overlay(alignment: .bottom) {
             Rectangle().fill(palette.borderHairline).frame(height: 1)
@@ -71,12 +80,12 @@ struct QuickPreviewSheetView: View {
     }
 
     private func cardBody(card: QuickPreviewCardItem) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: s.pt(16)) {
             // Word + Speaker + IPA
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: s.pt(6)) {
+                HStack(alignment: .center, spacing: s.pt(10)) {
                     Text(card.displayForm)
-                        .font(.system(size: 28, weight: .bold, design: .serif))
+                        .font(s.font(28, weight: .bold, design: .serif))
                         .foregroundStyle(palette.inkPrimary)
                         .textSelection(.enabled)
 
@@ -93,61 +102,61 @@ struct QuickPreviewSheetView: View {
 
                 if !card.ipa.isEmpty {
                     Text(card.ipa)
-                        .font(.system(size: 14, design: .monospaced))
+                        .font(s.font(14, design: .monospaced))
                         .foregroundStyle(palette.inkMuted)
                 }
             }
 
             // Definitions
             if !card.definitions.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: s.pt(8)) {
                     ForEach(Array(card.definitions.prefix(4).enumerated()), id: \.offset) { _, def in
-                        HStack(alignment: .top, spacing: 8) {
+                        HStack(alignment: .top, spacing: s.pt(8)) {
                             if !def.pos.isEmpty {
                                 Text(def.pos)
-                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .font(s.font(11.5, weight: .semibold))
                                     .foregroundStyle(palette.accent)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                    .padding(.horizontal, s.pt(6))
+                                    .padding(.vertical, s.pt(2))
+                                    .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(4), style: .continuous))
                             }
-                            VStack(alignment: .leading, spacing: 2) {
+                            VStack(alignment: .leading, spacing: s.pt(2)) {
                                 if !def.zh.isEmpty {
                                     Text(def.zh)
-                                        .font(.system(size: 14.5, weight: .medium))
+                                        .font(s.font(14.5, weight: .medium))
                                         .foregroundStyle(palette.inkPrimary)
                                 }
                                 if !def.en.isEmpty && (def.zh.isEmpty || appState.preferences.showEnglishDefinitions) {
                                     Text(def.en)
-                                        .font(.system(size: 13))
+                                        .font(s.font(13))
                                         .foregroundStyle(palette.inkSecondary)
                                 }
                             }
                         }
                     }
                 }
-                .padding(14)
+                .padding(s.pt(14))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                         .stroke(palette.borderHairline, lineWidth: 1)
                 )
             } else if !card.zhBrief.isEmpty {
                 Text(card.zhBrief)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(s.font(15, weight: .medium))
                     .foregroundStyle(palette.inkPrimary)
             } else {
                 Text("離線詞典尚未收錄此詞條釋義，可在單字庫或閱讀時補查系統詞典。")
-                    .font(.system(size: 13))
+                    .font(s.font(13))
                     .foregroundStyle(palette.inkMuted)
             }
 
             // First example sentence
             if let example = card.examples.first, !example.en.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: s.pt(6)) {
                     Text("例句")
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .font(s.font(11.5, weight: .semibold))
                         .foregroundStyle(palette.inkMuted)
 
                     Text(
@@ -157,8 +166,8 @@ struct QuickPreviewSheetView: View {
                             surfaceForms: [card.displayForm],
                             inflections: card.inflections.map(\.form),
                             resolveLemma: { word in appState.service.resolveLemma(for: word).lemma },
-                            font: .system(size: 14),
-                            highlightFont: .system(size: 14, weight: .semibold),
+                            font: s.font(14),
+                            highlightFont: s.font(14, weight: .semibold),
                             baseColor: palette.inkPrimary,
                             palette: palette
                         )
@@ -171,19 +180,19 @@ struct QuickPreviewSheetView: View {
                                 definitions: card.definitions,
                                 zhBrief: card.zhBrief,
                                 mode: .highlighted,
-                                font: .system(size: 13),
-                                highlightFont: .system(size: 13, weight: .semibold),
+                                font: s.font(13),
+                                highlightFont: s.font(13, weight: .semibold),
                                 baseColor: palette.inkSecondary,
                                 palette: palette
                             )
                         )
                     }
                 }
-                .padding(14)
+                .padding(s.pt(14))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                         .stroke(palette.borderHairline, lineWidth: 1)
                 )
             }
@@ -191,11 +200,11 @@ struct QuickPreviewSheetView: View {
     }
 
     private func bottomControls(session: QuickPreviewSession, card: QuickPreviewCardItem) -> some View {
-        VStack(spacing: 12) {
+        VStack(spacing: s.pt(12)) {
             if session.isSingleWordPreview && !card.isCollectedInVocab {
-                HStack(spacing: 10) {
+                HStack(spacing: s.pt(10)) {
                     Text("尚未收錄於單字庫")
-                        .font(.system(size: 12.5))
+                        .font(s.font(12.5))
                         .foregroundStyle(palette.inkMuted)
 
                     Spacer()
@@ -206,13 +215,13 @@ struct QuickPreviewSheetView: View {
                         onFinish(tag)
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(s.font(13, weight: .medium))
                     .foregroundStyle(palette.inkPrimary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .padding(.horizontal, s.pt(14))
+                    .padding(.vertical, s.pt(7))
+                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                             .stroke(palette.borderStrong, lineWidth: 1)
                     )
 
@@ -220,16 +229,16 @@ struct QuickPreviewSheetView: View {
                         _ = appState.collectQuickPreviewSingleWord()
                     } label: {
                         Label("加入單字庫", systemImage: "plus")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(s.font(13, weight: .semibold))
                             .foregroundStyle(palette.accentInk)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 7)
-                            .background(palette.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .padding(.horizontal, s.pt(16))
+                            .padding(.vertical, s.pt(7))
+                            .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
                     }
                     .buttonStyle(.plain)
                 }
             } else {
-                VStack(spacing: 6) {
+                VStack(spacing: s.pt(6)) {
                     FourWayVocabStatusControl(
                         selection: card.stage,
                         palette: palette,
@@ -239,27 +248,27 @@ struct QuickPreviewSheetView: View {
                     }
 
                     Text(stageFootnote(for: card.stage))
-                        .font(.system(size: 11.5))
+                        .font(s.font(11.5))
                         .foregroundStyle(palette.inkMuted)
                 }
 
-                HStack(spacing: 10) {
+                HStack(spacing: s.pt(10)) {
                     if !session.isSingleWordPreview {
                         Button {
                             appState.quickPreviewPrevious()
                         } label: {
-                            HStack(spacing: 4) {
+                            HStack(spacing: s.pt(4)) {
                                 Image(systemName: "chevron.left")
-                                    .font(.system(size: 11, weight: .semibold))
+                                    .font(s.icon(11, weight: .semibold))
                                 Text("上一詞")
-                                    .font(.system(size: 13, weight: .medium))
+                                    .font(s.font(13, weight: .medium))
                             }
                             .foregroundStyle(session.canGoPrevious ? palette.inkPrimary : palette.inkMuted.opacity(0.5))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .padding(.horizontal, s.pt(12))
+                            .padding(.vertical, s.pt(7))
+                            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                                     .stroke(palette.borderHairline, lineWidth: 1)
                             )
                         }
@@ -273,16 +282,16 @@ struct QuickPreviewSheetView: View {
                         Button {
                             appState.quickPreviewNext()
                         } label: {
-                            HStack(spacing: 4) {
+                            HStack(spacing: s.pt(4)) {
                                 Text("下一詞")
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(s.font(13, weight: .semibold))
                                 Image(systemName: "chevron.right")
-                                    .font(.system(size: 11, weight: .semibold))
+                                    .font(s.icon(11, weight: .semibold))
                             }
                             .foregroundStyle(palette.accentInk)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 7)
-                            .background(palette.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .padding(.horizontal, s.pt(16))
+                            .padding(.vertical, s.pt(7))
+                            .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
                         }
                         .buttonStyle(.plain)
                     } else {
@@ -292,13 +301,13 @@ struct QuickPreviewSheetView: View {
                             onFinish(tag)
                         }
                         .buttonStyle(.plain)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(s.font(13, weight: .medium))
                         .foregroundStyle(palette.inkPrimary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 7)
-                        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .padding(.horizontal, s.pt(14))
+                        .padding(.vertical, s.pt(7))
+                        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                                 .stroke(palette.borderStrong, lineWidth: 1)
                         )
 
@@ -308,18 +317,18 @@ struct QuickPreviewSheetView: View {
                                 onStartTagCram(tag)
                             }
                             .buttonStyle(.plain)
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(s.font(13, weight: .semibold))
                             .foregroundStyle(palette.accentInk)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 7)
-                            .background(palette.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .padding(.horizontal, s.pt(16))
+                            .padding(.vertical, s.pt(7))
+                            .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
                         }
                     }
                 }
             }
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 14)
+        .padding(.horizontal, s.pt(22))
+        .padding(.vertical, s.pt(14))
         .background(palette.bgSurfaceSoft)
         .overlay(alignment: .top) {
             Rectangle().fill(palette.borderHairline).frame(height: 1)

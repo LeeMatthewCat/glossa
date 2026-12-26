@@ -8,6 +8,7 @@ struct SettingsView: View {
 
     @State private var pendingImportURL: URL? = nil
     @State private var showImportConfirmation: Bool = false
+    @Environment(\.interfaceScale) private var uiScale
 
     init(appState: AppState) {
         self.appState = appState
@@ -16,6 +17,7 @@ struct SettingsView: View {
     private var palette: ThemePalette {
         appState.palette
     }
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     private static let themeOrder: [AppTheme] = [.light, .paper, .dark]
     static let speechPreviewSentence = "Deep reading rewards patience, one clear sentence at a time."
@@ -76,20 +78,20 @@ struct SettingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: s.pt(22)) {
                 Text("設定")
-                    .font(.system(size: 24, weight: .bold))
+                    .font(s.font(24, weight: .bold))
                     .foregroundStyle(palette.inkPrimary)
-                    .padding(.leading, appState.sidebarCollapsed ? 28 : 0)
+                    .padding(.leading, appState.sidebarCollapsed ? s.pt(28) : 0)
 
                 topTabsBar
 
                 tabContent
             }
-            .frame(maxWidth: 820, alignment: .leading)
-            .padding(.horizontal, 36)
-            .padding(.top, 32)
-            .padding(.bottom, 96)
+            .frame(maxWidth: s.pt(820), alignment: .leading)
+            .padding(.horizontal, s.pt(36))
+            .padding(.top, s.pt(32))
+            .padding(.bottom, s.pt(96))
             .frame(maxWidth: .infinity)
         }
         .background(palette.bgCanvas)
@@ -117,7 +119,7 @@ struct SettingsView: View {
 
     private var topTabsBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
+            HStack(spacing: s.pt(4)) {
                 ForEach(SettingsTab.allCases) { tab in
                     let isSelected = appState.selectedSettingsTab == tab
                     Button {
@@ -126,15 +128,15 @@ struct SettingsView: View {
                         }
                     } label: {
                         Text(tab.displayTitle)
-                            .font(.system(size: 13.5, weight: isSelected ? .semibold : .medium))
+                            .font(s.font(13.5, weight: isSelected ? .semibold : .medium))
                             .foregroundStyle(isSelected ? palette.inkPrimary : palette.inkSecondary)
                             .fixedSize(horizontal: true, vertical: false)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
+                            .padding(.horizontal, s.pt(14))
+                            .padding(.vertical, s.pt(7))
                             .background(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
                                     .fill(isSelected ? palette.bgSurface : Color.clear)
-                                    .shadow(color: isSelected ? Color.black.opacity(0.08) : .clear, radius: 3, y: 1)
+                                    .shadow(color: isSelected ? Color.black.opacity(0.08) : .clear, radius: s.pt(3), y: 1)
                             )
                             .contentShape(Rectangle())
                     }
@@ -142,10 +144,10 @@ struct SettingsView: View {
                     .pointingHandHover()
                 }
             }
-            .padding(4)
-            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(s.pt(4))
+            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                     .stroke(palette.borderHairline, lineWidth: 1)
             )
         }
@@ -157,7 +159,7 @@ struct SettingsView: View {
         case .appearance:
             appearanceTabView
         case .speechAndQuiz:
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: s.pt(22)) {
                 SpeechSettingsSectionView(appState: appState, palette: palette)
                 fsrsQuizSection
             }
@@ -166,7 +168,7 @@ struct SettingsView: View {
         case .dataBackup:
             backupSection
         case .helpAndGuide:
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: s.pt(22)) {
                 onboardingReplaySection
                 shortcutsSection
             }
@@ -211,31 +213,31 @@ struct SettingsView: View {
                     title: "閱讀文字大小",
                     subtitle: fontSubtitle
                 ) {
-                    HStack(spacing: 10) {
+                    HStack(spacing: s.pt(10)) {
                         fontSizeSelector
 
                         // @elyx .scratch/components/shared-controls.elyx#primaryButton
                         Button {
                             _ = appState.openInArticleFontSizeAdjustment()
                         } label: {
-                            HStack(spacing: 6) {
+                            HStack(spacing: s.pt(6)) {
                                 Image(systemName: "book")
-                                    .font(.system(size: 12, weight: .bold))
+                                    .font(s.icon(12, weight: .bold))
                                 Text("在文章中調整")
-                                    .font(.system(size: 13, weight: .bold))
+                                    .font(s.font(13, weight: .bold))
                                     .lineLimit(1)
                                     .fixedSize(horizontal: true, vertical: false)
                             }
                             .foregroundStyle(canAdjustInArticle ? palette.accentInk : palette.inkMuted)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
+                            .padding(.horizontal, s.pt(16))
+                            .padding(.vertical, s.pt(8))
                             .background(
                                 canAdjustInArticle ? palette.accent : palette.bgSurfaceSoft,
-                                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                             )
                             .overlay {
                                 if !canAdjustInArticle {
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                                         .stroke(palette.borderHairline, lineWidth: 1)
                                 }
                             }
@@ -295,7 +297,7 @@ struct SettingsView: View {
     }
 
     private var themeSegmentedControl: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: s.pt(2)) {
             ForEach(Self.themeOrder, id: \.self) { theme in
                 let isSelected = appState.preferences.theme == theme
                 let preview = ThemePalette.forTheme(theme)
@@ -303,14 +305,14 @@ struct SettingsView: View {
                 Button {
                     appState.updatePreferences { $0.theme = theme }
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: s.pt(6)) {
                         ZStack {
                             Circle()
                                 .fill(preview.bgCanvas)
-                                .frame(width: 13, height: 13)
+                                .frame(width: s.pt(13), height: s.pt(13))
                             Circle()
                                 .fill(preview.accent)
-                                .frame(width: 5, height: 5)
+                                .frame(width: s.pt(5), height: s.pt(5))
                         }
                         .overlay(
                             Circle()
@@ -318,25 +320,25 @@ struct SettingsView: View {
                         )
 
                         Text(theme.labelZh)
-                            .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                            .font(s.font(13, weight: isSelected ? .semibold : .medium))
                             .foregroundStyle(isSelected ? palette.inkPrimary : palette.inkSecondary)
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 5)
+                    .padding(.horizontal, s.pt(11))
+                    .padding(.vertical, s.pt(5))
                     .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                             .fill(isSelected ? palette.bgSurface : Color.clear)
-                            .shadow(color: isSelected ? Color.black.opacity(0.08) : .clear, radius: 2, y: 1)
+                            .shadow(color: isSelected ? Color.black.opacity(0.08) : .clear, radius: s.pt(2), y: 1)
                     )
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(3)
-        .themedSurface(fill: palette.bgSurfaceSoft, border: palette.borderHairline, cornerRadius: 8)
+        .padding(s.pt(3))
+        .themedSurface(fill: palette.bgSurfaceSoft, border: palette.borderHairline, cornerRadius: s.pt(8))
     }
 
     // MARK: - Tab 2: 朗讀與測驗（FSRS 區段，朗讀引擎與聲線抽屜已獨立至 SpeechSettingsSectionView）
@@ -344,64 +346,64 @@ struct SettingsView: View {
     private var fsrsQuizSection: some View {
         settingsGroup(title: "字卡測驗（FSRS 間隔重複）") {
             VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: s.pt(3)) {
                     Text("FSRS 測驗目標保留率")
-                        .font(.system(size: 14.5, weight: .medium))
+                        .font(s.font(14.5, weight: .medium))
                         .foregroundStyle(palette.inkPrimary)
                     Text("設定下次測驗見到字卡時，你希望自己還記得的比例；數值越高越不容易忘，但每日待複習題數會明顯增加。")
-                        .font(.system(size: 12.5))
+                        .font(s.font(12.5))
                         .foregroundStyle(palette.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.horizontal, 18)
-                .padding(.top, 14)
-                .padding(.bottom, 12)
+                .padding(.horizontal, s.pt(18))
+                .padding(.top, s.pt(14))
+                .padding(.bottom, s.pt(12))
 
-                HStack(alignment: .top, spacing: 10) {
+                HStack(alignment: .top, spacing: s.pt(10)) {
                     ForEach(Self.retentionOptions) { option in
                         let isSelected = abs(appState.preferences.desiredRetention - option.value) < 0.005
                         Button {
                             appState.updatePreferences { $0.desiredRetention = option.value }
                         } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack(alignment: .center, spacing: 6) {
+                            VStack(alignment: .leading, spacing: s.pt(6)) {
+                                HStack(alignment: .center, spacing: s.pt(6)) {
                                     Text(option.title)
-                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .font(s.font(13.5, weight: .semibold))
                                         .foregroundStyle(isSelected ? palette.accent : palette.inkPrimary)
                                         .lineLimit(1)
 
-                                    Spacer(minLength: 4)
+                                    Spacer(minLength: s.pt(4))
 
                                     ZStack {
                                         Circle()
                                             .stroke(isSelected ? palette.accent : palette.borderStrong, lineWidth: 1.5)
-                                            .frame(width: 14, height: 14)
+                                            .frame(width: s.pt(14), height: s.pt(14))
                                         if isSelected {
                                             Circle()
                                                 .fill(palette.accent)
-                                                .frame(width: 7, height: 7)
+                                                .frame(width: s.pt(7), height: s.pt(7))
                                         }
                                     }
                                 }
 
                                 Text(option.description)
-                                    .font(.system(size: 12))
+                                    .font(s.font(12))
                                     .foregroundStyle(palette.inkMuted)
-                                    .lineSpacing(2)
+                                    .lineSpacing(s.pt(2))
                                     .multilineTextAlignment(.leading)
                                     .fixedSize(horizontal: false, vertical: true)
 
                                 Spacer(minLength: 0)
                             }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 13)
-                            .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
+                            .padding(.horizontal, s.pt(14))
+                            .padding(.vertical, s.pt(13))
+                            .frame(maxWidth: .infinity, minHeight: s.pt(104), alignment: .topLeading)
                             .background(
                                 isSelected ? palette.accentSoft : palette.bgSurfaceSoft,
-                                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                             )
                             .overlay(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                                     .stroke(isSelected ? palette.accent : palette.borderHairline, lineWidth: 1.5)
                             )
                             .contentShape(Rectangle())
@@ -410,8 +412,8 @@ struct SettingsView: View {
                         .pointingHandHover()
                     }
                 }
-                .padding(.horizontal, 18)
-                .padding(.bottom, 18)
+                .padding(.horizontal, s.pt(18))
+                .padding(.bottom, s.pt(18))
             }
         }
     }
@@ -427,21 +429,21 @@ struct SettingsView: View {
         isSelected: @escaping (Item) -> Bool,
         onSelect: @escaping (Item) -> Void
     ) -> some View {
-        HStack(spacing: spacing) {
+        HStack(spacing: s.pt(spacing)) {
             ForEach(items, id: \.self) { item in
                 let selected = isSelected(item)
                 Button { onSelect(item) } label: {
                     Text(label(item))
-                        .font(.system(size: fontSize, weight: selected ? .semibold : .medium))
+                        .font(s.font(fontSize, weight: selected ? .semibold : .medium))
                         .foregroundStyle(selected ? palette.inkPrimary : palette.inkSecondary)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, horizontalPadding)
-                        .padding(.vertical, 5)
+                        .padding(.horizontal, s.pt(horizontalPadding))
+                        .padding(.vertical, s.pt(5))
                         .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                                 .fill(selected ? palette.bgSurface : Color.clear)
-                                .shadow(color: selected ? Color.black.opacity(0.08) : .clear, radius: 2, y: 1)
+                                .shadow(color: selected ? Color.black.opacity(0.08) : .clear, radius: s.pt(2), y: 1)
                         )
                         .contentShape(Rectangle())
                 }
@@ -449,8 +451,8 @@ struct SettingsView: View {
             }
         }
         .fixedSize(horizontal: true, vertical: false)
-        .padding(3)
-        .themedSurface(fill: palette.bgSurfaceSoft, border: palette.borderHairline, cornerRadius: 8)
+        .padding(s.pt(3))
+        .themedSurface(fill: palette.bgSurfaceSoft, border: palette.borderHairline, cornerRadius: s.pt(8))
     }
 
     private var interfaceZoomSelector: some View {
@@ -483,18 +485,18 @@ struct SettingsView: View {
                 title: "本機 SQLite 資料庫",
                 subtitle: "所有文章、整句翻譯快取、單字庫、專有名詞筆記、詞條標籤與偏好設定皆完整存於本機（不含 API Key）"
             ) {
-                HStack(spacing: 8) {
+                HStack(spacing: s.pt(8)) {
                     Button {
                         exportBackupPanel()
                     } label: {
                         Label("匯出備份", systemImage: "square.and.arrow.up")
-                            .font(.system(size: 13, weight: .medium))
+                            .font(s.font(13, weight: .medium))
                             .foregroundStyle(palette.inkPrimary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .padding(.horizontal, s.pt(12))
+                            .padding(.vertical, s.pt(6))
+                            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
                                     .stroke(palette.borderStrong, lineWidth: 1)
                             )
                     }
@@ -504,13 +506,13 @@ struct SettingsView: View {
                         importBackupPanel()
                     } label: {
                         Label("匯入還原", systemImage: "square.and.arrow.down")
-                            .font(.system(size: 13, weight: .medium))
+                            .font(s.font(13, weight: .medium))
                             .foregroundStyle(palette.inkPrimary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .padding(.horizontal, s.pt(12))
+                            .padding(.vertical, s.pt(6))
+                            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
                                     .stroke(palette.borderStrong, lineWidth: 1)
                             )
                     }
@@ -532,13 +534,13 @@ struct SettingsView: View {
                     appState.triggerReplayOnboarding()
                 } label: {
                     Label("重播導覽", systemImage: "arrow.counterclockwise")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(s.font(13, weight: .medium))
                         .foregroundStyle(palette.inkPrimary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .padding(.horizontal, s.pt(12))
+                        .padding(.vertical, s.pt(6))
+                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
                                 .stroke(palette.borderStrong, lineWidth: 1)
                         )
                         .contentShape(Rectangle())
@@ -552,43 +554,43 @@ struct SettingsView: View {
     private var shortcutsSection: some View {
         settingsGroup(title: "鍵盤快捷鍵參考") {
             let columns = [
-                GridItem(.flexible(), spacing: 24, alignment: .leading),
-                GridItem(.flexible(), spacing: 24, alignment: .leading)
+                GridItem(.flexible(), spacing: s.pt(24), alignment: .leading),
+                GridItem(.flexible(), spacing: s.pt(24), alignment: .leading)
             ]
 
-            LazyVGrid(columns: columns, spacing: 12) {
+            LazyVGrid(columns: columns, spacing: s.pt(12)) {
                 ForEach(Array(Self.shortcuts.enumerated()), id: \.offset) { _, item in
-                    HStack(alignment: .center, spacing: 10) {
+                    HStack(alignment: .center, spacing: s.pt(10)) {
                         Text(item.description)
-                            .font(.system(size: 13))
+                            .font(s.font(13))
                             .foregroundStyle(palette.inkSecondary)
                             .fixedSize(horizontal: false, vertical: true)
 
-                        Spacer(minLength: 8)
+                        Spacer(minLength: s.pt(8))
 
-                        HStack(spacing: 4) {
+                        HStack(spacing: s.pt(4)) {
                             ForEach(Array(item.keys.enumerated()), id: \.offset) { _, key in
                                 keycap(key)
                             }
                         }
                     }
-                    .padding(.vertical, 2)
+                    .padding(.vertical, s.pt(2))
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 16)
+            .padding(.horizontal, s.pt(18))
+            .padding(.vertical, s.pt(16))
         }
     }
 
     private func keycap(_ label: String) -> some View {
         Text(label)
-            .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+            .font(s.font(11.5, weight: .semibold, design: .monospaced))
             .foregroundStyle(palette.inkPrimary)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2.5)
-            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .padding(.horizontal, s.pt(7))
+            .padding(.vertical, s.pt(2.5))
+            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(5), style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(5), style: .continuous)
                     .stroke(palette.borderStrong, lineWidth: 1)
             )
     }
@@ -596,16 +598,16 @@ struct SettingsView: View {
     // MARK: - Reusable Layout Chrome
 
     private func settingsGroup<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: s.pt(10)) {
             Text(title)
-                .font(.system(size: 13.5, weight: .semibold))
+                .font(s.font(13.5, weight: .semibold))
                 .foregroundStyle(palette.inkSecondary)
 
             content()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(11), style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(11), style: .continuous)
                         .stroke(palette.borderHairline, lineWidth: 1)
                 )
         }
@@ -617,29 +619,29 @@ struct SettingsView: View {
         @ViewBuilder control: () -> Control
     ) -> some View {
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: 18) {
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .center, spacing: s.pt(18)) {
+                VStack(alignment: .leading, spacing: s.pt(2)) {
                     Text(title)
-                        .font(.system(size: 14.5, weight: .medium))
+                        .font(s.font(14.5, weight: .medium))
                         .foregroundStyle(palette.inkPrimary)
                     Text(subtitle)
-                        .font(.system(size: 12.5))
+                        .font(s.font(12.5))
                         .foregroundStyle(palette.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(minWidth: 220, idealWidth: 240, maxWidth: .infinity, alignment: .leading)
+                .frame(minWidth: s.pt(220), idealWidth: s.pt(240), maxWidth: .infinity, alignment: .leading)
 
                 control()
                     .fixedSize(horizontal: true, vertical: false)
             }
 
-            VStack(alignment: .leading, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: s.pt(10)) {
+                VStack(alignment: .leading, spacing: s.pt(2)) {
                     Text(title)
-                        .font(.system(size: 14.5, weight: .medium))
+                        .font(s.font(14.5, weight: .medium))
                         .foregroundStyle(palette.inkPrimary)
                     Text(subtitle)
-                        .font(.system(size: 12.5))
+                        .font(s.font(12.5))
                         .foregroundStyle(palette.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -649,8 +651,8 @@ struct SettingsView: View {
                     .fixedSize(horizontal: true, vertical: false)
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 14)
+        .padding(.horizontal, s.pt(18))
+        .padding(.vertical, s.pt(14))
     }
 
     private func settingsRow<Control: View>(
@@ -658,23 +660,23 @@ struct SettingsView: View {
         subtitle: String,
         @ViewBuilder control: () -> Control
     ) -> some View {
-        HStack(alignment: .center, spacing: 18) {
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .center, spacing: s.pt(18)) {
+            VStack(alignment: .leading, spacing: s.pt(2)) {
                 Text(title)
-                    .font(.system(size: 14.5, weight: .medium))
+                    .font(s.font(14.5, weight: .medium))
                     .foregroundStyle(palette.inkPrimary)
                 Text(subtitle)
-                    .font(.system(size: 12.5))
+                    .font(s.font(12.5))
                     .foregroundStyle(palette.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Spacer(minLength: 12)
+            Spacer(minLength: s.pt(12))
 
             control()
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 14)
+        .padding(.horizontal, s.pt(18))
+        .padding(.vertical, s.pt(14))
     }
 
     private var rowDivider: some View {

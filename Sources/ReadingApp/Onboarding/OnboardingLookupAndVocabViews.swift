@@ -5,6 +5,8 @@ import SwiftUI
 
 /// 導覽快捷鍵機械鍵帽標籤（支援 `T`、`R`、`↓`、`1`、`2`、`3`、`←`、`→` 與選填說明文字）。
 public struct OnboardingKeycapBadge: View, Equatable {
+    @Environment(\.interfaceScale) private var uiScale
+
     public let label: String
     public var caption: String?
     public var isHighlighted: Bool
@@ -29,12 +31,14 @@ public struct OnboardingKeycapBadge: View, Equatable {
         self.palette = palette
     }
 
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     public var body: some View {
         if let caption, !caption.isEmpty {
-            HStack(spacing: 6) {
+            HStack(spacing: s.pt(6)) {
                 keycapPill
                 Text(caption)
-                    .font(.system(size: 12, weight: isHighlighted ? .semibold : .medium))
+                    .font(s.font(12, weight: isHighlighted ? .semibold : .medium))
                     .foregroundStyle(isHighlighted ? palette.accent : palette.inkSecondary)
                     .lineLimit(1)
             }
@@ -45,37 +49,37 @@ public struct OnboardingKeycapBadge: View, Equatable {
 
     private var keycapPill: some View {
         Text(label)
-            .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+            .font(s.font(11.5, weight: .bold, design: .monospaced))
             .foregroundStyle(isHighlighted ? palette.accent : palette.inkPrimary)
-            .padding(.horizontal, label.count > 1 ? 6.5 : 6)
-            .frame(minWidth: 22, minHeight: 21)
+            .padding(.horizontal, s.pt(label.count > 1 ? 6.5 : 6))
+            .frame(minWidth: s.pt(22), minHeight: s.pt(21))
             .background {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(5.5), style: .continuous)
                         .fill(palette.bgSurface)
                     if isHighlighted {
-                        RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                        RoundedRectangle(cornerRadius: s.pt(5.5), style: .continuous)
                             .fill(palette.accentSoft.opacity(0.62))
                     }
                 }
             }
             .overlay(
-                RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(5.5), style: .continuous)
                     .stroke(
                         isHighlighted ? palette.accent.opacity(0.78) : palette.borderStrong,
                         lineWidth: 1
                     )
             )
             .background(
-                RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(5.5), style: .continuous)
                     .fill(isHighlighted ? palette.accent.opacity(0.38) : palette.borderStrong)
-                    .offset(y: 1.8)
+                    .offset(y: s.pt(1.8))
             )
             .shadow(
                 color: isHighlighted ? palette.accent.opacity(0.16) : palette.cardShadow,
-                radius: isHighlighted ? 4 : 1.5,
+                radius: s.pt(isHighlighted ? 4 : 1.5),
                 x: 0,
-                y: 1
+                y: s.pt(1)
             )
     }
 }
@@ -95,6 +99,8 @@ struct OnboardingAddVocabCursorSpec: Equatable {
 
 /// 導覽句下查詞區元件：忠實對齊主程式 `LookupTrayView` 的雙欄細線分割、加入單字庫、熟悉度三段滑動控制、多包一字列與當句語境卡片。
 public struct OnboardingInlineLookupTrayView: View, Equatable {
+    @Environment(\.interfaceScale) private var uiScale
+
     public let spec: OnboardingLookupCardSpec
     public var familiarity: Familiarity?
     public var showFamiliarityControl: Bool
@@ -169,6 +175,8 @@ public struct OnboardingInlineLookupTrayView: View, Equatable {
         self.onExpandRight = onExpandRight
     }
 
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     private var shouldPulseExpandRight: Bool {
         isWindowAttached && isExpandRightInteractive
     }
@@ -185,16 +193,16 @@ public struct OnboardingInlineLookupTrayView: View, Equatable {
         VStack(alignment: .leading, spacing: 0) {
             if let banner = spec.topHintBanner, !banner.isEmpty {
                 topHintBannerStrip(banner)
-                    .padding(.bottom, 12)
+                    .padding(.bottom, s.pt(12))
             }
 
             if hasTopPhraseBar {
                 phraseSelectionBar
                     .zIndex(20)
-                    .padding(.bottom, 12)
+                    .padding(.bottom, s.pt(12))
                 Divider()
                     .overlay(palette.borderHairline)
-                    .padding(.bottom, 12)
+                    .padding(.bottom, s.pt(12))
             }
 
             headerBar
@@ -202,7 +210,7 @@ public struct OnboardingInlineLookupTrayView: View, Equatable {
 
             Divider()
                 .overlay(palette.borderHairline)
-                .padding(.vertical, 14)
+                .padding(.vertical, s.pt(14))
 
             OnboardingInlineLookupColumnsView(
                 spec: spec,
@@ -210,11 +218,11 @@ public struct OnboardingInlineLookupTrayView: View, Equatable {
             )
             .equatable()
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 18)
-        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.horizontal, s.pt(22))
+        .padding(.vertical, s.pt(18))
+        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(12), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(12), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.24), value: spec.headword)
@@ -227,34 +235,34 @@ public struct OnboardingInlineLookupTrayView: View, Equatable {
     // MARK: - Top Hint Banner & Phrase Bar
 
     private func topHintBannerStrip(_ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: s.pt(8)) {
             Image(systemName: "sparkles")
-                .font(.system(size: 11.5, weight: .semibold))
+                .font(s.icon(11.5, weight: .semibold))
                 .foregroundStyle(palette.accent)
             Text(text)
-                .font(.system(size: 12.5, weight: .medium))
+                .font(s.font(12.5, weight: .medium))
                 .foregroundStyle(palette.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 7.5)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(.horizontal, s.pt(11))
+        .padding(.vertical, s.pt(7.5))
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                 .stroke(palette.accent.opacity(0.22), lineWidth: 1)
         )
     }
 
     private var phraseSelectionBar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: s.pt(8)) {
             if spec.isPhrase {
                 Text("片語：\(spec.headword)")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(s.font(12.5, weight: .semibold))
                     .foregroundStyle(palette.phraseInk)
                     .lineLimit(1)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, s.pt(11))
+                    .padding(.vertical, s.pt(4))
                     .background(palette.phraseBg, in: Capsule())
                     .overlay(
                         Capsule()
@@ -262,31 +270,31 @@ public struct OnboardingInlineLookupTrayView: View, Equatable {
                     )
             }
 
-            Spacer(minLength: 8)
+            Spacer(minLength: s.pt(8))
 
             if showArrowKeycapsHint {
-                HStack(spacing: 5) {
+                HStack(spacing: s.pt(5)) {
                     OnboardingKeycapBadge(label: "←", isHighlighted: false, palette: palette)
                     OnboardingKeycapBadge(label: "→", isHighlighted: true, palette: palette)
                     Text("親手按 → 或點「多包一字 →」")
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .font(s.font(11.5, weight: .semibold))
                         .foregroundStyle(palette.accent)
                         .lineLimit(1)
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3.5)
+                .padding(.horizontal, s.pt(8))
+                .padding(.vertical, s.pt(3.5))
                 .background(palette.accentSoft.opacity(0.75), in: Capsule())
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
 
             if spec.showExpandButtons {
-                HStack(spacing: 6) {
+                HStack(spacing: s.pt(6)) {
                     Text("← 多包一字")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(s.font(12, weight: .medium))
                         .foregroundStyle(palette.inkSecondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(palette.bgHover, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .padding(.horizontal, s.pt(8))
+                        .padding(.vertical, s.pt(4))
+                        .background(palette.bgHover, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
                         .opacity(isExpandRightInteractive ? 0.55 : 1.0)
 
                     if isExpandRightInteractive {
@@ -317,30 +325,30 @@ public struct OnboardingInlineLookupTrayView: View, Equatable {
     // MARK: - Header Row
 
     private var headerBar: some View {
-        HStack(alignment: .center, spacing: 14) {
-            HStack(alignment: .center, spacing: 8) {
+        HStack(alignment: .center, spacing: s.pt(14)) {
+            HStack(alignment: .center, spacing: s.pt(8)) {
                 Text(spec.headword)
-                    .font(.system(size: 22, weight: .bold, design: .serif))
+                    .font(s.font(22, weight: .bold, design: .serif))
                     .foregroundStyle(palette.inkPrimary)
 
                 if !spec.ipa.isEmpty {
                     Text(spec.ipa)
-                        .font(.system(size: 13.5, design: .monospaced))
+                        .font(s.font(13.5, design: .monospaced))
                         .foregroundStyle(palette.inkMuted)
                 }
 
                 Image(systemName: "speaker.wave.2")
-                    .font(.system(size: 13.5, weight: .medium))
+                    .font(s.icon(13.5, weight: .medium))
                     .foregroundStyle(palette.inkMuted)
-                    .frame(width: 28, height: 28)
-                    .background(palette.bgHover, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .frame(width: s.pt(28), height: s.pt(28))
+                    .background(palette.bgHover, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
             }
 
-            Spacer(minLength: 8)
+            Spacer(minLength: s.pt(8))
 
-            HStack(alignment: (shouldShowFamiliaritySegment && activeFamiliarityKeycap != nil) ? .bottom : .center, spacing: 8) {
+            HStack(alignment: (shouldShowFamiliaritySegment && activeFamiliarityKeycap != nil) ? .bottom : .center, spacing: s.pt(8)) {
                 if shouldShowFamiliaritySegment {
-                    VStack(alignment: .center, spacing: 5) {
+                    VStack(alignment: .center, spacing: s.pt(5)) {
                         if let activeKey = activeFamiliarityKeycap {
                             HStack(spacing: 0) {
                                 ForEach(1...3, id: \.self) { number in
@@ -352,7 +360,7 @@ public struct OnboardingInlineLookupTrayView: View, Equatable {
                                     .frame(maxWidth: .infinity)
                                 }
                             }
-                            .frame(width: 196)
+                            .frame(width: s.pt(196))
                             .transition(.opacity.combined(with: .move(edge: .top)))
                         }
 
@@ -361,21 +369,21 @@ public struct OnboardingInlineLookupTrayView: View, Equatable {
                             palette: palette,
                             compact: true
                         ) { _ in }
-                        .frame(width: 196)
+                        .frame(width: s.pt(196))
                     }
                     .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .trailing)))
                 } else {
                     let isClickingAdd = addVocabCursor?.isClicking == true
-                    HStack(spacing: 5) {
+                    HStack(spacing: s.pt(5)) {
                         Image(systemName: "plus")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(s.icon(12, weight: .bold))
                         Text("加入單字庫")
-                            .font(.system(size: 13.5, weight: .semibold))
+                            .font(s.font(13.5, weight: .semibold))
                     }
                     .foregroundStyle(palette.accentInk)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(palette.accent, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .padding(.horizontal, s.pt(12))
+                    .padding(.vertical, s.pt(7))
+                    .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
                     .scaleEffect(isClickingAdd ? 0.94 : 1.0)
                     .animation(.easeOut(duration: 0.14), value: isClickingAdd)
                     .overlay(alignment: .center) {
@@ -397,16 +405,16 @@ public struct OnboardingInlineLookupTrayView: View, Equatable {
                 }
 
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(s.icon(14, weight: .semibold))
                     .foregroundStyle(palette.inkSecondary)
-                    .frame(width: 28, height: 28)
-                    .background(palette.bgHover, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .frame(width: s.pt(28), height: s.pt(28))
+                    .background(palette.bgHover, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
 
                 Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(s.icon(12, weight: .semibold))
                     .foregroundStyle(palette.inkMuted)
-                    .frame(width: 28, height: 28)
-                    .background(palette.bgHover, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .frame(width: s.pt(28), height: s.pt(28))
+                    .background(palette.bgHover, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
             }
         }
     }
@@ -416,12 +424,17 @@ public struct OnboardingInlineLookupTrayView: View, Equatable {
 /// 隔離查詞區左右兩欄靜態內容（釋義、例句、詞形變化、關聯字）：
 /// 切換 1/2/3 熟悉度鍵帽或「多包一字 →」提示時，左右兩欄與內部 WrappingFlowLayout 零重算。
 private struct OnboardingInlineLookupColumnsView: View, Equatable {
+    @Environment(\.interfaceScale) private var uiScale
+
     let spec: OnboardingLookupCardSpec
     let palette: ThemePalette
 
     nonisolated static func == (lhs: OnboardingInlineLookupColumnsView, rhs: OnboardingInlineLookupColumnsView) -> Bool {
-        lhs.spec == rhs.spec && lhs.palette.windowTitlebarHex == rhs.palette.windowTitlebarHex
+        lhs.spec == rhs.spec &&
+        lhs.palette.windowTitlebarHex == rhs.palette.windowTitlebarHex
     }
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     private var hasRightColumnContent: Bool {
         !spec.inflections.isEmpty || !spec.posFamily.isEmpty || !spec.synonyms.isEmpty
@@ -429,7 +442,7 @@ private struct OnboardingInlineLookupColumnsView: View, Equatable {
 
     var body: some View {
         if hasRightColumnContent {
-            HStack(alignment: .top, spacing: 22) {
+            HStack(alignment: .top, spacing: s.pt(22)) {
                 leftColumn
                     .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -438,7 +451,7 @@ private struct OnboardingInlineLookupColumnsView: View, Equatable {
                     .frame(width: 1)
 
                 rightColumn
-                    .frame(width: 274, alignment: .leading)
+                    .frame(width: s.pt(274), alignment: .leading)
             }
         } else {
             leftColumn
@@ -449,23 +462,23 @@ private struct OnboardingInlineLookupColumnsView: View, Equatable {
     // MARK: - Left Column (Contextual Sense, Definitions & Example)
 
     private var leftColumn: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: s.pt(12)) {
             if let senseZh = spec.contextualSenseZh, !senseZh.isEmpty {
                 contextualSenseCard(senseZh: senseZh)
             }
 
             if !spec.definitions.isEmpty {
-                VStack(alignment: .leading, spacing: 7) {
+                VStack(alignment: .leading, spacing: s.pt(7)) {
                     ForEach(Array(spec.definitions.enumerated()), id: \.offset) { _, def in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        HStack(alignment: .firstTextBaseline, spacing: s.pt(8)) {
                             if !def.pos.isEmpty {
                                 Text(def.pos)
-                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .font(s.font(12.5, weight: .semibold))
                                     .foregroundStyle(spec.isPhrase ? palette.phraseInk : palette.accent)
-                                    .frame(minWidth: 24, alignment: .leading)
+                                    .frame(minWidth: s.pt(24), alignment: .leading)
                             }
                             Text(def.zh.isEmpty ? def.en : def.zh)
-                                .font(.system(size: 14.5, weight: .medium))
+                                .font(s.font(14.5, weight: .medium))
                                 .foregroundStyle(palette.inkPrimary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -474,35 +487,35 @@ private struct OnboardingInlineLookupColumnsView: View, Equatable {
             }
 
             if !spec.exampleEn.isEmpty {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: s.pt(3)) {
                     Text(
                         onboardingHighlightedExample(
                             spec.exampleEn,
                             headword: spec.headword,
                             inflections: spec.inflections.map(\.form),
                             isPhrase: spec.isPhrase,
-                            fontSize: 14,
+                            fontSize: s.fontSize(14),
                             isSerif: false,
                             palette: palette
                         )
                     )
-                    .lineSpacing(2)
+                    .lineSpacing(s.pt(2))
                     .fixedSize(horizontal: false, vertical: true)
 
                     if !spec.exampleZh.isEmpty {
                         Text(spec.exampleZh)
-                            .font(.system(size: 13))
+                            .font(s.font(13))
                             .foregroundStyle(palette.inkMuted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .padding(.leading, 11)
+                .padding(.leading, s.pt(11))
                 .overlay(alignment: .leading) {
                     Rectangle()
                         .fill(palette.borderStrong)
-                        .frame(width: 2)
+                        .frame(width: s.pt(2))
                 }
-                .padding(.top, 2)
+                .padding(.top, s.pt(2))
             }
         }
     }
@@ -515,36 +528,36 @@ private struct OnboardingInlineLookupColumnsView: View, Equatable {
             return "當句語境"
         }()
 
-        return VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
+        return VStack(alignment: .leading, spacing: s.pt(5)) {
+            HStack(spacing: s.pt(6)) {
                 Image(systemName: "sparkles")
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(s.icon(10.5, weight: .semibold))
                     .foregroundStyle(palette.accent)
                 Text(modelTitle)
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(s.font(11.5, weight: .semibold))
                     .foregroundStyle(palette.inkMuted)
                 Spacer(minLength: 0)
             }
 
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: s.pt(8)) {
                 if let pos = spec.contextualSensePos, !pos.isEmpty {
                     Text(pos)
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(s.font(12.5, weight: .semibold))
                         .foregroundStyle(spec.isPhrase ? palette.phraseInk : palette.accent)
-                        .frame(minWidth: 24, alignment: .leading)
+                        .frame(minWidth: s.pt(24), alignment: .leading)
                 }
                 Text(senseZh)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(s.font(15, weight: .semibold))
                     .foregroundStyle(palette.inkPrimary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
+        .padding(.horizontal, s.pt(12))
+        .padding(.vertical, s.pt(9))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                 .stroke(palette.accent.opacity(0.32), lineWidth: 1)
         )
     }
@@ -552,26 +565,26 @@ private struct OnboardingInlineLookupColumnsView: View, Equatable {
     // MARK: - Right Column (Inflections & Related Words)
 
     private var rightColumn: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: s.pt(12)) {
             if !spec.inflections.isEmpty {
-                VStack(alignment: .leading, spacing: 7) {
+                VStack(alignment: .leading, spacing: s.pt(7)) {
                     sectionHeader(title: "詞形變化", count: spec.inflections.count)
 
-                    WrappingFlowLayout(horizontalSpacing: 8, verticalSpacing: 6) {
+                    WrappingFlowLayout(horizontalSpacing: s.pt(8), verticalSpacing: s.pt(6)) {
                         ForEach(Array(spec.inflections.enumerated()), id: \.offset) { _, infl in
-                            HStack(spacing: 4) {
+                            HStack(spacing: s.pt(4)) {
                                 Text(infl.label)
-                                    .font(.system(size: 12))
+                                    .font(s.font(12))
                                     .foregroundStyle(palette.inkMuted)
                                 Text(infl.form)
-                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .font(s.font(12.5, weight: .semibold))
                                     .foregroundStyle(palette.inkPrimary)
                             }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .padding(.horizontal, s.pt(8))
+                            .padding(.vertical, s.pt(4))
+                            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                                     .stroke(palette.borderHairline, lineWidth: 1)
                             )
                         }
@@ -582,7 +595,7 @@ private struct OnboardingInlineLookupColumnsView: View, Equatable {
 
             let relatedCount = spec.posFamily.count + spec.synonyms.count
             if relatedCount > 0 {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: s.pt(8)) {
                     sectionHeader(title: "關聯字", count: relatedCount)
 
                     if !spec.posFamily.isEmpty {
@@ -598,15 +611,15 @@ private struct OnboardingInlineLookupColumnsView: View, Equatable {
     }
 
     private func sectionHeader(title: String, count: Int) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: s.pt(6)) {
             Image(systemName: "chevron.down")
-                .font(.system(size: 10, weight: .semibold))
+                .font(s.icon(10, weight: .semibold))
                 .foregroundStyle(palette.inkMuted)
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(s.font(13, weight: .semibold))
                 .foregroundStyle(palette.inkSecondary)
             Text("(\(count))")
-                .font(.system(size: 12))
+                .font(s.font(12))
                 .foregroundStyle(palette.inkMuted)
                 .monospacedDigit()
             Spacer(minLength: 0)
@@ -614,33 +627,33 @@ private struct OnboardingInlineLookupColumnsView: View, Equatable {
     }
 
     private func relatedGroupBlock(title: String, items: [OnboardingLexiconRelatedWord]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: s.pt(6)) {
             Text(title)
-                .font(.system(size: 12, weight: .medium))
+                .font(s.font(12, weight: .medium))
                 .foregroundStyle(palette.inkMuted)
 
-            WrappingFlowLayout(horizontalSpacing: 7, verticalSpacing: 7) {
+            WrappingFlowLayout(horizontalSpacing: s.pt(7), verticalSpacing: s.pt(7)) {
                 ForEach(items) { item in
-                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    HStack(alignment: .firstTextBaseline, spacing: s.pt(5)) {
                         Text(item.english)
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(s.font(13, weight: .semibold))
                             .foregroundStyle(palette.inkPrimary)
                         if !item.zhBrief.isEmpty {
                             Text(item.zhBrief)
-                                .font(.system(size: 12.5))
+                                .font(s.font(12.5))
                                 .foregroundStyle(palette.inkSecondary)
                         }
                         if !item.pos.isEmpty {
                             Text(item.pos)
-                                .font(.system(size: 12, weight: .medium))
+                                .font(s.font(12, weight: .medium))
                                 .foregroundStyle(palette.accent)
                         }
                     }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .padding(.horizontal, s.pt(9))
+                    .padding(.vertical, s.pt(5))
+                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
                             .stroke(palette.borderHairline, lineWidth: 1)
                     )
                 }
@@ -653,25 +666,29 @@ private struct OnboardingInlineLookupColumnsView: View, Equatable {
 // MARK: - Main Navigation Sidebar (Matches RootShellView)
 
 private struct OnboardingExpandRightButtonLabel: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let isInteractive: Bool
     let shouldPulse: Bool
     let palette: ThemePalette
     @State private var expandBreathPulse: Bool = false
 
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     var body: some View {
         Text("多包一字 →")
-            .font(.system(size: 12, weight: isInteractive ? .semibold : .medium))
+            .font(s.font(12, weight: isInteractive ? .semibold : .medium))
             .foregroundStyle(isInteractive ? palette.accent : palette.inkSecondary)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4.5)
+            .padding(.horizontal, s.pt(9))
+            .padding(.vertical, s.pt(4.5))
             .background(
                 isInteractive
                     ? palette.accentSoft.opacity(expandBreathPulse ? 0.92 : 0.58)
                     : palette.bgHover,
-                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
                     .stroke(
                         isInteractive
                             ? palette.accent.opacity(expandBreathPulse ? 0.92 : 0.42)
@@ -682,7 +699,7 @@ private struct OnboardingExpandRightButtonLabel: View {
             )
             .shadow(
                 color: isInteractive ? palette.accent.opacity(expandBreathPulse ? 0.30 : 0.08) : Color.clear,
-                radius: 6,
+                radius: s.pt(6),
                 x: 0,
                 y: 0
             )
@@ -704,6 +721,8 @@ private struct OnboardingExpandRightButtonLabel: View {
 
 /// 導覽主選單側邊欄：1:1 對齊 `RootShellView` 左側 216pt 導覽列，支援引導使用者親手點擊「單字庫」與「文章庫」。
 public struct OnboardingMainNavSidebarView: View, Equatable {
+    @Environment(\.interfaceScale) private var uiScale
+
     public var isVocabActive: Bool
     public var vocabCount: Int
     public var articlesCount: Int
@@ -750,35 +769,37 @@ public struct OnboardingMainNavSidebarView: View, Equatable {
         self.onSelectArticles = onSelectArticles
     }
 
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     private var shouldPulsePrompt: Bool {
         isWindowAttached && (isVocabPromptActive || isArticlesPromptActive)
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 9) {
+            HStack(spacing: s.pt(9)) {
                 Text("G")
-                    .font(.system(size: 14, weight: .bold, design: .serif))
+                    .font(s.font(14, weight: .bold, design: .serif))
                     .foregroundStyle(palette.accentInk)
-                    .frame(width: 24, height: 24)
-                    .background(palette.accent, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .frame(width: s.pt(24), height: s.pt(24))
+                    .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
 
                 Text("Glossa")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(s.font(15, weight: .semibold))
                     .foregroundStyle(palette.inkPrimary)
 
                 Spacer()
 
                 Image(systemName: "sidebar.left")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(s.icon(13, weight: .medium))
                     .foregroundStyle(palette.inkMuted)
-                    .frame(width: 26, height: 26)
+                    .frame(width: s.pt(26), height: s.pt(26))
             }
-            .padding(.horizontal, 10)
-            .padding(.top, 14)
-            .padding(.bottom, 18)
+            .padding(.horizontal, s.pt(10))
+            .padding(.top, s.pt(14))
+            .padding(.bottom, s.pt(18))
 
-            VStack(spacing: 3) {
+            VStack(spacing: s.pt(3)) {
                 interactiveNavRow(
                     title: "文章庫",
                     systemImage: "doc.text",
@@ -817,14 +838,14 @@ public struct OnboardingMainNavSidebarView: View, Equatable {
                     title: "點一下「單字庫」",
                     detail: "critical 與自動帶入的詞族已收進單字庫，點擊上方「單字庫」看看整理好的詞條。"
                 )
-                .padding(.top, 14)
+                .padding(.top, s.pt(14))
                 .transition(.opacity.combined(with: .move(edge: .top)))
             } else if isArticlesPromptActive {
                 sidebarGuidanceCard(
                     title: "看完後點「文章庫」返回",
                     detail: "可以慢慢瀏覽整個單字庫頁面；準備好後，點擊上方「文章庫」回到文章繼續導覽。"
                 )
-                .padding(.top, 14)
+                .padding(.top, s.pt(14))
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
@@ -832,7 +853,7 @@ public struct OnboardingMainNavSidebarView: View, Equatable {
 
             Divider()
                 .overlay(palette.borderHairline)
-                .padding(.bottom, 10)
+                .padding(.bottom, s.pt(10))
 
             navRowVisual(
                 title: "設定",
@@ -842,9 +863,9 @@ public struct OnboardingMainNavSidebarView: View, Equatable {
                 isPromptPulsing: false
             )
         }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 14)
-        .frame(width: 216)
+        .padding(.horizontal, s.pt(12))
+        .padding(.bottom, s.pt(14))
+        .frame(width: s.pt(216))
         .frame(maxHeight: .infinity)
         .background(palette.bgSidebar)
         .overlay(alignment: .trailing) {
@@ -876,7 +897,7 @@ public struct OnboardingMainNavSidebarView: View, Equatable {
                     isActive: isActive,
                     isPromptPulsing: isPromptPulsing
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
             }
             .buttonStyle(.plain)
             .pointingHandHover()
@@ -925,6 +946,8 @@ public struct OnboardingMainNavSidebarView: View, Equatable {
 // MARK: - Vocab Library Word-Family Showcase (Matches Real VocabLibraryView)
 
 private struct OnboardingPulsingNavRowVisual: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let title: String
     let systemImage: String
     let count: Int?
@@ -934,33 +957,35 @@ private struct OnboardingPulsingNavRowVisual: View {
     let palette: ThemePalette
     @State private var promptBreathPulse: Bool = false
 
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: s.pt(10)) {
             Image(systemName: systemImage)
-                .font(.system(size: 14, weight: (isActive || isPromptPulsing) ? .semibold : .medium))
-                .frame(width: 18)
+                .font(s.icon(14, weight: (isActive || isPromptPulsing) ? .semibold : .medium))
+                .frame(width: s.pt(18))
             Text(title)
-                .font(.system(size: 14, weight: (isActive || isPromptPulsing) ? .semibold : .medium))
+                .font(s.font(14, weight: (isActive || isPromptPulsing) ? .semibold : .medium))
             Spacer()
             if let count {
                 Text("\(count)")
-                    .font(.system(size: 12.5, weight: (isActive || isPromptPulsing) ? .semibold : .medium))
+                    .font(s.font(12.5, weight: (isActive || isPromptPulsing) ? .semibold : .medium))
                     .monospacedDigit()
                     .foregroundStyle((isActive || isPromptPulsing) ? palette.accent : palette.inkMuted)
             }
         }
         .foregroundStyle((isActive || isPromptPulsing) ? palette.accent : palette.inkSecondary)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.horizontal, s.pt(10))
+        .padding(.vertical, s.pt(8))
         .background(
             isActive
                 ? palette.bgActive
                 : (isPromptPulsing ? palette.accentSoft.opacity(promptBreathPulse ? 0.90 : 0.52) : Color.clear),
-            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
         )
         .overlay {
             if isPromptPulsing {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                     .stroke(
                         palette.accent.opacity(promptBreathPulse ? 0.90 : 0.38),
                         lineWidth: promptBreathPulse ? 1.8 : 1.2
@@ -970,7 +995,7 @@ private struct OnboardingPulsingNavRowVisual: View {
         }
         .shadow(
             color: isPromptPulsing ? palette.accent.opacity(promptBreathPulse ? 0.26 : 0.06) : Color.clear,
-            radius: 6,
+            radius: s.pt(6),
             x: 0,
             y: 0
         )
@@ -991,6 +1016,8 @@ private struct OnboardingPulsingNavRowVisual: View {
 
 /// 導覽單字庫詞族展示頁：1:1 對齊 `VocabLibraryView` 左側清單（含自動收錄之其他詞性與關聯字）＋右側詞條詳情（含「出現於」加入原句卡片），並在聚焦時點亮「其他詞性與關聯字」卡片與說明提示。
 public struct OnboardingVocabLibraryShowcaseView: View, Equatable {
+    @Environment(\.interfaceScale) private var uiScale
+
     public let spec: OnboardingLookupCardSpec
     public let sourceArticleTitle: String
     public let sourceSentenceText: String
@@ -1026,10 +1053,12 @@ public struct OnboardingVocabLibraryShowcaseView: View, Equatable {
         self.onReturnToSourceSentence = onReturnToSourceSentence
     }
 
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     public var body: some View {
         HStack(spacing: 0) {
             OnboardingVocabMasterListPaneView(spec: spec, palette: palette)
-                .frame(width: 256)
+                .frame(width: s.pt(256))
                 .background(palette.bgCanvas)
                 .overlay(alignment: .trailing) {
                     Rectangle()
@@ -1046,7 +1075,7 @@ public struct OnboardingVocabLibraryShowcaseView: View, Equatable {
                     )
                     .equatable()
 
-                    HStack(alignment: .top, spacing: 28) {
+                    HStack(alignment: .top, spacing: s.pt(28)) {
                         OnboardingVocabLeftDetailColumnView(
                             spec: spec,
                             sourceArticleTitle: sourceArticleTitle,
@@ -1058,14 +1087,14 @@ public struct OnboardingVocabLibraryShowcaseView: View, Equatable {
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                         rightWordFamilyColumn
-                            .frame(width: 296, alignment: .leading)
+                            .frame(width: s.pt(296), alignment: .leading)
                     }
-                    .padding(.top, 22)
+                    .padding(.top, s.pt(22))
                 }
-                .frame(maxWidth: 1040, alignment: .leading)
-                .padding(.horizontal, 28)
-                .padding(.top, 26)
-                .padding(.bottom, 56)
+                .frame(maxWidth: s.pt(1040), alignment: .leading)
+                .padding(.horizontal, s.pt(28))
+                .padding(.top, s.pt(26))
+                .padding(.bottom, s.pt(56))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(palette.bgCanvas)
@@ -1075,23 +1104,23 @@ public struct OnboardingVocabLibraryShowcaseView: View, Equatable {
     // MARK: - Right Detail Word Family Column (Only Part That Animates on highlightWordFamily)
 
     private var rightWordFamilyColumn: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: s.pt(12)) {
+            VStack(alignment: .leading, spacing: s.pt(14)) {
+                HStack(spacing: s.pt(6)) {
                     Text("其他詞性與關聯字")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(s.font(14, weight: .semibold))
                         .foregroundStyle(highlightWordFamily ? palette.accent : palette.inkSecondary)
 
                     if highlightWordFamily {
-                        HStack(spacing: 3) {
+                        HStack(spacing: s.pt(3)) {
                             Image(systemName: "sparkles")
-                                .font(.system(size: 10, weight: .bold))
+                                .font(s.icon(10, weight: .bold))
                             Text("自動整理")
-                                .font(.system(size: 11, weight: .semibold))
+                                .font(s.font(11, weight: .semibold))
                         }
                         .foregroundStyle(palette.accent)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
+                        .padding(.horizontal, s.pt(7))
+                        .padding(.vertical, s.pt(2))
                         .background(palette.accentSoft, in: Capsule())
                         .transition(.opacity.combined(with: .scale(scale: 0.92)))
                     }
@@ -1102,11 +1131,11 @@ public struct OnboardingVocabLibraryShowcaseView: View, Equatable {
                 OnboardingVocabRelatedGroupsView(spec: spec, palette: palette)
                     .equatable()
             }
-            .padding(16)
+            .padding(s.pt(16))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(11), style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(11), style: .continuous)
                     .stroke(
                         highlightWordFamily ? palette.accent : palette.borderHairline,
                         lineWidth: highlightWordFamily ? 1.8 : 1
@@ -1114,30 +1143,30 @@ public struct OnboardingVocabLibraryShowcaseView: View, Equatable {
             )
             .shadow(
                 color: highlightWordFamily ? palette.accent.opacity(0.20) : Color.clear,
-                radius: highlightWordFamily ? 16 : 0,
+                radius: highlightWordFamily ? s.pt(16) : 0,
                 x: 0,
-                y: highlightWordFamily ? 6 : 0
+                y: highlightWordFamily ? s.pt(6) : 0
             )
             .scaleEffect(highlightWordFamily ? 1.015 : 1.0)
 
             if highlightWordFamily && !calloutText.isEmpty {
-                HStack(alignment: .top, spacing: 9) {
+                HStack(alignment: .top, spacing: s.pt(9)) {
                     Image(systemName: "sparkles")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(s.icon(13, weight: .semibold))
                         .foregroundStyle(palette.accent)
-                        .padding(.top, 2)
+                        .padding(.top, s.pt(2))
 
                     Text(calloutText)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(s.font(13, weight: .medium))
                         .foregroundStyle(palette.inkPrimary)
-                        .lineSpacing(3)
+                        .lineSpacing(s.pt(3))
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(12)
+                .padding(s.pt(12))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                         .stroke(palette.accent.opacity(0.35), lineWidth: 1)
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
@@ -1149,9 +1178,13 @@ public struct OnboardingVocabLibraryShowcaseView: View, Equatable {
 
 /// 隔離單字庫左側 256pt 清單：持有 `@State selectedFilter`，不可套用忽略 `@State` 的 `.equatable()` 以免切篩選失效。
 private struct OnboardingVocabMasterListPaneView: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let spec: OnboardingLookupCardSpec
     let palette: ThemePalette
     @State private var selectedFilter: VocabFilter = .all
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     private struct MasterListItem: Identifiable {
         let id: String
@@ -1225,68 +1258,68 @@ private struct OnboardingVocabMasterListPaneView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: s.pt(10)) {
+                HStack(alignment: .center, spacing: s.pt(8)) {
                     Text("單字庫")
-                        .font(.system(size: 20, weight: .bold))
+                        .font(s.font(20, weight: .bold))
                         .foregroundStyle(palette.inkPrimary)
 
-                    Spacer(minLength: 4)
+                    Spacer(minLength: s.pt(4))
 
-                    HStack(spacing: 4) {
+                    HStack(spacing: s.pt(4)) {
                         Image(systemName: "plus")
-                            .font(.system(size: 10.5, weight: .bold))
+                            .font(s.icon(10.5, weight: .bold))
                         Text("批次加入")
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(s.font(11.5, weight: .semibold))
                     }
                     .foregroundStyle(palette.accent)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4.5)
-                    .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .padding(.horizontal, s.pt(9))
+                    .padding(.vertical, s.pt(4.5))
+                    .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
                 }
 
-                HStack(spacing: 7) {
+                HStack(spacing: s.pt(7)) {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(s.icon(12.5, weight: .medium))
                         .foregroundStyle(palette.inkMuted)
                     Text("搜尋單字庫或查新單字／片語…")
-                        .font(.system(size: 12.5))
+                        .font(s.font(12.5))
                         .foregroundStyle(palette.inkMuted)
                         .lineLimit(1)
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 10)
-                .frame(height: 32)
-                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .padding(.horizontal, s.pt(10))
+                .frame(height: s.pt(32))
+                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                         .stroke(palette.borderStrong, lineWidth: 1)
                 )
 
-                VStack(spacing: 5) {
-                    HStack(spacing: 2) {
+                VStack(spacing: s.pt(5)) {
+                    HStack(spacing: s.pt(2)) {
                         filterPill(title: "全部", count: totalVocabCount, filter: .all)
                         filterPill(title: "不會", count: 1, filter: .unknown)
                         filterPill(title: "不熟", count: 0, filter: .learning)
                         filterPill(title: "已掌握", count: 0, filter: .mastered)
                     }
-                    .padding(3)
-                    .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .padding(s.pt(3))
+                    .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                             .stroke(palette.borderHairline, lineWidth: 1)
                     )
 
-                    HStack(spacing: 4) {
+                    HStack(spacing: s.pt(4)) {
                         secondaryFilterTab(title: "其他詞性", count: spec.posFamily.count, filter: .posFamily)
                         secondaryFilterTab(title: "關聯字", count: spec.synonyms.count, filter: .related)
                         secondaryFilterTab(title: "專有名詞", count: 0, filter: .properNoun)
                     }
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 18)
-            .padding(.bottom, 12)
+            .padding(.horizontal, s.pt(14))
+            .padding(.top, s.pt(18))
+            .padding(.bottom, s.pt(12))
             .overlay(alignment: .bottom) {
                 Rectangle()
                     .fill(palette.borderHairline)
@@ -1294,55 +1327,55 @@ private struct OnboardingVocabMasterListPaneView: View {
             }
 
             if visibleMasterItems.isEmpty {
-                VStack(spacing: 6) {
+                VStack(spacing: s.pt(6)) {
                     Spacer()
                     Text("「\(selectedFilter.displayTitle)」分類目前沒有詞條。")
-                        .font(.system(size: 12.5))
+                        .font(s.font(12.5))
                         .foregroundStyle(palette.inkMuted)
                         .multilineTextAlignment(.center)
                     Spacer()
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, s.pt(16))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: s.pt(2)) {
                         ForEach(visibleMasterItems) { item in
                             masterListRow(item)
                         }
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.top, 8)
-                    .padding(.bottom, 28)
+                    .padding(.horizontal, s.pt(10))
+                    .padding(.top, s.pt(8))
+                    .padding(.bottom, s.pt(28))
                 }
             }
         }
     }
 
     private func masterListRow(_ item: MasterListItem) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: s.pt(10)) {
             masterStatusDot(entryKind: item.entryKind, familiarity: item.familiarity)
 
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+            VStack(alignment: .leading, spacing: s.pt(2)) {
+                HStack(alignment: .firstTextBaseline, spacing: s.pt(6)) {
                     Text(item.headword)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(s.font(15, weight: .semibold))
                         .foregroundStyle(palette.inkPrimary)
                         .lineLimit(1)
 
                     if !item.pos.isEmpty {
                         Text(item.pos)
-                            .font(.system(size: 11, weight: .medium))
+                            .font(s.font(11, weight: .medium))
                             .foregroundStyle(palette.accent)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .padding(.horizontal, s.pt(5))
+                            .padding(.vertical, s.pt(1))
+                            .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(4), style: .continuous))
                     }
                 }
 
                 if !item.zhBrief.isEmpty {
                     Text(item.zhBrief)
-                        .font(.system(size: 12.5))
+                        .font(s.font(12.5))
                         .foregroundStyle(palette.inkMuted)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -1351,11 +1384,11 @@ private struct OnboardingVocabMasterListPaneView: View {
 
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 9)
+        .padding(.horizontal, s.pt(11))
+        .padding(.vertical, s.pt(9))
         .background(
             item.isPrimarySelection ? palette.bgActive : Color.clear,
-            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+            in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
         )
     }
 
@@ -1372,27 +1405,27 @@ private struct OnboardingVocabMasterListPaneView: View {
             }()
             Circle()
                 .fill(color)
-                .frame(width: 8, height: 8)
+                .frame(width: s.pt(8), height: s.pt(8))
         case .posFamily:
             Circle()
-                .stroke(palette.hlPosFamilyDot, style: StrokeStyle(lineWidth: 1.5, dash: [2.4, 1.8]))
-                .frame(width: 8, height: 8)
+                .stroke(palette.hlPosFamilyDot, style: StrokeStyle(lineWidth: 1.5, dash: [s.pt(2.4), s.pt(1.8)]))
+                .frame(width: s.pt(8), height: s.pt(8))
         case .related:
             Circle()
-                .stroke(palette.hlRelatedDot, style: StrokeStyle(lineWidth: 1.5, dash: [2.4, 1.8]))
-                .frame(width: 8, height: 8)
+                .stroke(palette.hlRelatedDot, style: StrokeStyle(lineWidth: 1.5, dash: [s.pt(2.4), s.pt(1.8)]))
+                .frame(width: s.pt(8), height: s.pt(8))
         case .cramStaged:
             Circle()
                 .fill(palette.hlCramDot)
-                .frame(width: 8, height: 8)
+                .frame(width: s.pt(8), height: s.pt(8))
         case .properNoun:
             Circle()
                 .fill(palette.hlProperDot)
-                .frame(width: 8, height: 8)
+                .frame(width: s.pt(8), height: s.pt(8))
         case .ignored:
             Circle()
                 .fill(palette.inkMuted.opacity(0.4))
-                .frame(width: 8, height: 8)
+                .frame(width: s.pt(8), height: s.pt(8))
         }
     }
 
@@ -1403,24 +1436,24 @@ private struct OnboardingVocabMasterListPaneView: View {
                 selectedFilter = filter
             }
         } label: {
-            HStack(spacing: 2.5) {
+            HStack(spacing: s.pt(2.5)) {
                 Text(title)
-                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                    .font(s.font(11.5, weight: isSelected ? .semibold : .medium))
                     .foregroundStyle(isSelected ? palette.inkPrimary : palette.inkSecondary)
                 Text("\(count)")
-                    .font(.system(size: 10.5, weight: isSelected ? .semibold : .regular))
+                    .font(s.font(10.5, weight: isSelected ? .semibold : .regular))
                     .monospacedDigit()
                     .foregroundStyle(isSelected ? palette.inkPrimary.opacity(0.85) : palette.inkMuted)
             }
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 4.5)
+            .padding(.vertical, s.pt(4.5))
             .background(
                 isSelected ? palette.bgSurface : Color.clear,
-                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
         }
         .buttonStyle(.plain)
         .pointingHandHover()
@@ -1433,11 +1466,11 @@ private struct OnboardingVocabMasterListPaneView: View {
                 selectedFilter = filter
             }
         } label: {
-            HStack(spacing: 3) {
+            HStack(spacing: s.pt(3)) {
                 Text(title)
-                    .font(.system(size: 11.5, weight: isActive ? .semibold : .medium))
+                    .font(s.font(11.5, weight: isActive ? .semibold : .medium))
                 Text("\(count)")
-                    .font(.system(size: 10.5))
+                    .font(s.font(10.5))
                     .monospacedDigit()
                     .opacity(0.75)
             }
@@ -1445,12 +1478,12 @@ private struct OnboardingVocabMasterListPaneView: View {
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 4)
+            .padding(.vertical, s.pt(4))
             .background(
                 isActive ? palette.bgActive : Color.clear,
-                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
         }
         .buttonStyle(.plain)
         .pointingHandHover()
@@ -1459,15 +1492,20 @@ private struct OnboardingVocabMasterListPaneView: View {
 
 /// 隔離單字庫右側詞族膠囊群組（與 `highlightWordFamily` 狀態脫鉤，點亮邊框時零重排 WrappingFlowLayout）。
 private struct OnboardingVocabRelatedGroupsView: View, Equatable {
+    @Environment(\.interfaceScale) private var uiScale
+
     let spec: OnboardingLookupCardSpec
     let palette: ThemePalette
 
     nonisolated static func == (lhs: OnboardingVocabRelatedGroupsView, rhs: OnboardingVocabRelatedGroupsView) -> Bool {
-        lhs.spec == rhs.spec && lhs.palette.windowTitlebarHex == rhs.palette.windowTitlebarHex
+        lhs.spec == rhs.spec &&
+        lhs.palette.windowTitlebarHex == rhs.palette.windowTitlebarHex
     }
 
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: s.pt(16)) {
             if !spec.posFamily.isEmpty {
                 detailRelatedGroupSection(
                     title: "其他詞性",
@@ -1490,45 +1528,46 @@ private struct OnboardingVocabRelatedGroupsView: View, Equatable {
         dotColor: Color,
         items: [OnboardingLexiconRelatedWord]
     ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: s.pt(8)) {
+            HStack(spacing: s.pt(6)) {
                 Circle()
-                    .stroke(dotColor, style: StrokeStyle(lineWidth: 1.5, dash: [2.4, 1.8]))
-                    .frame(width: 7, height: 7)
+                    .stroke(dotColor, style: StrokeStyle(lineWidth: 1.5, dash: [s.pt(2.4), s.pt(1.8)]))
+                    .frame(width: s.pt(7), height: s.pt(7))
                 Text(title)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(s.font(12.5, weight: .medium))
                     .foregroundStyle(palette.inkMuted)
             }
 
-            WrappingFlowLayout(horizontalSpacing: 7, verticalSpacing: 7) {
+            let dotBaselineOffset = s.pt(1)
+            WrappingFlowLayout(horizontalSpacing: s.pt(7), verticalSpacing: s.pt(7)) {
                 ForEach(items) { item in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: s.pt(6)) {
                         Circle()
-                            .stroke(dotColor, style: StrokeStyle(lineWidth: 1.5, dash: [2.4, 1.8]))
-                            .frame(width: 7, height: 7)
-                            .alignmentGuide(.firstTextBaseline) { d in d[.bottom] + 1 }
+                            .stroke(dotColor, style: StrokeStyle(lineWidth: 1.5, dash: [s.pt(2.4), s.pt(1.8)]))
+                            .frame(width: s.pt(7), height: s.pt(7))
+                            .alignmentGuide(.firstTextBaseline) { d in d[.bottom] + dotBaselineOffset }
 
                         Text(item.english)
-                            .font(.system(size: 13.5, weight: .semibold))
+                            .font(s.font(13.5, weight: .semibold))
                             .foregroundStyle(palette.inkPrimary)
 
                         if !item.zhBrief.isEmpty {
                             Text(item.zhBrief)
-                                .font(.system(size: 13))
+                                .font(s.font(13))
                                 .foregroundStyle(palette.inkSecondary)
                         }
 
                         if !item.pos.isEmpty {
                             Text(item.pos)
-                                .font(.system(size: 12.5, weight: .medium))
+                                .font(s.font(12.5, weight: .medium))
                                 .foregroundStyle(palette.accent)
                         }
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .padding(.horizontal, s.pt(10))
+                    .padding(.vertical, s.pt(6))
+                    .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
                             .stroke(palette.borderHairline, lineWidth: 1)
                     )
                 }
@@ -1540,6 +1579,8 @@ private struct OnboardingVocabRelatedGroupsView: View, Equatable {
 // MARK: - Isolated Equatable Vocab Detail Subviews & Cached AttributedString Helpers
 
 private struct OnboardingVocabDetailHeaderView: View, Equatable {
+    @Environment(\.interfaceScale) private var uiScale
+
     let spec: OnboardingLookupCardSpec
     let sourceArticleTitle: String
     let palette: ThemePalette
@@ -1550,78 +1591,80 @@ private struct OnboardingVocabDetailHeaderView: View, Equatable {
         lhs.palette.windowTitlebarHex == rhs.palette.windowTitlebarHex
     }
 
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 10) {
+        VStack(alignment: .leading, spacing: s.pt(10)) {
+            HStack(alignment: .center, spacing: s.pt(10)) {
                 Text(spec.headword)
-                    .font(.system(size: 30, weight: .bold, design: .serif))
+                    .font(s.font(30, weight: .bold, design: .serif))
                     .foregroundStyle(palette.inkPrimary)
 
                 Image(systemName: "speaker.wave.2")
-                    .font(.system(size: 15, weight: .medium))
+                    .font(s.icon(15, weight: .medium))
                     .foregroundStyle(palette.inkSecondary)
-                    .frame(width: 30, height: 30)
-                    .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .frame(width: s.pt(30), height: s.pt(30))
+                    .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
                             .stroke(palette.borderHairline, lineWidth: 1)
                     )
 
-                Spacer(minLength: 8)
+                Spacer(minLength: s.pt(8))
 
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(s.icon(14, weight: .semibold))
                     .foregroundStyle(palette.inkSecondary)
-                    .frame(width: 30, height: 30)
-                    .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .frame(width: s.pt(30), height: s.pt(30))
+                    .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
                             .stroke(palette.borderHairline, lineWidth: 1)
                     )
             }
 
             if !spec.ipa.isEmpty {
                 Text(spec.ipa)
-                    .font(.system(size: 14, design: .monospaced))
+                    .font(s.font(14, design: .monospaced))
                     .foregroundStyle(palette.inkMuted)
             }
 
-            HStack(spacing: 12) {
+            HStack(spacing: s.pt(12)) {
                 FamiliaritySegmentedControl(
                     current: .unknown,
                     palette: palette
                 ) { _ in }
-                .frame(width: 216)
+                .frame(width: s.pt(216))
 
-                HStack(spacing: 6) {
+                HStack(spacing: s.pt(6)) {
                     Text("出處")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(s.font(12, weight: .medium))
                         .foregroundStyle(palette.inkMuted)
                         .fixedSize()
                     Text("文章")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(s.font(13, weight: .semibold))
                         .foregroundStyle(palette.inkPrimary)
                         .fixedSize()
                     Text("·")
-                        .font(.system(size: 13))
+                        .font(s.font(13))
                         .foregroundStyle(palette.inkMuted)
                         .fixedSize()
                     Text(sourceArticleTitle)
-                        .font(.system(size: 13))
+                        .font(s.font(13))
                         .foregroundStyle(palette.inkSecondary)
                         .lineLimit(1)
                 }
-                .padding(.horizontal, 12)
-                .frame(height: 36)
-                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .padding(.horizontal, s.pt(12))
+                .frame(height: s.pt(36))
+                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                         .stroke(palette.borderHairline, lineWidth: 1)
                 )
             }
-            .padding(.top, 2)
+            .padding(.top, s.pt(2))
         }
-        .padding(.bottom, 18)
+        .padding(.bottom, s.pt(18))
         .overlay(alignment: .bottom) {
             Rectangle()
                 .fill(palette.borderHairline)
@@ -1631,6 +1674,8 @@ private struct OnboardingVocabDetailHeaderView: View, Equatable {
 }
 
 private struct OnboardingVocabLeftDetailColumnView: View, Equatable {
+    @Environment(\.interfaceScale) private var uiScale
+
     let spec: OnboardingLookupCardSpec
     let sourceArticleTitle: String
     let sourceSentenceText: String
@@ -1644,24 +1689,26 @@ private struct OnboardingVocabLeftDetailColumnView: View, Equatable {
         lhs.palette.windowTitlebarHex == rhs.palette.windowTitlebarHex
     }
 
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: s.pt(22)) {
+            VStack(alignment: .leading, spacing: s.pt(10)) {
                 Text("釋義與詞形變化")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(s.font(14, weight: .semibold))
                     .foregroundStyle(palette.inkSecondary)
 
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: s.pt(8)) {
                     ForEach(Array(spec.definitions.enumerated()), id: \.offset) { _, def in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        HStack(alignment: .firstTextBaseline, spacing: s.pt(8)) {
                             if !def.pos.isEmpty {
                                 Text(def.pos)
-                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .font(s.font(12.5, weight: .semibold))
                                     .foregroundStyle(palette.accent)
-                                    .frame(minWidth: 24, alignment: .leading)
+                                    .frame(minWidth: s.pt(24), alignment: .leading)
                             }
                             Text(def.zh.isEmpty ? def.en : def.zh)
-                                .font(.system(size: 15, weight: .regular))
+                                .font(s.font(15, weight: .regular))
                                 .foregroundStyle(palette.inkPrimary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -1669,29 +1716,29 @@ private struct OnboardingVocabLeftDetailColumnView: View, Equatable {
                 }
 
                 if !spec.inflections.isEmpty {
-                    VStack(alignment: .leading, spacing: 7) {
+                    VStack(alignment: .leading, spacing: s.pt(7)) {
                         Text("詞形變化")
-                            .font(.system(size: 12.5, weight: .semibold))
+                            .font(s.font(12.5, weight: .semibold))
                             .foregroundStyle(palette.inkMuted)
-                            .padding(.top, 4)
+                            .padding(.top, s.pt(4))
 
-                        WrappingFlowLayout(horizontalSpacing: 7, verticalSpacing: 7) {
+                        WrappingFlowLayout(horizontalSpacing: s.pt(7), verticalSpacing: s.pt(7)) {
                             ForEach(Array(spec.inflections.enumerated()), id: \.offset) { _, infl in
-                                HStack(spacing: 5) {
+                                HStack(spacing: s.pt(5)) {
                                     if !infl.label.isEmpty {
                                         Text(infl.label)
-                                            .font(.system(size: 12))
+                                            .font(s.font(12))
                                             .foregroundStyle(palette.inkMuted)
                                     }
                                     Text(infl.form)
-                                        .font(.system(size: 13, weight: .medium))
+                                        .font(s.font(13, weight: .medium))
                                         .foregroundStyle(palette.inkPrimary)
                                 }
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 4)
-                                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .padding(.horizontal, s.pt(9))
+                                .padding(.vertical, s.pt(4))
+                                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                                         .stroke(palette.borderHairline, lineWidth: 1)
                                 )
                             }
@@ -1705,49 +1752,49 @@ private struct OnboardingVocabLeftDetailColumnView: View, Equatable {
                     .fill(palette.borderHairline)
                     .frame(height: 1)
 
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: s.pt(10)) {
                     Text("例句")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(s.font(14, weight: .semibold))
                         .foregroundStyle(palette.inkSecondary)
 
-                    HStack(alignment: .top, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .top, spacing: s.pt(10)) {
+                        VStack(alignment: .leading, spacing: s.pt(4)) {
                             Text(
                                 onboardingHighlightedExample(
                                     spec.exampleEn,
                                     headword: spec.headword,
                                     inflections: spec.inflections.map(\.form),
                                     isPhrase: spec.isPhrase,
-                                    fontSize: 15,
+                                    fontSize: s.fontSize(15),
                                     isSerif: true,
                                     palette: palette
                                 )
                             )
-                            .lineSpacing(3)
+                            .lineSpacing(s.pt(3))
                             .fixedSize(horizontal: false, vertical: true)
 
                             if !spec.exampleZh.isEmpty {
                                 Text(spec.exampleZh)
-                                    .font(.system(size: 13.5))
+                                    .font(s.font(13.5))
                                     .foregroundStyle(palette.inkMuted)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
-                        .padding(.leading, 12)
+                        .padding(.leading, s.pt(12))
                         .overlay(alignment: .leading) {
                             Rectangle()
                                 .fill(palette.borderStrong)
-                                .frame(width: 2)
-                                .padding(.vertical, 2)
+                                .frame(width: s.pt(2))
+                                .padding(.vertical, s.pt(2))
                         }
 
-                        Spacer(minLength: 4)
+                        Spacer(minLength: s.pt(4))
 
                         Image(systemName: "speaker.wave.2")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(s.icon(12, weight: .medium))
                             .foregroundStyle(palette.inkMuted)
-                            .frame(width: 26, height: 26)
-                            .background(palette.bgHover, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .frame(width: s.pt(26), height: s.pt(26))
+                            .background(palette.bgHover, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
                     }
                 }
             }
@@ -1772,6 +1819,8 @@ private struct OnboardingVocabLeftDetailColumnView: View, Equatable {
 // MARK: - Isolated Source Sentence Card & Cached AttributedString Helpers
 
 private struct OnboardingSourceSentenceCard: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let sourceArticleTitle: String
     let sourceSentenceText: String
     let targetWord: String
@@ -1780,56 +1829,58 @@ private struct OnboardingSourceSentenceCard: View {
 
     @State private var isHovering: Bool = false
 
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: s.pt(10)) {
             Text("出現於")
-                .font(.system(size: 14, weight: .semibold))
+                .font(s.font(14, weight: .semibold))
                 .foregroundStyle(palette.inkSecondary)
 
             Button {
                 onReturnToSourceSentence?()
             } label: {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: s.pt(6)) {
+                    HStack(spacing: s.pt(6)) {
                         Text(sourceArticleTitle)
-                            .font(.system(size: 12.5, weight: .medium))
+                            .font(s.font(12.5, weight: .medium))
                             .foregroundStyle(palette.inkMuted)
                             .lineLimit(1)
 
                         Text("加入原句")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(s.font(11, weight: .semibold))
                             .foregroundStyle(palette.accent)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1.5)
-                            .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .padding(.horizontal, s.pt(6))
+                            .padding(.vertical, s.pt(1.5))
+                            .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(4), style: .continuous))
 
-                        Spacer(minLength: 4)
+                        Spacer(minLength: s.pt(4))
 
-                        HStack(spacing: 3) {
+                        HStack(spacing: s.pt(3)) {
                             Text("回到該句")
                             Image(systemName: "arrow.up.right")
-                                .font(.system(size: 10.5, weight: .semibold))
+                                .font(s.icon(10.5, weight: .semibold))
                         }
-                        .font(.system(size: 12, weight: .medium))
+                        .font(s.font(12, weight: .medium))
                         .foregroundStyle(isHovering ? palette.accent : palette.inkMuted)
                     }
 
                     Text(OnboardingAttributedStringCache.sourceSentence(sourceSentenceText, targetWord: targetWord, palette: palette))
-                        .font(.system(size: 15.5, design: .serif))
+                        .font(s.font(15.5, design: .serif))
                         .foregroundStyle(palette.inkPrimary)
-                        .lineSpacing(4)
+                        .lineSpacing(s.pt(4))
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
+                .padding(.horizontal, s.pt(14))
+                .padding(.vertical, s.pt(12))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                         .fill(isHovering ? palette.bgHover : palette.bgSurfaceSoft)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                         .stroke(isHovering ? palette.accent : palette.borderHairline, lineWidth: 1)
                 )
                 .contentShape(Rectangle())

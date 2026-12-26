@@ -77,6 +77,9 @@ struct WordRootDrawerView: View {
     let onOpenAffixInMorphemeLibrary: ((String) -> Void)?
     let isActiveMorphemeAffix: (String) -> Bool
 
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     @MainActor
     init(
         appState: AppState,
@@ -146,18 +149,18 @@ struct WordRootDrawerView: View {
     // MARK: - Collapsed Single-Line Bar
 
     private func collapsedView(breakdown: WordRootBreakdown) -> some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: s.pt(10)) {
             morphemeFlow(breakdown: breakdown, isExpanded: false)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            HStack(spacing: 8) {
+            HStack(spacing: s.pt(8)) {
                 if let openInRootButton = openInRootLibraryButton(breakdown: breakdown) {
                     openInRootButton
                 }
                 if let actionLabel = state.collapsedActionLabel {
                     Button(action: onToggleExpanded) {
                         Text(actionLabel)
-                            .font(.system(size: 11.5, weight: .regular))
+                            .font(s.font(11.5, weight: .regular))
                             .foregroundStyle(palette.accent)
                     }
                     .buttonStyle(.plain)
@@ -165,15 +168,15 @@ struct WordRootDrawerView: View {
                 }
             }
         }
-        .padding(.vertical, 8)
-        .padding(.horizontal, 12)
+        .padding(.vertical, s.pt(8))
+        .padding(.horizontal, s.pt(12))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
-        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
         .onTapGesture {
             if state.canExpand {
                 onToggleExpanded()
@@ -189,13 +192,13 @@ struct WordRootDrawerView: View {
         isAffixMode: Bool,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: s.pt(8)) {
             // 1. Top Row (same coaxial axis as collapsed bar)
-            HStack(alignment: .center, spacing: 10) {
+            HStack(alignment: .center, spacing: s.pt(10)) {
                 morphemeFlow(breakdown: breakdown, isExpanded: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                HStack(spacing: 6) {
+                HStack(spacing: s.pt(6)) {
                     if isAffixMode, let openAffixButton = openAffixInMorphemeLibraryButton() {
                         openAffixButton
                     } else if !isAffixMode, let openInRootButton = openInRootLibraryButton(breakdown: breakdown) {
@@ -204,13 +207,13 @@ struct WordRootDrawerView: View {
 
                     Button(action: onToggleExpanded) {
                         Text("收合")
-                            .font(.system(size: 11, weight: .regular))
+                            .font(s.font(11, weight: .regular))
                             .foregroundStyle(palette.inkSecondary)
-                            .padding(.vertical, 2)
-                            .padding(.horizontal, 9)
-                            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .padding(.vertical, s.pt(2))
+                            .padding(.horizontal, s.pt(9))
+                            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                                     .stroke(palette.borderHairline, lineWidth: 1)
                             )
                     }
@@ -226,15 +229,15 @@ struct WordRootDrawerView: View {
 
             content()
         }
-        .padding(.vertical, hostStyle.expandedVerticalPadding)
-        .padding(.horizontal, hostStyle.expandedHorizontalPadding)
+        .padding(.vertical, s.pt(hostStyle.expandedVerticalPadding))
+        .padding(.horizontal, s.pt(hostStyle.expandedHorizontalPadding))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             palette.bgSurface,
-            in: RoundedRectangle(cornerRadius: hostStyle.expandedCornerRadius, style: .continuous)
+            in: RoundedRectangle(cornerRadius: s.pt(hostStyle.expandedCornerRadius), style: .continuous)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: hostStyle.expandedCornerRadius, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(hostStyle.expandedCornerRadius), style: .continuous)
                 .stroke(isAffixMode ? palette.affixBorder : palette.rootBorder, lineWidth: 1)
         )
     }
@@ -245,7 +248,7 @@ struct WordRootDrawerView: View {
             let hasCognateRows = state.showsSavedSection || state.showsDictionarySection
             if hasCognateRows {
                 Text(subheaderTitle(for: group))
-                    .font(.system(size: 12, weight: .bold))
+                    .font(s.font(12, weight: .bold))
                     .foregroundStyle(palette.rootInk)
             }
 
@@ -276,20 +279,20 @@ struct WordRootDrawerView: View {
     private func expandedAffixView(breakdown: WordRootBreakdown, detail: WordAffixDetailGroup) -> some View {
         expandedDrawerContainer(breakdown: breakdown, isAffixMode: true) {
             // 3. Affix Title + Structured Category Badges + Optional Origin
-            WrappingFlowLayout(horizontalSpacing: 7, verticalSpacing: 4) {
+            WrappingFlowLayout(horizontalSpacing: s.pt(7), verticalSpacing: s.pt(4)) {
                 Text(detail.affix.headerTitle(forSurface: detail.displaySurface))
-                    .font(.system(size: 12, weight: .bold))
+                    .font(s.font(12, weight: .bold))
                     .foregroundStyle(palette.affixInk)
 
                 ForEach(detail.affix.categoriesZh, id: \.self) { category in
                     Text(category)
-                        .font(.system(size: 10.5, weight: .regular))
+                        .font(s.font(10.5, weight: .regular))
                         .foregroundStyle(palette.affixInk)
-                        .padding(.vertical, 1)
-                        .padding(.horizontal, 6)
-                        .background(palette.affixBg, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .padding(.vertical, s.pt(1))
+                        .padding(.horizontal, s.pt(6))
+                        .background(palette.affixBg, in: RoundedRectangle(cornerRadius: s.pt(4), style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            RoundedRectangle(cornerRadius: s.pt(4), style: .continuous)
                                 .stroke(palette.affixBorder, lineWidth: 1)
                         )
                 }
@@ -297,7 +300,7 @@ struct WordRootDrawerView: View {
                 let originLabel = detail.affix.originDisplayZh
                 if !originLabel.isEmpty {
                     Text("· \(originLabel)")
-                        .font(.system(size: 11.5, weight: .regular))
+                        .font(s.font(11.5, weight: .regular))
                         .foregroundStyle(palette.inkMuted)
                 }
             }
@@ -305,7 +308,7 @@ struct WordRootDrawerView: View {
             // 4. Plain Traditional Chinese Usage Explanation (never shows English meaning_en)
             if !detail.affix.explanationZh.isEmpty {
                 Text(detail.affix.explanationZh)
-                    .font(.system(size: 12, weight: .regular))
+                    .font(s.font(12, weight: .regular))
                     .foregroundStyle(palette.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -341,9 +344,9 @@ struct WordRootDrawerView: View {
             return state.isShowingAffixDetail ? palette.affixInk : palette.rootInk
         }()
 
-        return WrappingFlowLayout(horizontalSpacing: 7, verticalSpacing: 5) {
+        return WrappingFlowLayout(horizontalSpacing: s.pt(7), verticalSpacing: s.pt(5)) {
             Text("字根拆解")
-                .font(.system(size: 12, weight: .bold))
+                .font(s.font(12, weight: .bold))
                 .foregroundStyle(headerColor)
 
             if breakdown.isFreeRoot {
@@ -358,7 +361,7 @@ struct WordRootDrawerView: View {
                 let originLabel = breakdown.primaryRoot.originChipDisplayZh
                 if !originLabel.isEmpty {
                     Text("·")
-                        .font(.system(size: 12, weight: .regular))
+                        .font(s.font(12, weight: .regular))
                         .foregroundStyle(palette.inkMuted)
 
                     originChip(text: originLabel)
@@ -367,7 +370,7 @@ struct WordRootDrawerView: View {
                 ForEach(Array(breakdown.segments.enumerated()), id: \.offset) { idx, segment in
                     if idx > 0 {
                         Text("+")
-                            .font(.system(size: 12, weight: .regular))
+                            .font(s.font(12, weight: .regular))
                             .foregroundStyle(palette.inkMuted)
                     }
 
@@ -403,7 +406,7 @@ struct WordRootDrawerView: View {
 
             if !breakdown.bridgeZh.isEmpty {
                 Text(breakdown.bridgeZh)
-                    .font(.system(size: 12, weight: .regular))
+                    .font(s.font(12, weight: .regular))
                     .foregroundStyle(palette.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -471,21 +474,21 @@ struct WordRootDrawerView: View {
         action: @escaping () -> Void
     ) -> some View {
         let label = Text(text)
-            .font(.system(size: 12, weight: fontWeight))
+            .font(s.font(12, weight: fontWeight))
             .foregroundStyle(foreground)
-            .padding(.vertical, 2)
-            .padding(.horizontal, horizontalPadding)
+            .padding(.vertical, s.pt(2))
+            .padding(.horizontal, s.pt(horizontalPadding))
             .background(
                 background,
-                in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                in: RoundedRectangle(cornerRadius: s.pt(5), style: .continuous)
             )
             .overlay {
                 if let border {
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(5), style: .continuous)
                         .stroke(border, lineWidth: 1)
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: s.pt(5), style: .continuous))
 
         if isInteractive {
             Button(action: action) {
@@ -498,17 +501,17 @@ struct WordRootDrawerView: View {
     }
 
     private func commonSurfaceFormsRow(text: String, showTopDivider: Bool = true) -> some View {
-        WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 4) {
+        WrappingFlowLayout(horizontalSpacing: s.pt(6), verticalSpacing: s.pt(4)) {
             Text("常見拼法：")
-                .font(.system(size: 11.5, weight: .regular))
+                .font(s.font(11.5, weight: .regular))
                 .foregroundStyle(palette.inkMuted)
 
             Text(text)
-                .font(.system(size: 11.5, weight: .bold))
+                .font(s.font(11.5, weight: .bold))
                 .foregroundStyle(palette.inkSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, showTopDivider ? 6 : 0)
+        .padding(.top, showTopDivider ? s.pt(6) : 0)
         .overlay(alignment: .top) {
             if showTopDivider {
                 Rectangle()
@@ -521,41 +524,41 @@ struct WordRootDrawerView: View {
     // MARK: - Drawer Rows
 
     private func savedVocabRow(items: [SavedRootCognateItem]) -> some View {
-        WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 5) {
+        WrappingFlowLayout(horizontalSpacing: s.pt(6), verticalSpacing: s.pt(5)) {
             Text("你的單字庫：")
-                .font(.system(size: 11.5, weight: .regular))
+                .font(s.font(11.5, weight: .regular))
                 .foregroundStyle(palette.inkMuted)
-                .padding(.vertical, hostStyle.chipVerticalPadding)
+                .padding(.vertical, s.pt(hostStyle.chipVerticalPadding))
 
             ForEach(items) { item in
                 Button {
                     onSelectSavedCognate(item)
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: s.pt(5)) {
                         savedStatusDot(entryKind: item.entryKind, familiarity: item.familiarity)
 
                         Text(item.displayForm)
-                            .font(.system(size: 12, weight: .bold))
+                            .font(s.font(12, weight: .bold))
                             .foregroundStyle(palette.inkPrimary)
 
                         if !item.zhBrief.isEmpty {
                             Text(item.zhBrief)
-                                .font(.system(size: 12, weight: .regular))
+                                .font(s.font(12, weight: .regular))
                                 .foregroundStyle(palette.inkSecondary)
                                 .lineLimit(1)
                         }
                     }
-                    .padding(.vertical, hostStyle.chipVerticalPadding)
-                    .padding(.horizontal, 9)
+                    .padding(.vertical, s.pt(hostStyle.chipVerticalPadding))
+                    .padding(.horizontal, s.pt(9))
                     .background(
                         hostStyle.savedChipBackground(palette: palette),
-                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                             .stroke(palette.borderHairline, lineWidth: 1)
                     )
-                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
@@ -564,32 +567,32 @@ struct WordRootDrawerView: View {
     }
 
     private func dictionaryCognatesRow(visible: [WordRootCognateRecord], remainingCount: Int) -> some View {
-        WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 5) {
+        WrappingFlowLayout(horizontalSpacing: s.pt(6), verticalSpacing: s.pt(5)) {
             Text("高頻詞典詞：")
-                .font(.system(size: 11.5, weight: .regular))
+                .font(s.font(11.5, weight: .regular))
                 .foregroundStyle(palette.inkMuted)
-                .padding(.vertical, hostStyle.chipVerticalPadding)
+                .padding(.vertical, s.pt(hostStyle.chipVerticalPadding))
 
             ForEach(visible) { record in
                 HStack(spacing: 0) {
                     Button {
                         onSelectDictCognate(record)
                     } label: {
-                        HStack(spacing: 5) {
+                        HStack(spacing: s.pt(5)) {
                             Text(record.lemma)
-                                .font(.system(size: 12, weight: .bold))
+                                .font(s.font(12, weight: .bold))
                                 .foregroundStyle(palette.inkPrimary)
 
                             if !record.zhBrief.isEmpty {
                                 Text(record.zhBrief)
-                                    .font(.system(size: 12, weight: .regular))
+                                    .font(s.font(12, weight: .regular))
                                     .foregroundStyle(palette.inkSecondary)
                                     .lineLimit(1)
                             }
                         }
-                        .padding(.vertical, hostStyle.chipVerticalPadding)
-                        .padding(.leading, 9)
-                        .padding(.trailing, 4)
+                        .padding(.vertical, s.pt(hostStyle.chipVerticalPadding))
+                        .padding(.leading, s.pt(9))
+                        .padding(.trailing, s.pt(4))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -598,19 +601,19 @@ struct WordRootDrawerView: View {
                         onCollectDictCognate(record)
                     } label: {
                         Text("+")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(s.font(12, weight: .semibold))
                             .foregroundStyle(palette.inkSecondary)
-                            .padding(.vertical, hostStyle.chipVerticalPadding)
-                            .padding(.leading, 3)
-                            .padding(.trailing, 9)
+                            .padding(.vertical, s.pt(hostStyle.chipVerticalPadding))
+                            .padding(.leading, s.pt(3))
+                            .padding(.trailing, s.pt(9))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help("加入「\(record.lemma)」至單字庫")
                 }
-                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                         .stroke(palette.borderHairline, lineWidth: 1)
                 )
             }
@@ -618,10 +621,10 @@ struct WordRootDrawerView: View {
             if remainingCount > 0 {
                 Button(action: onExpandAllDictCognates) {
                     Text("展開其餘 \(remainingCount) 個字")
-                        .font(.system(size: 11.5, weight: .regular))
+                        .font(s.font(11.5, weight: .regular))
                         .foregroundStyle(palette.accent)
-                        .padding(.vertical, hostStyle.chipVerticalPadding)
-                        .padding(.horizontal, 2)
+                        .padding(.vertical, s.pt(hostStyle.chipVerticalPadding))
+                        .padding(.horizontal, s.pt(2))
                 }
                 .buttonStyle(.plain)
             }
@@ -634,11 +637,11 @@ struct WordRootDrawerView: View {
         activeAllomorphId: String,
         showTopDivider: Bool = true
     ) -> some View {
-        WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 5) {
+        WrappingFlowLayout(horizontalSpacing: s.pt(6), verticalSpacing: s.pt(5)) {
             Text(hostStyle.variantRowLabel)
-                .font(.system(size: 11.5, weight: .regular))
+                .font(s.font(11.5, weight: .regular))
                 .foregroundStyle(palette.inkMuted)
-                .padding(.vertical, 2)
+                .padding(.vertical, s.pt(2))
 
             ForEach(allomorphs) { variant in
                 let isActive = variant.allomorphId == activeAllomorphId
@@ -648,17 +651,17 @@ struct WordRootDrawerView: View {
                     }
                 } label: {
                     Text(variantPillTitle(variant, isActive: isActive))
-                        .font(.system(size: 11.5, weight: .regular))
+                        .font(s.font(11.5, weight: .regular))
                         .foregroundStyle(isActive ? palette.variantActiveInk : palette.variantInk)
-                        .padding(.vertical, 2)
-                        .padding(.horizontal, 8)
+                        .padding(.vertical, s.pt(2))
+                        .padding(.horizontal, s.pt(8))
                         .background(
                             isActive ? palette.variantActiveBg : palette.variantBg,
-                            in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            in: RoundedRectangle(cornerRadius: s.pt(5), style: .continuous)
                         )
                         .overlay {
                             if !isActive {
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                RoundedRectangle(cornerRadius: s.pt(5), style: .continuous)
                                     .stroke(palette.variantBorder, lineWidth: 1)
                             }
                         }
@@ -667,7 +670,7 @@ struct WordRootDrawerView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, showTopDivider ? 6 : 0)
+        .padding(.top, showTopDivider ? s.pt(6) : 0)
         .overlay(alignment: .top) {
             if showTopDivider {
                 Rectangle()
@@ -690,11 +693,11 @@ struct WordRootDrawerView: View {
                 onOpenAffixInMorphemeLibrary(affix.affixId)
             } label: {
                 Text("前往詞素庫查看 →")
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(s.font(11.5, weight: .semibold))
                     .foregroundStyle(palette.accentInk)
-                    .padding(.vertical, 3)
-                    .padding(.horizontal, 9)
-                    .background(palette.accent, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .padding(.vertical, s.pt(3))
+                    .padding(.horizontal, s.pt(9))
+                    .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
             }
             .buttonStyle(.plain)
             .fixedSize()
@@ -713,11 +716,11 @@ struct WordRootDrawerView: View {
                 onOpenInRootLibrary(targetAllomorphId)
             } label: {
                 Text("前往詞素庫查看 \(surfaceForm) →")
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(s.font(11.5, weight: .semibold))
                     .foregroundStyle(palette.accentInk)
-                    .padding(.vertical, 3)
-                    .padding(.horizontal, 9)
-                    .background(palette.accent, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .padding(.vertical, s.pt(3))
+                    .padding(.horizontal, s.pt(9))
+                    .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
             }
             .buttonStyle(.plain)
             .fixedSize()
@@ -759,6 +762,6 @@ struct WordRootDrawerView: View {
         }()
         return Circle()
             .fill(color)
-            .frame(width: 6, height: 6)
+            .frame(width: s.pt(6), height: s.pt(6))
     }
 }

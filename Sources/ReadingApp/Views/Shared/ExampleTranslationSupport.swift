@@ -96,6 +96,9 @@ struct ExampleTranslationSubtextView: View {
     var zhBrief: String = ""
     let palette: ThemePalette
 
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     var body: some View {
         if presentation.isExpanded {
             let trimmedEn = example.en.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -108,19 +111,19 @@ struct ExampleTranslationSubtextView: View {
                         definitions: definitions,
                         zhBrief: zhBrief,
                         mode: .highlighted,
-                        font: .system(size: 13),
-                        highlightFont: .system(size: 13, weight: .semibold),
+                        font: s.font(13),
+                        highlightFont: s.font(13, weight: .semibold),
                         baseColor: palette.inkMuted,
                         palette: palette
                     )
                 )
                 .fixedSize(horizontal: false, vertical: true)
             } else if presentation.isLoading {
-                HStack(spacing: 6) {
+                HStack(spacing: s.pt(6)) {
                     ProgressView()
                         .controlSize(.mini)
                     Text("正在翻譯例句…")
-                        .font(.system(size: 12))
+                        .font(s.font(12))
                         .foregroundStyle(palette.inkMuted)
                 }
             }
@@ -132,20 +135,23 @@ struct ExampleTranslationErrorBanner: View {
     let presentation: ExampleTranslationPresentation
     let palette: ThemePalette
 
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     var body: some View {
         if presentation.isExpanded,
            let errorMsg = presentation.errorMessage,
            !errorMsg.isEmpty {
-            HStack(spacing: 6) {
+            HStack(spacing: s.pt(6)) {
                 Image(systemName: "info.circle")
-                    .font(.system(size: 11.5))
+                    .font(s.icon(11.5, weight: .regular))
                     .foregroundStyle(palette.inkMuted)
                 Text(errorMsg)
-                    .font(.system(size: 12))
+                    .font(s.font(12))
                     .foregroundStyle(palette.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.top, 2)
+            .padding(.top, s.pt(2))
         }
     }
 }

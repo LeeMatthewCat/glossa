@@ -81,9 +81,13 @@ struct SentenceSpanHighlightSpec: Equatable, Sendable {
 // MARK: - Line-Merged Continuous Highlight Pills Background
 
 struct MergedSpanPillsBackground: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let tokenRects: [Int: CGRect]
     let spec: SentenceSpanHighlightSpec
     let palette: ThemePalette
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         Canvas { context, _ in
@@ -95,7 +99,7 @@ struct MergedSpanPillsBackground: View {
                     tokenIds: spec.corefAntecedentTokenIds,
                     fill: fill,
                     stroke: stroke,
-                    strokeWidth: spec.isCorefFlashing ? 2.6 : 1.1,
+                    strokeWidth: spec.isCorefFlashing ? s.pt(2.6) : 1.1,
                     glowFill: spec.isCorefFlashing ? palette.corefBg : nil,
                     in: &context
                 )
@@ -160,32 +164,39 @@ struct MergedSpanPillsBackground: View {
         glowFill: Color?,
         in context: inout GraphicsContext
     ) {
+        let lineTolerance = s.pt(12)
         let rects = tokenIds.compactMap { tokenRects[$0] }
             .filter { $0.width > 0.5 && $0.height > 0.5 }
             .sorted { lhs, rhs in
-                if abs(lhs.midY - rhs.midY) > 12 { return lhs.midY < rhs.midY }
+                if abs(lhs.midY - rhs.midY) > lineTolerance { return lhs.midY < rhs.midY }
                 return lhs.minX < rhs.minX
             }
         guard !rects.isEmpty else { return }
 
         var lineGroups: [[CGRect]] = []
         for rect in rects {
-            if let lastGroup = lineGroups.last, let ref = lastGroup.first, abs(rect.midY - ref.midY) <= 12 {
+            if let lastGroup = lineGroups.last, let ref = lastGroup.first, abs(rect.midY - ref.midY) <= lineTolerance {
                 lineGroups[lineGroups.count - 1].append(rect)
             } else {
                 lineGroups.append([rect])
             }
         }
 
+        let insetX = -s.pt(3)
+        let insetY = -s.pt(1)
+        let pillRadius = s.pt(6)
+        let glowInset = -s.pt(3)
+        let glowRadius = s.pt(8)
+
         for group in lineGroups {
             guard var union = group.first else { continue }
             for r in group.dropFirst() {
                 union = union.union(r)
             }
-            let padded = union.insetBy(dx: -3, dy: -1)
-            let pillPath = RoundedRectangle(cornerRadius: 6, style: .continuous).path(in: padded)
+            let padded = union.insetBy(dx: insetX, dy: insetY)
+            let pillPath = RoundedRectangle(cornerRadius: pillRadius, style: .continuous).path(in: padded)
             if let glowFill {
-                let outerPath = RoundedRectangle(cornerRadius: 8, style: .continuous).path(in: padded.insetBy(dx: -3, dy: -3))
+                let outerPath = RoundedRectangle(cornerRadius: glowRadius, style: .continuous).path(in: padded.insetBy(dx: glowInset, dy: glowInset))
                 context.fill(outerPath, with: .color(glowFill))
             }
             context.fill(pillPath, with: .color(fill))
@@ -197,9 +208,13 @@ struct MergedSpanPillsBackground: View {
 // MARK: - Stage Connector Canvas Overlay (Amber Discontinuous Phrase + Cyan Coreference)
 
 struct ReaderConnectorOverlayCanvas: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let phrasePlan: DiscontinuousPhraseConnectorPlan?
     let corefPlan: CoreferenceOverlayPlan?
     let palette: ThemePalette
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         Canvas { context, _ in
@@ -207,12 +222,12 @@ struct ReaderConnectorOverlayCanvas: View {
             if let phrasePlan, phrasePlan.points.count >= 2 {
                 let path = RoundedPolylinePathBuilder.polylinePath(
                     points: phrasePlan.points,
-                    radius: phrasePlan.cornerRadius
+                    radius: s.pt(phrasePlan.cornerRadius)
                 )
                 context.stroke(
                     path,
                     with: .color(palette.phraseLine),
-                    style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round)
+                    style: StrokeStyle(lineWidth: max(1.2, s.pt(1.7)), lineCap: .round, lineJoin: .round)
                 )
             }
 
@@ -220,13 +235,13 @@ struct ReaderConnectorOverlayCanvas: View {
             if let corefPlan, corefPlan.points.count >= 2 {
                 let path = RoundedPolylinePathBuilder.polylinePath(
                     points: corefPlan.points,
-                    radius: corefPlan.cornerRadius
+                    radius: s.pt(corefPlan.cornerRadius)
                 )
                 let strokeStyle = StrokeStyle(
-                    lineWidth: corefPlan.connectorStyle == .dashedRail ? 1.6 : 1.75,
+                    lineWidth: max(1.2, s.pt(corefPlan.connectorStyle == .dashedRail ? 1.6 : 1.75)),
                     lineCap: .round,
                     lineJoin: .round,
-                    dash: corefPlan.isDashed ? [5, 4] : []
+                    dash: corefPlan.isDashed ? [s.pt(5), s.pt(4)] : []
                 )
 
                 if corefPlan.isDashed, let y1 = corefPlan.fadeStartY, let y2 = corefPlan.fadeEndY {
@@ -247,7 +262,12 @@ struct ReaderConnectorOverlayCanvas: View {
                 if corefPlan.showsArrowhead, corefPlan.points.count >= 2 {
                     let prev = corefPlan.points[corefPlan.points.count - 2]
                     let tip = corefPlan.points[corefPlan.points.count - 1]
-                    let arrowPath = RoundedPolylinePathBuilder.arrowheadPath(from: prev, to: tip)
+                    let arrowPath = RoundedPolylinePathBuilder.arrowheadPath(
+                        from: prev,
+                        to: tip,
+                        length: s.pt(7),
+                        width: s.pt(6)
+                    )
                     context.fill(arrowPath, with: .color(palette.corefLine))
                 }
             }
@@ -259,28 +279,38 @@ struct ReaderConnectorOverlayCanvas: View {
 // MARK: - Far Coreference Edge Circular Arrow Button + Left-Gutter Word Label (#70)
 
 struct ReaderCorefEdgeArrowButton: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let model: CoreferenceEdgeButtonModel
     let palette: ThemePalette
     let onTap: () -> Void
 
     @State private var isHovered: Bool = false
 
-    private let circleSize: CGFloat = 28
-    private let labelSpacing: CGFloat = 7
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+    private var circleSize: CGFloat { s.pt(28) }
+    private var labelSpacing: CGFloat { s.pt(7) }
+
+    private var effectiveMaxLabelWidth: CGFloat? {
+        guard model.maxLabelWidth != nil else { return nil }
+        let available = floor(model.centerX - circleSize / 2 - labelSpacing - s.pt(8))
+        let capped = min(s.pt(CoreferenceOverlayPlanner.maxLabelWidthCap), available)
+        return capped >= s.pt(44) ? capped : nil
+    }
 
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: labelSpacing) {
-                if let maxLabelW = model.maxLabelWidth {
+                if let maxLabelW = effectiveMaxLabelWidth {
                     Text(model.wordText)
-                        .font(.system(size: 12.5, weight: .medium, design: .serif))
+                        .font(s.font(12.5, weight: .medium, design: .serif))
                         .foregroundStyle(palette.corefInk)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                        .frame(maxWidth: max(20, maxLabelW - 18), alignment: .trailing)
+                        .frame(maxWidth: max(s.pt(20), maxLabelW - s.pt(18)), alignment: .trailing)
                         .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3.5)
+                        .padding(.horizontal, s.pt(9))
+                        .padding(.vertical, s.pt(3.5))
                         .frame(maxWidth: maxLabelW, alignment: .trailing)
                         .background(
                             Capsule()
@@ -290,7 +320,7 @@ struct ReaderCorefEdgeArrowButton: View {
                             Capsule()
                                 .stroke(isHovered ? palette.corefLine : palette.corefBorder.opacity(0.75), lineWidth: 1)
                         )
-                        .shadow(color: Color.black.opacity(0.08), radius: 5, x: 0, y: 2)
+                        .shadow(color: Color.black.opacity(0.08), radius: s.pt(5), x: 0, y: s.pt(2))
                 }
 
                 ZStack {
@@ -300,10 +330,10 @@ struct ReaderCorefEdgeArrowButton: View {
                             Circle()
                                 .stroke(isHovered ? palette.corefLine : palette.corefBorder, lineWidth: 1.5)
                         )
-                        .shadow(color: Color.black.opacity(0.12), radius: 6, x: 0, y: 2)
+                        .shadow(color: Color.black.opacity(0.12), radius: s.pt(6), x: 0, y: s.pt(2))
 
                     Image(systemName: model.position == .top ? "arrow.up" : "arrow.down")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(s.icon(12, weight: .bold))
                         .foregroundStyle(palette.corefInk)
                 }
                 .frame(width: circleSize, height: circleSize)

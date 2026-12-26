@@ -8,6 +8,9 @@ struct FourWayVocabStatusControl: View {
     let height: CGFloat
     let onSelect: (VocabStatusStage) -> Void
 
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     init(
         selection: VocabStatusStage,
         palette: ThemePalette,
@@ -39,11 +42,11 @@ struct FourWayVocabStatusControl: View {
             }
         ) { stage, isSelected, ink in
             Text(stage.displayTitle)
-                .font(.system(size: height <= 32 ? 12 : 13, weight: isSelected ? .semibold : .medium))
+                .font(s.font(height <= 32 ? 12 : 13, weight: isSelected ? .semibold : .medium))
                 .foregroundStyle(ink)
                 .lineLimit(1)
-                .frame(height: height - 6)
+                .frame(height: s.pt(height - 6))
         }
-        .frame(width: height <= 32 ? 252 : 284)
+        .frame(width: s.pt(height <= 32 ? 252 : 284))
     }
 }

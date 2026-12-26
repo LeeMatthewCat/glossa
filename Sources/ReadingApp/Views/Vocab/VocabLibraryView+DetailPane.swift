@@ -16,7 +16,7 @@ extension VocabLibraryView {
 
             GeometryReader { geo in
                 if let detail {
-                    let isWide = geo.size.width >= 620
+                    let isWide = geo.size.width >= s.pt(620)
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
                             detailHeader(detail)
@@ -49,49 +49,49 @@ extension VocabLibraryView {
                                         )
                                     }
                                 )
-                                .padding(.top, 12)
+                                .padding(.top, s.pt(12))
                             }
 
                         if isWide {
-                            HStack(alignment: .top, spacing: 34) {
+                            HStack(alignment: .top, spacing: s.pt(34)) {
                                 leftDetailColumn(detail)
                                     .frame(maxWidth: .infinity, alignment: .leading)
 
                                 rightDetailColumn(detail)
-                                    .frame(width: min(max(geo.size.width * 0.34, 250), 380), alignment: .leading)
+                                    .frame(width: min(max(geo.size.width * 0.34, s.pt(250)), s.pt(380)), alignment: .leading)
                             }
-                            .padding(.top, 22)
+                            .padding(.top, s.pt(22))
                         } else {
-                            VStack(alignment: .leading, spacing: 26) {
+                            VStack(alignment: .leading, spacing: s.pt(26)) {
                                 leftDetailColumn(detail)
                                 Divider().overlay(palette.borderHairline)
                                 rightDetailColumn(detail)
                             }
-                            .padding(.top, 22)
+                            .padding(.top, s.pt(22))
                         }
                     }
-                    .frame(maxWidth: 1120, alignment: .leading)
-                    .padding(.horizontal, min(max(geo.size.width * 0.04, 24), 48))
-                    .padding(.top, 28)
-                    .padding(.bottom, 80)
+                    .frame(maxWidth: s.pt(1120), alignment: .leading)
+                    .padding(.horizontal, min(max(geo.size.width * 0.04, s.pt(20)), s.pt(48)))
+                    .padding(.top, s.pt(28))
+                    .padding(.bottom, s.pt(80))
                 }
             } else {
-                VStack(spacing: 10) {
+                VStack(spacing: s.pt(10)) {
                     Spacer()
                     Image(systemName: "text.book.closed")
-                        .font(.system(size: 32, weight: .ultraLight))
+                        .font(s.icon(32, weight: .ultraLight))
                         .foregroundStyle(palette.inkMuted.opacity(0.65))
                     Text(!dictionaryCandidates.isEmpty
                          ? "點選左側的詞典查詢結果即可檢視完整釋義並加入單字庫。"
                          : (appState.vocabCounts.all == 0
                             ? "單字庫還是空的，去文章點字加入，或在左側搜尋英文單字直接新增"
                             : "點選左側任一詞條以檢視完整釋義、關聯字與出處句子。"))
-                        .font(.system(size: 14))
+                        .font(s.font(14))
                         .foregroundStyle(palette.inkMuted)
                         .multilineTextAlignment(.center)
                     Spacer()
                 }
-                    .padding(32)
+                    .padding(s.pt(32))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -99,29 +99,29 @@ extension VocabLibraryView {
     }
 
     private func detailHeader(_ detail: VocabDetail) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: s.pt(10)) {
             if !navStack.isEmpty {
                 Button {
                     popNavigation()
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: s.pt(5)) {
                         Image(systemName: "arrow.left")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(s.icon(12, weight: .semibold))
                         Text("返回上一詞")
-                            .font(.system(size: 13, weight: .medium))
+                            .font(s.font(13, weight: .medium))
                     }
                     .foregroundStyle(palette.accent)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .padding(.horizontal, s.pt(10))
+                    .padding(.vertical, s.pt(5))
+                    .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .padding(.bottom, 4)
+                .padding(.bottom, s.pt(4))
             }
 
-            HStack(alignment: .center, spacing: 10) {
+            HStack(alignment: .center, spacing: s.pt(10)) {
                 Text(detail.displayForm)
-                    .font(.system(size: 30, weight: .bold, design: .serif))
+                    .font(s.font(30, weight: .bold, design: .serif))
                     .foregroundStyle(palette.inkPrimary)
                     .textSelection(.enabled)
 
@@ -130,12 +130,12 @@ extension VocabLibraryView {
                     appState.toggleSpeak(detail.displayForm)
                 } label: {
                     Image(systemName: isWordSpeaking ? "speaker.wave.2.fill" : "speaker.wave.2")
-                        .font(.system(size: 15, weight: .medium))
+                        .font(s.icon(15, weight: .medium))
                         .foregroundStyle(isWordSpeaking ? palette.accent : palette.inkSecondary)
-                        .frame(width: 30, height: 30)
-                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .frame(width: s.pt(30), height: s.pt(30))
+                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
                                 .stroke(palette.borderHairline, lineWidth: 1)
                         )
                 }
@@ -143,28 +143,28 @@ extension VocabLibraryView {
                 .help("發音朗讀")
 
                 if detail.isProperNoun {
-                    HStack(spacing: 5) {
+                    HStack(spacing: s.pt(5)) {
                         Circle()
                             .fill(palette.hlProperDot)
-                            .frame(width: 7, height: 7)
+                            .frame(width: s.pt(7), height: s.pt(7))
                         Text("專有名詞")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(s.font(12, weight: .semibold))
                     }
                     .foregroundStyle(palette.hlProperDot)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, s.pt(9))
+                    .padding(.vertical, s.pt(4))
                     .background(palette.hlProperSurface, in: Capsule())
                     .overlay(Capsule().stroke(palette.hlProperBorder, lineWidth: 1))
                 }
 
-                Spacer(minLength: 8)
+                Spacer(minLength: s.pt(8))
 
                 headerMoreMenu(detail)
             }
 
             if let ipa = detail.dictionaryEntry?.ipa, !ipa.isEmpty {
                 Text(ipa)
-                    .font(.system(size: 14, design: .monospaced))
+                    .font(s.font(14, design: .monospaced))
                     .foregroundStyle(palette.inkMuted)
                     .textSelection(.enabled)
             }
@@ -186,10 +186,10 @@ extension VocabLibraryView {
                         refreshDetail()
                     }
                 )
-                .padding(.top, 4)
+                .padding(.top, s.pt(4))
             }
         }
-        .padding(.bottom, 18)
+        .padding(.bottom, s.pt(18))
         .overlay(alignment: .bottom) {
             Rectangle()
                 .fill(palette.borderHairline)
@@ -273,12 +273,12 @@ extension VocabLibraryView {
             }
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 14, weight: .semibold))
+                .font(s.icon(14, weight: .semibold))
                 .foregroundStyle(palette.inkSecondary)
-                .frame(width: 30, height: 30)
-                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .frame(width: s.pt(30), height: s.pt(30))
+                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
                         .stroke(palette.borderHairline, lineWidth: 1)
                 )
         }
@@ -295,12 +295,12 @@ extension VocabLibraryView {
         if detail.isProperNoun {
             if let entry = detail.entry {
                 originInlineBadge(entry: entry, originArticleTitle: detail.originArticleTitle)
-                    .padding(.top, 4)
+                    .padding(.top, s.pt(4))
             }
         } else if let entry = detail.entry {
             switch entry.entryKind {
             case .active:
-                WrappingFlowLayout(horizontalSpacing: 12, verticalSpacing: 8) {
+                WrappingFlowLayout(horizontalSpacing: s.pt(12), verticalSpacing: s.pt(8)) {
                     if cramFourWayLemmasInView.contains(detail.lemma) {
                         FourWayVocabStatusControl(
                             selection: VocabStatusStage(familiarity: entry.familiarity ?? .unknown),
@@ -314,10 +314,10 @@ extension VocabLibraryView {
                     }
                     originInlineBadge(entry: entry, originArticleTitle: detail.originArticleTitle)
                 }
-                .padding(.top, 4)
+                .padding(.top, s.pt(4))
 
             case .cramStaged:
-                WrappingFlowLayout(horizontalSpacing: 12, verticalSpacing: 8) {
+                WrappingFlowLayout(horizontalSpacing: s.pt(12), verticalSpacing: s.pt(8)) {
                     FourWayVocabStatusControl(
                         selection: .cramStaged,
                         palette: palette,
@@ -328,23 +328,23 @@ extension VocabLibraryView {
                     }
                     originInlineBadge(entry: entry, originArticleTitle: detail.originArticleTitle)
                 }
-                .padding(.top, 4)
+                .padding(.top, s.pt(4))
 
             case .posFamily, .related:
-                WrappingFlowLayout(horizontalSpacing: 12, verticalSpacing: 8) {
+                WrappingFlowLayout(horizontalSpacing: s.pt(12), verticalSpacing: s.pt(8)) {
                     addToVocabHeaderButton(detail)
                     originInlineBadge(entry: entry, originArticleTitle: detail.originArticleTitle)
                 }
-                .padding(.top, 4)
+                .padding(.top, s.pt(4))
 
             case .properNoun:
                 originInlineBadge(entry: entry, originArticleTitle: detail.originArticleTitle)
-                    .padding(.top, 4)
+                    .padding(.top, s.pt(4))
 
             case .ignored:
-                HStack(spacing: 10) {
+                HStack(spacing: s.pt(10)) {
                     Text("此詞條已標為忽略")
-                        .font(.system(size: 13))
+                        .font(s.font(13))
                         .foregroundStyle(palette.inkMuted)
                     Button("取消忽略") {
                         performMutation(
@@ -356,21 +356,21 @@ extension VocabLibraryView {
                         }
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(s.font(13, weight: .medium))
                     .foregroundStyle(palette.accent)
                 }
-                .padding(.top, 4)
+                .padding(.top, s.pt(4))
             }
         } else {
             // Navigated to an uncollected dictionary word via related-word jump
-            HStack(spacing: 10) {
+            HStack(spacing: s.pt(10)) {
                 addToVocabHeaderButton(detail)
 
                 Text("尚未收入單字庫")
-                    .font(.system(size: 13))
+                    .font(s.font(13))
                     .foregroundStyle(palette.inkMuted)
             }
-            .padding(.top, 4)
+            .padding(.top, s.pt(4))
         }
     }
 
@@ -388,11 +388,11 @@ extension VocabLibraryView {
             }
         } label: {
             Label("加入單字庫", systemImage: "plus")
-                .font(.system(size: 13, weight: .semibold))
+                .font(s.font(13, weight: .semibold))
                 .foregroundStyle(palette.accentInk)
-                .padding(.horizontal, 14)
-                .frame(height: Self.headerControlHeight)
-                .background(palette.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .padding(.horizontal, s.pt(14))
+                .frame(height: s.pt(Self.headerControlHeight))
+                .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -408,13 +408,13 @@ extension VocabLibraryView {
                 try appState.service.setFamiliarity(lemma: lemma, familiarity: level)
             }
         }
-        .frame(width: 216)
+        .frame(width: s.pt(216))
     }
 
     // MARK: - Detail Body: Left Column (Definitions/Inflections -> Examples -> Source Sentences)
 
     private func leftDetailColumn(_ detail: VocabDetail) -> some View {
-        VStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .leading, spacing: s.pt(24)) {
             if detail.isProperNoun {
                 properNounDefinitionsSection(detail)
                 sectionDivider
@@ -431,10 +431,10 @@ extension VocabLibraryView {
 
     /// Calm editorial frameless inline editor for proper noun explanations under「釋義」(no blue box, no repeated `專`).
     private func properNounDefinitionsSection(_ detail: VocabDetail) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: s.pt(10)) {
+            HStack(spacing: s.pt(8)) {
                 Text("釋義")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(s.font(14, weight: .semibold))
                     .foregroundStyle(palette.inkSecondary)
 
                 Spacer()
@@ -444,11 +444,11 @@ extension VocabLibraryView {
                     EmptyView()
                 case .saving:
                     Text("儲存中…")
-                        .font(.system(size: 11.5))
+                        .font(s.font(11.5))
                         .foregroundStyle(palette.inkMuted)
                 case .saved:
                     Text("已儲存")
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(s.font(11.5, weight: .medium))
                         .foregroundStyle(palette.hlMasteredDot)
                 }
             }
@@ -456,7 +456,7 @@ extension VocabLibraryView {
             TextField("輸入專有名詞解釋…", text: $properNoteDraft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .lineLimit(1...8)
-                .font(.system(size: 15))
+                .font(s.font(15))
                 .foregroundStyle(palette.inkPrimary)
                 .onChange(of: properNoteDraft) { _, newValue in
                     scheduleProperNoteSave(lemma: detail.lemma, newNote: newValue)
@@ -474,9 +474,9 @@ extension VocabLibraryView {
     }
 
     private func definitionsSection(_ detail: VocabDetail) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: s.pt(10)) {
             Text("釋義與詞形變化")
-                .font(.system(size: 14, weight: .semibold))
+                .font(s.font(14, weight: .semibold))
                 .foregroundStyle(palette.inkSecondary)
 
             if let dict = detail.dictionaryEntry, !dict.definitions.isEmpty {
@@ -491,16 +491,16 @@ extension VocabLibraryView {
                 )
                 .id(detail.lemma)
             } else if isRefreshingFallback {
-                HStack(spacing: 8) {
+                HStack(spacing: s.pt(8)) {
                     ProgressView()
                         .controlSize(.small)
                     Text("正在補齊詞條釋義…")
-                        .font(.system(size: 13.5))
+                        .font(s.font(13.5))
                         .foregroundStyle(palette.inkMuted)
                 }
             } else {
                 Text("離線詞典與系統備援皆尚未收錄此詞條，仍可點擊上方加入單字庫或標記為專有名詞。")
-                    .font(.system(size: 13.5))
+                    .font(s.font(13.5))
                     .foregroundStyle(palette.inkMuted)
             }
 
@@ -509,48 +509,48 @@ extension VocabLibraryView {
             }
 
             if isRefreshingFallback && detail.dictionaryEntry != nil {
-                HStack(spacing: 6) {
+                HStack(spacing: s.pt(6)) {
                     ProgressView()
                         .controlSize(.mini)
                     Text("正在透過系統離線翻譯補齊中文…")
-                        .font(.system(size: 12))
+                        .font(s.font(12))
                         .foregroundStyle(palette.inkMuted)
                 }
             } else if let notice = fallbackNotice, !notice.isEmpty {
-                HStack(spacing: 6) {
+                HStack(spacing: s.pt(6)) {
                     Image(systemName: "info.circle")
-                        .font(.system(size: 11.5))
+                        .font(s.icon(11.5, weight: .regular))
                         .foregroundStyle(palette.inkMuted)
                     Text(notice)
-                        .font(.system(size: 12))
+                        .font(s.font(12))
                         .foregroundStyle(palette.inkMuted)
                 }
             }
 
             if let inflections = detail.dictionaryEntry?.inflections, !inflections.isEmpty {
-                VStack(alignment: .leading, spacing: 7) {
+                VStack(alignment: .leading, spacing: s.pt(7)) {
                     Text("詞形變化")
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(s.font(12.5, weight: .semibold))
                         .foregroundStyle(palette.inkMuted)
-                        .padding(.top, 4)
+                        .padding(.top, s.pt(4))
 
-                    WrappingFlowLayout(horizontalSpacing: 7, verticalSpacing: 7) {
+                    WrappingFlowLayout(horizontalSpacing: s.pt(7), verticalSpacing: s.pt(7)) {
                         ForEach(Array(inflections.enumerated()), id: \.offset) { _, infl in
-                            HStack(spacing: 5) {
+                            HStack(spacing: s.pt(5)) {
                                 if !infl.label.isEmpty {
                                     Text(infl.label)
-                                        .font(.system(size: 12))
+                                        .font(s.font(12))
                                         .foregroundStyle(palette.inkMuted)
                                 }
                                 Text(infl.form)
-                                    .font(.system(size: 13, weight: .medium))
+                                    .font(s.font(13, weight: .medium))
                                     .foregroundStyle(palette.inkPrimary)
                             }
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .padding(.horizontal, s.pt(9))
+                            .padding(.vertical, s.pt(4))
+                            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                                     .stroke(palette.borderHairline, lineWidth: 1)
                             )
                         }
@@ -561,34 +561,34 @@ extension VocabLibraryView {
     }
 
     private func linkedProperNounDefinitionRow(_ proper: VocabEntry) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: s.pt(8)) {
             Text("專")
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(s.font(12.5, weight: .semibold))
                 .foregroundStyle(palette.hlProperDot)
-                .frame(minWidth: 24, alignment: .leading)
+                .frame(minWidth: s.pt(24), alignment: .leading)
             Text(proper.properNote.isEmpty ? "專有名詞（尚未填寫筆記）" : proper.properNote)
-                .font(.system(size: 15, weight: .regular))
+                .font(s.font(15, weight: .regular))
                 .foregroundStyle(palette.inkPrimary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func examplesSection(_ detail: VocabDetail) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: s.pt(10)) {
             Text("例句")
-                .font(.system(size: 14, weight: .semibold))
+                .font(s.font(14, weight: .semibold))
                 .foregroundStyle(palette.inkSecondary)
 
             if let examples = detail.dictionaryEntry?.examples, !examples.isEmpty {
-                VStack(alignment: .leading, spacing: 11) {
+                VStack(alignment: .leading, spacing: s.pt(11)) {
                     ForEach(Array(examples.enumerated()), id: \.offset) { _, example in
-                        HStack(alignment: .top, spacing: 10) {
+                        HStack(alignment: .top, spacing: s.pt(10)) {
                             Rectangle()
                                 .fill(palette.borderStrong)
-                                .frame(width: 2)
-                                .padding(.vertical, 2)
+                                .frame(width: s.pt(2))
+                                .padding(.vertical, s.pt(2))
 
-                            VStack(alignment: .leading, spacing: 3) {
+                            VStack(alignment: .leading, spacing: s.pt(3)) {
                                 Text(
                                     ExampleHighlightRenderer.englishAttributedString(
                                         example.en,
@@ -596,13 +596,13 @@ extension VocabLibraryView {
                                         surfaceForms: [detail.displayForm],
                                         inflections: detail.dictionaryEntry?.inflections.map(\.form) ?? [],
                                         resolveLemma: { appState.service.resolveLemma(for: $0).lemma },
-                                        font: .system(size: 15, design: .serif),
-                                        highlightFont: .system(size: 15, weight: .semibold, design: .serif),
+                                        font: s.font(15, design: .serif),
+                                        highlightFont: s.font(15, weight: .semibold, design: .serif),
                                         baseColor: palette.inkPrimary,
                                         palette: palette
                                     )
                                 )
-                                .lineSpacing(3)
+                                .lineSpacing(s.pt(3))
                                 .textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
 
@@ -615,7 +615,7 @@ extension VocabLibraryView {
                                 )
                             }
 
-                            Spacer(minLength: 4)
+                            Spacer(minLength: s.pt(4))
 
                             SpeakerToggleButton(
                                 isActive: appState.isSpeaking && appState.speakingText == example.en,
@@ -637,7 +637,7 @@ extension VocabLibraryView {
                 }
             } else {
                 Text("此詞條目前無收錄例句。")
-                    .font(.system(size: 13.5))
+                    .font(s.font(13.5))
                     .foregroundStyle(palette.inkMuted)
             }
         }
@@ -682,31 +682,31 @@ extension VocabLibraryView {
             }
         }()
 
-        let pillContent = HStack(spacing: 6) {
+        let pillContent = HStack(spacing: s.pt(6)) {
             Text("出處")
-                .font(.system(size: 12, weight: .medium))
+                .font(s.font(12, weight: .medium))
                 .foregroundStyle(palette.inkMuted)
                 .fixedSize()
             Text(entry.originKind.displayTitle)
-                .font(.system(size: 13, weight: .semibold))
+                .font(s.font(13, weight: .semibold))
                 .foregroundStyle(entry.originKind == .root ? palette.accent : palette.inkPrimary)
                 .fixedSize()
             if let detailText, !detailText.isEmpty {
                 Text("·")
-                    .font(.system(size: 13))
+                    .font(s.font(13))
                     .foregroundStyle(palette.inkMuted)
                     .fixedSize()
                 Text(detailText)
-                    .font(.system(size: 13, weight: entry.originKind == .root ? .semibold : .regular))
+                    .font(s.font(13, weight: entry.originKind == .root ? .semibold : .regular))
                     .foregroundStyle(entry.originKind == .root ? palette.accent : palette.inkSecondary)
                     .lineLimit(1)
             }
         }
-        .padding(.horizontal, 12)
-        .frame(height: Self.headerControlHeight)
-        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(.horizontal, s.pt(12))
+        .frame(height: s.pt(Self.headerControlHeight))
+        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                 .stroke(entry.originKind == .root ? palette.rootBorder : palette.borderHairline, lineWidth: 1)
         )
         .help("加入日期：\(addedDateLabel)")
@@ -742,17 +742,17 @@ extension VocabLibraryView {
     private func sourceSentencesSection(_ detail: VocabDetail) -> some View {
         let groups = ReadingService.groupSourceSentences(detail.sourceSentences, entry: detail.entry)
 
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: s.pt(10)) {
             Text("出現於")
-                .font(.system(size: 14, weight: .semibold))
+                .font(s.font(14, weight: .semibold))
                 .foregroundStyle(palette.inkSecondary)
 
             if groups.isEmpty {
                 Text("目前文章庫中尚未出現包含此詞條的句子。")
-                    .font(.system(size: 13.5))
+                    .font(s.font(13.5))
                     .foregroundStyle(palette.inkMuted)
             } else {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: s.pt(10)) {
                     ForEach(groups) { group in
                         let expandKey = "\(detail.lemma):\(group.articleId)"
                         let isExpanded = expandedSourceGroups.contains(expandKey)
@@ -760,7 +760,7 @@ extension VocabLibraryView {
                             ? [group.primarySentence] + group.remainingSentences
                             : [group.primarySentence]
 
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: s.pt(6)) {
                             ForEach(Array(visibleSentences.enumerated()), id: \.element.id) { idx, match in
                                 sourceSentenceCard(
                                     match,
@@ -781,11 +781,11 @@ extension VocabLibraryView {
                                             ? "收合其餘 \(group.remainingSentences.count) 句 ▲"
                                             : "展開同文其餘 \(group.remainingSentences.count) 句 ▼"
                                     )
-                                    .font(.system(size: 12, weight: .medium))
+                                    .font(s.font(12, weight: .medium))
                                     .foregroundStyle(palette.accent)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    .padding(.horizontal, s.pt(10))
+                                    .padding(.vertical, s.pt(5))
+                                    .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -816,17 +816,17 @@ extension VocabLibraryView {
     // MARK: - Detail Body: Right Column (Dedicated Related Words Panel)
 
     private func rightDetailColumn(_ detail: VocabDetail) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: s.pt(14)) {
             Text("其他詞性與關聯字")
-                .font(.system(size: 14, weight: .semibold))
+                .font(s.font(14, weight: .semibold))
                 .foregroundStyle(palette.inkSecondary)
 
             if detail.relatedGroups.isEmpty {
                 Text("此詞條目前無額外關聯字。")
-                    .font(.system(size: 13.5))
+                    .font(s.font(13.5))
                     .foregroundStyle(palette.inkMuted)
             } else {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: s.pt(16)) {
                     if !detail.relatedGroups.properCounterparts.isEmpty {
                         relatedGroupSection(
                             title: "專有名詞／一般詞條對照",
@@ -858,29 +858,29 @@ extension VocabLibraryView {
                 }
             }
         }
-        .padding(16)
+        .padding(s.pt(16))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(11), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(11), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
     }
 
     private func relatedGroupSection(title: String, dotColor: Color? = nil, items: [RelatedWordItem]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: s.pt(8)) {
+            HStack(spacing: s.pt(6)) {
                 if let dotColor {
                     Circle()
-                        .stroke(dotColor, style: StrokeStyle(lineWidth: 1.5, dash: [2.4, 1.8]))
-                        .frame(width: 7, height: 7)
+                        .stroke(dotColor, style: StrokeStyle(lineWidth: s.pt(1.5), dash: [s.pt(2.4), s.pt(1.8)]))
+                        .frame(width: s.pt(7), height: s.pt(7))
                 }
                 Text(title)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(s.font(12.5, weight: .medium))
                     .foregroundStyle(palette.inkMuted)
             }
 
-            WrappingFlowLayout(horizontalSpacing: 7, verticalSpacing: 7) {
+            WrappingFlowLayout(horizontalSpacing: s.pt(7), verticalSpacing: s.pt(7)) {
                 ForEach(items) { item in
                     relatedWordChip(item)
                 }
@@ -889,51 +889,52 @@ extension VocabLibraryView {
     }
 
     private func relatedWordChip(_ item: RelatedWordItem) -> some View {
-        Button {
+        let dotBaselineOffset = s.pt(1)
+        return Button {
             jumpToRelatedWord(item)
         } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: s.pt(6)) {
                 if item.isProperNoun {
                     Circle()
                         .fill(palette.hlProperDot)
-                        .frame(width: 7, height: 7)
-                        .alignmentGuide(.firstTextBaseline) { d in d[.bottom] + 1 }
+                        .frame(width: s.pt(7), height: s.pt(7))
+                        .alignmentGuide(.firstTextBaseline) { d in d[.bottom] + dotBaselineOffset }
                 } else if let kind = item.userEntryKind, kind != .ignored {
                     statusDot(entryKind: kind, familiarity: item.familiarity)
-                        .alignmentGuide(.firstTextBaseline) { d in d[.bottom] + 1 }
+                        .alignmentGuide(.firstTextBaseline) { d in d[.bottom] + dotBaselineOffset }
                 }
 
                 // Exact "英文 中文 詞性" format matching item.formattedDisplay
                 Text(item.english)
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(s.font(13.5, weight: .semibold))
                     .foregroundStyle(palette.inkPrimary)
 
                 if item.isProperNoun {
                     Text("專有名詞")
-                        .font(.system(size: 12.5))
+                        .font(s.font(12.5))
                         .foregroundStyle(palette.inkMuted)
                 } else {
                     if !item.zhBrief.isEmpty {
                         Text(item.zhBrief)
-                            .font(.system(size: 13))
+                            .font(s.font(13))
                             .foregroundStyle(palette.inkSecondary)
                     }
 
                     if !item.pos.isEmpty {
                         Text(item.pos)
-                            .font(.system(size: 12.5, weight: .medium))
+                            .font(s.font(12.5, weight: .medium))
                             .foregroundStyle(palette.accent)
                     }
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.horizontal, s.pt(10))
+            .padding(.vertical, s.pt(6))
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
                     .fill(palette.bgSurfaceSoft)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
                     .stroke(palette.borderHairline, lineWidth: 1)
             )
             .contentShape(Rectangle())
@@ -950,6 +951,8 @@ private struct VocabSourceSentenceCardView: View {
     let palette: ThemePalette
 
     @State private var isHovered: Bool = false
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         let isTitleUnit = match.isTitle || match.focusIndex == 0
@@ -957,39 +960,39 @@ private struct VocabSourceSentenceCardView: View {
         Button {
             appState.openArticle(id: match.articleId, focusIndex: match.focusIndex)
         } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: s.pt(6)) {
+                HStack(spacing: s.pt(6)) {
                     Text(match.articleTitle)
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(s.font(12.5, weight: .medium))
                         .foregroundStyle(palette.inkMuted)
                         .lineLimit(1)
 
                     if isOriginSentence {
                         Text("加入原句")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(s.font(11, weight: .semibold))
                             .foregroundStyle(palette.accent)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1.5)
-                            .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .padding(.horizontal, s.pt(6))
+                            .padding(.vertical, s.pt(1.5))
+                            .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(4), style: .continuous))
                     }
 
                     if isTitleUnit {
                         Text("標題")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(s.font(11, weight: .semibold))
                             .foregroundStyle(palette.accent)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1.5)
-                            .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .padding(.horizontal, s.pt(6))
+                            .padding(.vertical, s.pt(1.5))
+                            .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(4), style: .continuous))
                     }
 
-                    Spacer(minLength: 4)
+                    Spacer(minLength: s.pt(4))
 
-                    HStack(spacing: 3) {
+                    HStack(spacing: s.pt(3)) {
                         Text("回到該句")
                         Image(systemName: "arrow.up.right")
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .font(s.icon(10.5, weight: .semibold))
                     }
-                    .font(.system(size: 12, weight: .medium))
+                    .font(s.font(12, weight: .medium))
                     .foregroundStyle(isHovered ? palette.accent : palette.inkMuted)
                 }
 
@@ -1000,21 +1003,21 @@ private struct VocabSourceSentenceCardView: View {
                         palette: palette
                     )
                 )
-                .font(.system(size: 15.5, design: .serif))
+                .font(s.font(15.5, design: .serif))
                 .foregroundStyle(palette.inkPrimary)
-                .lineSpacing(4)
+                .lineSpacing(s.pt(4))
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(.horizontal, s.pt(14))
+            .padding(.vertical, s.pt(12))
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                     .fill(isHovered ? palette.bgHover : palette.bgSurfaceSoft)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                     .stroke(isHovered ? palette.accent : palette.borderHairline, lineWidth: 1)
             )
             .contentShape(Rectangle())

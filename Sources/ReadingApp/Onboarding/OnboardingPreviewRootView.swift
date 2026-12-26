@@ -37,6 +37,7 @@ private struct OnboardingStepSkipTaskKey: Equatable {
 /// 4-3 第 5~6 句專有名詞辨識與跨句指代釐清、未接 AI 右下角補接入口，以及方案 C「紙頁上浮＋柔光過渡」轉場。
 public struct OnboardingPreviewRootView: View {
     @Bindable var controller: OnboardingController
+    @Environment(\.interfaceScale) private var uiScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var introHasAppeared: Bool = false
     @State private var morphExpanded: Bool = false
@@ -49,6 +50,7 @@ public struct OnboardingPreviewRootView: View {
     }
 
     private var palette: ThemePalette { controller.palette }
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     private var shouldHideRealCursor: Bool {
         controller.isCursorHidden || isAwaitingSidebarCursorHandoff
@@ -120,8 +122,8 @@ public struct OnboardingPreviewRootView: View {
                         }
                     }
                 }
-                .padding(.trailing, 24)
-                .padding(.bottom, 22)
+                .padding(.trailing, s.pt(24))
+                .padding(.bottom, s.pt(22))
                 .zIndex(22)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -208,42 +210,36 @@ public struct OnboardingPreviewRootView: View {
                 .ignoresSafeArea()
 
             GeometryReader { geo in
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack {
-                        Spacer(minLength: 24)
-                        OnboardingAIPitchSheetView(
-                            selectedProvider: controller.selectedAIProvider,
-                            apiKeyDraft: Binding(
-                                get: { controller.aiKeyDraft },
-                                set: { controller.updateAIKeyDraft($0) }
-                            ),
-                            customBaseURLDraft: Binding(
-                                get: { controller.aiCustomBaseURLDraft },
-                                set: { controller.updateAICustomBaseURLDraft($0) }
-                            ),
-                            isVerifying: controller.isVerifyingAI,
-                            errorMessage: controller.aiVerificationError,
-                            clauses: OnboardingPhase42Fixtures.aiReassuranceClauses,
-                            palette: palette,
-                            onSelectProvider: { provider in
-                                controller.selectAIProvider(provider)
-                            },
-                            onVerifyAndConnect: {
-                                Task {
-                                    await controller.confirmAIConnection()
-                                }
-                            },
-                            onDeclineOffline: {
-                                withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.34)) {
-                                    controller.declineAIConnection()
-                                }
-                            }
-                        )
-                        .padding(.horizontal, 28)
-                        Spacer(minLength: 24)
+                OnboardingAIPitchSheetView(
+                    selectedProvider: controller.selectedAIProvider,
+                    apiKeyDraft: Binding(
+                        get: { controller.aiKeyDraft },
+                        set: { controller.updateAIKeyDraft($0) }
+                    ),
+                    customBaseURLDraft: Binding(
+                        get: { controller.aiCustomBaseURLDraft },
+                        set: { controller.updateAICustomBaseURLDraft($0) }
+                    ),
+                    isVerifying: controller.isVerifyingAI,
+                    errorMessage: controller.aiVerificationError,
+                    clauses: OnboardingPhase42Fixtures.aiReassuranceClauses,
+                    palette: palette,
+                    availableSize: geo.size,
+                    onSelectProvider: { provider in
+                        controller.selectAIProvider(provider)
+                    },
+                    onVerifyAndConnect: {
+                        Task {
+                            await controller.confirmAIConnection()
+                        }
+                    },
+                    onDeclineOffline: {
+                        withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.34)) {
+                            controller.declineAIConnection()
+                        }
                     }
-                    .frame(maxWidth: .infinity, minHeight: geo.size.height)
-                }
+                )
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .center)
             }
         }
     }
@@ -314,9 +310,9 @@ public struct OnboardingPreviewRootView: View {
 
     private var workspaceOutroLiftOffset: CGFloat {
         if controller.stepSkipBeat == .paperLifting && !reduceMotion {
-            return -28
+            return -s.pt(28)
         }
-        return (controller.phase == .outroShowcase && !reduceMotion && controller.outroBeat >= .liftingReaderToGlow) ? -28 : 0
+        return (controller.phase == .outroShowcase && !reduceMotion && controller.outroBeat >= .liftingReaderToGlow) ? -s.pt(28) : 0
     }
 
     private var workspaceOutroBlur: CGFloat {
@@ -381,25 +377,25 @@ public struct OnboardingPreviewRootView: View {
             HStack(spacing: 0) {
                 OnboardingFlatIconView(
                     theme: controller.selectedTheme,
-                    size: 124,
+                    size: s.pt(124),
                     showSquircleTile: true
                 )
-                .shadow(color: palette.cardShadow.opacity(1.6), radius: 22, x: 0, y: 12)
+                .shadow(color: palette.cardShadow.opacity(1.6), radius: s.pt(22), x: 0, y: s.pt(12))
                 .scaleEffect(isRetracted ? 1.04 : 1.0)
                 .zIndex(2)
 
                 ZStack(alignment: .leading) {
                     Text(OnboardingPhase43Fixtures.outroFarewellWordmark)
-                        .font(.system(size: 40, weight: .bold, design: .serif))
-                        .tracking(1.0)
+                        .font(s.font(40, weight: .bold, design: .serif))
+                        .tracking(1.0 * uiScale)
                         .foregroundStyle(palette.inkPrimary)
                         .fixedSize()
-                        .offset(x: isOpen ? 30 : -240)
+                        .offset(x: isOpen ? s.pt(30) : -s.pt(240))
                         .opacity(isOpen ? 1.0 : 0.0)
                 }
-                .frame(width: isOpen ? 260 : 0, height: 76, alignment: .leading)
+                .frame(width: isOpen ? s.pt(260) : 0, height: s.pt(76), alignment: .leading)
                 .clipped()
-                .padding(.leading, isOpen ? -14 : 0)
+                .padding(.leading, isOpen ? -s.pt(14) : 0)
                 .zIndex(1)
             }
             .animation(
@@ -423,7 +419,7 @@ public struct OnboardingPreviewRootView: View {
             if isMorphing {
                 OnboardingFlatIconView(
                     theme: controller.selectedTheme,
-                    size: 168,
+                    size: s.pt(168),
                     showSquircleTile: false
                 )
                 .scaleEffect(morphExpanded ? 5.2 : 1.04)
@@ -436,10 +432,10 @@ public struct OnboardingPreviewRootView: View {
             HStack(spacing: 0) {
                 OnboardingFlatIconView(
                     theme: controller.selectedTheme,
-                    size: 124,
+                    size: s.pt(124),
                     showSquircleTile: true
                 )
-                .shadow(color: palette.cardShadow.opacity(1.6), radius: 22, x: 0, y: 12)
+                .shadow(color: palette.cardShadow.opacity(1.6), radius: s.pt(22), x: 0, y: s.pt(12))
                 .scaleEffect(
                     isMorphing ? (morphExpanded ? 3.2 : 1.04)
                     : (isWordmarkRetracted ? 1.04 : (introHasAppeared ? 1.0 : 0.90))
@@ -449,16 +445,16 @@ public struct OnboardingPreviewRootView: View {
 
                 ZStack(alignment: .leading) {
                     Text("Glossa")
-                        .font(.custom("Georgia-Bold", size: 46))
-                        .tracking(-0.9)
+                        .font(s.customFont("Georgia-Bold", size: 46))
+                        .tracking(-0.9 * uiScale)
                         .foregroundStyle(palette.inkPrimary)
                         .fixedSize()
-                        .offset(x: isWordmarkOpen ? 30 : -170)
+                        .offset(x: isWordmarkOpen ? s.pt(30) : -s.pt(170))
                         .opacity(isWordmarkOpen ? 1.0 : 0.0)
                 }
-                .frame(width: isWordmarkOpen ? 186 : 0, height: 76, alignment: .leading)
+                .frame(width: isWordmarkOpen ? s.pt(186) : 0, height: s.pt(76), alignment: .leading)
                 .clipped()
-                .padding(.leading, isWordmarkOpen ? -14 : 0)
+                .padding(.leading, isWordmarkOpen ? -s.pt(14) : 0)
                 .zIndex(1)
             }
             .animation(
@@ -593,7 +589,7 @@ public struct OnboardingPreviewRootView: View {
 
         // 拍 1：平面分層向量圖標於視窗正中央柔和登場（趁靜態等待期間預熱合圖與閱讀頁文字度量快取）
         _ = OnboardingFlatIconAssetLoader.compositedArtwork(isDark: controller.selectedTheme == .dark)
-        OnboardingReaderStageView.prewarmDefaultMetrics(baseBodySize: controller.selectedFontSize.bodyFontSize)
+        OnboardingReaderStageView.prewarmDefaultMetrics(baseBodySize: s.fontSize(controller.selectedFontSize.bodyFontSize))
         guard await sleepWhile(phase: .iconReveal, milliseconds: 120) else { return }
         introHasAppeared = true
 
@@ -987,8 +983,12 @@ public struct OnboardingPreviewRootView: View {
 
 /// 隔離右上角「略過」按鈕（僅於專有名詞與指代釐清階段顯示）。
 private struct OnboardingTopRightControlsView: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let controller: OnboardingController
     let onSkip: () -> Void
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         let palette = controller.palette
@@ -998,11 +998,11 @@ private struct OnboardingTopRightControlsView: View {
                 Spacer()
                 Button(action: onSkip) {
                     Text("略過")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(s.font(13, weight: .medium))
                         .foregroundStyle(palette.inkMuted)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(palette.bgCanvas.opacity(0.78), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .padding(.horizontal, s.pt(10))
+                        .padding(.vertical, s.pt(5))
+                        .background(palette.bgCanvas.opacity(0.78), in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -1011,8 +1011,8 @@ private struct OnboardingTopRightControlsView: View {
                 .allowsHitTesting(controller.isSkipAvailable)
                 .animation(.easeOut(duration: 0.32), value: controller.isSkipAvailable)
             }
-            .padding(.top, 12)
-            .padding(.trailing, 18)
+            .padding(.top, s.pt(12))
+            .padding(.trailing, s.pt(18))
             Spacer()
         }
     }

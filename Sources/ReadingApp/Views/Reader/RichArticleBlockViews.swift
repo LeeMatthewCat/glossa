@@ -387,11 +387,14 @@ enum RichUnfocusedTextBuilder {
 // MARK: - Rich Focused Inline Sentence View
 
 struct RichInlineSentenceView: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let clusters: [RichTokenCluster]
     let highlightStyles: [Int: HighlightStyle]
     let selectedTokenIds: Set<Int>
     var spanHighlight: SentenceSpanHighlightSpec = .empty
     let fontSize: CGFloat
+    var unscaledFontSize: CGFloat? = nil
     let fontWeight: Font.Weight
     let isSerif: Bool
     let theme: AppTheme
@@ -400,6 +403,8 @@ struct RichInlineSentenceView: View {
     let onOpenURL: (String) -> Void
 
     @State private var localTokenRects: [Int: CGRect] = [:]
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     private func font(for style: RichTextStyle) -> Font {
         let weight: Font.Weight = style.bold ? .bold : fontWeight
@@ -427,7 +432,7 @@ struct RichInlineSentenceView: View {
         let needsLocalRects = spanHighlight.hasAnyMergedSpan
 
         WrappingFlowLayout(
-            horizontalSpacing: max(4, fontSize * 0.27),
+            horizontalSpacing: max(s.pt(4), fontSize * 0.27),
             verticalSpacing: fontSize * 0.34
         ) {
             ForEach(clusters) { cluster in
@@ -521,19 +526,19 @@ struct RichInlineSentenceView: View {
                                 .opacity(clusterBridgeDim ? 0.34 : 1.0)
                         case .inlineCode(_, let code):
                             Text(code)
-                                .font(.system(size: max(12, fontSize * 0.80), weight: .regular, design: .monospaced))
+                                .font(.system(size: max(s.fontSize(12), fontSize * 0.80), weight: .regular, design: .monospaced))
                                 .foregroundStyle(palette.inkPrimary)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(theme.richCodeBackground, in: RoundedRectangle(cornerRadius: 5))
+                                .padding(.horizontal, s.pt(6))
+                                .padding(.vertical, s.pt(2))
+                                .background(theme.richCodeBackground, in: RoundedRectangle(cornerRadius: s.pt(5)))
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 5)
+                                    RoundedRectangle(cornerRadius: s.pt(5))
                                         .stroke(palette.borderHairline, lineWidth: 1)
                                 )
                         case .inlineMath(_, let latex):
                             OfflineInlineMathWebView(
                                 latex: latex,
-                                fontSize: fontSize,
+                                fontSize: unscaledFontSize ?? (fontSize / max(0.5, uiScale)),
                                 theme: theme,
                                 palette: palette
                             )
@@ -615,15 +620,19 @@ struct RichVisualBlockView: View, Equatable {
     let block: ArticleBlock
     let articleId: String
     let baseBodySize: CGFloat
+    var interfaceScale: CGFloat = 1.0
     let theme: AppTheme
     let palette: ThemePalette
     let imageFileURL: URL?
     let onOpenURL: (String) -> Void
 
+    private var s: InterfaceScaler { InterfaceScaler(interfaceScale) }
+
     nonisolated static func == (lhs: RichVisualBlockView, rhs: RichVisualBlockView) -> Bool {
         lhs.block == rhs.block &&
         lhs.articleId == rhs.articleId &&
         lhs.baseBodySize == rhs.baseBodySize &&
+        lhs.interfaceScale == rhs.interfaceScale &&
         lhs.theme == rhs.theme &&
         lhs.imageFileURL == rhs.imageFileURL
     }
@@ -638,7 +647,7 @@ struct RichVisualBlockView: View, Equatable {
             case .thematicBreak:
                 Divider()
                     .overlay(palette.borderStrong)
-                    .padding(.vertical, 22)
+                    .padding(.vertical, s.pt(22))
             case .linkBlock(let url):
                 standaloneLinkBlockView(url: url)
             case .image(let source, _, let caption):
@@ -665,7 +674,7 @@ struct RichVisualBlockView: View, Equatable {
                 EmptyView()
             }
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, s.pt(18))
     }
 
     private func codeBlockView(language: String?, code: String) -> some View {
@@ -673,12 +682,12 @@ struct RichVisualBlockView: View, Equatable {
         return SkippedVisualBlockContainer(title: label, palette: palette) {
             ScrollView(.horizontal, showsIndicators: true) {
                 Text(code)
-                    .font(.system(size: max(13, baseBodySize * 0.72), design: .monospaced))
+                    .font(s.font(max(13, baseBodySize * 0.72), design: .monospaced))
                     .foregroundStyle(palette.inkPrimary)
-                    .lineSpacing(4)
+                    .lineSpacing(s.pt(4))
                     .textSelection(.enabled)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 14)
+                    .padding(.horizontal, s.pt(16))
+                    .padding(.vertical, s.pt(14))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background(theme.richCodeBackground)
@@ -695,11 +704,11 @@ struct RichVisualBlockView: View, Equatable {
                             ForEach(0..<colCount, id: \.self) { col in
                                 let text = col < header.count ? InlineParser.plainText(header[col]) : ""
                                 Text(text)
-                                    .font(.system(size: max(13.5, baseBodySize * 0.74), weight: .semibold))
+                                    .font(s.font(max(13.5, baseBodySize * 0.74), weight: .semibold))
                                     .foregroundStyle(palette.inkPrimary)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 10)
-                                    .frame(minWidth: 110, maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, s.pt(14))
+                                    .padding(.vertical, s.pt(10))
+                                    .frame(minWidth: s.pt(110), maxWidth: .infinity, alignment: .leading)
                             }
                         }
                         .background(palette.bgSurfaceSoft)
@@ -711,11 +720,11 @@ struct RichVisualBlockView: View, Equatable {
                             ForEach(0..<colCount, id: \.self) { col in
                                 let cell = col < row.count ? row[col] : ""
                                 Text(tableCellAttributedText(cell))
-                                    .font(.system(size: max(13.5, baseBodySize * 0.74)))
+                                    .font(s.font(max(13.5, baseBodySize * 0.74)))
                                     .foregroundStyle(palette.inkSecondary)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 9)
-                                    .frame(minWidth: 110, maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, s.pt(14))
+                                    .padding(.vertical, s.pt(9))
+                                    .frame(minWidth: s.pt(110), maxWidth: .infinity, alignment: .leading)
                             }
                         }
                         .background(palette.bgSurface)
@@ -734,7 +743,7 @@ struct RichVisualBlockView: View, Equatable {
             if run.italic { seg.inlinePresentationIntent = .emphasized }
             if run.strike { seg.strikethroughStyle = .single }
             if case .code = run.kind {
-                seg.font = .system(size: max(12.5, baseBodySize * 0.70), design: .monospaced)
+                seg.font = s.font(max(12.5, baseBodySize * 0.70), design: .monospaced)
                 seg.backgroundColor = theme.richCodeBackground
             } else if case .link(let url) = run.kind {
                 seg.foregroundColor = theme.richLinkColor
@@ -747,15 +756,15 @@ struct RichVisualBlockView: View, Equatable {
     }
 
     private func standaloneLinkBlockView(url: String) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: s.pt(12)) {
             Button {
                 onOpenURL(url)
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: s.pt(6)) {
                     Image(systemName: "link")
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(s.icon(12.5, weight: .medium))
                     Text(url)
-                        .font(.system(size: 14))
+                        .font(s.font(14))
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -763,53 +772,53 @@ struct RichVisualBlockView: View, Equatable {
             }
             .buttonStyle(.plain)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: s.pt(8))
 
             Text("純網址行 · 點擊開啟／方向鍵跳過")
-                .font(.system(size: 12))
+                .font(s.font(12))
                 .foregroundStyle(palette.inkMuted)
                 .fixedSize()
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, s.pt(14))
+        .padding(.vertical, s.pt(11))
+        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(8)))
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: s.pt(8))
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
-        .padding(.vertical, 12)
+        .padding(.vertical, s.pt(12))
     }
 
     private func imageBlockView(source: String, caption: String?) -> some View {
         // Left-aligned, NO white outer frame or border (per spec & #33).
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: s.pt(8)) {
             if let fileURL = imageFileURL,
                let nsImage = ArticleNSImageCache.image(at: fileURL) {
                 Image(nsImage: nsImage)
                     .resizable()
                     .scaledToFit()
-                    .frame(maxWidth: 820, maxHeight: 560, alignment: .leading)
+                    .frame(maxWidth: s.pt(820), maxHeight: s.pt(560), alignment: .leading)
             } else {
-                HStack(spacing: 8) {
+                HStack(spacing: s.pt(8)) {
                     Image(systemName: "photo")
-                        .font(.system(size: 14))
+                        .font(s.icon(14, weight: .regular))
                         .foregroundStyle(palette.inkMuted)
                     Text("圖片無法載入")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(s.font(13, weight: .medium))
                         .foregroundStyle(palette.inkMuted)
                 }
-                .padding(.vertical, 8)
+                .padding(.vertical, s.pt(8))
             }
 
             if let caption, !caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text(caption)
-                    .font(.system(size: 13))
+                    .font(s.font(13))
                     .foregroundStyle(palette.inkMuted)
                     .multilineTextAlignment(.leading)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 16)
+        .padding(.vertical, s.pt(16))
     }
 }
 

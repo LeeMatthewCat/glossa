@@ -4,6 +4,8 @@ import SwiftUI
 
 /// Unit 10 離線翻譯翻車卡片：呈現明顯亂碼、短促震動故障感，並向四周噴出一波波紅色驚嘆號，讓使用者一眼察覺翻譯異常。
 struct OnboardingOfflineBlunderCard: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let text: String
     let transSize: CGFloat
     let isWindowAttached: Bool
@@ -12,6 +14,8 @@ struct OnboardingOfflineBlunderCard: View {
     @State private var shakeOffsetX: CGFloat = 0
     @State private var glitchFrameIndex: Int = 0
     @State private var burstTrigger: Int = 0
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     private static let glitchFrames: [String] = [
         "█░▒▓#@!齌囖?!§¤褠▓▒░%#驐糴█▒ERR!▓▒░臸@&%#▓░▒",
@@ -34,41 +38,41 @@ struct OnboardingOfflineBlunderCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: s.pt(7)) {
+            HStack(spacing: s.pt(6)) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 12, weight: .bold))
+                    .font(s.icon(12, weight: .bold))
                     .foregroundStyle(alertInk)
 
                 Text("離線翻譯異常 · 語境解析失敗")
-                    .font(.system(size: 12, weight: .bold))
+                    .font(s.font(12, weight: .bold))
                     .foregroundStyle(alertInk)
 
                 Text("ERR")
-                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                    .font(s.font(10, weight: .heavy, design: .monospaced))
                     .foregroundStyle(palette.accentInk)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1.5)
-                    .background(alertRed, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    .padding(.horizontal, s.pt(5))
+                    .padding(.vertical, s.pt(1.5))
+                    .background(alertRed, in: RoundedRectangle(cornerRadius: s.pt(4), style: .continuous))
             }
 
             Text(displayedGarbledText)
-                .font(.system(size: max(14, transSize - 0.5), weight: .semibold, design: .monospaced))
+                .font(s.font(max(14, transSize - 0.5), weight: .semibold, design: .monospaced))
                 .foregroundStyle(alertInk)
-                .lineSpacing(4)
+                .lineSpacing(s.pt(4))
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 11)
+        .padding(.horizontal, s.pt(13))
+        .padding(.vertical, s.pt(11))
         .background(
             palette.hlUnknownBg,
-            in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+            in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .stroke(alertRed.opacity(0.65), style: StrokeStyle(lineWidth: 1.4, dash: [5, 3]))
+            RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
+                .stroke(alertRed.opacity(0.65), style: StrokeStyle(lineWidth: 1.4, dash: [s.pt(5), s.pt(3)]))
         )
-        .offset(x: shakeOffsetX)
+        .offset(x: s.pt(shakeOffsetX))
         .overlay {
             OnboardingBlunderExclamationBurstView(
                 trigger: burstTrigger,
@@ -220,10 +224,21 @@ private struct OnboardingBlunderExclamationBurstView: View {
 }
 
 private struct OnboardingBlunderParticleView: View, Equatable {
+    @Environment(\.interfaceScale) private var uiScale
+
     let particle: OnboardingBlunderExclamationBurstView.Particle
     let isLaunched: Bool
     let isFading: Bool
     let alertRed: Color
+
+    nonisolated static func == (lhs: OnboardingBlunderParticleView, rhs: OnboardingBlunderParticleView) -> Bool {
+        lhs.particle == rhs.particle &&
+        lhs.isLaunched == rhs.isLaunched &&
+        lhs.isFading == rhs.isFading &&
+        lhs.alertRed == rhs.alertRed
+    }
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         let currentOffset: CGSize = isFading
@@ -232,10 +247,10 @@ private struct OnboardingBlunderParticleView: View, Equatable {
 
         particleSymbol
             .foregroundStyle(alertRed)
-            .shadow(color: alertRed.opacity(0.32), radius: 5, x: 0, y: 2)
+            .shadow(color: alertRed.opacity(0.32), radius: s.pt(5), x: 0, y: s.pt(2))
             .rotationEffect(.degrees(isLaunched ? particle.rotation : 0))
             .scaleEffect(isFading ? 0.84 : (isLaunched ? 1.12 : 0.22))
-            .offset(x: currentOffset.width, y: currentOffset.height)
+            .offset(x: s.pt(currentOffset.width), y: s.pt(currentOffset.height))
             .opacity(isFading ? 0.0 : (isLaunched ? 1.0 : 0.0))
     }
 
@@ -244,16 +259,16 @@ private struct OnboardingBlunderParticleView: View, Equatable {
         switch particle.kind {
         case .singleText:
             Text("!")
-                .font(.system(size: particle.fontSize, weight: .black, design: .rounded))
+                .font(s.font(particle.fontSize, weight: .black, design: .rounded))
         case .doubleText:
             Text("!!")
-                .font(.system(size: particle.fontSize, weight: .black, design: .rounded))
+                .font(s.font(particle.fontSize, weight: .black, design: .rounded))
         case .triangleIcon:
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: particle.fontSize, weight: .bold))
+                .font(s.icon(particle.fontSize, weight: .bold))
         case .circleIcon:
             Image(systemName: "exclamationmark.circle.fill")
-                .font(.system(size: particle.fontSize, weight: .bold))
+                .font(s.icon(particle.fontSize, weight: .bold))
         }
     }
 }

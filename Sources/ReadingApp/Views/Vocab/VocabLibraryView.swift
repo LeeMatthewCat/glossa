@@ -25,6 +25,8 @@ enum VocabKeyboardRouter {
 
 struct VocabLibraryView: View {
     let appState: AppState
+    @Environment(\.interfaceScale) var uiScale
+    var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     struct VocabTarget: Hashable {
         let lemma: String
@@ -215,19 +217,25 @@ struct VocabLibraryView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            leftColumn
-                .frame(width: 324)
-                .background(palette.bgCanvas)
-                .overlay(alignment: .trailing) {
-                    Rectangle()
-                        .fill(palette.borderHairline)
-                        .frame(width: 1)
-                }
+        GeometryReader { geo in
+            let masterWidth = geo.size.width > 0
+                ? min(s.pt(324), max(s.pt(230), floor(geo.size.width * 0.47)))
+                : s.pt(324)
 
-            rightColumn
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(palette.bgCanvas)
+            HStack(spacing: 0) {
+                leftColumn
+                    .frame(width: masterWidth)
+                    .background(palette.bgCanvas)
+                    .overlay(alignment: .trailing) {
+                        Rectangle()
+                            .fill(palette.borderHairline)
+                            .frame(width: 1)
+                    }
+
+                rightColumn
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(palette.bgCanvas)
+            }
         }
         .onAppear {
             if let pending = appState.pendingVocabTagFilter {
@@ -329,6 +337,7 @@ struct VocabLibraryView: View {
                     showBatchImportSheet = false
                 }
             )
+            .environment(\.interfaceScale, uiScale)
         }
         .sheet(
             isPresented: Binding(
@@ -355,6 +364,7 @@ struct VocabLibraryView: View {
                     }
                 }
             )
+            .environment(\.interfaceScale, uiScale)
         }
     }
 

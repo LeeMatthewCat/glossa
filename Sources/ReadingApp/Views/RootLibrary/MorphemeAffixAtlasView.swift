@@ -6,9 +6,11 @@ import ReadingCore
 
 struct MorphemeAffixAtlasView: View {
     @Bindable var appState: AppState
+    @Environment(\.interfaceScale) private var uiScale
     let kind: WordAffixKind
 
     private var palette: ThemePalette { appState.palette }
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
     private var snapshot: MorphemeAffixAtlasSnapshot {
         kind == .prefix ? appState.prefixAtlasSnapshot : appState.suffixAtlasSnapshot
     }
@@ -18,7 +20,7 @@ struct MorphemeAffixAtlasView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: s.pt(22)) {
                 MorphemeAtlasTopBar(
                     appState: appState,
                     activeTab: MorphemeKind(affixKind: kind),
@@ -39,21 +41,21 @@ struct MorphemeAffixAtlasView: View {
                 )
 
                 if snapshot.groups.isEmpty {
-                    VStack(spacing: 8) {
+                    VStack(spacing: s.pt(8)) {
                         Image(systemName: "character.book.closed")
-                            .font(.system(size: 26, weight: .ultraLight))
+                            .font(s.icon(26, weight: .ultraLight))
                             .foregroundStyle(palette.inkMuted.opacity(0.7))
                         Text(snapshot.totalActiveCount == 0
                              ? "離線詞典尚未載入\(kind.labelZh)資料"
                              : "沒有符合篩選條件的\(kind.labelZh)")
-                            .font(.system(size: 13))
+                            .font(s.font(13))
                             .foregroundStyle(palette.inkMuted)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 56)
-                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.vertical, s.pt(56))
+                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(12), style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        RoundedRectangle(cornerRadius: s.pt(12), style: .continuous)
                             .stroke(palette.borderHairline, lineWidth: 1)
                     )
                 } else {
@@ -62,9 +64,9 @@ struct MorphemeAffixAtlasView: View {
                     }
                 }
             }
-            .frame(maxWidth: 1136, alignment: .leading)
-            .padding(.horizontal, 44)
-            .padding(.vertical, 28)
+            .frame(maxWidth: s.pt(1136), alignment: .leading)
+            .padding(.horizontal, s.pt(44))
+            .padding(.vertical, s.pt(28))
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .background(palette.bgCanvas)
@@ -77,21 +79,21 @@ struct MorphemeAffixAtlasView: View {
 
     private func categoryGroupSection(_ group: MorphemeAffixCategoryGroup) -> some View {
         let unitLabel = kind == .prefix ? "個前綴" : "個活躍後綴"
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+        return VStack(alignment: .leading, spacing: s.pt(10)) {
+            HStack(alignment: .firstTextBaseline, spacing: s.pt(10)) {
                 Text(group.displayTitle)
-                    .font(.system(size: 16, weight: .bold))
+                    .font(s.font(16, weight: .bold))
                     .foregroundStyle(palette.inkPrimary)
 
                 Text("\(group.items.count) \(unitLabel) · 已掌握 \(group.masteredCount)")
-                    .font(.system(size: 12.5))
+                    .font(s.font(12.5))
                     .monospacedDigit()
                     .foregroundStyle(palette.inkMuted)
             }
 
             LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 5),
-                spacing: 12
+                columns: [GridItem(.adaptive(minimum: s.pt(180)), spacing: s.pt(12))],
+                spacing: s.pt(12)
             ) {
                 ForEach(group.items) { item in
                     affixTile(item)
@@ -117,34 +119,34 @@ struct MorphemeAffixAtlasView: View {
             )
         } label: {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .center, spacing: 6) {
+                HStack(alignment: .center, spacing: s.pt(6)) {
                     Text(item.compactTileTitle)
-                        .font(.system(size: 15, weight: .bold))
+                        .font(s.font(15, weight: .bold))
                         .foregroundStyle(accentColor)
                         .lineLimit(1)
-                    Spacer(minLength: 4)
+                    Spacer(minLength: s.pt(4))
                     Circle()
                         .fill(dotColor)
-                        .frame(width: 7, height: 7)
+                        .frame(width: s.pt(7), height: s.pt(7))
                 }
 
-                Spacer(minLength: 6)
+                Spacer(minLength: s.pt(6))
 
                 Text("\(item.coreMeaningZh)（\(item.totalWordCount) 字）")
-                    .font(.system(size: 12.5))
+                    .font(s.font(12.5))
                     .foregroundStyle(palette.inkSecondary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, minHeight: 96, maxHeight: 96, alignment: .leading)
-            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, s.pt(14))
+            .padding(.vertical, s.pt(12))
+            .frame(maxWidth: .infinity, minHeight: s.pt(96), maxHeight: .infinity, alignment: .leading)
+            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                     .stroke(palette.borderHairline, lineWidth: 1)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
         }
         .buttonStyle(.plain)
         .pointingHandHover()

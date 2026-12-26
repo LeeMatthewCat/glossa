@@ -3,6 +3,7 @@ import SwiftUI
 import ReadingCore
 
 struct FocusedReaderView: View {
+    @Environment(\.interfaceScale) private var uiScale
     @Bindable var appState: AppState
     let articleId: String
 
@@ -69,6 +70,7 @@ struct FocusedReaderView: View {
     @State private var pendingPersistIndex: Int? = nil
 
     private var palette: ThemePalette { appState.palette }
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     private var progressPercent: Int {
         let maxIndex = totalFocusUnits - 1
@@ -83,7 +85,9 @@ struct FocusedReaderView: View {
 
             if hasArticle {
                 GeometryReader { proxy in
-                    let columnWidth = min(960, max(320, proxy.size.width - 136))
+                    let maxColumnWidth = s.pt(960)
+                    let horizontalPadding = min(s.pt(68), max(s.pt(36), (proxy.size.width - s.pt(480)) / 2))
+                    let columnWidth = min(maxColumnWidth, max(s.pt(320), proxy.size.width - horizontalPadding * 2))
                     let baseBodySize = appState.preferences.fontSize.bodyFontSize
                     let baseTitleSize = appState.preferences.fontSize.titleFontSize
                     let theme = appState.preferences.theme
@@ -93,7 +97,7 @@ struct FocusedReaderView: View {
                         let currentSel = activeReaderSelection
                         let needsStageGeometry = (currentSel?.mode == .coreference) || (currentSel?.matchedPhrase?.isDiscontinuous == true)
                         let phraseConnectorPlan = needsStageGeometry ? computeDiscontinuousPhrasePlan(for: currentSel, stageHeight: proxy.size.height) : nil
-                        let corefOverlayPlan = needsStageGeometry ? computeCoreferenceOverlayPlan(for: currentSel, stageHeight: proxy.size.height) : nil
+                        let corefOverlayPlan = needsStageGeometry ? computeCoreferenceOverlayPlan(for: currentSel, stageHeight: proxy.size.height, defaultColumnMinX: horizontalPadding) : nil
 
                         ZStack(alignment: .topLeading) {
                             ScrollView {
@@ -145,6 +149,7 @@ struct FocusedReaderView: View {
                                                 exampleTranslation: isFocused ? exampleTranslation : .hidden,
                                                 baseBodySize: baseBodySize,
                                                 baseTitleSize: baseTitleSize,
+                                                interfaceScale: uiScale,
                                                 lookupColumnWidth: isFocused && activeLookupResult != nil ? columnWidth : 0,
                                                 theme: theme,
                                                 palette: palette,
@@ -186,6 +191,7 @@ struct FocusedReaderView: View {
                                                 block: block,
                                                 articleId: articleId,
                                                 baseBodySize: baseBodySize,
+                                                interfaceScale: uiScale,
                                                 theme: theme,
                                                 palette: palette,
                                                 imageFileURL: resolvedImageURL(for: block),
@@ -195,7 +201,7 @@ struct FocusedReaderView: View {
                                         }
                                     }
                                 }
-                                .frame(maxWidth: 960, alignment: .leading)
+                                .frame(maxWidth: maxColumnWidth, alignment: .leading)
                                 .background {
                                     if needsStageGeometry {
                                         GeometryReader { geo in
@@ -206,9 +212,9 @@ struct FocusedReaderView: View {
                                         }
                                     }
                                 }
-                                .padding(.horizontal, 68)
-                                .padding(.top, 32)
-                                .padding(.bottom, 140)
+                                .padding(.horizontal, horizontalPadding)
+                                .padding(.top, s.pt(32))
+                                .padding(.bottom, s.pt(140))
                                 .frame(maxWidth: .infinity)
                             }
 
@@ -227,7 +233,7 @@ struct FocusedReaderView: View {
                                     palette: palette,
                                     onTap: { jumpToCorefEndpoint(topBtn.kind, scrollProxy: scrollProxy) }
                                 )
-                                .padding(.top, 10)
+                                .padding(.top, s.pt(10))
                             }
 
                             if let bottomBtn = corefOverlayPlan?.bottomEdgeButton {
@@ -238,7 +244,7 @@ struct FocusedReaderView: View {
                                         palette: palette,
                                         onTap: { jumpToCorefEndpoint(bottomBtn.kind, scrollProxy: scrollProxy) }
                                     )
-                                    .padding(.bottom, 12)
+                                    .padding(.bottom, s.pt(12))
                                 }
                                 .frame(height: proxy.size.height, alignment: .bottomLeading)
                             }
@@ -259,8 +265,8 @@ struct FocusedReaderView: View {
                                         }
                                     }
                                 )
-                                .padding(.trailing, 20)
-                                .padding(.bottom, 20)
+                                .padding(.trailing, s.pt(20))
+                                .padding(.bottom, s.pt(20))
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                             }
                         }
@@ -298,14 +304,15 @@ struct FocusedReaderView: View {
                     }
                 }
             } else {
-                VStack(spacing: 12) {
+                VStack(spacing: s.pt(12)) {
                     Text("找不到這篇文章")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(s.font(16, weight: .semibold))
                         .foregroundStyle(palette.inkPrimary)
                     Button("返回文章庫") {
                         appState.destination = .articles
                     }
                     .buttonStyle(.plain)
+                    .font(s.font(14, weight: .medium))
                     .foregroundStyle(palette.accent)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -359,17 +366,17 @@ struct FocusedReaderView: View {
     // MARK: - Minimal Top Bar
 
     private var readerTopBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: s.pt(10)) {
             Button {
                 flushPendingFocusPersistence()
                 appState.stopSpeaking()
                 appState.destination = .articles
             } label: {
                 Image(systemName: "arrow.left")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(s.icon(14, weight: .semibold))
                     .foregroundStyle(palette.inkSecondary)
-                    .frame(width: 30, height: 30)
-                    .background(palette.bgHover, in: RoundedRectangle(cornerRadius: 7))
+                    .frame(width: s.pt(30), height: s.pt(30))
+                    .background(palette.bgHover, in: RoundedRectangle(cornerRadius: s.pt(7)))
             }
             .buttonStyle(.plain)
             .help("返回文章庫")
@@ -380,70 +387,74 @@ struct FocusedReaderView: View {
                 }
             } label: {
                 Image(systemName: "sidebar.left")
-                    .font(.system(size: 14, weight: .medium))
+                    .font(s.icon(14, weight: .medium))
                     .foregroundStyle(palette.inkSecondary)
-                    .frame(width: 30, height: 30)
-                    .background(palette.bgHover, in: RoundedRectangle(cornerRadius: 7))
+                    .frame(width: s.pt(30), height: s.pt(30))
+                    .background(palette.bgHover, in: RoundedRectangle(cornerRadius: s.pt(7)))
             }
             .buttonStyle(.plain)
             .help(appState.sidebarCollapsed ? "展開側邊欄" : "收合側邊欄")
 
             Text(articleTitle)
-                .font(.system(size: 14, weight: .medium))
+                .font(s.font(14, weight: .medium))
                 .foregroundStyle(palette.inkSecondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .padding(.leading, 4)
+                .padding(.leading, s.pt(4))
 
-            Spacer(minLength: 16)
+            Spacer(minLength: s.pt(16))
 
             if let sourceURL = articleSourceURL, !sourceURL.isEmpty {
                 Button {
                     ExternalLinkOpener.open(sourceURL)
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: s.pt(5)) {
                         Image(systemName: "arrow.up.right.square")
-                            .font(.system(size: 12.5, weight: .medium))
+                            .font(s.icon(12.5, weight: .medium))
                         Text("開啟原網頁")
-                            .font(.system(size: 12.5, weight: .medium))
+                            .font(s.font(12.5, weight: .medium))
                     }
                     .foregroundStyle(palette.inkSecondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 7))
+                    .padding(.horizontal, s.pt(10))
+                    .padding(.vertical, s.pt(5))
+                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(7)))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 7)
+                        RoundedRectangle(cornerRadius: s.pt(7))
                             .stroke(palette.borderStrong, lineWidth: 1)
                     )
                 }
                 .buttonStyle(.plain)
+                .fixedSize()
                 .help("在預設瀏覽器開啟原網頁")
             }
 
             if hasArticle {
                 let pct = progressPercent
-                HStack(spacing: 10) {
+                let barWidth = s.pt(76)
+                let barHeight = s.pt(4)
+                HStack(spacing: s.pt(10)) {
                     ZStack(alignment: .leading) {
                         Capsule()
                             .fill(palette.borderHairline)
-                            .frame(width: 76, height: 4)
+                            .frame(width: barWidth, height: barHeight)
                         Capsule()
                             .fill(palette.accent)
                             .frame(
-                                width: max(0, min(76, 76 * CGFloat(pct) / 100.0)),
-                                height: 4
+                                width: max(0, min(barWidth, barWidth * CGFloat(pct) / 100.0)),
+                                height: barHeight
                             )
                     }
                     Text("\(pct)%")
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(s.font(12.5, weight: .medium))
                         .foregroundStyle(palette.inkMuted)
                         .monospacedDigit()
-                        .frame(minWidth: 34, alignment: .trailing)
+                        .frame(minWidth: s.pt(34), alignment: .trailing)
                 }
+                .fixedSize()
             }
         }
-        .padding(.horizontal, 24)
-        .frame(height: 52)
+        .padding(.horizontal, s.pt(24))
+        .frame(height: s.pt(52))
         .background(palette.bgCanvas)
         .overlay(alignment: .bottom) {
             Rectangle()
@@ -694,7 +705,8 @@ struct FocusedReaderView: View {
 
     private func computeCoreferenceOverlayPlan(
         for selection: ReaderSelectionState?,
-        stageHeight: CGFloat
+        stageHeight: CGFloat,
+        defaultColumnMinX: CGFloat
     ) -> CoreferenceOverlayPlan? {
         guard let sel = selection,
               sel.mode == .coreference,
@@ -702,8 +714,9 @@ struct FocusedReaderView: View {
             return nil
         }
 
-        let colMinX = stageGeometries[.columnFrame]?.minX ?? 68
-        let leftGutterX = max(22, colMinX - 16)
+        let colMinX = stageGeometries[.columnFrame]?.minX ?? defaultColumnMinX
+        let leftGutterX = max(s.pt(22), colMinX - s.pt(16))
+        let lineTolerance = s.pt(12)
 
         let targetRects: [CGRect] = stageGeometries.compactMap { anchor, rect in
             if case .corefTargetToken = anchor, rect.width > 0.5 && rect.height > 0.5 {
@@ -711,7 +724,7 @@ struct FocusedReaderView: View {
             }
             return nil
         }.sorted { lhs, rhs in
-            if abs(lhs.midY - rhs.midY) > 12 { return lhs.midY < rhs.midY }
+            if abs(lhs.midY - rhs.midY) > lineTolerance { return lhs.midY < rhs.midY }
             return lhs.minX < rhs.minX
         }
 
@@ -729,7 +742,7 @@ struct FocusedReaderView: View {
             pronRect = measuredPron
         } else {
             let pronOffY = offscreenY(for: sel.focusIndex, fallbackAbove: sel.focusIndex < coref.targetFocusIndex)
-            pronRect = CGRect(x: colMinX + 40, y: pronOffY, width: 32, height: 24)
+            pronRect = CGRect(x: colMinX + s.pt(40), y: pronOffY, width: s.pt(32), height: s.pt(24))
         }
 
         let targetFirstLineRect: CGRect
@@ -737,13 +750,13 @@ struct FocusedReaderView: View {
         let isSingleLineTarget: Bool
 
         if let first = targetRects.first {
-            let firstLineGroup = targetRects.filter { abs($0.midY - first.midY) <= 12 }
+            let firstLineGroup = targetRects.filter { abs($0.midY - first.midY) <= lineTolerance }
             targetFirstLineRect = firstLineGroup.dropFirst().reduce(first) { $0.union($1) }
             targetBoundingRect = targetRects.dropFirst().reduce(first) { $0.union($1) }
             isSingleLineTarget = (firstLineGroup.count == targetRects.count)
         } else {
             let offY = offscreenY(for: coref.targetFocusIndex, fallbackAbove: coref.targetFocusIndex <= sel.focusIndex)
-            let synthetic = CGRect(x: colMinX + 40, y: offY, width: 120, height: 24)
+            let synthetic = CGRect(x: colMinX + s.pt(40), y: offY, width: s.pt(120), height: s.pt(24))
             targetFirstLineRect = synthetic
             targetBoundingRect = synthetic
             isSingleLineTarget = true
@@ -1930,9 +1943,12 @@ private struct FocusUnitRowView: View, Equatable {
     let exampleTranslation: ExampleTranslationPresentation
     let baseBodySize: CGFloat
     let baseTitleSize: CGFloat
+    var interfaceScale: CGFloat = 1.0
     let lookupColumnWidth: CGFloat
     let theme: AppTheme
     let palette: ThemePalette
+
+    private var s: InterfaceScaler { InterfaceScaler(interfaceScale) }
 
     let onFocus: () -> Void
     let onTapWord: (TextToken) -> Void
@@ -1989,12 +2005,17 @@ private struct FocusUnitRowView: View, Equatable {
         lhs.exampleTranslation == rhs.exampleTranslation &&
         lhs.baseBodySize == rhs.baseBodySize &&
         lhs.baseTitleSize == rhs.baseTitleSize &&
+        lhs.interfaceScale == rhs.interfaceScale &&
         lhs.lookupColumnWidth == rhs.lookupColumnWidth &&
         lhs.theme == rhs.theme
     }
 
-    private var fontSize: CGFloat {
+    private var unscaledFontSize: CGFloat {
         RichFontMetrics.fontSize(for: unit.kind, baseBodySize: baseBodySize, isFocused: isFocused)
+    }
+
+    private var fontSize: CGFloat {
+        RichFontMetrics.fontSize(for: unit.kind, baseBodySize: s.fontSize(baseBodySize), isFocused: isFocused)
     }
 
     private var fontWeight: Font.Weight {
@@ -2008,10 +2029,10 @@ private struct FocusUnitRowView: View, Equatable {
     private var topSpacing: CGFloat {
         if unit.isTitle { return 0 }
         switch unit.kind {
-        case .heading(1): return needsParagraphGap ? 28 : 16
-        case .heading(2): return needsParagraphGap ? 26 : 14
-        case .heading: return needsParagraphGap ? 20 : 10
-        default: return needsParagraphGap ? 26 : 4
+        case .heading(1): return s.pt(needsParagraphGap ? 28 : 16)
+        case .heading(2): return s.pt(needsParagraphGap ? 26 : 14)
+        case .heading: return s.pt(needsParagraphGap ? 20 : 10)
+        default: return s.pt(needsParagraphGap ? 26 : 4)
         }
     }
 
@@ -2021,49 +2042,50 @@ private struct FocusUnitRowView: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: s.pt(14)) {
                 sentenceBodyView
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 if isFocused {
-                    HStack(spacing: 4) {
+                    HStack(spacing: s.pt(4)) {
                         Button(action: onToggleTranslation) {
-                            HStack(spacing: 4) {
+                            HStack(spacing: s.pt(4)) {
                                 Image(systemName: "character.book.closed")
-                                    .font(.system(size: 13, weight: .medium))
+                                    .font(s.icon(13, weight: .medium))
                                 Text("翻譯")
-                                    .font(.system(size: 12.5, weight: .medium))
+                                    .font(s.font(12.5, weight: .medium))
                             }
                             .foregroundStyle(isTranslationOpen ? palette.accent : palette.inkMuted)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 6)
+                            .padding(.horizontal, s.pt(8))
+                            .padding(.vertical, s.pt(6))
                             .background(
                                 isTranslationOpen ? palette.accentSoft : palette.bgHover,
-                                in: RoundedRectangle(cornerRadius: 7)
+                                in: RoundedRectangle(cornerRadius: s.pt(7))
                             )
                         }
                         .buttonStyle(.plain)
                         .help("翻譯此句 (T)")
 
                         Button(action: onToggleSpeak) {
-                            HStack(spacing: 4) {
+                            HStack(spacing: s.pt(4)) {
                                 Image(systemName: isSpeakingUnit ? "speaker.wave.2.fill" : "speaker.wave.2")
-                                    .font(.system(size: 13, weight: .medium))
+                                    .font(s.icon(13, weight: .medium))
                                 Text("朗讀")
-                                    .font(.system(size: 12.5, weight: .medium))
+                                    .font(s.font(12.5, weight: .medium))
                             }
                             .foregroundStyle(isSpeakingUnit ? palette.accent : palette.inkMuted)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 6)
+                            .padding(.horizontal, s.pt(8))
+                            .padding(.vertical, s.pt(6))
                             .background(
                                 isSpeakingUnit ? palette.accentSoft : palette.bgHover,
-                                in: RoundedRectangle(cornerRadius: 7)
+                                in: RoundedRectangle(cornerRadius: s.pt(7))
                             )
                         }
                         .buttonStyle(.plain)
                         .help("朗讀此句 (R)")
                     }
-                    .padding(.top, unit.isTitle ? 6 : 3)
+                    .fixedSize()
+                    .padding(.top, s.pt(unit.isTitle ? 6 : 3))
                 }
             }
 
@@ -2097,7 +2119,7 @@ private struct FocusUnitRowView: View, Equatable {
                         return nil
                     }(),
                     sourceFocusIndex: unit.index,
-                    availableWidth: max(300, lookupColumnWidth - 48),
+                    availableWidth: max(s.pt(300), lookupColumnWidth - s.pt(48)),
                     onSelectHistoryIndex: onSelectHistoryIndex,
                     onGoBack: onGoBackLookup,
                     onLookupChained: onLookupChained,
@@ -2108,22 +2130,22 @@ private struct FocusUnitRowView: View, Equatable {
                     onExpandSelection: onExpandSelection,
                     onClose: onCloseLookup
                 )
-                .padding(.top, 16)
+                .padding(.top, s.pt(16))
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .padding(.horizontal, isFocused ? 24 : 18)
-        .padding(.vertical, isFocused ? 20 : 8)
+        .padding(.horizontal, s.pt(isFocused ? 24 : 18))
+        .padding(.vertical, s.pt(isFocused ? 20 : 8))
         .background {
             if isFocused {
-                RoundedRectangle(cornerRadius: 14)
+                RoundedRectangle(cornerRadius: s.pt(14))
                     .fill(palette.bgSurface)
-                    .shadow(color: palette.cardShadow, radius: 14, x: 0, y: 4)
+                    .shadow(color: palette.cardShadow, radius: s.pt(14), x: 0, y: s.pt(4))
             }
         }
         .overlay {
             if isFocused {
-                RoundedRectangle(cornerRadius: 14)
+                RoundedRectangle(cornerRadius: s.pt(14))
                     .stroke(palette.borderHairline, lineWidth: 1)
             }
         }
@@ -2143,23 +2165,23 @@ private struct FocusUnitRowView: View, Equatable {
     private var sentenceBodyView: some View {
         switch unit.kind {
         case .listItem:
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: s.pt(10)) {
                 Text(unit.listMarker ?? "")
                     .font(.system(size: fontSize * 0.92, weight: .semibold, design: .serif))
                     .foregroundStyle(palette.inkMuted)
                     .opacity(isFocused ? 1.0 : unfocusedOpacity)
-                    .frame(minWidth: 22, alignment: .trailing)
+                    .frame(minWidth: s.pt(22), alignment: .trailing)
                 sentenceContentView
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         case .quote:
             sentenceContentView
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 14)
+                .padding(.leading, s.pt(14))
                 .overlay(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 2)
+                    RoundedRectangle(cornerRadius: s.pt(2))
                         .fill(theme.richQuoteBarColor)
-                        .frame(width: 3)
+                        .frame(width: s.pt(3))
                 }
         default:
             sentenceContentView
@@ -2175,6 +2197,7 @@ private struct FocusUnitRowView: View, Equatable {
                 selectedTokenIds: selectedTokenIds,
                 spanHighlight: spanHighlight,
                 fontSize: fontSize,
+                unscaledFontSize: unscaledFontSize,
                 fontWeight: fontWeight,
                 isSerif: true,
                 theme: theme,
@@ -2210,48 +2233,48 @@ private struct FocusUnitRowView: View, Equatable {
 
     @ViewBuilder
     private var translationBlock: some View {
-        let transSize = isFocused ? max(15, baseBodySize * 0.80) : max(13, baseBodySize * 0.68)
+        let transSize = s.fontSize(isFocused ? max(15, baseBodySize * 0.80) : max(13, baseBodySize * 0.68))
         let translationText = translationRecord?.translatedZh
 
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: s.pt(6)) {
             if isFocused {
                 Divider()
                     .overlay(palette.borderHairline)
-                    .padding(.top, 12)
-                    .padding(.bottom, 4)
+                    .padding(.top, s.pt(12))
+                    .padding(.bottom, s.pt(4))
             }
 
             if let translationText {
                 Text(translationText)
                     .font(.system(size: transSize))
                     .foregroundStyle(palette.inkSecondary)
-                    .lineSpacing(4)
+                    .lineSpacing(s.pt(4))
                     .opacity(isFocused ? 1.0 : 0.46)
-                    .padding(.top, isFocused ? 2 : 5)
+                    .padding(.top, s.pt(isFocused ? 2 : 5))
                     .id("\(translationRecord?.provider ?? ""):\(translationRecord?.modelId ?? ""):\(translationText)")
                     .transition(.opacity)
 
                 if isFocused {
-                    HStack(spacing: 10) {
+                    HStack(spacing: s.pt(10)) {
                         if isAITranslationLoading {
-                            HStack(spacing: 5) {
+                            HStack(spacing: s.pt(5)) {
                                 ProgressView()
                                     .controlSize(.mini)
                                 Text("AI 語境翻譯中…")
-                                    .font(.system(size: 11.5))
+                                    .font(s.font(11.5))
                                     .foregroundStyle(palette.inkMuted)
                             }
                         } else if let record = translationRecord, record.isAITranslation {
                             Text(record.modelId)
-                                .font(.system(size: 11.5))
+                                .font(s.font(11.5))
                                 .foregroundStyle(palette.inkMuted)
                         } else {
                             Text(isAITranslationFailed ? "離線翻譯 · AI 暫時繁忙" : "離線翻譯")
-                                .font(.system(size: 11.5))
+                                .font(s.font(11.5))
                                 .foregroundStyle(palette.inkMuted)
                         }
 
-                        Spacer(minLength: 8)
+                        Spacer(minLength: s.pt(8))
 
                         if !isAITranslationLoading,
                            let record = translationRecord,
@@ -2259,38 +2282,38 @@ private struct FocusUnitRowView: View, Equatable {
                             if record.isAITranslation {
                                 Button("換個模型重翻", action: onRetranslateWithNextModel)
                                     .buttonStyle(.plain)
-                                    .font(.system(size: 11.5, weight: .medium))
+                                    .font(s.font(11.5, weight: .medium))
                                     .foregroundStyle(palette.accent)
                             } else {
                                 Button("重試 AI 翻譯", action: onRetryAITranslation)
                                     .buttonStyle(.plain)
-                                    .font(.system(size: 11.5, weight: .medium))
+                                    .font(s.font(11.5, weight: .medium))
                                     .foregroundStyle(palette.accent)
                             }
                         }
                     }
-                    .padding(.top, 2)
+                    .padding(.top, s.pt(2))
                 }
             } else if isTranslationLoading || isAITranslationLoading {
-                HStack(spacing: 8) {
+                HStack(spacing: s.pt(8)) {
                     ProgressView()
                         .controlSize(.small)
                     Text(isAITranslationLoading ? "AI 語境翻譯中…" : "正在使用 macOS 離線翻譯…")
-                        .font(.system(size: 13.5))
+                        .font(s.font(13.5))
                         .foregroundStyle(palette.inkMuted)
                 }
-                .padding(.top, 4)
+                .padding(.top, s.pt(4))
             } else if let translationError {
-                HStack(alignment: .center, spacing: 10) {
+                HStack(alignment: .center, spacing: s.pt(10)) {
                     Text(translationError)
-                        .font(.system(size: 13))
+                        .font(s.font(13))
                         .foregroundStyle(palette.inkMuted)
                     Button("重試", action: onRetryTranslation)
                         .buttonStyle(.plain)
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(s.font(12.5, weight: .semibold))
                         .foregroundStyle(palette.accent)
                 }
-                .padding(.top, 4)
+                .padding(.top, s.pt(4))
             }
         }
         .animation(.easeInOut(duration: 0.22), value: translationText)
@@ -2300,30 +2323,34 @@ private struct FocusUnitRowView: View, Equatable {
 // MARK: - In-Article Live Font Size Adjustment Capsule (#110)
 
 struct InArticleFontSizeCapsuleView: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let selectedSize: ReaderFontSize
     let palette: ThemePalette
     let onSelectSize: (ReaderFontSize) -> Void
     let onConfirm: () -> Void
 
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: s.pt(4)) {
             Text("Aa")
-                .font(.custom("Georgia", size: 14))
+                .font(s.customFont("Georgia", size: 14))
                 .fontWeight(.bold)
                 .foregroundStyle(palette.inkMuted)
-                .padding(.trailing, 4)
+                .padding(.trailing, s.pt(4))
 
-            HStack(spacing: 2) {
+            HStack(spacing: s.pt(2)) {
                 ForEach(ReaderFontSize.allCases, id: \.self) { size in
                     let isSelected = selectedSize == size
                     Button {
                         onSelectSize(size)
                     } label: {
                         Text(size.labelZh)
-                            .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                            .font(s.font(13, weight: isSelected ? .semibold : .medium))
                             .foregroundStyle(isSelected ? palette.accent : palette.inkSecondary)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 6)
+                            .padding(.horizontal, s.pt(11))
+                            .padding(.vertical, s.pt(6))
                             .background(
                                 isSelected ? palette.accentSoft : Color.clear,
                                 in: Capsule()
@@ -2337,24 +2364,24 @@ struct InArticleFontSizeCapsuleView: View {
 
             Rectangle()
                 .fill(palette.borderHairline)
-                .frame(width: 1, height: 18)
-                .padding(.horizontal, 5)
+                .frame(width: 1, height: s.pt(18))
+                .padding(.horizontal, s.pt(5))
 
             Button(action: onConfirm) {
                 Text("確定")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(s.font(13, weight: .semibold))
                     .foregroundStyle(palette.accentInk)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, s.pt(16))
+                    .padding(.vertical, s.pt(6))
                     .background(palette.accent, in: Capsule())
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .pointingHandHover()
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .padding(.vertical, 5)
+        .padding(.leading, s.pt(14))
+        .padding(.trailing, s.pt(6))
+        .padding(.vertical, s.pt(5))
         .background {
             Capsule()
                 .fill(palette.bgSurface.opacity(0.96))
@@ -2365,9 +2392,9 @@ struct InArticleFontSizeCapsuleView: View {
         )
         .shadow(
             color: Color.black.opacity(palette.colorScheme == .dark ? 0.45 : 0.14),
-            radius: 18,
+            radius: s.pt(18),
             x: 0,
-            y: 8
+            y: s.pt(8)
         )
         .accessibilityElement(children: .contain)
         .accessibilityLabel("文章內即時調整閱讀文字大小")
@@ -2377,6 +2404,8 @@ struct InArticleFontSizeCapsuleView: View {
 // MARK: - Tokenized Interactive Sentence View & Wrapping Flow Layout
 
 struct InteractiveSentenceTokensView: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let clusters: [TokenCluster]
     let highlightStyles: [Int: HighlightStyle]
     let selectedTokenIds: Set<Int>
@@ -2385,6 +2414,8 @@ struct InteractiveSentenceTokensView: View {
     let isSerif: Bool
     let palette: ThemePalette
     let onTapWord: (TextToken) -> Void
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     init(
         clusters: [TokenCluster],
@@ -2433,16 +2464,20 @@ struct InteractiveSentenceTokensView: View {
 
     private let accentHighlightTokenIds: Set<Int>
 
+    private var scaledFontSize: CGFloat {
+        s.fontSize(fontSize)
+    }
+
     private var textFont: Font {
         isSerif
-            ? .system(size: fontSize, weight: fontWeight, design: .serif)
-            : .system(size: fontSize, weight: fontWeight)
+            ? s.font(fontSize, weight: fontWeight, design: .serif)
+            : s.font(fontSize, weight: fontWeight)
     }
 
     var body: some View {
         WrappingFlowLayout(
-            horizontalSpacing: max(4, fontSize * 0.27),
-            verticalSpacing: fontSize * 0.34
+            horizontalSpacing: max(s.pt(4), scaledFontSize * 0.27),
+            verticalSpacing: scaledFontSize * 0.34
         ) {
             ForEach(clusters) { cluster in
                 HStack(spacing: 0) {

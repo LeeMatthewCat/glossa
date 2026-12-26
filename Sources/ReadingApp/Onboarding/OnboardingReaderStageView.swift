@@ -62,6 +62,8 @@ final class SimulatedCursorPositionTracker {
 /// 共用模擬鼠標覆蓋層（閱讀舞台按鈕、句中生字、查詞區「多包一字 →」、左側主導覽列共用）：
 /// 直接使用 `NSCursor.arrow` 原生圖片與熱點對齊，並透過透明 1×1 AppKit 錨點支援 0px 誤差原位交棒。
 struct OnboardingSimulatedCursorOverlay: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let isMounted: Bool
     let hasArrived: Bool
     let isClicking: Bool
@@ -71,6 +73,8 @@ struct OnboardingSimulatedCursorOverlay: View {
     let palette: ThemePalette
     let cursorTracker: SimulatedCursorPositionTracker
     let anchorTarget: SimulatedCursorPositionTracker.Target
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         if isMounted {
@@ -89,7 +93,7 @@ struct OnboardingSimulatedCursorOverlay: View {
                 // 點擊波紋（從箭頭尖端正中心擴散）
                 Circle()
                     .stroke(palette.accent, lineWidth: 2)
-                    .frame(width: 24, height: 24)
+                    .frame(width: s.pt(24), height: s.pt(24))
                     .scaleEffect(isClicking ? 1.55 : (hasClicked ? 1.85 : 0.4))
                     .opacity(isClicking ? 0.85 : 0.0)
                     .animation(.easeOut(duration: 0.34), value: isClicking)
@@ -108,8 +112,8 @@ struct OnboardingSimulatedCursorOverlay: View {
                         )
                     )
                     .offset(
-                        x: (hasArrived ? 0 : approachOffset.width) + tipAlignX,
-                        y: (hasArrived ? 0 : approachOffset.height) + tipAlignY
+                        x: (hasArrived ? 0 : s.pt(approachOffset.width)) + tipAlignX,
+                        y: (hasArrived ? 0 : s.pt(approachOffset.height)) + tipAlignY
                     )
                     .opacity(opacity)
                     .animation(.easeOut(duration: 0.14), value: isClicking)
@@ -148,6 +152,8 @@ struct OnboardingReaderStageView: View {
     static let contentCoordinateSpaceName = "onboardingReaderContent"
     static func readmeBlockScrollID(_ index: Int) -> String { "onboarding-readme-\(index)" }
 
+    @Environment(\.interfaceScale) private var uiScale
+
     let controller: OnboardingController
     let cursorTracker: SimulatedCursorPositionTracker
     let keepTitleCursorForSidebarHandoff: Bool
@@ -156,6 +162,7 @@ struct OnboardingReaderStageView: View {
     @State private var corefAnchors: [OnboardingCorefGeomAnchor: CGRect] = [:]
 
     private var palette: ThemePalette { controller.palette }
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
     private var focusedIndex: Int? { controller.focusedUnitIndex }
 
     private var cameraScale: CGFloat {
@@ -176,9 +183,9 @@ struct OnboardingReaderStageView: View {
         if controller.phase == .focusTranslateDemo {
             switch controller.introBeat {
             case .zoomToTitle, .cursorApproaching, .cursorClickingTranslate:
-                return 28
+                return s.pt(28)
             case .titleTranslationExpanded:
-                return 14
+                return s.pt(14)
             default:
                 return 0
             }
@@ -206,7 +213,7 @@ struct OnboardingReaderStageView: View {
 
                     OnboardingThematicBreakDivider(controller: controller)
 
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: s.pt(4)) {
                         ForEach(OnboardingArticleFixture.authorUnits) { unit in
                             OnboardingAuthorUnitCard(
                                 unit: unit,
@@ -297,10 +304,10 @@ struct OnboardingReaderStageView: View {
                         }
                     }
                 }
-                .frame(maxWidth: 960, alignment: .leading)
-                .padding(.horizontal, 68)
-                .padding(.top, 32)
-                .padding(.bottom, 220)
+                .frame(maxWidth: s.pt(960), alignment: .leading)
+                .padding(.horizontal, s.pt(68))
+                .padding(.top, s.pt(32))
+                .padding(.bottom, s.pt(220))
                 .frame(maxWidth: .infinity)
                 .overlay {
                     OnboardingCoreferenceConnectorOverlay(
@@ -449,19 +456,25 @@ private func onboardingDefaultUnfocusedOpacity(for unitId: Int, controller: Onbo
     return RichFontMetrics.unfocusedOpacity(for: .paragraph)
 }
 
-private func onboardingReaderActionPill(systemImage: String, title: String, isActive: Bool, palette: ThemePalette) -> some View {
-    HStack(spacing: 4) {
+private func onboardingReaderActionPill(
+    systemImage: String,
+    title: String,
+    isActive: Bool,
+    palette: ThemePalette,
+    s: InterfaceScaler
+) -> some View {
+    HStack(spacing: s.pt(4)) {
         Image(systemName: systemImage)
-            .font(.system(size: 13, weight: .medium))
+            .font(s.icon(13, weight: .medium))
         Text(title)
-            .font(.system(size: 12.5, weight: .medium))
+            .font(s.font(12.5, weight: .medium))
     }
     .foregroundStyle(isActive ? palette.accent : palette.inkMuted)
-    .padding(.horizontal, 8)
-    .padding(.vertical, 6)
+    .padding(.horizontal, s.pt(8))
+    .padding(.vertical, s.pt(6))
     .background(
         isActive ? palette.accentSoft : palette.bgHover,
-        in: RoundedRectangle(cornerRadius: 7)
+        in: RoundedRectangle(cornerRadius: s.pt(7))
     )
 }
 
@@ -469,39 +482,44 @@ private func onboardingRealStyleTranslationBlock(
     text: String,
     isFocused: Bool,
     baseBodySize: CGFloat,
-    palette: ThemePalette
+    palette: ThemePalette,
+    s: InterfaceScaler
 ) -> some View {
-    let transSize = isFocused ? max(15, baseBodySize * 0.80) : max(13, baseBodySize * 0.68)
-    return VStack(alignment: .leading, spacing: 6) {
+    let baseTransSize = isFocused ? max(15, baseBodySize * 0.80) : max(13, baseBodySize * 0.68)
+    return VStack(alignment: .leading, spacing: s.pt(6)) {
         if isFocused {
             Divider()
                 .overlay(palette.borderHairline)
-                .padding(.top, 12)
-                .padding(.bottom, 4)
+                .padding(.top, s.pt(12))
+                .padding(.bottom, s.pt(4))
         }
 
         Text(text)
-            .font(.system(size: transSize))
+            .font(s.font(baseTransSize))
             .foregroundStyle(palette.inkSecondary)
-            .lineSpacing(4)
+            .lineSpacing(s.pt(4))
             .opacity(isFocused ? 1.0 : 0.46)
-            .padding(.top, isFocused ? 2 : 5)
+            .padding(.top, s.pt(isFocused ? 2 : 5))
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
 @MainActor
-private func onboardingNextSentencePillButton(palette: ThemePalette, action: @escaping () -> Void) -> some View {
+private func onboardingNextSentencePillButton(
+    palette: ThemePalette,
+    s: InterfaceScaler,
+    action: @escaping () -> Void
+) -> some View {
     Button(action: action) {
-        HStack(spacing: 7) {
+        HStack(spacing: s.pt(7)) {
             OnboardingKeycapBadge(label: "↓", isHighlighted: true, palette: palette)
                 .equatable()
             Text("按 ↓ 或點下一句繼續")
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(s.font(12.5, weight: .semibold))
                 .foregroundStyle(palette.accent)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .padding(.horizontal, s.pt(12))
+        .padding(.vertical, s.pt(6))
         .background(palette.accentSoft, in: Capsule())
         .overlay(Capsule().stroke(palette.accent.opacity(0.35), lineWidth: 1))
         .contentShape(Capsule())
@@ -517,34 +535,37 @@ private extension View {
         isHoverHighlighted: Bool = false,
         palette: ThemePalette,
         namespace: Namespace.ID,
+        s: InterfaceScaler,
         topPadding: CGFloat = 0,
         focusAnimationDuration: Double = 0.34
     ) -> some View {
         self
-            .padding(.horizontal, isFocused ? 24 : 18)
-            .padding(.vertical, isFocused ? 20 : 8)
+            .padding(.horizontal, s.pt(isFocused ? 24 : 18))
+            .padding(.vertical, s.pt(isFocused ? 20 : 8))
             .background {
                 if isFocused {
-                    RoundedRectangle(cornerRadius: 14)
+                    RoundedRectangle(cornerRadius: s.pt(14))
                         .fill(palette.bgSurface)
-                        .shadow(color: palette.cardShadow, radius: 14, x: 0, y: 4)
+                        .shadow(color: palette.cardShadow, radius: s.pt(14), x: 0, y: s.pt(4))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 14)
+                            RoundedRectangle(cornerRadius: s.pt(14))
                                 .stroke(palette.borderHairline, lineWidth: 1)
                         )
                         .matchedGeometryEffect(id: "onboardingFocusCardSurface", in: namespace)
                 } else if isHoverHighlighted {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(12), style: .continuous)
                         .fill(palette.bgHover.opacity(0.65))
                 }
             }
-            .padding(.top, topPadding)
+            .padding(.top, s.pt(topPadding))
             .animation(.timingCurve(0.22, 1, 0.36, 1, duration: focusAnimationDuration), value: isFocused)
     }
 }
 
 /// 共用「翻譯＋朗讀」右側操作膠囊與模擬鼠標覆蓋層（Units 0 / 6 / 8 / 9 / 10 共用）。
 private struct OnboardingSimulatedTranslateActionPills: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let isTranslateActive: Bool
     let isClickingTranslate: Bool
     let isCursorMounted: Bool
@@ -556,13 +577,16 @@ private struct OnboardingSimulatedTranslateActionPills: View {
     let cursorTracker: SimulatedCursorPositionTracker
     let anchorTarget: SimulatedCursorPositionTracker.Target
 
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: s.pt(4)) {
             onboardingReaderActionPill(
                 systemImage: "character.book.closed",
                 title: "翻譯",
                 isActive: isTranslateActive,
-                palette: palette
+                palette: palette,
+                s: s
             )
             .scaleEffect(isClickingTranslate ? 0.94 : 1.0)
             .animation(.easeOut(duration: 0.14), value: isClickingTranslate)
@@ -583,16 +607,21 @@ private struct OnboardingSimulatedTranslateActionPills: View {
                 systemImage: "speaker.wave.2",
                 title: "朗讀",
                 isActive: false,
-                palette: palette
+                palette: palette,
+                s: s
             )
         }
-        .padding(.top, topPadding)
+        .padding(.top, s.pt(topPadding))
         .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .trailing)))
     }
 }
 
 private struct OnboardingThematicBreakDivider: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let controller: OnboardingController
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         let palette = controller.palette
@@ -601,8 +630,8 @@ private struct OnboardingThematicBreakDivider: View {
             : 1.0
         Divider()
             .overlay(palette.borderStrong)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 22)
+            .padding(.horizontal, s.pt(18))
+            .padding(.vertical, s.pt(22))
             .opacity(opacity)
     }
 }
@@ -610,16 +639,20 @@ private struct OnboardingThematicBreakDivider: View {
 // MARK: - Unit 0: Title Focus Card
 
 private struct OnboardingUnit0Card: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let controller: OnboardingController
     let cursorTracker: SimulatedCursorPositionTracker
     let keepTitleCursorForSidebarHandoff: Bool
     let focusCardNamespace: Namespace.ID
 
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     var body: some View {
         let palette = controller.palette
         let baseBodySize = controller.selectedFontSize.bodyFontSize
         let isFocused = controller.focusedUnitIndex == 0
-        let fontSize = RichFontMetrics.fontSize(for: .title, baseBodySize: baseBodySize, isFocused: isFocused)
+        let fontSize = RichFontMetrics.fontSize(for: .title, baseBodySize: s.fontSize(baseBodySize), isFocused: isFocused)
         let introBeat = controller.introBeat
         let isSimCursorMounted = keepTitleCursorForSidebarHandoff || (
             controller.phase == .focusTranslateDemo && (
@@ -637,7 +670,7 @@ private struct OnboardingUnit0Card: View {
             || introBeat == .pullBackToFullPage
 
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: s.pt(14)) {
                 OnboardingTokenizedSentenceView(
                     unit: OnboardingArticleFixture.titleUnit,
                     fontSize: fontSize,
@@ -670,12 +703,13 @@ private struct OnboardingUnit0Card: View {
                     text: OnboardingArticleFixture.titleTranslationZh,
                     isFocused: isFocused,
                     baseBodySize: baseBodySize,
-                    palette: palette
+                    palette: palette,
+                    s: s
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace)
+        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace, s: s)
         .animation(.easeOut(duration: 0.24), value: controller.isTitleTranslationVisible)
     }
 }
@@ -683,16 +717,20 @@ private struct OnboardingUnit0Card: View {
 // MARK: - Unit 1: First Body Sentence (Speech Rate Audition Focus Card)
 
 private struct OnboardingUnit1Card: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let controller: OnboardingController
     let focusCardNamespace: Namespace.ID
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         let palette = controller.palette
         let baseBodySize = controller.selectedFontSize.bodyFontSize
         let isFocused = controller.focusedUnitIndex == 1
-        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: baseBodySize, isFocused: isFocused)
+        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: s.fontSize(baseBodySize), isFocused: isFocused)
 
-        HStack(alignment: .top, spacing: 14) {
+        HStack(alignment: .top, spacing: s.pt(14)) {
             OnboardingTokenizedSentenceView(
                 unit: OnboardingArticleFixture.firstBodyUnit,
                 fontSize: fontSize,
@@ -705,8 +743,8 @@ private struct OnboardingUnit1Card: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             if isFocused {
-                HStack(spacing: 4) {
-                    onboardingReaderActionPill(systemImage: "character.book.closed", title: "翻譯", isActive: false, palette: palette)
+                HStack(spacing: s.pt(4)) {
+                    onboardingReaderActionPill(systemImage: "character.book.closed", title: "翻譯", isActive: false, palette: palette, s: s)
 
                     Button {
                         controller.toggleSpeechAudition()
@@ -715,7 +753,8 @@ private struct OnboardingUnit1Card: View {
                             systemImage: controller.isSpeaking ? "speaker.wave.2.fill" : "speaker.wave.2",
                             title: "朗讀",
                             isActive: controller.isSpeaking,
-                            palette: palette
+                            palette: palette,
+                            s: s
                         )
                         .contentShape(Rectangle())
                     }
@@ -723,28 +762,32 @@ private struct OnboardingUnit1Card: View {
                     .pointingHandHover()
                     .help("朗讀此句 (R)")
                 }
-                .padding(.top, 3)
+                .padding(.top, s.pt(3))
                 .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .trailing)))
             }
         }
-        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace, topPadding: 22)
+        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace, s: s, topPadding: 22)
     }
 }
 
 // MARK: - Units 2~5: Author's Note
 
 private struct OnboardingAuthorUnitCard: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let unit: OnboardingUnit
     let controller: OnboardingController
     let focusCardNamespace: Namespace.ID
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         let palette = controller.palette
         let baseBodySize = controller.selectedFontSize.bodyFontSize
         let isFocused = controller.focusedUnitIndex == unit.id
-        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: baseBodySize, isFocused: isFocused)
+        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: s.fontSize(baseBodySize), isFocused: isFocused)
 
-        HStack(alignment: .top, spacing: 14) {
+        HStack(alignment: .top, spacing: s.pt(14)) {
             OnboardingTokenizedSentenceView(
                 unit: unit,
                 fontSize: fontSize,
@@ -757,30 +800,34 @@ private struct OnboardingAuthorUnitCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             if isFocused {
-                HStack(spacing: 4) {
-                    onboardingReaderActionPill(systemImage: "character.book.closed", title: "翻譯", isActive: false, palette: palette)
-                    onboardingReaderActionPill(systemImage: "speaker.wave.2", title: "朗讀", isActive: false, palette: palette)
+                HStack(spacing: s.pt(4)) {
+                    onboardingReaderActionPill(systemImage: "character.book.closed", title: "翻譯", isActive: false, palette: palette, s: s)
+                    onboardingReaderActionPill(systemImage: "speaker.wave.2", title: "朗讀", isActive: false, palette: palette, s: s)
                 }
-                .padding(.top, 3)
+                .padding(.top, s.pt(3))
                 .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .trailing)))
             }
         }
-        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace, focusAnimationDuration: 0.30)
+        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace, s: s, focusAnimationDuration: 0.30)
     }
 }
 
 // MARK: - Unit 6: Closing Settings Reminder Sentence
 
 private struct OnboardingUnit6Card: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let controller: OnboardingController
     let cursorTracker: SimulatedCursorPositionTracker
     let focusCardNamespace: Namespace.ID
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         let palette = controller.palette
         let baseBodySize = controller.selectedFontSize.bodyFontSize
         let isFocused = controller.focusedUnitIndex == 6
-        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: baseBodySize, isFocused: isFocused)
+        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: s.fontSize(baseBodySize), isFocused: isFocused)
         let closingBeat = controller.closingBeat
         let isSimCursorMounted = controller.phase == .closingNoteDemo && (
             closingBeat == .focusedClosingUnit
@@ -793,7 +840,7 @@ private struct OnboardingUnit6Card: View {
             || closingBeat == .translationExpanded
 
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: s.pt(14)) {
                 OnboardingTokenizedSentenceView(
                     unit: OnboardingArticleFixture.closingUnit,
                     fontSize: fontSize,
@@ -825,12 +872,13 @@ private struct OnboardingUnit6Card: View {
                     text: OnboardingArticleFixture.closingSentenceTranslationZh,
                     isFocused: isFocused,
                     baseBodySize: baseBodySize,
-                    palette: palette
+                    palette: palette,
+                    s: s
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace)
+        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace, s: s)
         .animation(.easeOut(duration: 0.24), value: controller.isClosingTranslationVisible)
     }
 }
@@ -839,6 +887,8 @@ private struct OnboardingUnit6Card: View {
 
 /// 獨立葉節點呼吸按鈕：將重複脈動動畫完全隔離在此按鈕內，不讓呼吸動畫重繪整張閱讀舞台。
 private struct OnboardingUnit7TranslateButton: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let isTranslationVisible: Bool
     let awaitingTranslate: Bool
     let isWindowAttached: Bool
@@ -847,18 +897,21 @@ private struct OnboardingUnit7TranslateButton: View {
 
     @State private var translateBreathPulse: Bool = false
 
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     private var shouldPulse: Bool {
         isWindowAttached && awaitingTranslate
     }
 
     var body: some View {
         Button(action: onTrigger) {
-            HStack(spacing: 5) {
+            HStack(spacing: s.pt(5)) {
                 onboardingReaderActionPill(
                     systemImage: "character.book.closed",
                     title: "翻譯",
                     isActive: isTranslationVisible || awaitingTranslate,
-                    palette: palette
+                    palette: palette,
+                    s: s
                 )
                 if awaitingTranslate {
                     OnboardingKeycapBadge(label: "T", isHighlighted: true, palette: palette)
@@ -866,16 +919,16 @@ private struct OnboardingUnit7TranslateButton: View {
                         .transition(.opacity.combined(with: .scale(scale: 0.9)))
                 }
             }
-            .padding(.trailing, awaitingTranslate ? 5 : 0)
+            .padding(.trailing, awaitingTranslate ? s.pt(5) : 0)
             .background {
                 if awaitingTranslate {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                         .fill(palette.accentSoft.opacity(translateBreathPulse ? 0.85 : 0.45))
                 }
             }
             .overlay {
                 if awaitingTranslate {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                         .stroke(
                             palette.accent.opacity(translateBreathPulse ? 0.92 : 0.36),
                             lineWidth: translateBreathPulse ? 2.0 : 1.2
@@ -885,7 +938,7 @@ private struct OnboardingUnit7TranslateButton: View {
             }
             .shadow(
                 color: awaitingTranslate ? palette.accent.opacity(translateBreathPulse ? 0.32 : 0.08) : Color.clear,
-                radius: 6,
+                radius: s.pt(6),
                 x: 0,
                 y: 0
             )
@@ -910,19 +963,23 @@ private struct OnboardingUnit7TranslateButton: View {
 }
 
 private struct OnboardingUnit7Card: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let controller: OnboardingController
     let isWindowAttached: Bool
     let focusCardNamespace: Namespace.ID
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         let palette = controller.palette
         let baseBodySize = controller.selectedFontSize.bodyFontSize
         let isFocused = controller.focusedUnitIndex == 7
-        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: baseBodySize, isFocused: isFocused)
+        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: s.fontSize(baseBodySize), isFocused: isFocused)
         let awaitingTranslate = isFocused && controller.phase == .interactiveTranslatePrompt && !controller.isUnit7TranslationVisible
 
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: s.pt(14)) {
                 OnboardingTokenizedSentenceView(
                     unit: OnboardingArticleFixture.unit7,
                     fontSize: fontSize,
@@ -935,7 +992,7 @@ private struct OnboardingUnit7Card: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 if isFocused {
-                    HStack(spacing: 6) {
+                    HStack(spacing: s.pt(6)) {
                         OnboardingUnit7TranslateButton(
                             isTranslationVisible: controller.isUnit7TranslationVisible,
                             awaitingTranslate: awaitingTranslate,
@@ -954,7 +1011,8 @@ private struct OnboardingUnit7Card: View {
                                 systemImage: controller.isSpeaking ? "speaker.wave.2.fill" : "speaker.wave.2",
                                 title: "朗讀",
                                 isActive: controller.isSpeaking,
-                                palette: palette
+                                palette: palette,
+                                s: s
                             )
                             .contentShape(Rectangle())
                         }
@@ -962,18 +1020,18 @@ private struct OnboardingUnit7Card: View {
                         .pointingHandHover()
                         .help("朗讀此句 (R)")
                     }
-                    .padding(.top, 3)
+                    .padding(.top, s.pt(3))
                     .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .trailing)))
                 }
             }
 
             if awaitingTranslate {
-                HStack(spacing: 8) {
+                HStack(spacing: s.pt(8)) {
                     OnboardingKeycapBadge(label: "T", caption: "親手點右側「翻譯」或按 T 鍵展開中文", isHighlighted: true, palette: palette)
                         .equatable()
                     Spacer(minLength: 0)
                 }
-                .padding(.top, 12)
+                .padding(.top, s.pt(12))
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
@@ -982,12 +1040,13 @@ private struct OnboardingUnit7Card: View {
                     text: OnboardingPhase42Fixtures.unit7Zh,
                     isFocused: isFocused,
                     baseBodySize: baseBodySize,
-                    palette: palette
+                    palette: palette,
+                    s: s
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
 
                 if isFocused {
-                    HStack(spacing: 12) {
+                    HStack(spacing: s.pt(12)) {
                         Button {
                             controller.toggleInteractiveUnit7Speech()
                         } label: {
@@ -998,8 +1057,8 @@ private struct OnboardingUnit7Card: View {
                                 palette: palette
                             )
                             .equatable()
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
+                            .padding(.horizontal, s.pt(9))
+                            .padding(.vertical, s.pt(5))
                             .background(palette.bgSurfaceSoft, in: Capsule())
                             .overlay(Capsule().stroke(palette.borderHairline, lineWidth: 1))
                             .contentShape(Capsule())
@@ -1007,20 +1066,20 @@ private struct OnboardingUnit7Card: View {
                         .buttonStyle(.plain)
                         .pointingHandHover()
 
-                        Spacer(minLength: 8)
+                        Spacer(minLength: s.pt(8))
 
-                        onboardingNextSentencePillButton(palette: palette) {
+                        onboardingNextSentencePillButton(palette: palette, s: s) {
                             withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.36)) {
                                 controller.advanceFromInteractiveUnit7ToUnit8()
                             }
                         }
                     }
-                    .padding(.top, 12)
+                    .padding(.top, s.pt(12))
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
             }
         }
-        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace)
+        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace, s: s)
         .animation(.easeOut(duration: 0.24), value: controller.isUnit7TranslationVisible)
     }
 }
@@ -1028,10 +1087,14 @@ private struct OnboardingUnit7Card: View {
 // MARK: - Unit 8 (Phase 4-2 #2): Word Lookup, 1/2/3 Familiarity & Vocab Library
 
 private struct OnboardingUnit8Card: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let controller: OnboardingController
     let cursorTracker: SimulatedCursorPositionTracker
     let focusCardNamespace: Namespace.ID
     @State private var isHoveringNextPrompt: Bool = false
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     private var criticalHighlightStyle: HighlightStyle {
         switch controller.criticalFamiliarity {
@@ -1056,7 +1119,7 @@ private struct OnboardingUnit8Card: View {
         let palette = controller.palette
         let baseBodySize = controller.selectedFontSize.bodyFontSize
         let isFocused = controller.focusedUnitIndex == 8
-        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: baseBodySize, isFocused: isFocused)
+        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: s.fontSize(baseBodySize), isFocused: isFocused)
         let isVocabPhase = controller.phase == .vocabLookupAndLibraryDemo
         let beat = controller.vocabDemoBeat
         let clickableToAdvance = controller.phase == .interactiveTranslatePrompt && controller.isUnit7TranslationVisible
@@ -1090,7 +1153,7 @@ private struct OnboardingUnit8Card: View {
             : nil
 
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: s.pt(14)) {
                 OnboardingTokenizedSentenceView(
                     unit: OnboardingArticleFixture.unit8,
                     fontSize: fontSize,
@@ -1127,7 +1190,8 @@ private struct OnboardingUnit8Card: View {
                     text: OnboardingPhase42Fixtures.unit8Zh,
                     isFocused: isFocused,
                     baseBodySize: baseBodySize,
-                    palette: palette
+                    palette: palette,
+                    s: s
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
@@ -1143,7 +1207,7 @@ private struct OnboardingUnit8Card: View {
                     palette: palette
                 )
                 .equatable()
-                .padding(.top, 14)
+                .padding(.top, s.pt(14))
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -1151,7 +1215,8 @@ private struct OnboardingUnit8Card: View {
             isFocused: isFocused,
             isHoverHighlighted: clickableToAdvance && isHoveringNextPrompt,
             palette: palette,
-            namespace: focusCardNamespace
+            namespace: focusCardNamespace,
+            s: s
         )
         .contentShape(Rectangle())
         .onHover { hovering in
@@ -1164,7 +1229,7 @@ private struct OnboardingUnit8Card: View {
                 }
             }
         }
-        .padding(.top, 8)
+        .padding(.top, s.pt(8))
         .animation(.easeOut(duration: 0.24), value: controller.isUnit8TranslationVisible)
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28), value: isLookupVisible)
         .animation(.easeOut(duration: 0.22), value: controller.criticalFamiliarity)
@@ -1174,16 +1239,20 @@ private struct OnboardingUnit8Card: View {
 // MARK: - Unit 9 (Phase 4-2 #3): Manual "多包一字" Phrase Expansion (figure -> figure out)
 
 private struct OnboardingUnit9Card: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let controller: OnboardingController
     let cursorTracker: SimulatedCursorPositionTracker
     let isWindowAttached: Bool
     let focusCardNamespace: Namespace.ID
 
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     var body: some View {
         let palette = controller.palette
         let baseBodySize = controller.selectedFontSize.bodyFontSize
         let isFocused = controller.focusedUnitIndex == 9
-        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: baseBodySize, isFocused: isFocused)
+        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: s.fontSize(baseBodySize), isFocused: isFocused)
         let isPhrasePhase = controller.phase == .manualPhraseExpandDemo
         let beat = controller.phraseDemoBeat
         let isLookupVisible = isPhrasePhase && beat >= .singleWordLookupOpened
@@ -1214,7 +1283,7 @@ private struct OnboardingUnit9Card: View {
             : nil
 
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: s.pt(14)) {
                 OnboardingTokenizedSentenceView(
                     unit: OnboardingArticleFixture.unit9,
                     fontSize: fontSize,
@@ -1251,7 +1320,8 @@ private struct OnboardingUnit9Card: View {
                     text: OnboardingPhase42Fixtures.unit9Zh,
                     isFocused: isFocused,
                     baseBodySize: baseBodySize,
-                    palette: palette
+                    palette: palette,
+                    s: s
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
@@ -1272,34 +1342,34 @@ private struct OnboardingUnit9Card: View {
                     }
                 )
                 .equatable()
-                .padding(.top, 14)
+                .padding(.top, s.pt(14))
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
             if isFocused && controller.isPhraseExpandedToFigureOut {
-                HStack(spacing: 12) {
-                    HStack(spacing: 6) {
+                HStack(spacing: s.pt(12)) {
+                    HStack(spacing: s.pt(6)) {
                         Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(s.icon(13, weight: .semibold))
                             .foregroundStyle(palette.hlMasteredDot)
                         Text("已手動包成片語「figure out」")
-                            .font(.system(size: 12.5, weight: .medium))
+                            .font(s.font(12.5, weight: .medium))
                             .foregroundStyle(palette.inkSecondary)
                     }
 
-                    Spacer(minLength: 8)
+                    Spacer(minLength: s.pt(8))
 
-                    onboardingNextSentencePillButton(palette: palette) {
+                    onboardingNextSentencePillButton(palette: palette, s: s) {
                         withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.36)) {
                             controller.advanceFromPhraseDemoToAIPitch()
                         }
                     }
                 }
-                .padding(.top, 12)
+                .padding(.top, s.pt(12))
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
-        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace, topPadding: 8)
+        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace, s: s, topPadding: 8)
         .animation(.easeOut(duration: 0.24), value: controller.isUnit9TranslationVisible)
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28), value: isLookupVisible)
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.24), value: controller.isPhraseExpandedToFigureOut)
@@ -1309,11 +1379,15 @@ private struct OnboardingUnit9Card: View {
 // MARK: - Unit 10 (Phase 4-2 #4): Offline Blunder -> AI Contextual Upgrade or Warm Offline Reassurance
 
 private struct OnboardingUnit10Card: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let controller: OnboardingController
     let cursorTracker: SimulatedCursorPositionTracker
     let isWindowAttached: Bool
     let focusCardNamespace: Namespace.ID
     @State private var isHoveringNextPrompt: Bool = false
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     private var connectedAIOutcome: OnboardingAIConnectionOutcome? {
         if case let .connected(outcome) = controller.aiChoiceResult {
@@ -1326,7 +1400,7 @@ private struct OnboardingUnit10Card: View {
         let palette = controller.palette
         let baseBodySize = controller.selectedFontSize.bodyFontSize
         let isFocused = controller.focusedUnitIndex == 10
-        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: baseBodySize, isFocused: isFocused)
+        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: s.fontSize(baseBodySize), isFocused: isFocused)
         let isPitchPhase = controller.phase == .aiTranslationPitchDemo
         let beat = controller.aiPitchBeat
         let clickableToAdvance = controller.phase == .manualPhraseExpandDemo && controller.isPhraseExpandedToFigureOut
@@ -1335,7 +1409,7 @@ private struct OnboardingUnit10Card: View {
         let accentSequence: [String] = isContextualLookupVisible ? ["between", "the", "lines"] : []
 
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: s.pt(14)) {
                 OnboardingTokenizedSentenceView(
                     unit: OnboardingArticleFixture.unit10,
                     fontSize: fontSize,
@@ -1375,24 +1449,24 @@ private struct OnboardingUnit10Card: View {
             }
 
             if isPitchPhase && beat >= .pitchPromptVisible {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: s.pt(8)) {
                     Image(systemName: "sparkles")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(s.icon(12, weight: .semibold))
                         .foregroundStyle(palette.accent)
                     Text(OnboardingPhase42Fixtures.unit10PitchPrompt)
-                        .font(.system(size: 13.5, weight: .medium))
+                        .font(s.font(13.5, weight: .medium))
                         .foregroundStyle(palette.inkPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .padding(.horizontal, s.pt(12))
+                .padding(.vertical, s.pt(9))
+                .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                         .stroke(palette.accent.opacity(0.32), lineWidth: 1)
                 )
-                .padding(.top, 12)
+                .padding(.top, s.pt(12))
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
@@ -1404,7 +1478,7 @@ private struct OnboardingUnit10Card: View {
                     palette: palette
                 )
                 .equatable()
-                .padding(.top, 14)
+                .padding(.top, s.pt(14))
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -1412,7 +1486,8 @@ private struct OnboardingUnit10Card: View {
             isFocused: isFocused,
             isHoverHighlighted: clickableToAdvance && isHoveringNextPrompt,
             palette: palette,
-            namespace: focusCardNamespace
+            namespace: focusCardNamespace,
+            s: s
         )
         .contentShape(Rectangle())
         .onHover { hovering in
@@ -1425,7 +1500,7 @@ private struct OnboardingUnit10Card: View {
                 }
             }
         }
-        .padding(.top, 8)
+        .padding(.top, s.pt(8))
         .animation(.easeOut(duration: 0.26), value: controller.unit10DisplayedTranslation)
         .animation(.easeOut(duration: 0.24), value: beat)
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.30), value: isContextualLookupVisible)
@@ -1439,68 +1514,68 @@ private struct OnboardingUnit10Card: View {
         outcome: OnboardingAIConnectionOutcome?,
         palette: ThemePalette
     ) -> some View {
-        let transSize = isFocused ? max(15, baseBodySize * 0.80) : max(13, baseBodySize * 0.68)
+        let baseTransSize = isFocused ? max(15, baseBodySize * 0.80) : max(13, baseBodySize * 0.68)
 
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: s.pt(8)) {
             if isFocused {
                 Divider()
                     .overlay(palette.borderHairline)
-                    .padding(.top, 12)
-                    .padding(.bottom, 2)
+                    .padding(.top, s.pt(12))
+                    .padding(.bottom, s.pt(2))
             }
 
             if controller.isUnit10BlunderStyle {
                 OnboardingOfflineBlunderCard(
                     text: text,
-                    transSize: transSize,
+                    transSize: baseTransSize,
                     isWindowAttached: isWindowAttached,
                     palette: palette
                 )
             } else if let outcome {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: s.pt(6)) {
+                    HStack(spacing: s.pt(6)) {
                         Image(systemName: "sparkles")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(s.icon(11, weight: .semibold))
                             .foregroundStyle(palette.accent)
                         Text("AI 語境翻譯 · \(outcome.primaryModelId)")
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(s.font(11.5, weight: .semibold))
                             .foregroundStyle(palette.accent)
                     }
 
                     Text(text)
-                        .font(.system(size: transSize, weight: .medium))
+                        .font(s.font(baseTransSize, weight: .medium))
                         .foregroundStyle(palette.inkPrimary)
-                        .lineSpacing(4)
+                        .lineSpacing(s.pt(4))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else if controller.aiChoiceResult == .declinedOffline {
-                HStack(alignment: .top, spacing: 9) {
+                HStack(alignment: .top, spacing: s.pt(9)) {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(s.icon(14, weight: .semibold))
                         .foregroundStyle(palette.hlMasteredDot)
-                        .padding(.top, 2)
+                        .padding(.top, s.pt(2))
 
                     Text(text)
-                        .font(.system(size: max(14, transSize - 0.5), weight: .medium))
+                        .font(s.font(max(14, baseTransSize - 0.5), weight: .medium))
                         .foregroundStyle(palette.inkSecondary)
-                        .lineSpacing(4)
+                        .lineSpacing(s.pt(4))
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .padding(.horizontal, s.pt(12))
+                .padding(.vertical, s.pt(10))
+                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                         .stroke(palette.borderHairline, lineWidth: 1)
                 )
             } else {
                 Text(text)
-                    .font(.system(size: transSize))
+                    .font(s.font(baseTransSize))
                     .foregroundStyle(palette.inkSecondary)
-                    .lineSpacing(4)
+                    .lineSpacing(s.pt(4))
                     .opacity(isFocused ? 1.0 : 0.46)
-                    .padding(.top, isFocused ? 2 : 5)
+                    .padding(.top, s.pt(isFocused ? 2 : 5))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -1510,15 +1585,19 @@ private struct OnboardingUnit10Card: View {
 // MARK: - Unit 11 (Phase 4-3 #5): Proper Noun Recognition + Counterpart Lookup + Warm Callout
 
 private struct OnboardingUnit11Card: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let controller: OnboardingController
     let cursorTracker: SimulatedCursorPositionTracker
     let focusCardNamespace: Namespace.ID
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         let palette = controller.palette
         let baseBodySize = controller.selectedFontSize.bodyFontSize
         let isFocused = controller.focusedUnitIndex == 11
-        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: baseBodySize, isFocused: isFocused)
+        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: s.fontSize(baseBodySize), isFocused: isFocused)
         let isProperPhase = controller.phase == .properNounDemo
         let beat = controller.properNounDemoBeat
         let isLookupVisible = isProperPhase && beat >= .properNounLookupOpened
@@ -1544,7 +1623,7 @@ private struct OnboardingUnit11Card: View {
             : nil
 
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: s.pt(14)) {
                 OnboardingTokenizedSentenceView(
                     unit: OnboardingArticleFixture.unit11,
                     fontSize: fontSize,
@@ -1588,7 +1667,8 @@ private struct OnboardingUnit11Card: View {
                     text: OnboardingPhase43Fixtures.unit11Zh,
                     isFocused: isFocused,
                     baseBodySize: baseBodySize,
-                    palette: palette
+                    palette: palette,
+                    s: s
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
@@ -1599,7 +1679,7 @@ private struct OnboardingUnit11Card: View {
                     palette: palette
                 )
                 .equatable()
-                .padding(.top, 14)
+                .padding(.top, s.pt(14))
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
@@ -1612,11 +1692,11 @@ private struct OnboardingUnit11Card: View {
                     palette: palette
                 )
                 .equatable()
-                .padding(.top, 12)
+                .padding(.top, s.pt(12))
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace)
+        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace, s: s)
         .animation(.easeOut(duration: 0.24), value: controller.isUnit11TranslationVisible)
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28), value: isLookupVisible)
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28), value: isCalloutVisible)
@@ -1627,9 +1707,13 @@ private struct OnboardingUnit11Card: View {
 // MARK: - Unit 12 (Phase 4-3 #6): Cross-Sentence Coreference Resolution + Warm Callout
 
 private struct OnboardingUnit12Card: View {
+    @Environment(\.interfaceScale) private var uiScale
+
     let controller: OnboardingController
     let cursorTracker: SimulatedCursorPositionTracker
     let focusCardNamespace: Namespace.ID
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     private var connectedModelId: String? {
         if case let .connected(outcome) = controller.aiChoiceResult {
@@ -1642,7 +1726,7 @@ private struct OnboardingUnit12Card: View {
         let palette = controller.palette
         let baseBodySize = controller.selectedFontSize.bodyFontSize
         let isFocused = controller.focusedUnitIndex == 12
-        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: baseBodySize, isFocused: isFocused)
+        let fontSize = RichFontMetrics.fontSize(for: .paragraph, baseBodySize: s.fontSize(baseBodySize), isFocused: isFocused)
         let isCorefPhase = controller.phase == .coreferenceDemo
         let beat = controller.coreferenceDemoBeat
         let isCorefResolved = isCorefPhase && beat >= .coreferenceResolved
@@ -1664,7 +1748,7 @@ private struct OnboardingUnit12Card: View {
             : nil
 
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: s.pt(14)) {
                 OnboardingTokenizedSentenceView(
                     unit: OnboardingArticleFixture.unit12,
                     fontSize: fontSize,
@@ -1707,7 +1791,8 @@ private struct OnboardingUnit12Card: View {
                     text: OnboardingPhase43Fixtures.unit12Zh,
                     isFocused: isFocused,
                     baseBodySize: baseBodySize,
-                    palette: palette
+                    palette: palette,
+                    s: s
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
@@ -1719,7 +1804,7 @@ private struct OnboardingUnit12Card: View {
                     palette: palette
                 )
                 .equatable()
-                .padding(.top, 14)
+                .padding(.top, s.pt(14))
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
@@ -1732,11 +1817,11 @@ private struct OnboardingUnit12Card: View {
                     palette: palette
                 )
                 .equatable()
-                .padding(.top, 12)
+                .padding(.top, s.pt(12))
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace, topPadding: 8)
+        .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace, s: s, topPadding: 8)
         .animation(.easeOut(duration: 0.24), value: controller.isUnit12TranslationVisible)
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28), value: isCorefResolved)
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28), value: isCalloutVisible)
@@ -1746,6 +1831,8 @@ private struct OnboardingUnit12Card: View {
 // MARK: - Phase 4-3 Outro Appendix: English README Text (Images/GIFs Excluded)
 
 private struct OnboardingReadmeAppendixView: View, Equatable {
+    @Environment(\.interfaceScale) private var uiScale
+
     let selectedTheme: AppTheme
     let baseBodySize: CGFloat
     let isGliding: Bool
@@ -1757,109 +1844,112 @@ private struct OnboardingReadmeAppendixView: View, Equatable {
         lhs.isGliding == rhs.isGliding
     }
 
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: s.pt(10)) {
             ForEach(OnboardingPhase43Fixtures.readmeAppendixBlocks) { block in
                 blockView(block)
                     .id(OnboardingReaderStageView.readmeBlockScrollID(block.id))
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.top, 4)
+        .padding(.horizontal, s.pt(18))
+        .padding(.top, s.pt(4))
         .animation(.easeOut(duration: 0.28), value: isGliding)
     }
 
     @ViewBuilder
     private func blockView(_ block: OnboardingReadmeBlock) -> some View {
+        let scaledBody = s.fontSize(baseBodySize)
         switch block.kind {
         case .heading2:
             Text(block.text)
                 .font(.system(
-                    size: RichFontMetrics.fontSize(for: .heading(2), baseBodySize: baseBodySize, isFocused: false),
+                    size: RichFontMetrics.fontSize(for: .heading(2), baseBodySize: scaledBody, isFocused: false),
                     weight: .semibold,
                     design: .serif
                 ))
                 .foregroundStyle(palette.inkPrimary)
                 .opacity(isGliding ? 0.92 : RichFontMetrics.unfocusedOpacity(for: .heading(2)))
-                .padding(.top, 16)
-                .padding(.bottom, 2)
+                .padding(.top, s.pt(16))
+                .padding(.bottom, s.pt(2))
 
         case .heading3:
             Text(block.text)
                 .font(.system(
-                    size: RichFontMetrics.fontSize(for: .heading(3), baseBodySize: baseBodySize, isFocused: false),
+                    size: RichFontMetrics.fontSize(for: .heading(3), baseBodySize: scaledBody, isFocused: false),
                     weight: .semibold,
                     design: .serif
                 ))
                 .foregroundStyle(palette.inkPrimary)
                 .opacity(isGliding ? 0.88 : RichFontMetrics.unfocusedOpacity(for: .heading(3)))
-                .padding(.top, 10)
+                .padding(.top, s.pt(10))
 
         case .paragraph:
             Text(block.text)
                 .font(.system(
-                    size: RichFontMetrics.fontSize(for: .paragraph, baseBodySize: baseBodySize, isFocused: false),
+                    size: RichFontMetrics.fontSize(for: .paragraph, baseBodySize: scaledBody, isFocused: false),
                     weight: .regular,
                     design: .serif
                 ))
                 .foregroundStyle(palette.inkPrimary)
-                .lineSpacing(5)
+                .lineSpacing(s.pt(5))
                 .opacity(isGliding ? 0.82 : RichFontMetrics.unfocusedOpacity(for: .paragraph))
                 .fixedSize(horizontal: false, vertical: true)
 
         case .bullet:
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .top, spacing: s.pt(10)) {
                 Text("•")
                     .font(.system(
-                        size: RichFontMetrics.fontSize(for: .listItem, baseBodySize: baseBodySize, isFocused: false),
+                        size: RichFontMetrics.fontSize(for: .listItem, baseBodySize: scaledBody, isFocused: false),
                         weight: .semibold,
                         design: .serif
                     ))
                     .foregroundStyle(palette.inkMuted)
 
-                bulletText(block)
-                    .lineSpacing(5)
+                bulletText(block, scaledBody: scaledBody)
+                    .lineSpacing(s.pt(5))
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .opacity(isGliding ? 0.82 : RichFontMetrics.unfocusedOpacity(for: .listItem))
-            .padding(.leading, 4)
+            .padding(.leading, s.pt(4))
 
         case .quote:
-            HStack(alignment: .top, spacing: 12) {
-                RoundedRectangle(cornerRadius: 2)
+            HStack(alignment: .top, spacing: s.pt(12)) {
+                RoundedRectangle(cornerRadius: s.pt(2))
                     .fill(selectedTheme.richQuoteBarColor)
-                    .frame(width: 3)
+                    .frame(width: s.pt(3))
 
-                bulletText(block)
-                    .lineSpacing(5)
+                bulletText(block, scaledBody: scaledBody)
+                    .lineSpacing(s.pt(5))
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.vertical, 6)
-            .padding(.leading, 4)
+            .padding(.vertical, s.pt(6))
+            .padding(.leading, s.pt(4))
             .opacity(isGliding ? 0.80 : RichFontMetrics.unfocusedOpacity(for: .quote))
 
         case .codeBlock:
             Text(block.text)
-                .font(.system(size: max(12.5, baseBodySize * 0.66), weight: .regular, design: .monospaced))
+                .font(s.font(max(12.5, baseBodySize * 0.66), weight: .regular, design: .monospaced))
                 .foregroundStyle(palette.inkPrimary)
-                .lineSpacing(4)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 11)
+                .lineSpacing(s.pt(4))
+                .padding(.horizontal, s.pt(14))
+                .padding(.vertical, s.pt(11))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(selectedTheme.richCodeBackground, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .background(selectedTheme.richCodeBackground, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                         .stroke(palette.borderHairline, lineWidth: 1)
                 )
                 .opacity(isGliding ? 0.84 : 0.48)
-                .padding(.vertical, 4)
+                .padding(.vertical, s.pt(4))
         }
     }
 
-    private func bulletText(_ block: OnboardingReadmeBlock) -> Text {
-        let size = RichFontMetrics.fontSize(for: .listItem, baseBodySize: baseBodySize, isFocused: false)
+    private func bulletText(_ block: OnboardingReadmeBlock, scaledBody: CGFloat) -> Text {
+        let size = RichFontMetrics.fontSize(for: .listItem, baseBodySize: scaledBody, isFocused: false)
         if let leadBold = block.leadBold, !leadBold.isEmpty {
             return Text("\(leadBold): ")
                 .font(.system(size: size, weight: .semibold, design: .serif))

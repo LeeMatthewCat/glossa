@@ -88,6 +88,8 @@ struct CollapsibleDefinitionsView: View {
     let palette: ThemePalette
 
     @State private var isExpanded: Bool
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     init(
         definitions: [DictionaryDefinition],
@@ -137,20 +139,20 @@ struct CollapsibleDefinitionsView: View {
             isCollapsible: isCollapsible
         )
 
-        VStack(alignment: .leading, spacing: rowSpacing) {
+        VStack(alignment: .leading, spacing: s.pt(rowSpacing)) {
             ForEach(Array(displayedDefinitions.enumerated()), id: \.offset) { _, def in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: s.pt(8)) {
                     if !def.pos.isEmpty {
                         Text(def.pos)
-                            .font(.system(size: 12.5, weight: .semibold))
+                            .font(s.font(12.5, weight: .semibold))
                             .foregroundStyle(palette.accent)
-                            .frame(minWidth: 24, alignment: .leading)
+                            .frame(minWidth: s.pt(24), alignment: .leading)
                     }
 
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: s.pt(2)) {
                         if !def.zh.isEmpty {
                             Text(def.zh)
-                                .font(.system(size: zhFontSize, weight: zhFontWeight))
+                                .font(s.font(zhFontSize, weight: zhFontWeight))
                                 .foregroundStyle(palette.inkPrimary)
                                 .lineLimit(zhLimit)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -160,7 +162,7 @@ struct CollapsibleDefinitionsView: View {
                             showEnglishDefinitions: showEnglishDefinitions
                         ) {
                             Text(def.en)
-                                .font(.system(size: 13))
+                                .font(s.font(13))
                                 .foregroundStyle(palette.inkMuted)
                                 .lineLimit(enLimit)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -175,14 +177,14 @@ struct CollapsibleDefinitionsView: View {
                         isExpanded.toggle()
                     }
                 } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: s.pt(4)) {
                         Text(isExpanded ? "收合" : "展開完整釋義")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(s.font(12, weight: .medium))
                         Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(s.icon(10, weight: .semibold))
                     }
                     .foregroundStyle(palette.accent)
-                    .padding(.vertical, 2)
+                    .padding(.vertical, s.pt(2))
                 }
                 .buttonStyle(.plain)
             }
