@@ -35,5 +35,9 @@ export lightColors = tokens : base.colors {
   root-border: rgb(81.5686%, 84.3137%, 87.8431%),
   root-ink: rgb(11.7647%, 16.0784%, 23.1373%),
   root-active-bg: rgb(11.7647%, 16.0784%, 23.1373%),
-  root-active-ink: .white
+  root-active-ink: .white,
+  selection-bg: rgb(79%, 88%, 98%),
+  selection-border: rgb(56%, 73%, 92%),
+  unknown-border: rgb(90%, 73%, 73%),
+  backdrop-scrim: rgb(72%, 75%, 79%)
 }

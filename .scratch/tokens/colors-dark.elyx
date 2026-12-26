@@ -55,5 +55,9 @@ export darkColors = tokens : base.colors {
   variant-border: rgb(16.8627%, 38.4314%, 37.6471%),
   variant-ink: rgb(42.3529%, 83.1373%, 77.6471%),
   variant-active-bg: rgb(5.098%, 58.0392%, 53.3333%),
-  variant-active-ink: .white
+  variant-active-ink: .white,
+  selection-bg: rgb(20%, 34%, 52%),
+  selection-border: rgb(34%, 52%, 76%),
+  unknown-border: rgb(42%, 22%, 24%),
+  backdrop-scrim: rgb(3%, 3%, 4%)
 }

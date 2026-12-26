@@ -61,5 +61,9 @@ export colors = tokens {
   variant-border: rgb(74.5098%, 84.7059%, 85.8824%),
   variant-ink: rgb(9.0196%, 36.0784%, 40%),
   variant-active-bg: rgb(9.0196%, 36.0784%, 40%),
-  variant-active-ink: .white
+  variant-active-ink: .white,
+  selection-bg: rgb(82%, 89%, 96%),
+  selection-border: rgb(62%, 75%, 89%),
+  unknown-border: rgb(91%, 74%, 74%),
+  backdrop-scrim: rgb(74%, 72%, 69%)
 }
