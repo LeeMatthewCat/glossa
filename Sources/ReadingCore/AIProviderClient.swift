@@ -382,6 +382,8 @@ public struct AIProviderClient: Sendable {
             return try await transport.send(request)
         } catch is CancellationError {
             throw CancellationError()
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw CancellationError()
         } catch let error as AIError {
             throw error
         } catch {
@@ -530,7 +532,11 @@ public struct AIProviderClient: Sendable {
                   let parts = content["parts"] as? [[String: Any]] else {
                 throw AIError.decodingError("Google AI Studio 回應缺少候選內容。")
             }
-            let text = parts.compactMap { $0["text"] as? String }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = parts
+                .filter { ($0["thought"] as? Bool) != true }
+                .compactMap { $0["text"] as? String }
+                .joined()
+                .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else {
                 throw AIError.decodingError("Google AI Studio 回傳空內容。")
             }

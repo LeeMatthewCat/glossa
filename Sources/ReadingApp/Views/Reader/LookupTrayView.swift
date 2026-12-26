@@ -10,8 +10,10 @@ struct LookupTrayView: View {
     var fallbackNotice: String? = nil
     var contextualSense: ContextualWordSense? = nil
     var isContextualSenseLoading: Bool = false
+    var contextualQuotaNotice: LookupContextualQuotaNotice = .none
     var canRetryContextualSense: Bool? = nil
     var onRetryContextualSense: (() -> Void)? = nil
+    var onOpenAISettings: (() -> Void)? = nil
     var onSelectFallbackPhrase: ((ContextualFallbackPhrase) -> Void)? = nil
     var selectionMode: ReadingTapMode = .word
     var matchedPhrase: DetectedPhrase? = nil
@@ -39,9 +41,10 @@ struct LookupTrayView: View {
     @State private var properNoteDraft: String = ""
     @State private var properNoteSaveTask: Task<Void, Never>? = nil
     @State private var showInflections: Bool = true
-    @State private var showRelatedWords: Bool = false
+    @State private var showRelatedWords: Bool = true
     @State private var noteSavedFeedback: Bool = false
     @State private var cramFourWayActiveLemma: String? = nil
+    @State private var wordRootDrawerOwnerToken: UUID? = nil
 
     private var palette: ThemePalette { appState.palette }
     private var s: InterfaceScaler { InterfaceScaler(uiScale) }
@@ -183,34 +186,45 @@ struct LookupTrayView: View {
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
         .onAppear {
+            let token = UUID()
+            wordRootDrawerOwnerToken = token
             syncLocalState(resetDisclosures: true)
             appState.loadWordRootDrawer(
                 forLemma: result.lemma,
                 in: .readerLookup,
-                isProperNoun: result.showingProperNoun
+                isProperNoun: result.showingProperNoun,
+                ownerToken: token
             )
         }
         .onChange(of: result.lemma) { _, newLemma in
+            let token = wordRootDrawerOwnerToken ?? UUID()
+            wordRootDrawerOwnerToken = token
             syncLocalState(resetDisclosures: true)
             appState.loadWordRootDrawer(
                 forLemma: newLemma,
                 in: .readerLookup,
-                isProperNoun: result.showingProperNoun
+                isProperNoun: result.showingProperNoun,
+                ownerToken: token
             )
         }
         .onChange(of: result.showingProperNoun) { _, isProper in
+            let token = wordRootDrawerOwnerToken ?? UUID()
+            wordRootDrawerOwnerToken = token
             syncLocalState(resetDisclosures: true)
             appState.loadWordRootDrawer(
                 forLemma: result.lemma,
                 in: .readerLookup,
-                isProperNoun: isProper
+                isProperNoun: isProper,
+                ownerToken: token
             )
         }
         .onChange(of: appState.dataRevision) { _, _ in
             appState.refreshWordRootDrawer(in: .readerLookup)
         }
         .onDisappear {
-            appState.resetWordRootDrawer(in: .readerLookup)
+            if let token = wordRootDrawerOwnerToken {
+                appState.resetWordRootDrawer(in: .readerLookup, ownerToken: token)
+            }
         }
         .onChange(of: result.properNounEntry?.properNote) { _, newValue in
             if let newValue, newValue != properNoteDraft {
@@ -220,9 +234,12 @@ struct LookupTrayView: View {
     }
 
     private var shouldShowWordRootDrawer: Bool {
-        !result.showingProperNoun
+        let normalizedLemma = result.lemma.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return !result.showingProperNoun
             && selectionMode != .coreference
+            && selectionMode != .phrase
             && appState.readerWordRootDrawer.isVisible
+            && appState.readerWordRootDrawer.lemma == normalizedLemma
     }
 
     private func syncLocalState(resetDisclosures: Bool) {
@@ -780,7 +797,7 @@ struct LookupTrayView: View {
     private var leftColumn: some View {
         let effectiveLoading = isContextualSenseLoading || isManualExpandPending
         let definitions = result.dictionaryEntry?.definitions ?? []
-        let hasUnifiedContent = effectiveLoading || contextualSense != nil || !definitions.isEmpty
+        let hasUnifiedContent = effectiveLoading || contextualSense != nil || contextualQuotaNotice != .none || !definitions.isEmpty
 
         return VStack(alignment: .leading, spacing: s.pt(12)) {
             if result.showingProperNoun {
@@ -794,6 +811,7 @@ struct LookupTrayView: View {
                         source: result.dictionaryEntry?.source ?? .offlineReference,
                         contextualSense: contextualSense,
                         isLoading: effectiveLoading,
+                        quotaNotice: contextualQuotaNotice,
                         selectionMode: selectionMode,
                         hasTopPhraseSwitch: showPhraseCapsuleSwitch,
                         canRetry: onRetryContextualSense != nil
@@ -802,6 +820,7 @@ struct LookupTrayView: View {
                         resetKey: result.lemma,
                         palette: palette,
                         onRetryContextualSense: onRetryContextualSense,
+                        onOpenAISettings: onOpenAISettings ?? { appState.openAISettings() },
                         onSelectFallbackPhrase: onSelectFallbackPhrase
                     )
                 }

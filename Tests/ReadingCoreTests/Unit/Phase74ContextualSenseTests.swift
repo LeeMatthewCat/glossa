@@ -89,7 +89,7 @@ final class Phase74ContextualSenseTests: XCTestCase {
         XCTAssertEqual(outcome.sense.senseZh, "形成；建立；構成")
         XCTAssertNil(outcome.sense.fallbackPhrase)
 
-        // Verify prompt carries numbered definitions using exact 0-based indices and maxOutputTokens == 220
+        // Verify prompt carries numbered definitions using exact 0-based indices and maxOutputTokens == 1024
         XCTAssertEqual(transport.requests.count, 1)
         let body = extractPromptText(from: transport.requests[0])
         XCTAssertTrue(body.contains("[0] 名：表格；表單"), "Prompt must include [0] Chinese definition")
@@ -97,7 +97,7 @@ final class Phase74ContextualSenseTests: XCTestCase {
         XCTAssertTrue(body.contains("[2] 動：形成；建立；構成"), "Prompt must preserve exact 0-based index [2]")
         let jsonBody = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(transport.requests[0].httpBody)) as? [String: Any])
         let genCfg = try XCTUnwrap(jsonBody["generationConfig"] as? [String: Any])
-        XCTAssertEqual(genCfg["maxOutputTokens"] as? Int, 220)
+        XCTAssertEqual(genCfg["maxOutputTokens"] as? Int, 1024)
     }
 
     func testLookupResolvesMergedOfflineAndFallbackDefinitionsWhenNilPassed() async throws {

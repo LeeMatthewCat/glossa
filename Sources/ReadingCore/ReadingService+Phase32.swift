@@ -923,7 +923,7 @@ extension ReadingService {
             try await aiOrchestrator.executeTextTask(
                 config: config,
                 skipModelId: skipModelId,
-                maxOutputTokens: 1024,
+                maxOutputTokens: 2048,
                 expectJSON: true
             ) { model in
                 // Dynamically rescale chunk per attempting model's `inputTokenLimit` (ADR-0005),
@@ -1624,7 +1624,7 @@ extension ReadingService {
         let result = try await aiOrchestrator.executeTextTask(
             config: config,
             skipModelId: nil,
-            maxOutputTokens: 320,
+            maxOutputTokens: 1024,
             expectJSON: true
         ) { model in
             let window = CoreferenceContextWindow.build(

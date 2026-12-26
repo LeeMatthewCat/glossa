@@ -453,4 +453,376 @@ final class Phase74LookupWhiteBoxTests: XCTestCase {
             }
         }
     }
+
+    // MARK: - 9. Variant A Inline Quota Notice Planner & Render Smoke Test
+
+    func testVariantAQuotaNoticeShownOnlyWhenIdleWithoutContextualSense() {
+        let retryAt = Date().addingTimeInterval(25)
+
+        let coolingPlan = LookupContextualPresentationPlanner.plan(
+            definitions: sampleDefinitions,
+            source: .offlineReference,
+            contextualSense: nil,
+            isLoading: false,
+            quotaNotice: .coolingDown(retryAt: retryAt),
+            isExpanded: false,
+            selectionMode: .word,
+            hasTopPhraseSwitch: false,
+            canRetry: true
+        )
+        XCTAssertFalse(coolingPlan.showLoadingRow)
+        XCTAssertEqual(coolingPlan.quotaNotice, .coolingDown(retryAt: retryAt))
+
+        let exhaustedPlan = LookupContextualPresentationPlanner.plan(
+            definitions: sampleDefinitions,
+            source: .offlineReference,
+            contextualSense: nil,
+            isLoading: false,
+            quotaNotice: .dailyExhausted,
+            isExpanded: false,
+            selectionMode: .word,
+            hasTopPhraseSwitch: false,
+            canRetry: true
+        )
+        XCTAssertEqual(exhaustedPlan.quotaNotice, .dailyExhausted)
+
+        let failedPlan = LookupContextualPresentationPlanner.plan(
+            definitions: sampleDefinitions,
+            source: .offlineReference,
+            contextualSense: nil,
+            isLoading: false,
+            quotaNotice: .failed(reason: "模型回傳內容為空"),
+            isExpanded: false,
+            selectionMode: .word,
+            hasTopPhraseSwitch: false,
+            canRetry: true
+        )
+        XCTAssertEqual(failedPlan.quotaNotice, .failed(reason: "模型回傳內容為空"))
+
+        // Loading suppresses quota notice
+        let loadingPlan = LookupContextualPresentationPlanner.plan(
+            definitions: sampleDefinitions,
+            source: .offlineReference,
+            contextualSense: nil,
+            isLoading: true,
+            quotaNotice: .coolingDown(retryAt: retryAt),
+            isExpanded: false,
+            selectionMode: .word,
+            hasTopPhraseSwitch: false,
+            canRetry: true
+        )
+        XCTAssertTrue(loadingPlan.showLoadingRow)
+        XCTAssertEqual(loadingPlan.quotaNotice, .none)
+
+        // Resolved contextual sense suppresses quota notice
+        let resolvedPlan = LookupContextualPresentationPlanner.plan(
+            definitions: sampleDefinitions,
+            source: .offlineReference,
+            contextualSense: makeSense(matchKind: .exactMatch, matchedIndex: 0),
+            isLoading: false,
+            quotaNotice: .dailyExhausted,
+            isExpanded: false,
+            selectionMode: .word,
+            hasTopPhraseSwitch: false,
+            canRetry: true
+        )
+        XCTAssertEqual(resolvedPlan.quotaNotice, .none)
+    }
+
+    // MARK: - 10. Phase 7-4 (#186): All 8 States Preserve Examples, Related Words, Toolbar & Word-Root Drawer
+
+    private func resolveSampleReferenceDBPath() throws -> String {
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        for _ in 0..<8 {
+            let candidate = dir.appendingPathComponent("data/sample_reference.sqlite")
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                return candidate.path
+            }
+            dir = dir.deletingLastPathComponent()
+        }
+        throw NSError(
+            domain: "Phase74LookupWhiteBoxTests",
+            code: 1,
+            userInfo: [NSLocalizedDescriptionKey: "Cannot locate data/sample_reference.sqlite"]
+        )
+    }
+
+    func testAllEightPhase74StatesPreserveExamplesRelatedWordsToolbarAndDrawerAcrossThemes() throws {
+        let refDict = try ReferenceDictionary(path: try resolveSampleReferenceDBPath())
+        let service = ReadingService(userDB: try UserDatabase(path: ":memory:"), referenceDictionary: refDict)
+        let appState = AppState(service: service)
+
+        // Collect `reject` so familiarity segmented control + tag editor render in active-word states
+        let activeReject = try service.collectActiveWord(lemma: "reject", displayForm: "reject")
+        _ = try service.addTag("精讀", toLemma: "reject", isProperNoun: false)
+
+        let wordExamples = [
+            DictionaryExample(en: "The committee decided to reject the proposal.", zh: "委員會決定否決這項提案。"),
+            DictionaryExample(en: "She rejected every compromise offered.", zh: "她拒絕了所有提出的妥協方案。")
+        ]
+        let wordRelated = RelatedWordGroups(
+            posFamily: [RelatedWordItem(lemma: "rejection", english: "rejection", zhBrief: "拒絕；駁回", pos: "名", relationType: .posFamily)],
+            synonyms: [RelatedWordItem(lemma: "decline", english: "decline", zhBrief: "婉拒", pos: "動", relationType: .synonym)]
+        )
+        let wordEntry = DictionaryEntry(
+            lemma: "reject",
+            ipa: "/rɪˈdʒekt/",
+            primaryPos: "動",
+            zhBrief: "拒絕；駁回",
+            definitions: sampleDefinitions,
+            examples: wordExamples,
+            inflections: [DictionaryInflection(label: "過去式", form: "rejected")],
+            wordFreq: 850,
+            relatedGroups: wordRelated,
+            source: .offlineReference
+        )
+        let activeWordLookup = WordLookupResult(
+            surfaceForm: "reject",
+            lemma: "reject",
+            inflectionLabel: nil,
+            dictionaryEntry: wordEntry,
+            generalEntry: activeReject,
+            properNounEntry: nil,
+            isIgnored: false,
+            extendedSourceLemma: nil,
+            counterpartInfo: nil,
+            showingProperNoun: false,
+            generalTags: ["精讀"]
+        )
+
+        let phraseExamples = [
+            DictionaryExample(en: "It was a lot of information to take in at once.", zh: "一次要吸收的資訊太多了。")
+        ]
+        let phraseRelated = RelatedWordGroups(
+            synonyms: [RelatedWordItem(lemma: "absorb", english: "absorb", zhBrief: "吸收", pos: "動", relationType: .synonym)]
+        )
+        let phraseEntry = DictionaryEntry(
+            lemma: "take in",
+            ipa: "/teɪk ɪn/",
+            primaryPos: "片",
+            zhBrief: "吸收；領會；接納",
+            definitions: [
+                DictionaryDefinition(pos: "片", zh: "吸收；領會；接納（觀點或資訊）", en: "absorb or understand"),
+                DictionaryDefinition(pos: "片", zh: "收留；欺騙；改小（衣物）", en: "deceive or make smaller")
+            ],
+            examples: phraseExamples,
+            inflections: [],
+            wordFreq: 500,
+            relatedGroups: phraseRelated,
+            source: .offlineReference
+        )
+        let phraseLookup = WordLookupResult(
+            surfaceForm: "take in",
+            lemma: "take in",
+            inflectionLabel: nil,
+            dictionaryEntry: phraseEntry,
+            generalEntry: nil,
+            properNounEntry: nil,
+            isIgnored: false,
+            extendedSourceLemma: nil,
+            counterpartInfo: nil,
+            showingProperNoun: false
+        )
+
+        // Verify target highlighting works in both single-word (with inflection) and multi-word phrase examples
+        let wordTokens = service.tokenize(wordExamples[1].en)
+        let highlightedWordIds = ExampleHighlightHelper.matchedEnglishTokenIds(
+            tokens: wordTokens,
+            lemma: "reject",
+            surfaceForms: ["reject"],
+            inflections: ["rejected"],
+            resolveLemma: { service.resolveLemma(for: $0).lemma }
+        )
+        XCTAssertEqual(
+            wordTokens.filter { highlightedWordIds.contains($0.id) }.map(\.text),
+            ["rejected"]
+        )
+
+        let phraseTokens = service.tokenize(phraseExamples[0].en)
+        let highlightedPhraseIds = ExampleHighlightHelper.matchedEnglishTokenIds(
+            tokens: phraseTokens,
+            lemma: "take in",
+            surfaceForms: ["take in"],
+            inflections: [],
+            resolveLemma: { service.resolveLemma(for: $0).lemma }
+        )
+        XCTAssertEqual(
+            phraseTokens.filter { highlightedPhraseIds.contains($0.id) }.map(\.text),
+            ["take", "in"]
+        )
+
+        let detectedTakeIn = DetectedPhrase(
+            focusIndex: 1,
+            lemma: "take in",
+            displayForm: "take in",
+            isDiscontinuous: false,
+            wordPositions: [4, 5],
+            provider: "offline",
+            modelId: "layer1-dict"
+        )
+
+        struct StateFixture {
+            let name: String
+            let result: WordLookupResult
+            let isLoading: Bool
+            let sense: ContextualWordSense?
+            let mode: ReadingTapMode
+            let matchedPhrase: DetectedPhrase?
+            let expandWordRoot: Bool
+        }
+
+        let allEightStates: [StateFixture] = [
+            StateFixture(name: "stateLoading", result: activeWordLookup, isLoading: true, sense: nil, mode: .word, matchedPhrase: nil, expandWordRoot: false),
+            StateFixture(name: "stateExactMatch", result: activeWordLookup, isLoading: false, sense: makeSense(matchKind: .exactMatch, matchedIndex: 2), mode: .word, matchedPhrase: nil, expandWordRoot: true),
+            StateFixture(name: "statePartialNuance", result: activeWordLookup, isLoading: false, sense: makeSense(matchKind: .partialNuance, matchedIndex: 1, senseZh: "當句微調釋義"), mode: .word, matchedPhrase: nil, expandWordRoot: false),
+            StateFixture(name: "stateNewSense", result: activeWordLookup, isLoading: false, sense: makeSense(matchKind: .newSense, pos: "名", senseZh: "時期、當年"), mode: .word, matchedPhrase: nil, expandWordRoot: false),
+            StateFixture(name: "statePhraseMerged", result: phraseLookup, isLoading: false, sense: makeSense(matchKind: .exactMatch, matchedIndex: 0, pos: "片", senseZh: "吸收；領會；接納"), mode: .phrase, matchedPhrase: detectedTakeIn, expandWordRoot: false),
+            StateFixture(name: "statePhraseLateAI", result: activeWordLookup, isLoading: false, sense: makeSense(matchKind: .exactMatch, matchedIndex: 0), mode: .word, matchedPhrase: detectedTakeIn, expandWordRoot: false),
+            StateFixture(name: "statePhraseFallback", result: activeWordLookup, isLoading: false, sense: makeSense(matchKind: .newSense, pos: "動", senseZh: "吸收、接納", fallbackPhrase: ContextualFallbackPhrase(displayForm: "take in", lemma: "take in")), mode: .word, matchedPhrase: nil, expandWordRoot: false),
+            StateFixture(name: "stateOffline", result: activeWordLookup, isLoading: false, sense: nil, mode: .word, matchedPhrase: nil, expandWordRoot: false)
+        ]
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 980, height: 760),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        defer { window.orderOut(nil) }
+
+        var collapsedHeight: CGFloat = 0
+        var expandedDrawerHeight: CGFloat = 0
+
+        for theme in [AppTheme.paper, .light, .dark] {
+            appState.preferences.theme = theme
+            for fixture in allEightStates {
+                appState.loadWordRootDrawer(forLemma: fixture.result.lemma, in: .readerLookup)
+                if fixture.expandWordRoot {
+                    appState.toggleWordRootDrawerExpanded(in: .readerLookup)
+                    XCTAssertTrue(appState.readerWordRootDrawer.isExpanded)
+                } else if fixture.mode == .phrase {
+                    XCTAssertFalse(appState.readerWordRootDrawer.isVisible, "Multi-word phrase must hide word-root drawer")
+                }
+
+                let tray = LookupTrayView(
+                    appState: appState,
+                    result: fixture.result,
+                    history: LookupHistory(entries: [LookupItem(surfaceForm: fixture.result.surfaceForm, lemma: fixture.result.lemma)]),
+                    contextualSense: fixture.sense,
+                    isContextualSenseLoading: fixture.isLoading,
+                    canRetryContextualSense: true,
+                    onRetryContextualSense: {},
+                    onSelectFallbackPhrase: { _ in },
+                    selectionMode: fixture.mode,
+                    matchedPhrase: fixture.matchedPhrase,
+                    clickedWordText: "take",
+                    canExpandLeft: true,
+                    canExpandRight: true,
+                    availableWidth: 940,
+                    onSelectHistoryIndex: { _ in },
+                    onGoBack: {},
+                    onLookupChained: { _ in },
+                    onRefreshLookup: { _ in },
+                    onSwitchSelectionMode: { _ in },
+                    onExpandSelection: { _ in },
+                    onClose: {}
+                )
+                let hosting = NSHostingView(rootView: tray.frame(width: 940))
+                window.contentView = hosting
+                window.layoutIfNeeded()
+                hosting.layoutSubtreeIfNeeded()
+
+                if fixture.expandWordRoot {
+                    // Expand after initial appear (which resets to collapsed by design)
+                    let staleToken = UUID()
+                    appState.resetWordRootDrawer(in: .readerLookup, ownerToken: staleToken)
+                    XCTAssertTrue(appState.readerWordRootDrawer.isVisible)
+                    appState.toggleWordRootDrawerExpanded(in: .readerLookup)
+                    XCTAssertTrue(appState.readerWordRootDrawer.isExpanded)
+                    window.layoutIfNeeded()
+                    hosting.layoutSubtreeIfNeeded()
+                }
+
+                let height = hosting.fittingSize.height
+                XCTAssertGreaterThan(height, 140, "\(fixture.name) in \(theme) must render with examples, related words, and toolbar")
+                if theme == .paper {
+                    if fixture.name == "stateOffline" { collapsedHeight = height }
+                    if fixture.name == "stateExactMatch" { expandedDrawerHeight = height }
+                }
+            }
+        }
+
+        XCTAssertGreaterThan(
+            expandedDrawerHeight,
+            collapsedHeight + 40,
+            "#stateExactMatch with expanded word-root drawer should expand tray height beyond collapsed state"
+        )
+    }
+
+    // MARK: - 11. Phase 7-4 (#187): Shared Inline AI Status Notice Row & Retry Capsule Button
+
+    func testSharedInlineNoticeRowAndRetryCapsuleRenderAcrossAllQuotaStatesAndThemes() {
+        let retryAt = Date().addingTimeInterval(18)
+        let notices: [(String, LookupContextualQuotaNotice)] = [
+            ("coolingDown", .coolingDown(retryAt: retryAt)),
+            ("dailyExhausted", .dailyExhausted),
+            ("failedWithReason", .failed(reason: "模型回傳內容為空")),
+            ("failedEmptyReason", .failed(reason: ""))
+        ]
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: 320),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+
+        for theme in AppTheme.allCases {
+            let palette = ThemePalette.forTheme(theme)
+
+            // Direct smoke test of shared inline notice row + retry capsule
+            let sharedRow = LookupInlineNoticeRow(
+                systemImage: "clock",
+                iconColor: palette.hlLearningInk,
+                message: "AI 額度冷卻中，約 18 秒後自動判斷…",
+                messageColor: palette.hlLearningInk,
+                monospacedDigits: true
+            ) {
+                LookupInlineRetryCapsuleButton(
+                    palette: palette,
+                    helpText: "立即重新嘗試 AI 語意判斷",
+                    action: {}
+                )
+            }
+            let rowHost = NSHostingView(rootView: sharedRow.frame(width: 560))
+            window.contentView = rowHost
+            window.layoutIfNeeded()
+            rowHost.layoutSubtreeIfNeeded()
+            XCTAssertGreaterThan(rowHost.fittingSize.height, 18, "Shared inline notice row must render cleanly in \(theme)")
+
+            // Render all 3 Variant A notice rows via LookupUnifiedDefinitionsView
+            for (label, notice) in notices {
+                let view = LookupUnifiedDefinitionsView(
+                    definitions: sampleDefinitions,
+                    source: .offlineReference,
+                    contextualSense: nil,
+                    isLoading: false,
+                    quotaNotice: notice,
+                    selectionMode: .word,
+                    hasTopPhraseSwitch: false,
+                    canRetry: true,
+                    showEnglishDefinitions: false,
+                    resetKey: "run-\(label)",
+                    palette: palette,
+                    onRetryContextualSense: {},
+                    onOpenAISettings: {}
+                )
+                let host = NSHostingView(rootView: view.frame(width: 560))
+                window.contentView = host
+                window.layoutIfNeeded()
+                host.layoutSubtreeIfNeeded()
+                XCTAssertGreaterThan(host.fittingSize.height, 60, "Unified view with notice \(label) must render in \(theme)")
+            }
+        }
+    }
 }

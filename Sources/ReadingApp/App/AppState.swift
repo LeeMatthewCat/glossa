@@ -121,6 +121,7 @@ public final class AppState {
     public var quickPreviewSession: QuickPreviewSession? = nil
     public var readerWordRootDrawer: WordRootDrawerState = .init()
     public var vocabWordRootDrawer: WordRootDrawerState = .init()
+    @ObservationIgnored var wordRootDrawerOwnerTokens: [WordRootDrawerSlot: UUID] = [:]
 
     // MARK: - Morpheme & Root Library State (Phase 6-2 / 6-3, #136, #145)
 

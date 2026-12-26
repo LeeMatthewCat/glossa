@@ -1,5 +1,13 @@
 import Foundation
 
+/// Current availability of an AI model queue for UI feedback and automatic cooldown retry.
+public enum AIQueueAvailabilityStatus: Equatable, Sendable {
+    case available
+    case coolingDown(retryAt: Date)
+    case dailyExhausted
+    case unavailable
+}
+
 /// Multi-provider priority queue orchestrator with local RPM/TPM/RPD tracking (PT midnight reset),
 /// 429 cooldown fallback, and provider-level invalid API key suspension + single-toast tracking.
 public final class AIQueueOrchestrator: @unchecked Sendable {
@@ -25,6 +33,7 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
     private enum QuotaBlockReason {
         case rpmLimit(Date)
         case cooldown(Date)
+        case dailyLimit
         case permanent
     }
 
@@ -45,7 +54,7 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
     private var _transport: (any AIHTTPTransport)?
     private var _keyStore: any APIKeyStoring
     private var _now: @Sendable () -> Date
-    private var _retrySleep: @Sendable (UInt64) async throws -> Void
+    private let _retrySleep: (@Sendable (UInt64) async throws -> Void)?
 
     private enum CachedAPIKeyEntry {
         case loaded(String?)
@@ -59,6 +68,7 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
     private var cachedKeys: [AIProviderKind: CachedAPIKeyEntry] = [:]
     private var invalidKeyProviders: Set<AIProviderKind> = []
     private var toastedInvalidKeyProviders: Set<AIProviderKind> = []
+    private var lastFailureSummaryByQueue: [AIModelQueueKind: String] = [:]
 
     private static let pacificTimeZone: TimeZone = TimeZone(identifier: "America/Los_Angeles") ?? TimeZone(secondsFromGMT: -8 * 3600)!
 
@@ -66,13 +76,21 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         transport: (any AIHTTPTransport)? = nil,
         keyStore: any APIKeyStoring = InMemoryAPIKeyStore(),
         now: @escaping @Sendable () -> Date = { Date() },
-        retrySleep: @escaping @Sendable (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) }
+        retrySleep: (@Sendable (UInt64) async throws -> Void)? = nil
     ) {
         self.client = AIProviderClient()
         self._transport = transport
         self._keyStore = keyStore
         self._now = now
         self._retrySleep = retrySleep
+    }
+
+    private func sleepForRetry(_ nanoseconds: UInt64) async throws {
+        if let customSleep = _retrySleep {
+            try await customSleep(nanoseconds)
+        } else {
+            try await Task.sleep(nanoseconds: nanoseconds)
+        }
     }
 
     public func setTransport(_ transport: (any AIHTTPTransport)?) {
@@ -141,6 +159,10 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         lock.withLock { invalidKeyProviders.contains(provider) }
     }
 
+    public func lastFailureSummary(in queue: AIModelQueueKind = .text) -> String? {
+        lock.withLock { lastFailureSummaryByQueue[queue] }
+    }
+
     public static func effectiveRPMLimit(for configuredLimit: Int?) -> Int? {
         guard let limit = configuredLimit, limit > 0 else { return nil }
         return limit > 1 ? (limit - 1) : 1
@@ -169,6 +191,59 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
 
     public func hasAnyEligibleModel(in config: AISettingsConfig, queue: AIModelQueueKind = .text) -> Bool {
         firstEligibleModel(in: config, queue: queue) != nil
+    }
+
+    public func availabilityStatus(
+        in config: AISettingsConfig,
+        queue: AIModelQueueKind = .text,
+        estimatedTokens: Int = 0
+    ) -> AIQueueAvailabilityStatus {
+        let (transport, store) = lock.withLock { (_transport, _keyStore) }
+        guard transport != nil else { return .unavailable }
+        let now = currentDate
+        let dayKey = Self.pacificDayKey(for: now)
+        let candidates = orderedCandidateModels(in: config, queue: queue, skipModelId: nil)
+
+        var earliestRetryAt: Date? = nil
+        var sawDailyExhausted = false
+
+        for model in candidates {
+            guard (try? precheckProviderCredentials(model, keyStore: store)) == true else { continue }
+            let block: QuotaBlockReason? = lock.withLock {
+                var record = quotaByModelId[model.id] ?? ModelQuotaRecord()
+                let result = Self.evaluateQuotaLocked(
+                    model: model,
+                    record: &record,
+                    estimatedTokens: estimatedTokens,
+                    now: now,
+                    dayKey: dayKey
+                )
+                quotaByModelId[model.id] = record
+                return result
+            }
+            switch block {
+            case nil:
+                return .available
+            case .rpmLimit(let retryAt), .cooldown(let retryAt):
+                if let existing = earliestRetryAt {
+                    if retryAt < existing { earliestRetryAt = retryAt }
+                } else {
+                    earliestRetryAt = retryAt
+                }
+            case .dailyLimit:
+                sawDailyExhausted = true
+            case .permanent:
+                break
+            }
+        }
+
+        if let retryAt = earliestRetryAt {
+            return .coolingDown(retryAt: retryAt)
+        }
+        if sawDailyExhausted {
+            return .dailyExhausted
+        }
+        return .unavailable
     }
 
     public func firstEligibleModel(in config: AISettingsConfig, queue: AIModelQueueKind = .text) -> AIModelConfig? {
@@ -371,7 +446,7 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         estimateTokens: (AIModelConfig) -> Int,
         runModel: (AIModelConfig, String?, any AIHTTPTransport) async throws -> (value: Value, totalTokens: Int)
     ) async throws -> (value: Value, provider: AIProviderKind, modelId: String, totalTokens: Int, newlyInvalidProviders: [AIProviderKind]) {
-        let (transport, store, sleepFn) = lock.withLock { (_transport, _keyStore, _retrySleep) }
+        let (transport, store) = lock.withLock { (_transport, _keyStore) }
         guard let transport else {
             throw AIError.noAvailableModel(newlyInvalidProviders: [])
         }
@@ -384,6 +459,7 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         var roundCandidates = candidates
         var transientAttemptRound = 0
         var exhaustedTransientIds: Set<String> = []
+        var decodingRetriedIds: Set<String> = []
         var pendingRPMRelease: Date? = nil
         var rpmWaitCount = 0
         let maxRPMWaitAttempts = 5
@@ -424,7 +500,7 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
                         pendingRPMRelease = releaseDate
                     }
                     continue
-                case .blocked(.cooldown), .blocked(.permanent):
+                case .blocked(.cooldown), .blocked(.dailyLimit), .blocked(.permanent):
                     continue
                 }
 
@@ -443,6 +519,7 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
                 do {
                     let output = try await runModel(model, key, transport)
                     commitReservation(reservation, actualTokens: output.totalTokens, now: currentDate)
+                    lock.withLock { lastFailureSummaryByQueue[queueKind] = nil }
                     return (
                         value: output.value,
                         provider: model.provider,
@@ -467,6 +544,9 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
                         continue
                     case .decodingError:
                         lastDecodingError = error
+                        if allowTransientRetry && decodingRetriedIds.insert(model.id).inserted {
+                            nextTransientRetry.append(model)
+                        }
                         continue
                     default:
                         lastExecutionError = error
@@ -486,7 +566,7 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
                     let delay = Self.transientRetryDelaysNs[transientAttemptRound]
                     transientAttemptRound += 1
                     try Task.checkCancellation()
-                    try await sleepFn(delay)
+                    try await sleepForRetry(delay)
                     try Task.checkCancellation()
                     roundCandidates = nextTransientRetry
                     continue
@@ -502,7 +582,7 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
                     let waitSeconds = max(0.001, releaseDate.timeIntervalSince(beforeWait) + 0.001)
                     let waitNs = UInt64(ceil(waitSeconds * 1_000_000_000))
                     try Task.checkCancellation()
-                    try await sleepFn(waitNs)
+                    try await sleepForRetry(waitNs)
                     try Task.checkCancellation()
                     if currentDate <= beforeWait {
                         break
@@ -516,6 +596,9 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
             break
         }
 
+        if let summary = Self.userFacingFailureSummary(decodingError: lastDecodingError, executionError: lastExecutionError) {
+            lock.withLock { lastFailureSummaryByQueue[queueKind] = summary }
+        }
         if newlyInvalidToToast.isEmpty, let lastKeyReadError {
             throw lastKeyReadError
         }
@@ -528,6 +611,25 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
             }
         }
         throw AIError.noAvailableModel(newlyInvalidProviders: newlyInvalidToToast)
+    }
+
+    private static func userFacingFailureSummary(decodingError: AIError?, executionError: AIError?) -> String? {
+        if let err = executionError ?? decodingError {
+            switch err {
+            case .decodingError:
+                return "模型回傳內容為空"
+            case .httpError(let code, _):
+                if code == 408 || code == 500 || code == 502 || code == 503 || code == 504 {
+                    return "服務暫時繁忙（HTTP \(code)）"
+                }
+                return "請求失敗（HTTP \(code)）"
+            case .networkError:
+                return "網路連線逾時或中斷"
+            default:
+                return nil
+            }
+        }
+        return nil
     }
 
     private static func isTransientError(_ error: AIError) -> Bool {
@@ -680,7 +782,7 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         pruneAndReset(&record, now: now, dayKey: dayKey)
 
         if let rpd = model.rpdLimit, record.rpdCount >= rpd {
-            return .permanent
+            return .dailyLimit
         }
         if let until = record.cooldownUntil, now < until {
             return .cooldown(until)
@@ -692,8 +794,22 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         }
         if let tpm = model.tpmLimit {
             let usedWindowTokens = record.rpmSlots.reduce(0) { $0 + $1.tokens }
-            if usedWindowTokens + max(0, estimatedTokens) > tpm {
-                return .permanent
+            let needed = max(0, estimatedTokens)
+            if usedWindowTokens + needed > tpm {
+                guard needed <= tpm, !record.rpmSlots.isEmpty else {
+                    return .permanent
+                }
+                let sortedSlots = record.rpmSlots.sorted { $0.date < $1.date }
+                var remaining = usedWindowTokens
+                var releaseDate = sortedSlots[0].date.addingTimeInterval(60)
+                for slot in sortedSlots {
+                    remaining -= slot.tokens
+                    releaseDate = slot.date.addingTimeInterval(60)
+                    if remaining + needed <= tpm {
+                        break
+                    }
+                }
+                return .rpmLimit(releaseDate)
             }
         }
         return nil
@@ -723,7 +839,7 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
                 return true
             case .rpmLimit:
                 return allowRPMWait
-            case .cooldown, .permanent:
+            case .cooldown, .dailyLimit, .permanent:
                 return false
             }
         }

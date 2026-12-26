@@ -662,4 +662,187 @@ final class AIOrchestratorTests: XCTestCase {
         XCTAssertEqual(day2Res.text, "midnight-ok")
         XCTAssertEqual(orchestrator.runtimeStatus(for: model).usedToday, 1)
     }
+
+    // MARK: - Google Thought Part Filtering, TPM Sliding-Window Wait & Queue Availability Status
+
+    func testGoogleResponseDecodingFiltersOutThoughtPartsAndRejectsThoughtOnlyPayload() async throws {
+        let client = AIProviderClient()
+        let mixedTransport = MockAIHTTPTransport { _, _ in
+            let body = """
+            {
+              "candidates": [
+                {
+                  "content": {
+                    "parts": [
+                      { "thought": true, "text": "Thinking Process:\\n1. Analyze word..." },
+                      { "text": "{\\"match_type\\":\\"exact_match\\",\\"matched_index\\":0}" }
+                    ]
+                  }
+                }
+              ],
+              "usageMetadata": { "totalTokenCount": 95 }
+            }
+            """
+            return AIHTTPResponse(statusCode: 200, data: Data(body.utf8))
+        }
+
+        let mixedResult = try await client.generateText(
+            provider: .google,
+            modelId: "gemma-4-26b-a4b-it",
+            apiKey: "AIza-key",
+            customBaseURL: nil,
+            systemPrompt: "sys",
+            userPrompt: "user",
+            maxOutputTokens: 1024,
+            expectJSON: true,
+            transport: mixedTransport
+        )
+        XCTAssertEqual(mixedResult.text, #"{"match_type":"exact_match","matched_index":0}"#)
+        XCTAssertEqual(mixedResult.totalTokens, 95)
+
+        let thoughtOnlyTransport = MockAIHTTPTransport { _, _ in
+            let body = """
+            {
+              "candidates": [
+                {
+                  "content": {
+                    "parts": [
+                      { "thought": true, "text": "Thinking Process truncated..." }
+                    ]
+                  }
+                }
+              ]
+            }
+            """
+            return AIHTTPResponse(statusCode: 200, data: Data(body.utf8))
+        }
+        do {
+            _ = try await client.generateText(
+                provider: .google,
+                modelId: "gemma-4-26b-a4b-it",
+                apiKey: "AIza-key",
+                customBaseURL: nil,
+                systemPrompt: "sys",
+                userPrompt: "user",
+                maxOutputTokens: 1024,
+                expectJSON: true,
+                transport: thoughtOnlyTransport
+            )
+            XCTFail("Expected decodingError when Google returns only thought parts")
+        } catch let error as AIError {
+            guard case .decodingError = error else {
+                return XCTFail("Expected decodingError, got \(error)")
+            }
+        }
+    }
+
+    func testTPMSaturationWaitsInSlidingWindowAndReportsAvailabilityStatusAccurately() async throws {
+        let baseDate = Date(timeIntervalSince1970: 1_760_700_000)
+        let clock = MutableClock(baseDate)
+        let recordedSleeps = LockedBox<[UInt64]>([])
+        let transport = MockAIHTTPTransport { _, _ in
+            let ok = #"{"candidates":[{"content":{"parts":[{"text":"tpm-ok"}]}}],"usageMetadata":{"totalTokenCount":12000}}"#
+            return AIHTTPResponse(statusCode: 200, data: Data(ok.utf8))
+        }
+        let keyStore = InMemoryAPIKeyStore(initialKeys: [.google: "AIza-key"])
+        let orchestrator = AIQueueOrchestrator(
+            transport: transport,
+            keyStore: keyStore,
+            now: { clock.now },
+            retrySleep: { ns in
+                recordedSleeps.withLock { $0.append(ns) }
+                clock.advance(by: Double(ns) / 1_000_000_000.0)
+            }
+        )
+
+        let model = AIModelConfig(provider: .google, modelId: "gemma-4-26b-a4b-it", rpmLimit: 30, tpmLimit: 16_000, rpdLimit: 2)
+        let config = AISettingsConfig(queue: [model])
+
+        XCTAssertEqual(orchestrator.availabilityStatus(in: config, estimatedTokens: 5000), .available)
+
+        // 1st call consumes 12,000 tokens in the 60s window
+        let r1 = try await orchestrator.executeTextTask(config: config) { _ in ("sys", "u1", 5000) }
+        XCTAssertEqual(r1.text, "tpm-ok")
+
+        // 10s later, 12,000 + 5,000 > 16,000 TPM -> reports coolingDown(retryAt: baseDate + 60s)
+        clock.advance(by: 10)
+        let status = orchestrator.availabilityStatus(in: config, estimatedTokens: 5000)
+        guard case .coolingDown(let retryAt) = status else {
+            return XCTFail("Expected .coolingDown when TPM window is saturated, got \(status)")
+        }
+        XCTAssertEqual(retryAt.timeIntervalSince(baseDate), 60, accuracy: 0.5)
+
+        // 2nd call automatically waits for the sliding window to clear instead of failing permanently
+        let r2 = try await orchestrator.executeTextTask(config: config) { _ in ("sys", "u2", 5000) }
+        XCTAssertEqual(r2.text, "tpm-ok")
+        XCTAssertEqual(recordedSleeps.value.count, 1)
+
+        // After 2 calls (rpdLimit = 2), availabilityStatus reports .dailyExhausted
+        XCTAssertEqual(orchestrator.availabilityStatus(in: config, estimatedTokens: 250), .dailyExhausted)
+    }
+
+    func testDecodingErrorRetriesOnceAndRecordsFailureSummaryWhenExhausted() async throws {
+        // 1. Thought-only / empty response on 1st attempt -> auto-retries once and succeeds on 2nd attempt
+        let recoveryTransport = MockAIHTTPTransport { _, attempt in
+            if attempt == 0 {
+                let thoughtOnly = #"{"candidates":[{"content":{"parts":[{"thought":true,"text":"Thinking..."}]}}]}"#
+                return AIHTTPResponse(statusCode: 200, data: Data(thoughtOnly.utf8))
+            }
+            let ok = #"{"candidates":[{"content":{"parts":[{"text":"recovered-after-empty"}]}}],"usageMetadata":{"totalTokenCount":40}}"#
+            return AIHTTPResponse(statusCode: 200, data: Data(ok.utf8))
+        }
+        let keyStore = InMemoryAPIKeyStore(initialKeys: [.google: "AIza-key"])
+        let recoveryOrchestrator = AIQueueOrchestrator(
+            transport: recoveryTransport,
+            keyStore: keyStore,
+            retrySleep: { _ in }
+        )
+        let config = AISettingsConfig(queue: [
+            AIModelConfig(provider: .google, modelId: "gemma-4-26b-a4b-it")
+        ])
+
+        let recovered = try await recoveryOrchestrator.executeTextTask(config: config) { _ in ("sys", "u", 40) }
+        XCTAssertEqual(recovered.text, "recovered-after-empty")
+        XCTAssertEqual(recoveryTransport.requests.count, 2, "Thought-only decodingError should retry once automatically")
+        XCTAssertNil(recoveryOrchestrator.lastFailureSummary(in: .text))
+
+        // 2. Persistent thought-only response fails after 1 retry (2 total attempts) and records user-facing summary
+        let persistentEmptyTransport = MockAIHTTPTransport { _, _ in
+            let thoughtOnly = #"{"candidates":[{"content":{"parts":[{"thought":true,"text":"Thinking..."}]}}]}"#
+            return AIHTTPResponse(statusCode: 200, data: Data(thoughtOnly.utf8))
+        }
+        let failOrchestrator = AIQueueOrchestrator(
+            transport: persistentEmptyTransport,
+            keyStore: keyStore,
+            retrySleep: { _ in }
+        )
+        do {
+            _ = try await failOrchestrator.executeTextTask(config: config) { _ in ("sys", "u", 40) }
+            XCTFail("Expected noAvailableModel after decodingError retry exhaustion")
+        } catch let error as AIError {
+            guard case .noAvailableModel = error else {
+                return XCTFail("Expected noAvailableModel, got \(error)")
+            }
+        }
+        XCTAssertEqual(persistentEmptyTransport.requests.count, 2)
+        XCTAssertEqual(failOrchestrator.lastFailureSummary(in: .text), "模型回傳內容為空")
+
+        // 3. URLError(.cancelled) propagates as CancellationError without polluting lastFailureSummary
+        let cancelTransport = MockAIHTTPTransport { _, _ in
+            throw URLError(.cancelled)
+        }
+        let cancelOrchestrator = AIQueueOrchestrator(
+            transport: cancelTransport,
+            keyStore: keyStore,
+            retrySleep: { _ in }
+        )
+        do {
+            _ = try await cancelOrchestrator.executeTextTask(config: config) { _ in ("sys", "u", 40) }
+            XCTFail("Expected CancellationError for URLError.cancelled")
+        } catch is CancellationError {
+            // Expected
+        }
+        XCTAssertEqual(cancelTransport.requests.count, 1)
+        XCTAssertNil(cancelOrchestrator.lastFailureSummary(in: .text))
+    }
 }

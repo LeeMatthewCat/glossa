@@ -32,8 +32,16 @@ struct LookupDefinitionRow: Identifiable, Equatable, Sendable {
     var isWhiteBox: Bool { style.isWhiteBox }
 }
 
+enum LookupContextualQuotaNotice: Equatable, Sendable {
+    case none
+    case coolingDown(retryAt: Date)
+    case dailyExhausted
+    case failed(reason: String)
+}
+
 struct LookupContextualPresentation: Equatable, Sendable {
     let showLoadingRow: Bool
+    let quotaNotice: LookupContextualQuotaNotice
     let allRows: [LookupDefinitionRow]
     let visibleRows: [LookupDefinitionRow]
     let hiddenCount: Int
@@ -51,6 +59,7 @@ enum LookupContextualPresentationPlanner {
         source: DictionarySource,
         contextualSense: ContextualWordSense?,
         isLoading: Bool,
+        quotaNotice: LookupContextualQuotaNotice = .none,
         isExpanded: Bool,
         selectionMode: ReadingTapMode,
         hasTopPhraseSwitch: Bool,
@@ -166,9 +175,13 @@ enum LookupContextualPresentationPlanner {
         }
 
         let retryButtonVisible = !isLoading && canRetry && (allRows.first?.isWhiteBox == true)
+        let effectiveQuotaNotice: LookupContextualQuotaNotice = (!isLoading && contextualSense == nil)
+            ? quotaNotice
+            : .none
 
         return LookupContextualPresentation(
             showLoadingRow: isLoading,
+            quotaNotice: effectiveQuotaNotice,
             allRows: allRows,
             visibleRows: visibleRows,
             hiddenCount: hiddenCount,
@@ -228,6 +241,7 @@ struct LookupUnifiedDefinitionsView: View {
     let source: DictionarySource
     let contextualSense: ContextualWordSense?
     let isLoading: Bool
+    var quotaNotice: LookupContextualQuotaNotice = .none
     let selectionMode: ReadingTapMode
     let hasTopPhraseSwitch: Bool
     let canRetry: Bool
@@ -235,6 +249,7 @@ struct LookupUnifiedDefinitionsView: View {
     let resetKey: String
     let palette: ThemePalette
     var onRetryContextualSense: (() -> Void)? = nil
+    var onOpenAISettings: (() -> Void)? = nil
     var onSelectFallbackPhrase: ((ContextualFallbackPhrase) -> Void)? = nil
 
     @State private var isExpanded: Bool = false
@@ -247,6 +262,7 @@ struct LookupUnifiedDefinitionsView: View {
             source: source,
             contextualSense: contextualSense,
             isLoading: isLoading,
+            quotaNotice: quotaNotice,
             isExpanded: isExpanded,
             selectionMode: selectionMode,
             hasTopPhraseSwitch: hasTopPhraseSwitch,
@@ -269,6 +285,15 @@ struct LookupUnifiedDefinitionsView: View {
         VStack(alignment: .leading, spacing: s.pt(6)) {
             if state.showLoadingRow {
                 loadingRow
+                    .transition(.opacity)
+            } else if case .coolingDown(let retryAt) = state.quotaNotice {
+                coolingDownRow(retryAt: retryAt)
+                    .transition(.opacity)
+            } else if state.quotaNotice == .dailyExhausted {
+                dailyExhaustedRow
+                    .transition(.opacity)
+            } else if case .failed(let reason) = state.quotaNotice {
+                failedRow(reason: reason)
                     .transition(.opacity)
             }
 
@@ -311,6 +336,7 @@ struct LookupUnifiedDefinitionsView: View {
         }
         .animation(.spring(response: 0.30, dampingFraction: 0.86), value: contextualSense)
         .animation(.easeInOut(duration: 0.18), value: isLoading)
+        .animation(.easeInOut(duration: 0.18), value: quotaNotice)
         .onChange(of: resetKey) { _, _ in
             isExpanded = false
         }
@@ -328,6 +354,75 @@ struct LookupUnifiedDefinitionsView: View {
         .padding(.horizontal, s.pt(12))
         .padding(.top, s.pt(2))
         .padding(.bottom, s.pt(4))
+    }
+
+    // @elyx .scratch/phase7-4-ai-polish/phase7-4-ai-quota-feedback.elyx#variantA_Waiting
+    private func coolingDownRow(retryAt: Date) -> some View {
+        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+            let remaining = max(1, Int(ceil(retryAt.timeIntervalSince(context.date))))
+            LookupInlineNoticeRow(
+                systemImage: "clock",
+                iconColor: palette.hlLearningInk,
+                message: "AI 額度冷卻中，約 \(remaining) 秒後自動判斷…",
+                messageColor: palette.hlLearningInk,
+                monospacedDigits: true
+            ) {
+                if let onRetryContextualSense {
+                    LookupInlineRetryCapsuleButton(
+                        palette: palette,
+                        helpText: "立即重新嘗試 AI 語意判斷",
+                        action: onRetryContextualSense
+                    )
+                }
+            }
+        }
+    }
+
+    // @elyx .scratch/phase7-4-ai-polish/phase7-4-ai-quota-feedback.elyx#variantA_Exhausted
+    private var dailyExhaustedRow: some View {
+        LookupInlineNoticeRow(
+            systemImage: "exclamationmark.circle",
+            iconColor: palette.hlUnknownInk,
+            message: "今日 AI 額度已用完，目前顯示離線詞典",
+            messageColor: palette.hlUnknownInk
+        ) {
+            if let onOpenAISettings {
+                Button(action: onOpenAISettings) {
+                    Text("管理模型 →")
+                        .font(s.font(11.5, weight: .medium))
+                        .foregroundStyle(palette.accent)
+                        .padding(.horizontal, s.pt(9))
+                        .padding(.vertical, s.pt(3))
+                        .background(palette.accentSoft, in: Capsule())
+                        .overlay(
+                            Capsule()
+                                .stroke(palette.accent.opacity(0.28), lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+                .pointingHandHover()
+                .help("前往設定管理 AI 模型與額度")
+            }
+        }
+    }
+
+    private func failedRow(reason: String) -> some View {
+        let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        let message = trimmed.isEmpty ? "AI 暫時無回應，目前顯示離線詞典" : "AI 暫時無回應（\(trimmed)）"
+        return LookupInlineNoticeRow(
+            systemImage: "exclamationmark.triangle",
+            iconColor: palette.hlLearningInk,
+            message: message,
+            messageColor: palette.inkSecondary
+        ) {
+            if let onRetryContextualSense {
+                LookupInlineRetryCapsuleButton(
+                    palette: palette,
+                    helpText: "重新嘗試 AI 語意判斷",
+                    action: onRetryContextualSense
+                )
+            }
+        }
     }
 
     private func whiteBoxRow(
@@ -494,5 +589,79 @@ private struct ContextualSenseRetryButton: View {
         .onHover { isHovered = $0 }
         .pointingHandHover()
         .help("換個文字模型重試")
+    }
+}
+
+// MARK: - Shared Inline AI Status Notice Components (#187)
+
+struct LookupInlineNoticeRow<Trailing: View>: View {
+    let systemImage: String
+    let iconColor: Color
+    let message: String
+    let messageColor: Color
+    var monospacedDigits: Bool = false
+    @ViewBuilder let trailing: () -> Trailing
+
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: s.pt(10)) {
+            Image(systemName: systemImage)
+                .font(s.icon(12.5, weight: .medium))
+                .foregroundStyle(iconColor)
+                .frame(width: s.pt(22), height: s.pt(18), alignment: .center)
+
+            Group {
+                if monospacedDigits {
+                    Text(message)
+                        .monospacedDigit()
+                } else {
+                    Text(message)
+                }
+            }
+            .font(s.font(12, weight: .regular))
+            .foregroundStyle(messageColor)
+            .lineLimit(1)
+            .truncationMode(.tail)
+
+            Spacer(minLength: s.pt(8))
+
+            trailing()
+        }
+        .padding(.horizontal, s.pt(12))
+        .padding(.top, s.pt(2))
+        .padding(.bottom, s.pt(4))
+    }
+}
+
+struct LookupInlineRetryCapsuleButton: View {
+    let palette: ThemePalette
+    let helpText: String
+    let action: () -> Void
+
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: s.pt(4)) {
+                Image(systemName: "arrow.clockwise")
+                    .font(s.icon(10.5, weight: .semibold))
+                Text("重試")
+                    .font(s.font(11.5, weight: .medium))
+            }
+            .foregroundStyle(palette.inkSecondary)
+            .padding(.horizontal, s.pt(8))
+            .padding(.vertical, s.pt(3))
+            .background(palette.bgHover, in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(palette.borderHairline, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .pointingHandHover()
+        .help(helpText)
     }
 }

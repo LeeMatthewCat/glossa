@@ -1,0 +1,2092 @@
+import ".scratch/tokens/colors.elyx" as c
+import ".scratch/phase7-3-dmg-installer/assets/icon-speaker.svg" as iconSpeaker
+import ".scratch/phase7-4-ai-polish/assets/icon-retry.svg" as iconRetry
+import ".scratch/phase7-4-ai-polish/assets/icon-clock.svg" as iconClock
+import ".scratch/phase7-4-ai-polish/assets/icon-quota-exhausted.svg" as iconQuotaExhausted
+import ".scratch/phase7-4-ai-polish/assets/icon-settings.svg" as iconSettings
+
+file {
+  draw-connections: .true
+}
+
+// 設計問題：當 AI 查詞因「每分鐘額度滿了（TPM/RPM 排隊冷卻）」或「今日額度用完（RPD 耗盡）」無法立刻出結果時，
+// 應採用哪種介面結構提示使用者，才既不干擾閱讀、又能一眼看懂現在在等什麼？
+//
+// 方案 A｜原地單行提示（Inline Slot）：沿用「語意判斷中…」單行位置，零額外外框，視覺最輕量。
+// 方案 B｜狀態白框卡（Status Card）：借用當句語境白框位顯示倒數進度條與明確操作鈕，冷卻結束無縫轉為語境白框。
+// 方案 C｜左下角導覽列全域小卡（Global Sidebar Notice）：複用 Phase 7-2 導覽列小卡統一顯示全域 AI 額度，查詞區保持極簡不重複干擾。
+// ============================================================
+// Row 1：方案 A｜原地單行提示（Inline Slot）
+// ============================================================
+export variantA_Waiting = frame {
+  doc: "方案 A（排隊冷卻）｜直接沿用原本「語意判斷中…」的單行位置，左側換成時鐘圖示對齊詞性欄，右側放輕量立即重試鈕。",
+  left: 40px,
+  top: 120px,
+  width: 680px,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 14px}},
+  fill: c.colors.bg-surface,
+  border: c.colors.border-hairline,
+  shadow: {
+    drop-shadow: {
+      color: rgb(0%, 0%, 0%, 6%),
+      offset: point(0px, 2px),
+      blur-radius: 12px
+    }
+  },
+  corner-radius: 14px,
+  padding: [18px, 22px, 20px],
+  children: [badgeRow, tray],
+
+  badgeRow = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    children: [tag, hint],
+
+    tag = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center}},
+      fill: c.colors.learning-bg,
+      corner-radius: 999px,
+      padding: [3px, 10px],
+      children: t,
+
+      t = text {
+        fill: c.colors.learning-ink,
+        contents: "方案 A｜原地單行提示 · 排隊冷卻中",
+        font-size: 11.5,
+        font-style: "Bold"
+      }
+    }
+
+    hint = text {
+      fill: c.colors.ink-muted,
+      contents: "零額外框線 · 與原本轉圈列無縫切換",
+      font-size: 11.5
+    }
+  }
+
+  tray = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 12px}},
+    fill: c.colors.bg-surface-soft,
+    border: c.colors.border-hairline,
+    corner-radius: 10px,
+    padding: [14px, 16px, 16px],
+    children: [headerRow, div1, bodyRow],
+
+    headerRow = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [leftHead, statusSeg],
+
+      leftHead = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 8px}},
+        children: [hw, ipa, spk],
+
+        hw = text {
+          fill: c.colors.ink-primary,
+          contents: "humble",
+          font-size: 20,
+          font-style: "Bold"
+        }
+
+        ipa = text {
+          fill: c.colors.ink-muted,
+          contents: "/ˈhʌmbəl/",
+          font-size: 13
+        }
+
+        spk = frame {
+          width: 24px,
+          height: 22px,
+          layout: {stack: {justify-content: .center, align-items: .center}},
+          fill: c.colors.bg-hover,
+          corner-radius: 5px,
+          children: ic,
+
+          ic = asset {
+            width: 12px,
+            height: 12px,
+            contents: iconSpeaker
+          }
+        }
+      }
+
+      statusSeg = frame {
+        width: .auto,
+        height: 26px,
+        layout: {stack: {align-items: .center}},
+        fill: c.colors.mastered-bg,
+        border: c.colors.border-hairline,
+        corner-radius: 7px,
+        padding: [0px, 10px],
+        children: t,
+
+        t = text {
+          fill: c.colors.mastered-ink,
+          contents: "已掌握",
+          font-size: 11.5,
+          font-style: "Bold"
+        }
+      }
+    }
+
+    div1 = frame {
+      width: 100%,
+      height: 1px,
+      fill: c.colors.border-hairline
+    }
+
+    bodyRow = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 6px}},
+      children: [inlineWaitRow, def1, def2, def3],
+
+      inlineWaitRow = frame {
+        width: 100%,
+        height: .auto,
+        layout: {
+          stack: {
+            justify-content: .space-between,
+            align-items: .center,
+            item-gap: 10px
+          }
+        },
+        padding: [3px, 10px, 5px],
+        connections: [
+          {
+            target: resultReady,
+            label: "18s 後自動補上語境白框",
+            route: [{y: -250px}]
+          },
+          {target: variantA_Exhausted, label: "若今日額度用盡"}
+        ],
+        children: [leftInfo, retryPill],
+
+        leftInfo = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 10px}},
+          children: [icSlot, msg],
+
+          icSlot = frame {
+            width: 20px,
+            height: 18px,
+            layout: {stack: {justify-content: .center, align-items: .center}},
+            children: ic,
+
+            ic = asset {
+              width: 13px,
+              height: 13px,
+              contents: iconClock
+            }
+          }
+
+          msg = text {
+            fill: c.colors.learning-ink,
+            contents: "AI 額度冷卻中，約 18 秒後自動判斷…",
+            font-size: 12.5,
+            font-style: "Medium"
+          }
+        }
+
+        retryPill = frame {
+          width: .auto,
+          height: 22px,
+          layout: {stack: {align-items: .center, item-gap: 4px}},
+          fill: c.colors.bg-hover,
+          corner-radius: 6px,
+          padding: [0px, 8px],
+          children: [ic, lb],
+
+          ic = asset {
+            width: 11px,
+            height: 11px,
+            contents: iconRetry
+          }
+
+          lb = text {
+            fill: c.colors.ink-secondary,
+            contents: "重試",
+            font-size: 11
+          }
+        }
+      }
+
+      def1 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 10px}},
+        padding: [4px, 10px],
+        children: [p, d],
+
+        p = text {
+          width: 20px,
+          fill: c.colors.accent,
+          contents: "形",
+          font-size: 12.5,
+          font-style: "Bold",
+          align: .center
+        }
+
+        d = text {
+          width: 540px,
+          fill: c.colors.ink-primary,
+          contents: "謙卑；謙遜；謙虛",
+          font-size: 13.5
+        }
+      }
+
+      def2 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 10px}},
+        padding: [4px, 10px],
+        children: [p, d],
+
+        p = text {
+          width: 20px,
+          fill: c.colors.accent,
+          contents: "名",
+          font-size: 12.5,
+          font-style: "Bold",
+          align: .center
+        }
+
+        d = text {
+          width: 540px,
+          fill: c.colors.ink-primary,
+          contents: "對自己地位低或評價低的人；不驕傲或自滿的人。",
+          font-size: 13.5
+        }
+      }
+
+      def3 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 10px}},
+        padding: [4px, 10px],
+        children: [p, d],
+
+        p = text {
+          width: 20px,
+          fill: c.colors.accent,
+          contents: "動",
+          font-size: 12.5,
+          font-style: "Bold",
+          align: .center
+        }
+
+        d = text {
+          width: 540px,
+          fill: c.colors.ink-primary,
+          contents: "使謙卑；使地位降低；使威信掃地",
+          font-size: 13.5
+        }
+      }
+    }
+  }
+}
+
+export variantA_Exhausted = frame {
+  doc: "方案 A（今日額度用完）｜單行提示告知已切換離線詞典，右側附低干擾「AI 設定 →」連結。",
+  left: 1080px,
+  top: 120px,
+  width: 680px,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 14px}},
+  fill: c.colors.bg-surface,
+  border: c.colors.border-hairline,
+  shadow: {
+    drop-shadow: {
+      color: rgb(0%, 0%, 0%, 6%),
+      offset: point(0px, 2px),
+      blur-radius: 12px
+    }
+  },
+  corner-radius: 14px,
+  padding: [18px, 22px, 20px],
+  children: [badgeRow, tray],
+
+  badgeRow = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    children: [tag, hint],
+
+    tag = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center}},
+      fill: c.colors.unknown-bg,
+      corner-radius: 999px,
+      padding: [3px, 10px],
+      children: t,
+
+      t = text {
+        fill: c.colors.unknown-ink,
+        contents: "方案 A｜原地單行提示 · 今日額度用完",
+        font-size: 11.5,
+        font-style: "Bold"
+      }
+    }
+
+    hint = text {
+      fill: c.colors.ink-muted,
+      contents: "不佔版面 · 明確告知改用離線詞典",
+      font-size: 11.5
+    }
+  }
+
+  tray = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 12px}},
+    fill: c.colors.bg-surface-soft,
+    border: c.colors.border-hairline,
+    corner-radius: 10px,
+    padding: [14px, 16px, 16px],
+    children: [headerRow, div1, bodyRow],
+
+    headerRow = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [leftHead, statusSeg],
+
+      leftHead = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 8px}},
+        children: [hw, ipa],
+
+        hw = text {
+          fill: c.colors.ink-primary,
+          contents: "humble",
+          font-size: 20,
+          font-style: "Bold"
+        }
+
+        ipa = text {
+          fill: c.colors.ink-muted,
+          contents: "/ˈhʌmbəl/",
+          font-size: 13
+        }
+      }
+
+      statusSeg = frame {
+        width: .auto,
+        height: 26px,
+        layout: {stack: {align-items: .center}},
+        fill: c.colors.mastered-bg,
+        border: c.colors.border-hairline,
+        corner-radius: 7px,
+        padding: [0px, 10px],
+        children: t,
+
+        t = text {
+          fill: c.colors.mastered-ink,
+          contents: "已掌握",
+          font-size: 11.5,
+          font-style: "Bold"
+        }
+      }
+    }
+
+    div1 = frame {
+      width: 100%,
+      height: 1px,
+      fill: c.colors.border-hairline
+    }
+
+    bodyRow = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 6px}},
+      children: [inlineExhaustRow, def1, def2, def3],
+
+      inlineExhaustRow = frame {
+        width: 100%,
+        height: .auto,
+        layout: {
+          stack: {
+            justify-content: .space-between,
+            align-items: .center,
+            item-gap: 10px
+          }
+        },
+        padding: [3px, 10px, 5px],
+        children: [leftInfo, settingsLink],
+
+        leftInfo = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 10px}},
+          children: [icSlot, msg],
+
+          icSlot = frame {
+            width: 20px,
+            height: 18px,
+            layout: {stack: {justify-content: .center, align-items: .center}},
+            children: ic,
+
+            ic = asset {
+              width: 13px,
+              height: 13px,
+              contents: iconQuotaExhausted
+            }
+          }
+
+          msg = text {
+            fill: c.colors.ink-muted,
+            contents: "今日 AI 額度已用完，目前顯示離線詞典",
+            font-size: 12.5
+          }
+        }
+
+        settingsLink = frame {
+          width: .auto,
+          height: 22px,
+          layout: {stack: {align-items: .center, item-gap: 4px}},
+          fill: c.colors.accent-soft,
+          corner-radius: 6px,
+          padding: [0px, 8px],
+          children: [ic, lb],
+
+          ic = asset {
+            width: 11px,
+            height: 11px,
+            contents: iconSettings
+          }
+
+          lb = text {
+            fill: c.colors.accent,
+            contents: "管理模型 →",
+            font-size: 11,
+            font-style: "Bold"
+          }
+        }
+      }
+
+      def1 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 10px}},
+        padding: [4px, 10px],
+        children: [p, d],
+
+        p = text {
+          width: 20px,
+          fill: c.colors.accent,
+          contents: "形",
+          font-size: 12.5,
+          font-style: "Bold",
+          align: .center
+        }
+
+        d = text {
+          width: 540px,
+          fill: c.colors.ink-primary,
+          contents: "謙卑；謙遜；謙虛",
+          font-size: 13.5
+        }
+      }
+
+      def2 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 10px}},
+        padding: [4px, 10px],
+        children: [p, d],
+
+        p = text {
+          width: 20px,
+          fill: c.colors.accent,
+          contents: "名",
+          font-size: 12.5,
+          font-style: "Bold",
+          align: .center
+        }
+
+        d = text {
+          width: 540px,
+          fill: c.colors.ink-primary,
+          contents: "對自己地位低或評價低的人；不驕傲或自滿的人。",
+          font-size: 13.5
+        }
+      }
+
+      def3 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 10px}},
+        padding: [4px, 10px],
+        children: [p, d],
+
+        p = text {
+          width: 20px,
+          fill: c.colors.accent,
+          contents: "動",
+          font-size: 12.5,
+          font-style: "Bold",
+          align: .center
+        }
+
+        d = text {
+          width: 540px,
+          fill: c.colors.ink-primary,
+          contents: "使謙卑；使地位降低；使威信掃地",
+          font-size: 13.5
+        }
+      }
+    }
+  }
+}
+
+// ============================================================
+// Row 2：方案 B｜狀態白框卡（Status Card in White-Box Slot）
+// ============================================================
+export variantB_Waiting = frame {
+  doc: "方案 B（排隊冷卻）｜借用當句語境白框位，顯示暖色狀態卡＋倒數進度條＋明確操作鈕；冷卻結束直接原地轉為語境白框。",
+  left: 40px,
+  top: 700px,
+  width: 680px,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 14px}},
+  fill: c.colors.bg-surface,
+  border: c.colors.border-hairline,
+  shadow: {
+    drop-shadow: {
+      color: rgb(0%, 0%, 0%, 6%),
+      offset: point(0px, 2px),
+      blur-radius: 12px
+    }
+  },
+  corner-radius: 14px,
+  padding: [18px, 22px, 20px],
+  children: [badgeRow, tray],
+
+  badgeRow = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    children: [tag, hint],
+
+    tag = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center}},
+      fill: c.colors.learning-bg,
+      corner-radius: 999px,
+      padding: [3px, 10px],
+      children: t,
+
+      t = text {
+        fill: c.colors.learning-ink,
+        contents: "方案 B｜狀態白框卡 · 排隊冷卻中",
+        font-size: 11.5,
+        font-style: "Bold"
+      }
+    }
+
+    hint = text {
+      fill: c.colors.ink-muted,
+      contents: "附倒數進度條 · 原地轉換成語境白框",
+      font-size: 11.5
+    }
+  }
+
+  tray = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 12px}},
+    fill: c.colors.bg-surface-soft,
+    border: c.colors.border-hairline,
+    corner-radius: 10px,
+    padding: [14px, 16px, 16px],
+    children: [headerRow, div1, bodyRow],
+
+    headerRow = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [leftHead, statusSeg],
+
+      leftHead = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 8px}},
+        children: [hw, ipa, spk],
+
+        hw = text {
+          fill: c.colors.ink-primary,
+          contents: "humble",
+          font-size: 20,
+          font-style: "Bold"
+        }
+
+        ipa = text {
+          fill: c.colors.ink-muted,
+          contents: "/ˈhʌmbəl/",
+          font-size: 13
+        }
+
+        spk = frame {
+          width: 24px,
+          height: 22px,
+          layout: {stack: {justify-content: .center, align-items: .center}},
+          fill: c.colors.bg-hover,
+          corner-radius: 5px,
+          children: ic,
+
+          ic = asset {
+            width: 12px,
+            height: 12px,
+            contents: iconSpeaker
+          }
+        }
+      }
+
+      statusSeg = frame {
+        width: .auto,
+        height: 26px,
+        layout: {stack: {align-items: .center}},
+        fill: c.colors.mastered-bg,
+        border: c.colors.border-hairline,
+        corner-radius: 7px,
+        padding: [0px, 10px],
+        children: t,
+
+        t = text {
+          fill: c.colors.mastered-ink,
+          contents: "已掌握",
+          font-size: 11.5,
+          font-style: "Bold"
+        }
+      }
+    }
+
+    div1 = frame {
+      width: 100%,
+      height: 1px,
+      fill: c.colors.border-hairline
+    }
+
+    bodyRow = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 6px}},
+      children: [statusCard, def1, def2, def3],
+
+      statusCard = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 8px}},
+        fill: rgb(99.6%, 98%, 94.1%),
+        border: rgb(87.5%, 78.4%, 58.8%),
+        corner-radius: 9px,
+        padding: [10px, 12px],
+        connections: [
+          {
+            target: resultReady,
+            label: "冷卻結束，白框原地替換為語境釋義",
+            route: [{y: -260px}]
+          },
+          {target: variantB_Exhausted, label: "若今日額度用盡"}
+        ],
+        children: [topLine, progressTrack],
+
+        topLine = frame {
+          width: 100%,
+          height: .auto,
+          layout: {
+            stack: {
+              justify-content: .space-between,
+              align-items: .center,
+              item-gap: 10px
+            }
+          },
+          children: [leftBlock, retryBtn],
+
+          leftBlock = frame {
+            width: 460px,
+            height: .auto,
+            layout: {stack: {item-gap: 10px}},
+            children: [icSlot, texts],
+
+            icSlot = frame {
+              width: 20px,
+              height: 20px,
+              layout: {stack: {justify-content: .center, align-items: .center}},
+              children: ic,
+
+              ic = asset {
+                width: 15px,
+                height: 15px,
+                contents: iconClock
+              }
+            }
+
+            texts = frame {
+              width: 430px,
+              height: .auto,
+              layout: {stack: {direction: .column, item-gap: 2px}},
+              children: [title, sub],
+
+              title = text {
+                width: 100%,
+                fill: c.colors.learning-ink,
+                contents: "AI 每分鐘額度已滿 · 18 秒後自動繼續",
+                font-size: 13,
+                font-style: "Bold"
+              }
+
+              sub = text {
+                width: 100%,
+                fill: c.colors.ink-secondary,
+                contents: "可先看下方離線釋義，冷卻完成後會自動補上當句語境。",
+                font-size: 11.5
+              }
+            }
+          }
+
+          retryBtn = frame {
+            width: .auto,
+            height: 26px,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            fill: c.colors.bg-surface,
+            border: c.colors.border-strong,
+            corner-radius: 6px,
+            padding: [0px, 10px],
+            children: [ic, lb],
+
+            ic = asset {
+              width: 12px,
+              height: 12px,
+              contents: iconRetry
+            }
+
+            lb = text {
+              fill: c.colors.ink-primary,
+              contents: "立即重試",
+              font-size: 11.5,
+              font-style: "Medium"
+            }
+          }
+        }
+
+        progressTrack = frame {
+          width: 100%,
+          height: 3px,
+          fill: rgb(93.3%, 88.2%, 75.7%),
+          corner-radius: 999px,
+          children: progressFill,
+
+          progressFill = frame {
+            width: 68%,
+            height: 3px,
+            fill: c.colors.learning-dot,
+            corner-radius: 999px
+          }
+        }
+      }
+
+      def1 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 10px}},
+        padding: [4px, 12px],
+        children: [p, d],
+
+        p = text {
+          width: 20px,
+          fill: c.colors.accent,
+          contents: "形",
+          font-size: 12.5,
+          font-style: "Bold",
+          align: .center
+        }
+
+        d = text {
+          width: 540px,
+          fill: c.colors.ink-primary,
+          contents: "謙卑；謙遜；謙虛",
+          font-size: 13.5
+        }
+      }
+
+      def2 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 10px}},
+        padding: [4px, 12px],
+        children: [p, d],
+
+        p = text {
+          width: 20px,
+          fill: c.colors.accent,
+          contents: "名",
+          font-size: 12.5,
+          font-style: "Bold",
+          align: .center
+        }
+
+        d = text {
+          width: 540px,
+          fill: c.colors.ink-primary,
+          contents: "對自己地位低或評價低的人；不驕傲或自滿的人。",
+          font-size: 13.5
+        }
+      }
+
+      def3 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 10px}},
+        padding: [4px, 12px],
+        children: [p, d],
+
+        p = text {
+          width: 20px,
+          fill: c.colors.accent,
+          contents: "動",
+          font-size: 12.5,
+          font-style: "Bold",
+          align: .center
+        }
+
+        d = text {
+          width: 540px,
+          fill: c.colors.ink-primary,
+          contents: "使謙卑；使地位降低；使威信掃地",
+          font-size: 13.5
+        }
+      }
+    }
+  }
+}
+
+export variantB_Exhausted = frame {
+  doc: "方案 B（今日額度用完）｜明確兩行卡片說明已切離線詞典，右側給出主要「管理模型」按鈕方便新增備用模型。",
+  left: 1080px,
+  top: 700px,
+  width: 680px,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 14px}},
+  fill: c.colors.bg-surface,
+  border: c.colors.border-hairline,
+  shadow: {
+    drop-shadow: {
+      color: rgb(0%, 0%, 0%, 6%),
+      offset: point(0px, 2px),
+      blur-radius: 12px
+    }
+  },
+  corner-radius: 14px,
+  padding: [18px, 22px, 20px],
+  children: [badgeRow, tray],
+
+  badgeRow = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    children: [tag, hint],
+
+    tag = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center}},
+      fill: c.colors.unknown-bg,
+      corner-radius: 999px,
+      padding: [3px, 10px],
+      children: t,
+
+      t = text {
+        fill: c.colors.unknown-ink,
+        contents: "方案 B｜狀態白框卡 · 今日額度用完",
+        font-size: 11.5,
+        font-style: "Bold"
+      }
+    }
+
+    hint = text {
+      fill: c.colors.ink-muted,
+      contents: "資訊最完整 · 一鍵前往新增備用模型",
+      font-size: 11.5
+    }
+  }
+
+  tray = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 12px}},
+    fill: c.colors.bg-surface-soft,
+    border: c.colors.border-hairline,
+    corner-radius: 10px,
+    padding: [14px, 16px, 16px],
+    children: [headerRow, div1, bodyRow],
+
+    headerRow = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [leftHead, statusSeg],
+
+      leftHead = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 8px}},
+        children: [hw, ipa],
+
+        hw = text {
+          fill: c.colors.ink-primary,
+          contents: "humble",
+          font-size: 20,
+          font-style: "Bold"
+        }
+
+        ipa = text {
+          fill: c.colors.ink-muted,
+          contents: "/ˈhʌmbəl/",
+          font-size: 13
+        }
+      }
+
+      statusSeg = frame {
+        width: .auto,
+        height: 26px,
+        layout: {stack: {align-items: .center}},
+        fill: c.colors.mastered-bg,
+        border: c.colors.border-hairline,
+        corner-radius: 7px,
+        padding: [0px, 10px],
+        children: t,
+
+        t = text {
+          fill: c.colors.mastered-ink,
+          contents: "已掌握",
+          font-size: 11.5,
+          font-style: "Bold"
+        }
+      }
+    }
+
+    div1 = frame {
+      width: 100%,
+      height: 1px,
+      fill: c.colors.border-hairline
+    }
+
+    bodyRow = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 6px}},
+      children: [exhaustCard, def1, def2, def3],
+
+      exhaustCard = frame {
+        width: 100%,
+        height: .auto,
+        layout: {
+          stack: {
+            justify-content: .space-between,
+            align-items: .center,
+            item-gap: 10px
+          }
+        },
+        fill: rgb(99.2%, 96.5%, 96.1%),
+        border: c.colors.unknown-border,
+        corner-radius: 9px,
+        padding: [10px, 12px],
+        children: [leftBlock, manageBtn],
+
+        leftBlock = frame {
+          width: 460px,
+          height: .auto,
+          layout: {stack: {item-gap: 10px}},
+          children: [icSlot, texts],
+
+          icSlot = frame {
+            width: 20px,
+            height: 20px,
+            layout: {stack: {justify-content: .center, align-items: .center}},
+            children: ic,
+
+            ic = asset {
+              width: 15px,
+              height: 15px,
+              contents: iconQuotaExhausted
+            }
+          }
+
+          texts = frame {
+            width: 430px,
+            height: .auto,
+            layout: {stack: {direction: .column, item-gap: 2px}},
+            children: [title, sub],
+
+            title = text {
+              width: 100%,
+              fill: c.colors.unknown-ink,
+              contents: "今日 AI 額度已達上限",
+              font-size: 13,
+              font-style: "Bold"
+            }
+
+            sub = text {
+              width: 100%,
+              fill: c.colors.ink-secondary,
+              contents: "已自動改顯示離線詞典；可至設定新增備用模型或明日重置。",
+              font-size: 11.5
+            }
+          }
+        }
+
+        manageBtn = frame {
+          width: .auto,
+          height: 26px,
+          layout: {stack: {align-items: .center, item-gap: 4px}},
+          fill: c.colors.bg-surface,
+          border: c.colors.border-strong,
+          corner-radius: 6px,
+          padding: [0px, 10px],
+          children: [ic, lb],
+
+          ic = asset {
+            width: 12px,
+            height: 12px,
+            contents: iconSettings
+          }
+
+          lb = text {
+            fill: c.colors.accent,
+            contents: "管理模型",
+            font-size: 11.5,
+            font-style: "Bold"
+          }
+        }
+      }
+
+      def1 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 10px}},
+        padding: [4px, 12px],
+        children: [p, d],
+
+        p = text {
+          width: 20px,
+          fill: c.colors.accent,
+          contents: "形",
+          font-size: 12.5,
+          font-style: "Bold",
+          align: .center
+        }
+
+        d = text {
+          width: 540px,
+          fill: c.colors.ink-primary,
+          contents: "謙卑；謙遜；謙虛",
+          font-size: 13.5
+        }
+      }
+
+      def2 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 10px}},
+        padding: [4px, 12px],
+        children: [p, d],
+
+        p = text {
+          width: 20px,
+          fill: c.colors.accent,
+          contents: "名",
+          font-size: 12.5,
+          font-style: "Bold",
+          align: .center
+        }
+
+        d = text {
+          width: 540px,
+          fill: c.colors.ink-primary,
+          contents: "對自己地位低或評價低的人；不驕傲或自滿的人。",
+          font-size: 13.5
+        }
+      }
+
+      def3 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 10px}},
+        padding: [4px, 12px],
+        children: [p, d],
+
+        p = text {
+          width: 20px,
+          fill: c.colors.accent,
+          contents: "動",
+          font-size: 12.5,
+          font-style: "Bold",
+          align: .center
+        }
+
+        d = text {
+          width: 540px,
+          fill: c.colors.ink-primary,
+          contents: "使謙卑；使地位降低；使威信掃地",
+          font-size: 13.5
+        }
+      }
+    }
+  }
+}
+
+// ============================================================
+// Row 3：方案 C｜左下角導覽列全域小卡 + 極簡查詞區（Global Sidebar Notice）
+// ============================================================
+export variantC_Waiting = frame {
+  doc: "方案 C（排隊冷卻）｜複用左下角導覽列小卡統一顯示全域 AI 倒數；查詞區僅留極小膠囊，零干擾。",
+  left: 40px,
+  top: 1340px,
+  width: 900px,
+  height: 430px,
+  layout: {stack: {}},
+  fill: c.colors.bg-canvas,
+  border: c.colors.border-hairline,
+  shadow: {
+    drop-shadow: {
+      color: rgb(0%, 0%, 0%, 8%),
+      offset: point(0px, 4px),
+      blur-radius: 16px
+    }
+  },
+  corner-radius: 14px,
+  children: [sidebar, mainArea],
+
+  sidebar = frame {
+    width: 230px,
+    height: 100%,
+    layout: {
+      stack: {
+        direction: .column,
+        justify-content: .space-between,
+        item-gap: 12px
+      }
+    },
+    fill: c.colors.bg-sidebar,
+    padding: [16px, 14px, 14px],
+    children: [navGroup, noticeCard],
+
+    navGroup = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 6px}},
+      children: [appTitle, nav1, nav2, nav3],
+
+      appTitle = text {
+        fill: c.colors.ink-primary,
+        contents: "Glossa",
+        font-size: 15,
+        font-style: "Bold"
+      }
+
+      nav1 = frame {
+        width: 100%,
+        height: 28px,
+        layout: {stack: {align-items: .center}},
+        fill: c.colors.bg-active,
+        corner-radius: 7px,
+        padding: [0px, 10px],
+        children: t,
+
+        t = text {
+          fill: c.colors.accent,
+          contents: "文章閱讀",
+          font-size: 12.5,
+          font-style: "Bold"
+        }
+      }
+
+      nav2 = frame {
+        width: 100%,
+        height: 28px,
+        layout: {stack: {align-items: .center}},
+        corner-radius: 7px,
+        padding: [0px, 10px],
+        children: t,
+
+        t = text {
+          fill: c.colors.ink-secondary,
+          contents: "單字庫",
+          font-size: 12.5
+        }
+      }
+
+      nav3 = frame {
+        width: 100%,
+        height: 28px,
+        layout: {stack: {align-items: .center}},
+        corner-radius: 7px,
+        padding: [0px, 10px],
+        children: t,
+
+        t = text {
+          fill: c.colors.ink-secondary,
+          contents: "詞素庫",
+          font-size: 12.5
+        }
+      }
+    }
+
+    noticeCard = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 7px}},
+      fill: c.colors.bg-surface,
+      border: rgb(87.5%, 78.4%, 58.8%),
+      shadow: {
+        drop-shadow: {
+          color: rgb(0%, 0%, 0%, 6%),
+          offset: point(0px, 2px),
+          blur-radius: 8px
+        }
+      },
+      corner-radius: 10px,
+      padding: [10px, 11px],
+      connections: {
+        target: variantC_Exhausted,
+        label: "若今日額度用盡",
+        route: [{y: 120px}]
+      },
+      children: [nHead, nBody, nBar],
+
+      nHead = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 6px}},
+        children: [ic, title],
+
+        ic = asset {
+          width: 13px,
+          height: 13px,
+          contents: iconClock
+        }
+
+        title = text {
+          fill: c.colors.learning-ink,
+          contents: "AI 額度冷卻中 · 18s",
+          font-size: 12,
+          font-style: "Bold"
+        }
+      }
+
+      nBody = text {
+        width: 100%,
+        fill: c.colors.ink-secondary,
+        contents: "查詞、翻譯與片語掃描將在冷卻結束後自動接續。",
+        font-size: 11
+      }
+
+      nBar = frame {
+        width: 100%,
+        height: 3px,
+        fill: rgb(93.3%, 88.2%, 75.7%),
+        corner-radius: 999px,
+        children: fillBar,
+
+        fillBar = frame {
+          width: 65%,
+          height: 3px,
+          fill: c.colors.learning-dot,
+          corner-radius: 999px
+        }
+      }
+    }
+  }
+
+  mainArea = frame {
+    width: 670px,
+    height: 100%,
+    layout: {stack: {direction: .column, item-gap: 12px}},
+    padding: [16px, 20px],
+    children: [badgeRow, tray],
+
+    badgeRow = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [tag, hint],
+
+      tag = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        fill: c.colors.learning-bg,
+        corner-radius: 999px,
+        padding: [3px, 10px],
+        children: t,
+
+        t = text {
+          fill: c.colors.learning-ink,
+          contents: "方案 C｜左下角全域小卡 · 排隊冷卻中",
+          font-size: 11.5,
+          font-style: "Bold"
+        }
+      }
+
+      hint = text {
+        fill: c.colors.ink-muted,
+        contents: "覆蓋查詞＋翻譯＋片語 · 查詞區零干擾",
+        font-size: 11.5
+      }
+    }
+
+    tray = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 12px}},
+      fill: c.colors.bg-surface-soft,
+      border: c.colors.border-hairline,
+      corner-radius: 10px,
+      padding: [14px, 16px, 16px],
+      children: [headerRow, div1, bodyRow],
+
+      headerRow = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        children: [leftHead, rightGroup],
+
+        leftHead = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 8px}},
+          children: [hw, ipa, waitBadge],
+
+          hw = text {
+            fill: c.colors.ink-primary,
+            contents: "humble",
+            font-size: 20,
+            font-style: "Bold"
+          }
+
+          ipa = text {
+            fill: c.colors.ink-muted,
+            contents: "/ˈhʌmbəl/",
+            font-size: 13
+          }
+
+          waitBadge = frame {
+            width: .auto,
+            height: 20px,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            fill: c.colors.learning-bg,
+            corner-radius: 999px,
+            padding: [0px, 8px],
+            children: [ic, t],
+
+            ic = asset {
+              width: 10px,
+              height: 10px,
+              contents: iconClock
+            }
+
+            t = text {
+              fill: c.colors.learning-ink,
+              contents: "等待 AI · 18s",
+              font-size: 10.5,
+              font-style: "Bold"
+            }
+          }
+        }
+
+        rightGroup = frame {
+          width: .auto,
+          height: 26px,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.mastered-bg,
+          border: c.colors.border-hairline,
+          corner-radius: 7px,
+          padding: [0px, 10px],
+          children: t,
+
+          t = text {
+            fill: c.colors.mastered-ink,
+            contents: "已掌握",
+            font-size: 11.5,
+            font-style: "Bold"
+          }
+        }
+      }
+
+      div1 = frame {
+        width: 100%,
+        height: 1px,
+        fill: c.colors.border-hairline
+      }
+
+      bodyRow = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        children: [def1, def2, def3],
+
+        def1 = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 10px}},
+          padding: [4px, 10px],
+          children: [p, d],
+
+          p = text {
+            width: 20px,
+            fill: c.colors.accent,
+            contents: "形",
+            font-size: 12.5,
+            font-style: "Bold",
+            align: .center
+          }
+
+          d = text {
+            width: 520px,
+            fill: c.colors.ink-primary,
+            contents: "謙卑；謙遜；謙虛",
+            font-size: 13.5
+          }
+        }
+
+        def2 = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 10px}},
+          padding: [4px, 10px],
+          children: [p, d],
+
+          p = text {
+            width: 20px,
+            fill: c.colors.accent,
+            contents: "名",
+            font-size: 12.5,
+            font-style: "Bold",
+            align: .center
+          }
+
+          d = text {
+            width: 520px,
+            fill: c.colors.ink-primary,
+            contents: "對自己地位低或評價低的人；不驕傲或自滿的人。",
+            font-size: 13.5
+          }
+        }
+
+        def3 = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 10px}},
+          padding: [4px, 10px],
+          children: [p, d],
+
+          p = text {
+            width: 20px,
+            fill: c.colors.accent,
+            contents: "動",
+            font-size: 12.5,
+            font-style: "Bold",
+            align: .center
+          }
+
+          d = text {
+            width: 520px,
+            fill: c.colors.ink-primary,
+            contents: "使謙卑；使地位降低；使威信掃地",
+            font-size: 13.5
+          }
+        }
+      }
+    }
+  }
+}
+
+export variantC_Exhausted = frame {
+  doc: "方案 C（今日額度用完）｜左下角導覽列小卡顯示常駐提醒與「管理模型」鈕，每個單字的查詞區則完全乾淨回歸離線詞典，不會點一次字就看一次紅字警告。",
+  left: 1320px,
+  top: 1340px,
+  width: 900px,
+  height: 430px,
+  layout: {stack: {}},
+  fill: c.colors.bg-canvas,
+  border: c.colors.border-hairline,
+  shadow: {
+    drop-shadow: {
+      color: rgb(0%, 0%, 0%, 8%),
+      offset: point(0px, 4px),
+      blur-radius: 16px
+    }
+  },
+  corner-radius: 14px,
+  children: [sidebar, mainArea],
+
+  sidebar = frame {
+    width: 230px,
+    height: 100%,
+    layout: {
+      stack: {
+        direction: .column,
+        justify-content: .space-between,
+        item-gap: 12px
+      }
+    },
+    fill: c.colors.bg-sidebar,
+    padding: [16px, 14px, 14px],
+    children: [navGroup, noticeCard],
+
+    navGroup = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 6px}},
+      children: [appTitle, nav1, nav2, nav3],
+
+      appTitle = text {
+        fill: c.colors.ink-primary,
+        contents: "Glossa",
+        font-size: 15,
+        font-style: "Bold"
+      }
+
+      nav1 = frame {
+        width: 100%,
+        height: 28px,
+        layout: {stack: {align-items: .center}},
+        fill: c.colors.bg-active,
+        corner-radius: 7px,
+        padding: [0px, 10px],
+        children: t,
+
+        t = text {
+          fill: c.colors.accent,
+          contents: "文章閱讀",
+          font-size: 12.5,
+          font-style: "Bold"
+        }
+      }
+
+      nav2 = frame {
+        width: 100%,
+        height: 28px,
+        layout: {stack: {align-items: .center}},
+        corner-radius: 7px,
+        padding: [0px, 10px],
+        children: t,
+
+        t = text {
+          fill: c.colors.ink-secondary,
+          contents: "單字庫",
+          font-size: 12.5
+        }
+      }
+
+      nav3 = frame {
+        width: 100%,
+        height: 28px,
+        layout: {stack: {align-items: .center}},
+        corner-radius: 7px,
+        padding: [0px, 10px],
+        children: t,
+
+        t = text {
+          fill: c.colors.ink-secondary,
+          contents: "詞素庫",
+          font-size: 12.5
+        }
+      }
+    }
+
+    noticeCard = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 8px}},
+      fill: c.colors.bg-surface,
+      border: c.colors.unknown-border,
+      shadow: {
+        drop-shadow: {
+          color: rgb(0%, 0%, 0%, 6%),
+          offset: point(0px, 2px),
+          blur-radius: 8px
+        }
+      },
+      corner-radius: 10px,
+      padding: [10px, 11px],
+      children: [nHead, nBody, nCta],
+
+      nHead = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 6px}},
+        children: [ic, title],
+
+        ic = asset {
+          width: 13px,
+          height: 13px,
+          contents: iconQuotaExhausted
+        }
+
+        title = text {
+          fill: c.colors.unknown-ink,
+          contents: "今日 AI 額度已用完",
+          font-size: 12,
+          font-style: "Bold"
+        }
+      }
+
+      nBody = text {
+        width: 100%,
+        fill: c.colors.ink-secondary,
+        contents: "目前自動使用離線詞典；可新增備用模型或明日重置。",
+        font-size: 11
+      }
+
+      nCta = frame {
+        width: 100%,
+        height: 26px,
+        layout: {
+          stack: {justify-content: .center, align-items: .center, item-gap: 5px}
+        },
+        fill: c.colors.accent-soft,
+        corner-radius: 6px,
+        children: [ic, lb],
+
+        ic = asset {
+          width: 11px,
+          height: 11px,
+          contents: iconSettings
+        }
+
+        lb = text {
+          fill: c.colors.accent,
+          contents: "管理 AI 模型",
+          font-size: 11.5,
+          font-style: "Bold"
+        }
+      }
+    }
+  }
+
+  mainArea = frame {
+    width: 670px,
+    height: 100%,
+    layout: {stack: {direction: .column, item-gap: 12px}},
+    padding: [16px, 20px],
+    children: [badgeRow, tray],
+
+    badgeRow = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [tag, hint],
+
+      tag = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center}},
+        fill: c.colors.unknown-bg,
+        corner-radius: 999px,
+        padding: [3px, 10px],
+        children: t,
+
+        t = text {
+          fill: c.colors.unknown-ink,
+          contents: "方案 C｜左下角全域小卡 · 今日額度用完",
+          font-size: 11.5,
+          font-style: "Bold"
+        }
+      }
+
+      hint = text {
+        fill: c.colors.ink-muted,
+        contents: "查詞區乾淨回歸離線詞典 · 不重複警告",
+        font-size: 11.5
+      }
+    }
+
+    tray = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 12px}},
+      fill: c.colors.bg-surface-soft,
+      border: c.colors.border-hairline,
+      corner-radius: 10px,
+      padding: [14px, 16px, 16px],
+      children: [headerRow, div1, bodyRow],
+
+      headerRow = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        children: [leftHead, rightGroup],
+
+        leftHead = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 8px}},
+          children: [hw, ipa],
+
+          hw = text {
+            fill: c.colors.ink-primary,
+            contents: "humble",
+            font-size: 20,
+            font-style: "Bold"
+          }
+
+          ipa = text {
+            fill: c.colors.ink-muted,
+            contents: "/ˈhʌmbəl/",
+            font-size: 13
+          }
+        }
+
+        rightGroup = frame {
+          width: .auto,
+          height: 26px,
+          layout: {stack: {align-items: .center}},
+          fill: c.colors.mastered-bg,
+          border: c.colors.border-hairline,
+          corner-radius: 7px,
+          padding: [0px, 10px],
+          children: t,
+
+          t = text {
+            fill: c.colors.mastered-ink,
+            contents: "已掌握",
+            font-size: 11.5,
+            font-style: "Bold"
+          }
+        }
+      }
+
+      div1 = frame {
+        width: 100%,
+        height: 1px,
+        fill: c.colors.border-hairline
+      }
+
+      bodyRow = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        children: [def1, def2, def3],
+
+        def1 = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 10px}},
+          padding: [4px, 10px],
+          children: [p, d],
+
+          p = text {
+            width: 20px,
+            fill: c.colors.accent,
+            contents: "形",
+            font-size: 12.5,
+            font-style: "Bold",
+            align: .center
+          }
+
+          d = text {
+            width: 520px,
+            fill: c.colors.ink-primary,
+            contents: "謙卑；謙遜；謙虛",
+            font-size: 13.5
+          }
+        }
+
+        def2 = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 10px}},
+          padding: [4px, 10px],
+          children: [p, d],
+
+          p = text {
+            width: 20px,
+            fill: c.colors.accent,
+            contents: "名",
+            font-size: 12.5,
+            font-style: "Bold",
+            align: .center
+          }
+
+          d = text {
+            width: 520px,
+            fill: c.colors.ink-primary,
+            contents: "對自己地位低或評價低的人；不驕傲或自滿的人。",
+            font-size: 13.5
+          }
+        }
+
+        def3 = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 10px}},
+          padding: [4px, 10px],
+          children: [p, d],
+
+          p = text {
+            width: 20px,
+            fill: c.colors.accent,
+            contents: "動",
+            font-size: 12.5,
+            font-style: "Bold",
+            align: .center
+          }
+
+          d = text {
+            width: 520px,
+            fill: c.colors.ink-primary,
+            contents: "使謙卑；使地位降低；使威信掃地",
+            font-size: 13.5
+          }
+        }
+      }
+    }
+  }
+}
+
+// ============================================================
+// 參考終態：冷卻結束後自動補上當句語境白框
+// ============================================================
+export resultReady = frame {
+  doc: "冷卻結束後終態：自動完成 AI 語意判斷，白框置頂顯示當句最貼合釋義。",
+  left: 2120px,
+  top: 410px,
+  width: 680px,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 14px}},
+  fill: c.colors.bg-surface,
+  border: c.colors.border-hairline,
+  shadow: {
+    drop-shadow: {
+      color: rgb(0%, 0%, 0%, 6%),
+      offset: point(0px, 2px),
+      blur-radius: 12px
+    }
+  },
+  corner-radius: 14px,
+  padding: [18px, 22px, 20px],
+  children: [badgeRow, tray],
+
+  badgeRow = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    children: [tag, hint],
+
+    tag = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center}},
+      fill: c.colors.mastered-bg,
+      corner-radius: 999px,
+      padding: [3px, 10px],
+      children: t,
+
+      t = text {
+        fill: c.colors.mastered-ink,
+        contents: "終態｜冷卻完成自動補上語境白框",
+        font-size: 11.5,
+        font-style: "Bold"
+      }
+    }
+
+    hint = text {
+      fill: c.colors.ink-muted,
+      contents: "不需手動重整",
+      font-size: 11.5
+    }
+  }
+
+  tray = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 12px}},
+    fill: c.colors.bg-surface-soft,
+    border: c.colors.border-hairline,
+    corner-radius: 10px,
+    padding: [14px, 16px, 16px],
+    children: [headerRow, div1, bodyRow],
+
+    headerRow = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [leftHead, statusSeg],
+
+      leftHead = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 8px}},
+        children: [hw, ipa],
+
+        hw = text {
+          fill: c.colors.ink-primary,
+          contents: "humble",
+          font-size: 20,
+          font-style: "Bold"
+        }
+
+        ipa = text {
+          fill: c.colors.ink-muted,
+          contents: "/ˈhʌmbəl/",
+          font-size: 13
+        }
+      }
+
+      statusSeg = frame {
+        width: .auto,
+        height: 26px,
+        layout: {stack: {align-items: .center}},
+        fill: c.colors.mastered-bg,
+        border: c.colors.border-hairline,
+        corner-radius: 7px,
+        padding: [0px, 10px],
+        children: t,
+
+        t = text {
+          fill: c.colors.mastered-ink,
+          contents: "已掌握",
+          font-size: 11.5,
+          font-style: "Bold"
+        }
+      }
+    }
+
+    div1 = frame {
+      width: 100%,
+      height: 1px,
+      fill: c.colors.border-hairline
+    }
+
+    bodyRow = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 6px}},
+      children: [whiteBox, def2, def3],
+
+      whiteBox = frame {
+        width: 100%,
+        height: .auto,
+        layout: {
+          stack: {
+            justify-content: .space-between,
+            align-items: .center,
+            item-gap: 10px
+          }
+        },
+        fill: c.colors.bg-surface,
+        border: c.colors.border-hairline,
+        shadow: {
+          drop-shadow: {
+            color: rgb(0%, 0%, 0%, 5%),
+            offset: point(0px, 1px),
+            blur-radius: 4px
+          }
+        },
+        corner-radius: 8px,
+        padding: [10px, 12px],
+        children: [leftContent, retryBtn],
+
+        leftContent = frame {
+          width: 520px,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 10px}},
+          children: [pos, defText],
+
+          pos = text {
+            width: 20px,
+            fill: c.colors.accent,
+            contents: "形",
+            font-size: 12.5,
+            font-style: "Bold",
+            align: .center
+          }
+
+          defText = text {
+            width: 480px,
+            fill: c.colors.ink-primary,
+            contents: "謙卑；謙遜；謙虛",
+            font-size: 14,
+            font-style: "Medium"
+          }
+        }
+
+        retryBtn = frame {
+          width: 24px,
+          height: 24px,
+          layout: {stack: {justify-content: .center, align-items: .center}},
+          children: ic,
+
+          ic = asset {
+            width: 14px,
+            height: 14px,
+            contents: iconRetry
+          }
+        }
+      }
+
+      def2 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 10px}},
+        padding: [4px, 12px],
+        children: [p, d],
+
+        p = text {
+          width: 20px,
+          fill: c.colors.accent,
+          contents: "名",
+          font-size: 12.5,
+          font-style: "Bold",
+          align: .center
+        }
+
+        d = text {
+          width: 540px,
+          fill: c.colors.ink-primary,
+          contents: "對自己地位低或評價低的人；不驕傲或自滿的人。",
+          font-size: 13.5
+        }
+      }
+
+      def3 = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 10px}},
+        padding: [4px, 12px],
+        children: [p, d],
+
+        p = text {
+          width: 20px,
+          fill: c.colors.accent,
+          contents: "動",
+          font-size: 12.5,
+          font-style: "Bold",
+          align: .center
+        }
+
+        d = text {
+          width: 540px,
+          fill: c.colors.ink-primary,
+          contents: "使謙卑；使地位降低；使威信掃地",
+          font-size: 13.5
+        }
+      }
+    }
+  }
+}

@@ -318,4 +318,62 @@ final class WordRootReaderLookupFlowTests: XCTestCase {
             XCTAssertGreaterThan(host.fittingSize.height, 140, "LookupTrayView with expanded affix drawer must lay out in \(theme)")
         }
     }
+
+    // MARK: - 7. Phase 7-4 (#185): Focus-Unit Switch Disappear Race & Owner Token Lifecycle
+
+    func testSwitchingFocusUnitDisappearDoesNotOverwriteNewWordRootDrawer() throws {
+        let appState = try makeAppState()
+        let tokenA = UUID()
+        let tokenB = UUID()
+        let tokenC = UUID()
+        let tokenD = UUID()
+
+        // 1. Focus unit A opens `reject` and expands its word-root drawer
+        appState.loadWordRootDrawer(forLemma: "reject", in: .readerLookup, ownerToken: tokenA)
+        appState.toggleWordRootDrawerExpanded(in: .readerLookup)
+        XCTAssertTrue(appState.readerWordRootDrawer.isVisible)
+        XCTAssertTrue(appState.readerWordRootDrawer.isExpanded)
+
+        // 2. Focus unit B opens `port` before A finishes its removal transition
+        appState.loadWordRootDrawer(forLemma: "port", in: .readerLookup, ownerToken: tokenB)
+        XCTAssertTrue(appState.readerWordRootDrawer.isVisible)
+        XCTAssertEqual(appState.readerWordRootDrawer.lemma, "port")
+        XCTAssertFalse(appState.readerWordRootDrawer.isExpanded, "New focus unit must start collapsed")
+
+        // 3. Stale `onDisappear` from A fires late -> must NOT clear B's drawer
+        appState.resetWordRootDrawer(in: .readerLookup, ownerToken: tokenA)
+        XCTAssertTrue(appState.readerWordRootDrawer.isVisible, "Stale disappear must not wipe new tray's drawer")
+        XCTAssertEqual(appState.readerWordRootDrawer.lemma, "port")
+
+        // 4. B can still expand and switch to another word's variants cleanly
+        appState.toggleWordRootDrawerExpanded(in: .readerLookup)
+        XCTAssertTrue(appState.readerWordRootDrawer.isExpanded)
+
+        // 5. Same-lemma cross-unit switch (`reject` expanded -> another sentence's `reject`)
+        appState.loadWordRootDrawer(forLemma: "reject", in: .readerLookup, ownerToken: tokenB)
+        appState.toggleWordRootDrawerExpanded(in: .readerLookup)
+        appState.loadWordRootDrawer(forLemma: "reject", in: .readerLookup, ownerToken: tokenC)
+        appState.resetWordRootDrawer(in: .readerLookup, ownerToken: tokenB)
+        XCTAssertTrue(appState.readerWordRootDrawer.isVisible)
+        XCTAssertEqual(appState.readerWordRootDrawer.lemma, "reject")
+        XCTAssertFalse(appState.readerWordRootDrawer.isExpanded)
+        appState.toggleWordRootDrawerExpanded(in: .readerLookup)
+        appState.selectWordRootAllomorph("jac", in: .readerLookup)
+        XCTAssertEqual(appState.readerWordRootDrawer.selectedAllomorphId, "jac")
+
+        // 6. Multi-word phrase and opaque word hide drawer and clear previous expansion
+        appState.loadWordRootDrawer(forLemma: "take in", in: .readerLookup, ownerToken: tokenD)
+        appState.resetWordRootDrawer(in: .readerLookup, ownerToken: tokenC)
+        XCTAssertFalse(appState.readerWordRootDrawer.isVisible)
+        XCTAssertFalse(appState.readerWordRootDrawer.isExpanded)
+
+        // 7. Re-opening `reject` and closing the active tray properly resets drawer state
+        appState.loadWordRootDrawer(forLemma: "reject", in: .readerLookup, ownerToken: tokenD)
+        appState.toggleWordRootDrawerExpanded(in: .readerLookup)
+        XCTAssertTrue(appState.readerWordRootDrawer.isExpanded)
+        appState.resetWordRootDrawer(in: .readerLookup, ownerToken: tokenD)
+        XCTAssertFalse(appState.readerWordRootDrawer.isVisible)
+        XCTAssertFalse(appState.readerWordRootDrawer.isExpanded)
+        XCTAssertEqual(appState.readerWordRootDrawer.lemma, "")
+    }
 }

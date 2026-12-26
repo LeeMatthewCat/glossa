@@ -9,6 +9,10 @@
 - **補上 Sparkle 2 防竄改「驗票公鑰」（EdDSA `ed25519`）**：
   - 目前 `Resources/` 內尚未放入 `SparklePublicEDKey.txt`，若未設定環境變數 `GLOSSA_SPARKLE_PUBLIC_ED_KEY` 就打包正式版，`Info.plist` 的 `SUPublicEDKey` 會是空字串；在 ad-hoc 簽章下 Sparkle 2 會拒絕啟動，導致正式版按「檢查更新」直接報錯。
   - **發版前步驟**：執行 Sparkle 2 內附的 `generate_keys` 產生免費 `ed25519` 金鑰對 → 私鑰**僅保留於作者本機 Keychain（絕不提交至 Git）** → 將公鑰字串寫入 `Resources/SparklePublicEDKey.txt`（或於打包時透過 `GLOSSA_SPARKLE_PUBLIC_ED_KEY` 帶入）→ 重新執行 `bash scripts/package-mac-app.sh` 驗證正式版「檢查更新」可正常連線讀取 `appcast.xml`。
+- **正式發版改採日期版本號（CalVer `YY.MMDD.R`）**：
+  - Glossa 為直接面向使用者、迭代頻繁的 macOS 應用（非 SDK），且內部快取／資料結構版本（如 `AICacheVersion`）已獨立管理；改用 `YY.MMDD.R`（例如 `26.1226.1`，UI 顯示 `v26.1226.1`）可避免糾結 Minor/Patch，並在使用者回報問題時一眼對應發版日期。
+  - **相容性確認**：`Sources/ReadingCore/AppVersion.swift` 與 `scripts/read-version.sh` 的正則 `^[0-9]+\.[0-9]+\.[0-9]+` 已相容 `YY.MMDD.R`，且 Sparkle 2 逐段按數值比較（`26.1226.1 < 26.1226.2 < 27.0105.1`）。惟 1–9 月 `MMDD` 會帶前導零（如 `0105`），若未來接入要求嚴格 SemVer 的外部工具需留意。
+  - **發版前步驟**：將根目錄 `VERSION`（維持無 `v` 前綴）更新為當日首版 `YY.MMDD.1` → 放寬 `Tests/ReadingAppTests/GuardsAndPerf/AppVersionSyncTests.swift` 中寫死斷言為 `"0.0.0"` 的測試（改為驗證格式合法性）→ 視需要將 `AppVersion.swift` 與 `scripts/read-version.sh` 的錯誤提示改為 `MAJOR.MINOR.PATCH 或 YY.MMDD.R` → 打 Git tag `vYY.MMDD.R` 並在 Release 標題／README 標明目前穩定狀態（如公開預覽／穩定版）與更新日誌。
 
 ---
 

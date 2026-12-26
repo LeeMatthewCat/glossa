@@ -57,6 +57,25 @@ extension ReadingService {
         return aiOrchestrator.hasAnyEligibleModel(in: config, queue: feature.requiredQueue)
     }
 
+    public func aiAvailabilityStatus(
+        for feature: AIFeatureKind,
+        estimatedTokens: Int = 0
+    ) -> AIQueueAvailabilityStatus {
+        guard let config = try? getAISettingsConfig(),
+              config.isFeatureEffectiveEnabled(feature) else {
+            return .unavailable
+        }
+        return aiOrchestrator.availabilityStatus(
+            in: config,
+            queue: feature.requiredQueue,
+            estimatedTokens: estimatedTokens
+        )
+    }
+
+    public func lastAIFailureSummary(for feature: AIFeatureKind) -> String? {
+        aiOrchestrator.lastFailureSummary(in: feature.requiredQueue)
+    }
+
     /// Dynamically discovers available models & context limits from the provider's list-models API.
     /// Does not clear or overwrite stored keys on error so Settings can keep the user's draft input.
     public func discoverAIModels(
@@ -126,7 +145,7 @@ extension ReadingService {
         let result = try await aiOrchestrator.executeTextTask(
             config: config,
             skipModelId: skipModelId,
-            maxOutputTokens: 320,
+            maxOutputTokens: 1024,
             expectJSON: false
         ) { model in
             let window = AIContextWindow.build(
@@ -261,7 +280,7 @@ extension ReadingService {
         let result = try await aiOrchestrator.executeTextTask(
             config: config,
             skipModelId: skipModelId,
-            maxOutputTokens: 220,
+            maxOutputTokens: 1024,
             expectJSON: true
         ) { model in
             let window = AIContextWindow.build(
@@ -1202,7 +1221,7 @@ extension ReadingService {
         let result = try await aiOrchestrator.executeTextTask(
             config: config,
             skipModelId: nil,
-            maxOutputTokens: 240,
+            maxOutputTokens: 1024,
             expectJSON: false
         ) { model in
             let window = AIContextWindow.build(
@@ -1308,7 +1327,7 @@ extension ReadingService {
         let result = try await aiOrchestrator.executeTextTask(
             config: config,
             skipModelId: nil,
-            maxOutputTokens: 480,
+            maxOutputTokens: 1024,
             expectJSON: true
         ) { _ in
             let systemPrompt = """

@@ -162,11 +162,14 @@ extension AppState {
     public func loadWordRootDrawer(
         forLemma lemma: String,
         in slot: WordRootDrawerSlot,
-        isProperNoun: Bool = false
+        isProperNoun: Bool = false,
+        ownerToken: UUID? = nil
     ) {
+        wordRootDrawerOwnerTokens[slot] = ownerToken
         let normalized = lemma.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !isProperNoun,
               !normalized.isEmpty,
+              !normalized.contains(where: \.isWhitespace),
               let breakdown = service.wordRootBreakdown(forLemma: normalized) else {
             setWordRootDrawer(WordRootDrawerState(), for: slot)
             return
@@ -199,8 +202,13 @@ extension AppState {
         )
     }
 
-    /// Resets the drawer slot back to empty/collapsed (e.g. when closing lookup card or clearing selection).
-    public func resetWordRootDrawer(in slot: WordRootDrawerSlot) {
+    /// Resets the drawer slot back to empty/collapsed. When `ownerToken` is provided,
+    /// ignores stale resets from a disappearing view after a newer view took ownership (#185).
+    public func resetWordRootDrawer(in slot: WordRootDrawerSlot, ownerToken: UUID? = nil) {
+        if let ownerToken, wordRootDrawerOwnerTokens[slot] != ownerToken {
+            return
+        }
+        wordRootDrawerOwnerTokens.removeValue(forKey: slot)
         setWordRootDrawer(WordRootDrawerState(), for: slot)
     }
 

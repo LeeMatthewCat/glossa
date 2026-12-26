@@ -295,7 +295,8 @@ extension AppState {
         sel.canExpandLeft = expanded.canExpandLeft
         sel.canExpandRight = expanded.canExpandRight
         sel.manualContextualSense = nil
-        let shouldQueryAI = service.hasEligibleAIModel(for: .lookupAndBackfill)
+        let availability = service.aiAvailabilityStatus(for: .lookupAndBackfill, estimatedTokens: 500)
+        let shouldQueryAI = (availability == .available)
         sel.isManualExpandPending = shouldQueryAI
         readerSelection = sel
 
@@ -474,7 +475,12 @@ extension AppState {
     }
 
     public func clearReaderSelection() {
-        manualExpandDebounceTask?.cancel()
-        readerSelection = nil
+        if let task = manualExpandDebounceTask {
+            task.cancel()
+            manualExpandDebounceTask = nil
+        }
+        if readerSelection != nil {
+            readerSelection = nil
+        }
     }
 }
