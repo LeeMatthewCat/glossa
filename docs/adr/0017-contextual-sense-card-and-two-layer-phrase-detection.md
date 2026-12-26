@@ -15,5 +15,6 @@ Status: accepted
   - **頂部與工具列**：保留 `← 多包一字 / 多包一字 →`、音標與朗讀鈕、`+ 加上標籤`、熟悉度分段控制（`不會｜不熟｜已掌握`）、`⋯` 與 `×`。
   - **全寬同軸字根拆解／同字根詞抽屜（`WordRootDrawerView`）**：具備字根資料之單字保留收合條與展開全寬抽屜（分組顯示「你的單字庫」、「高頻詞典詞」與「同源變體」切換，多字片語與無字根詞不顯示）；須修正 `LookupTrayView.onDisappear` 無條件重置抽屜狀態，在直接切換聚焦句（移除動畫期間）覆蓋新狀態的競態問題，改以依 token／視圖實例生命週期正確維護展開狀態。
   - **例句與右欄資訊**：釋義列表下方保留例句列表（高亮目標單字）；右欄保留「詞形變化」與「關聯字（其他詞性／語意相近）」，於 8 種狀態（包含載入中、完全命中、微調、新義、片語與離線）皆一致維持完整呈現。
+- **AI 額度冷卻、用盡與暫時無回應改採原地單行提示（方案 A）**：查詞語境受限於每分鐘速率限制（RPM／TPM）或 429 冷卻時，沿用原本「語意判斷中…」的單行位置顯示倒數秒數（如「AI 額度冷卻中，約 X 秒後自動判斷…」），冷卻結束後自動重新觸發語境判斷，同時附輕量「重試」按鈕；當日**文字模型**額度（RPD）全數用盡時，單行提示「今日 AI 額度已用完，目前顯示離線詞典」並附「管理模型 →」快捷按鈕跳轉設定；若非額度問題導致暫時無回應，則單行顯示精簡失敗原因與「重試」按鈕，不彈窗、不新增額外卡片外框，維持閱讀低干擾。
 - **離線詞典異常資料採一次性資料庫源頭清理**：針對 `data/reference.sqlite` 中 93 筆未成對括號、維基模板與重複釋義，直接於資料庫源頭校對修正完成（全庫 55,000 筆複檢零異常），不於 App 執行期增加額外正規化開銷。
-- **視覺真源**：查詞區 8 態介面與互動規格以 `.scratch/phase7-4-ai-polish/phase7-4-contextual-sense-and-phrase.elyx`（寬度統一為 `980px`）為準，匯出狀態包含 `#stateLoading`、`#stateExactMatch`（展開全寬字根抽屜）、`#statePartialNuance`、`#stateNewSense`、`#statePhraseMerged`、`#statePhraseLateAI`、`#statePhraseFallback` 與 `#stateOffline`。
+- **視覺真源**：查詞區 8 態介面與互動規格以 `.scratch/phase7-4-ai-polish/phase7-4-contextual-sense-and-phrase.elyx`（寬度統一為 `980px`）為準，匯出狀態包含 `#stateLoading`、`#stateExactMatch`（展開全寬字根抽屜）、`#statePartialNuance`、`#stateNewSense`、`#statePhraseMerged`、`#statePhraseLateAI`、`#statePhraseFallback` 與 `#stateOffline`；AI 額度冷卻與用盡的原地單行提示以 `.scratch/phase7-4-ai-polish/phase7-4-ai-quota-feedback.elyx` 的 `#variantA_Waiting` 與 `#variantA_Exhausted` 為準。
