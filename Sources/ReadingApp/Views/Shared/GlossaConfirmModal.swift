@@ -60,16 +60,17 @@ public final class GlossaWindowModalPresenter {
 
     private(set) var activeEntry: Entry? {
         didSet {
-            if let oldToken = oldValue?.presentationToken {
-                Self.unregisterPresentingModal(id: oldToken)
-            }
             if let newToken = activeEntry?.presentationToken {
                 Self.registerPresentingModal(id: newToken)
+            }
+            if let oldToken = oldValue?.presentationToken,
+               oldToken != activeEntry?.presentationToken {
+                Self.unregisterPresentingModal(id: oldToken)
             }
         }
     }
 
-    /// Tracks all currently alive modal presentation tokens (presenter entries and mounted containers)
+    /// Tracks all currently alive modal presentation tokens (presenter entries or standalone containers)
     /// so overlapping dismiss/present transitions never clear the flag while another modal stays open.
     private static var presentingModalIDs: Set<UUID> = []
 
@@ -143,6 +144,7 @@ extension EnvironmentValues {
 /// Reusable dimmed-backdrop modal overlay that dismisses on backdrop click or `Esc`.
 struct GlossaBackdropModalContainer<Content: View>: View {
     let palette: ThemePalette
+    var tracksPresentationLifecycle: Bool = true
     let onDismiss: () -> Void
     @ViewBuilder let content: () -> Content
 
@@ -164,7 +166,9 @@ struct GlossaBackdropModalContainer<Content: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
-            GlossaWindowModalPresenter.registerPresentingModal(id: containerToken)
+            if tracksPresentationLifecycle {
+                GlossaWindowModalPresenter.registerPresentingModal(id: containerToken)
+            }
             escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 if event.keyCode == 53 { // Escape
                     if GlossaWindowModalPresenter.escapeInterceptor?() == true {
@@ -181,7 +185,9 @@ struct GlossaBackdropModalContainer<Content: View>: View {
                 NSEvent.removeMonitor(escapeMonitor)
                 self.escapeMonitor = nil
             }
-            GlossaWindowModalPresenter.unregisterPresentingModal(id: containerToken)
+            if tracksPresentationLifecycle {
+                GlossaWindowModalPresenter.unregisterPresentingModal(id: containerToken)
+            }
         }
     }
 }
@@ -195,6 +201,7 @@ struct GlossaWindowModalHostView: View {
             if let entry = presenter.activeEntry {
                 GlossaBackdropModalContainer(
                     palette: entry.palette,
+                    tracksPresentationLifecycle: false,
                     onDismiss: { presenter.dismissActive() },
                     content: { entry.content() }
                 )

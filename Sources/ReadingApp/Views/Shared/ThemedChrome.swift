@@ -353,7 +353,7 @@ struct WordTokenView: View {
     let font: Font
     var strike: Bool = false
     let palette: ThemePalette
-    let onTap: () -> Void
+    var onTap: (() -> Void)? = nil
 
     @State private var isHovered: Bool = false
     @Environment(\.interfaceScale) private var uiScale
@@ -405,7 +405,19 @@ struct WordTokenView: View {
             .opacity(dimmedOpacity)
             .contentShape(Rectangle())
             .pointingHandHover { isHovered = $0 }
-            .onTapGesture(perform: onTap)
+            .modifier(OptionalTapGestureModifier(onTap: onTap))
+    }
+}
+
+struct OptionalTapGestureModifier: ViewModifier {
+    let onTap: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        if let onTap {
+            content.onTapGesture(perform: onTap)
+        } else {
+            content
+        }
     }
 }
 

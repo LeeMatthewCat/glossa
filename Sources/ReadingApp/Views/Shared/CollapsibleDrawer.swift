@@ -35,12 +35,132 @@ public struct CollapsibleDrawerMetrics: Equatable, Sendable {
     }
 }
 
+/// Pure animation duration & timing curve helper shared by `CollapsibleDrawer` and unit tests.
+public enum CollapsibleDrawerAnimationSpec {
+    public static let reducedMotionDuration: Double = 0.14
+
+    public static func effectiveDuration(
+        isExpanded: Bool,
+        openDuration: Double,
+        closeDuration: Double,
+        reduceMotion: Bool
+    ) -> Double {
+        if reduceMotion {
+            return reducedMotionDuration
+        }
+        return isExpanded ? openDuration : closeDuration
+    }
+
+    public static func animation(
+        isExpanded: Bool,
+        openDuration: Double,
+        closeDuration: Double,
+        reduceMotion: Bool
+    ) -> Animation {
+        let duration = effectiveDuration(
+            isExpanded: isExpanded,
+            openDuration: openDuration,
+            closeDuration: closeDuration,
+            reduceMotion: reduceMotion
+        )
+        if reduceMotion {
+            return .easeOut(duration: duration)
+        }
+        return .timingCurve(0.22, 1, 0.36, 1, duration: duration)
+    }
+}
+
+/// Generation-gated collapse completion tracker so stale animations or early unmount
+/// never double-fire or mis-fire `onCollapseCompleted`.
+public struct CollapsibleDrawerCollapseGate: Equatable, Sendable {
+    public private(set) var generation: Int = 0
+    public private(set) var pendingCollapseToken: Int?
+
+    public init() {}
+
+    public mutating func beginExpand() {
+        generation &+= 1
+        pendingCollapseToken = nil
+    }
+
+    @discardableResult
+    public mutating func beginCollapse() -> Int {
+        generation &+= 1
+        pendingCollapseToken = generation
+        return generation
+    }
+
+    public mutating func completeCollapse(token: Int) -> Bool {
+        guard pendingCollapseToken == token else { return false }
+        pendingCollapseToken = nil
+        return true
+    }
+
+    public mutating func completePendingIfNeeded() -> Bool {
+        guard pendingCollapseToken != nil else { return false }
+        pendingCollapseToken = nil
+        return true
+    }
+}
+
+struct CollapsibleDrawerLayoutCache: Equatable, Sendable {
+    var measuredWidth: CGFloat?
+    var measuredNaturalSize: CGSize?
+
+    mutating func invalidate() {
+        measuredWidth = nil
+        measuredNaturalSize = nil
+    }
+
+    func cachedNaturalSize(forWidth width: CGFloat?) -> CGSize? {
+        guard let measuredNaturalSize else { return nil }
+        switch (measuredWidth, width) {
+        case (nil, nil):
+            return measuredNaturalSize
+        case let (cached?, target?) where cached == target || abs(cached - target) <= 0.001:
+            return measuredNaturalSize
+        default:
+            return nil
+        }
+    }
+
+    mutating func store(naturalSize: CGSize, forWidth width: CGFloat?) {
+        measuredWidth = width
+        measuredNaturalSize = naturalSize
+    }
+}
+
 struct CollapsibleDrawerLayout: Layout {
     let progress: CGFloat
     let driftDistance: CGFloat
     let reduceMotion: Bool
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    func makeCache(subviews: Subviews) -> CollapsibleDrawerLayoutCache {
+        CollapsibleDrawerLayoutCache()
+    }
+
+    func updateCache(_ cache: inout CollapsibleDrawerLayoutCache, subviews: Subviews) {
+        cache.invalidate()
+    }
+
+    private func resolvedNaturalSize(
+        for child: LayoutSubview,
+        width: CGFloat?,
+        cache: inout CollapsibleDrawerLayoutCache
+    ) -> CGSize {
+        if let cached = cache.cachedNaturalSize(forWidth: width) {
+            return cached
+        }
+        let measured = child.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        cache.store(naturalSize: measured, forWidth: width)
+        return measured
+    }
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout CollapsibleDrawerLayoutCache
+    ) -> CGSize {
         let proposedWidth = proposal.width ?? 0
         guard let child = subviews.first else {
             return CGSize(width: proposedWidth, height: 0)
@@ -49,7 +169,17 @@ struct CollapsibleDrawerLayout: Layout {
         guard clamped > 0.001 else {
             return CGSize(width: proposedWidth, height: 0)
         }
-        let childSize = child.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        let childSize = resolvedNaturalSize(
+            for: child,
+            width: proposal.width,
+            cache: &cache
+        )
+        if clamped >= 0.999 {
+            return CGSize(
+                width: proposal.width ?? childSize.width,
+                height: max(0, childSize.height)
+            )
+        }
         let metrics = CollapsibleDrawerMetrics.evaluate(
             progress: clamped,
             naturalHeight: childSize.height,
@@ -62,11 +192,29 @@ struct CollapsibleDrawerLayout: Layout {
         )
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout CollapsibleDrawerLayoutCache
+    ) {
         guard let child = subviews.first else { return }
-        let childSize = child.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+        let childSize = resolvedNaturalSize(
+            for: child,
+            width: bounds.width,
+            cache: &cache
+        )
+        let clamped = max(0, min(1, progress))
+        if clamped >= 0.999 {
+            child.place(
+                at: bounds.origin,
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: bounds.width, height: childSize.height)
+            )
+            return
+        }
         let metrics = CollapsibleDrawerMetrics.evaluate(
-            progress: progress,
+            progress: clamped,
             naturalHeight: childSize.height,
             driftDistance: driftDistance,
             reduceMotion: reduceMotion
@@ -160,29 +308,53 @@ struct CollapsibleDrawer<Content: View>: View {
     var surfaceBackground: Color? = nil
     var topShadowColor: Color? = nil
     var bottomBorderColor: Color? = nil
+    var onCollapseCompleted: (() -> Void)? = nil
     @ViewBuilder let content: () -> Content
 
-    @State private var hasAppeared: Bool = false
+    @State private var animatedExpanded: Bool
+    @State private var collapseGate = CollapsibleDrawerCollapseGate()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.interfaceScale) private var uiScale
     private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
-    private var drawerAnimation: Animation {
-        if reduceMotion {
-            return .easeOut(duration: 0.14)
-        }
-        let duration = isExpanded ? openDuration : closeDuration
-        return .timingCurve(0.22, 1, 0.36, 1, duration: duration)
+    init(
+        isExpanded: Bool,
+        openDuration: Double = 0.24,
+        closeDuration: Double = 0.20,
+        driftDistance: CGFloat = 10,
+        animateOnAppear: Bool = false,
+        surfaceBackground: Color? = nil,
+        topShadowColor: Color? = nil,
+        bottomBorderColor: Color? = nil,
+        onCollapseCompleted: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.isExpanded = isExpanded
+        self.openDuration = openDuration
+        self.closeDuration = closeDuration
+        self.driftDistance = driftDistance
+        self.animateOnAppear = animateOnAppear
+        self.surfaceBackground = surfaceBackground
+        self.topShadowColor = topShadowColor
+        self.bottomBorderColor = bottomBorderColor
+        self.onCollapseCompleted = onCollapseCompleted
+        self.content = content
+        _animatedExpanded = State(initialValue: animateOnAppear ? false : isExpanded)
     }
 
-    private var effectiveExpanded: Bool {
-        animateOnAppear ? (isExpanded && hasAppeared) : isExpanded
+    private func drawerAnimation(for expanded: Bool) -> Animation {
+        CollapsibleDrawerAnimationSpec.animation(
+            isExpanded: expanded,
+            openDuration: openDuration,
+            closeDuration: closeDuration,
+            reduceMotion: reduceMotion
+        )
     }
 
     var body: some View {
         AnimatedCollapsibleDrawer(
-            isExpanded: effectiveExpanded,
-            progress: effectiveExpanded ? 1 : 0,
+            isExpanded: animatedExpanded,
+            progress: animatedExpanded ? 1 : 0,
             driftDistance: s.pt(driftDistance),
             reduceMotion: reduceMotion,
             surfaceBackground: surfaceBackground,
@@ -190,18 +362,42 @@ struct CollapsibleDrawer<Content: View>: View {
             bottomBorderColor: bottomBorderColor,
             content: content
         )
-        .animation(drawerAnimation, value: effectiveExpanded)
         .allowsHitTesting(isExpanded)
         .accessibilityHidden(!isExpanded)
         .onAppear {
-            if animateOnAppear && !hasAppeared {
-                if isExpanded {
-                    withAnimation(drawerAnimation) {
-                        hasAppeared = true
-                    }
-                } else {
-                    hasAppeared = true
+            guard animateOnAppear else { return }
+            if isExpanded {
+                collapseGate.beginExpand()
+                withAnimation(drawerAnimation(for: true)) {
+                    animatedExpanded = true
                 }
+            } else {
+                _ = collapseGate.completePendingIfNeeded()
+                onCollapseCompleted?()
+            }
+        }
+        .onChange(of: isExpanded) { _, newValue in
+            if newValue {
+                collapseGate.beginExpand()
+                withAnimation(drawerAnimation(for: true)) {
+                    animatedExpanded = true
+                }
+            } else {
+                let token = collapseGate.beginCollapse()
+                withAnimation(
+                    drawerAnimation(for: false),
+                    completionCriteria: .removed
+                ) {
+                    animatedExpanded = false
+                } completion: {
+                    guard !isExpanded, !animatedExpanded, collapseGate.completeCollapse(token: token) else { return }
+                    onCollapseCompleted?()
+                }
+            }
+        }
+        .onDisappear {
+            if !isExpanded, collapseGate.completePendingIfNeeded() {
+                onCollapseCompleted?()
             }
         }
     }

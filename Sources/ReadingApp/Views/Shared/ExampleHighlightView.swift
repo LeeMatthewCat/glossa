@@ -19,14 +19,26 @@ public enum ExampleHighlightRenderer {
         let paletteHex: UInt32
     }
 
+    private struct ChineseSegmentsCacheKey: Hashable {
+        let chineseSentence: String
+        let definitionsSignature: String
+        let zhBrief: String
+        let mode: ExampleRenderMode
+    }
+
     @MainActor private static var sourceSentenceCache: [SourceSentenceCacheKey: AttributedString] = [:]
     @MainActor private static var englishCache: [EnglishHighlightCacheKey: AttributedString] = [:]
+    private static let chineseSegmentsLock = NSLock()
+    private nonisolated(unsafe) static var chineseSegmentsCache: [ChineseSegmentsCacheKey: [ExampleTextSegment]] = [:]
     private static let maxCacheEntries = 256
 
     @MainActor
     public static func clearCache() {
         sourceSentenceCache.removeAll(keepingCapacity: false)
         englishCache.removeAll(keepingCapacity: false)
+        chineseSegmentsLock.withLock {
+            chineseSegmentsCache.removeAll(keepingCapacity: false)
+        }
     }
 
     @MainActor
@@ -134,12 +146,29 @@ public enum ExampleHighlightRenderer {
         baseColor: Color,
         palette: ThemePalette
     ) -> AttributedString {
-        let segments = ExampleHighlightHelper.chineseSegments(
-            in: chineseSentence,
-            definitions: definitions,
+        let defsSig = definitions.map { "\($0.pos):\($0.zh)" }.joined(separator: "|")
+        let key = ChineseSegmentsCacheKey(
+            chineseSentence: chineseSentence,
+            definitionsSignature: defsSig,
             zhBrief: zhBrief,
             mode: mode
         )
+        let segments: [ExampleTextSegment] = chineseSegmentsLock.withLock {
+            if let hit = chineseSegmentsCache[key] {
+                return hit
+            }
+            let computed = ExampleHighlightHelper.chineseSegments(
+                in: chineseSentence,
+                definitions: definitions,
+                zhBrief: zhBrief,
+                mode: mode
+            )
+            if chineseSegmentsCache.count >= maxCacheEntries {
+                chineseSegmentsCache.removeAll(keepingCapacity: false)
+            }
+            chineseSegmentsCache[key] = computed
+            return computed
+        }
         return attributedString(
             from: segments,
             font: font,

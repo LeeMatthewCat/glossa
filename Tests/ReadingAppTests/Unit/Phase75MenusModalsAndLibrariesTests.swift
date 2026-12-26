@@ -310,6 +310,54 @@ final class Phase75MenusModalsAndLibrariesTests: XCTestCase {
             )),
             "Dual-entry general view menus must match between Vocab Detail and Lookup Tray"
         )
+
+        // 6. Dual entry (proper noun + ignored general entry) viewed on proper noun side (#196)
+        let ignoredAppleEntry = makeSampleEntry(
+            lemma: "apple",
+            displayForm: "apple",
+            isProperNoun: false,
+            entryKind: .ignored,
+            familiarity: nil
+        )
+        let dualProperIgnoredDetail = VocabDetail(
+            lemma: "apple",
+            displayForm: "Apple",
+            isProperNoun: true,
+            entry: properEntry,
+            linkedProperNoun: nil,
+            dictionaryEntry: nil,
+            sourceSentences: [],
+            relatedGroups: RelatedWordGroups()
+        )
+        let dualProperIgnoredLookup = makeLookupResult(
+            lemma: "apple",
+            surfaceForm: "Apple",
+            generalEntry: ignoredAppleEntry,
+            properNounEntry: properEntry,
+            showingProperNoun: true
+        )
+        let detailDualProperIgnored = VocabLibraryView.detailMoreMenuEntries(
+            detail: dualProperIgnoredDetail,
+            onToggleProperNoun: {}, onToggleIgnored: {}, onRemoveFromVocab: {}
+        )
+        let lookupDualProperIgnored = LookupTrayView.moreMenuEntries(
+            result: dualProperIgnoredLookup,
+            onToggleProperNoun: {}, onToggleIgnored: {}, onRemoveFromVocab: {}
+        )
+        XCTAssertEqual(
+            signature(of: detailDualProperIgnored),
+            signature(of: lookupDualProperIgnored),
+            "Proper noun view with an ignored general entry must match between Vocab Detail and Lookup Tray"
+        )
+        let dualProperItems = extractItems(from: lookupDualProperIgnored)
+        XCTAssertEqual(dualProperItems.count, 2)
+        XCTAssertEqual(countDividers(in: lookupDualProperIgnored), 0)
+        XCTAssertEqual(dualProperItems[0].title, "取消專有名詞")
+        XCTAssertEqual(dualProperItems[0].systemImage, "tag.slash")
+        XCTAssertEqual(dualProperItems[0].iconColor, .properBlue)
+        XCTAssertEqual(dualProperItems[1].title, "標為已忽略")
+        XCTAssertEqual(dualProperItems[1].systemImage, "eye.slash")
+        XCTAssertEqual(dualProperItems[1].iconColor, .secondary)
     }
 
     // MARK: - Item 8: Vocab Tag "⋯" Menu Specs

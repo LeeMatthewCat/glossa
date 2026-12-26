@@ -253,7 +253,7 @@ extension VocabLibraryView {
                         }
                     },
                     onToggleIgnored: {
-                        if detail.entry?.entryKind == .ignored {
+                        if VocabEntryMoreMenuState(detail: detail).isIgnored {
                             performMutation(
                                 badge: .info,
                                 title: "已取消忽略",

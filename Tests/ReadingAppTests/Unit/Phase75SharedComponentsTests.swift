@@ -99,6 +99,7 @@ final class Phase75SharedComponentsTests: XCTestCase {
         let presenter = GlossaWindowModalPresenter()
         XCTAssertFalse(presenter.isPresenting)
         XCTAssertFalse(GlossaWindowModalPresenter.isAnyModalPresenting)
+        XCTAssertEqual(GlossaWindowModalPresenter.presentingModalCount, 0)
 
         let id = UUID()
         var dismissedCount = 0
@@ -110,54 +111,193 @@ final class Phase75SharedComponentsTests: XCTestCase {
         )
         XCTAssertTrue(presenter.isPresenting)
         XCTAssertTrue(GlossaWindowModalPresenter.isAnyModalPresenting)
+        XCTAssertEqual(GlossaWindowModalPresenter.presentingModalCount, 1)
 
         presenter.dismissActive()
         XCTAssertFalse(presenter.isPresenting)
         XCTAssertFalse(GlossaWindowModalPresenter.isAnyModalPresenting)
+        XCTAssertEqual(GlossaWindowModalPresenter.presentingModalCount, 0)
         XCTAssertEqual(dismissedCount, 1)
 
         // Dismissing when idle is a no-op
         presenter.dismissActive()
         XCTAssertEqual(dismissedCount, 1)
+        XCTAssertEqual(GlossaWindowModalPresenter.presentingModalCount, 0)
     }
 
-    func testWindowModalTrackingSurvivesConsecutiveSwitchAndOutOfOrderContainerDisappear() {
+    func testWindowModalHostViewTracksSinglePresentationTokenWithoutDoubleCounting() {
+        GlossaWindowModalPresenter.resetPresentingModalsForTesting()
+        defer { GlossaWindowModalPresenter.resetPresentingModalsForTesting() }
+
+        let presenter = GlossaWindowModalPresenter()
+        var modalContentDidAppear = false
+        let modalID = UUID()
+        presenter.present(
+            id: modalID,
+            palette: ThemePalette.forTheme(.paper),
+            onDismiss: {},
+            content: {
+                Text("Hosted Modal")
+                    .onAppear { modalContentDidAppear = true }
+            }
+        )
+        XCTAssertEqual(GlossaWindowModalPresenter.presentingModalCount, 1)
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 320),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        let hostingView = NSHostingView(
+            rootView: GlossaWindowModalHostView(presenter: presenter)
+                .frame(width: 480, height: 320)
+        )
+        hostingView.frame = NSRect(x: 0, y: 0, width: 480, height: 320)
+        window.contentView = hostingView
+        hostingView.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+
+        XCTAssertTrue(modalContentDidAppear, "Expected GlossaWindowModalHostView to render modal content")
+        XCTAssertTrue(GlossaWindowModalPresenter.isAnyModalPresenting)
+        XCTAssertEqual(
+            GlossaWindowModalPresenter.presentingModalCount,
+            1,
+            "Host-rendered GlossaBackdropModalContainer must not double-register with presenter"
+        )
+
+        presenter.dismiss(id: modalID)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        hostingView.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.22))
+        window.contentView = nil
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+
+        XCTAssertFalse(presenter.isPresenting)
+        XCTAssertFalse(GlossaWindowModalPresenter.isAnyModalPresenting)
+        XCTAssertEqual(GlossaWindowModalPresenter.presentingModalCount, 0)
+    }
+
+    func testStandaloneBackdropModalFallbackTracksPresentationLifecycle() {
+        GlossaWindowModalPresenter.resetPresentingModalsForTesting()
+        defer { GlossaWindowModalPresenter.resetPresentingModalsForTesting() }
+
+        struct StandaloneModalProbe: View {
+            let isPresented: Bool
+            let onAppear: @MainActor () -> Void
+            let onDisappear: @MainActor () -> Void
+
+            var body: some View {
+                Color.clear
+                    .frame(width: 480, height: 320)
+                    .glossaBackdropModal(
+                        isPresented: isPresented,
+                        palette: ThemePalette.forTheme(.paper),
+                        onDismiss: {}
+                    ) {
+                        Text("Standalone Fallback")
+                            .onAppear { onAppear() }
+                            .onDisappear { onDisappear() }
+                    }
+            }
+        }
+
+        var didAppear = false
+        var didDisappear = false
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 320),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        let hostingView = NSHostingView(
+            rootView: StandaloneModalProbe(
+                isPresented: true,
+                onAppear: { didAppear = true },
+                onDisappear: { didDisappear = true }
+            )
+        )
+        hostingView.frame = NSRect(x: 0, y: 0, width: 480, height: 320)
+        window.contentView = hostingView
+        hostingView.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+
+        XCTAssertTrue(didAppear)
+        XCTAssertTrue(GlossaWindowModalPresenter.isAnyModalPresenting)
+        XCTAssertEqual(GlossaWindowModalPresenter.presentingModalCount, 1)
+
+        hostingView.rootView = StandaloneModalProbe(
+            isPresented: false,
+            onAppear: { didAppear = true },
+            onDisappear: { didDisappear = true }
+        )
+        hostingView.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        window.contentView = nil
+
+        XCTAssertTrue(didDisappear)
+        XCTAssertFalse(GlossaWindowModalPresenter.isAnyModalPresenting)
+        XCTAssertEqual(GlossaWindowModalPresenter.presentingModalCount, 0)
+    }
+
+    func testWindowModalTrackingSurvivesConsecutiveSwitchAndStaleDismiss() {
         GlossaWindowModalPresenter.resetPresentingModalsForTesting()
         defer { GlossaWindowModalPresenter.resetPresentingModalsForTesting() }
 
         let presenter = GlossaWindowModalPresenter()
         let modalA = UUID()
         let modalB = UUID()
-        let containerAToken = UUID()
-        let containerBToken = UUID()
 
         // Modal A appears
         presenter.present(id: modalA, palette: ThemePalette.forTheme(.paper), onDismiss: {}, content: { Text("A") })
-        GlossaWindowModalPresenter.registerPresentingModal(id: containerAToken)
         XCTAssertTrue(GlossaWindowModalPresenter.isAnyModalPresenting)
+        XCTAssertEqual(GlossaWindowModalPresenter.presentingModalCount, 1)
 
-        // Consecutive switch directly to Modal B while Modal A's view is still fading out
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 320),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        let hostingView = NSHostingView(
+            rootView: GlossaWindowModalHostView(presenter: presenter)
+                .frame(width: 480, height: 320)
+        )
+        hostingView.frame = NSRect(x: 0, y: 0, width: 480, height: 320)
+        window.contentView = hostingView
+        hostingView.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertEqual(GlossaWindowModalPresenter.presentingModalCount, 1)
+
+        // Consecutive switch directly to Modal B while Modal A's view is tearing down
         presenter.present(id: modalB, palette: ThemePalette.forTheme(.light), onDismiss: {}, content: { Text("B") })
-        GlossaWindowModalPresenter.registerPresentingModal(id: containerBToken)
         XCTAssertTrue(GlossaWindowModalPresenter.isAnyModalPresenting)
+        XCTAssertEqual(GlossaWindowModalPresenter.presentingModalCount, 1)
 
-        // Modal A's delayed onDisappear fires after Modal B has already mounted
-        GlossaWindowModalPresenter.unregisterPresentingModal(id: containerAToken)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        hostingView.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.22))
         XCTAssertTrue(
             GlossaWindowModalPresenter.isAnyModalPresenting,
-            "Old modal's onDisappear must not clear isAnyModalPresenting while Modal B is still open"
+            "Old modal teardown must not clear isAnyModalPresenting while Modal B is still open"
         )
+        XCTAssertEqual(GlossaWindowModalPresenter.presentingModalCount, 1)
 
         // Dismissing Modal A by stale ID is ignored and does not disturb Modal B
         presenter.dismiss(id: modalA)
         XCTAssertTrue(presenter.isPresenting)
         XCTAssertTrue(GlossaWindowModalPresenter.isAnyModalPresenting)
+        XCTAssertEqual(GlossaWindowModalPresenter.presentingModalCount, 1)
 
-        // Dismissing Modal B and letting its container disappear clears tracking completely
+        // Dismissing Modal B clears tracking completely
         presenter.dismiss(id: modalB)
-        GlossaWindowModalPresenter.unregisterPresentingModal(id: containerBToken)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        hostingView.layoutSubtreeIfNeeded()
+        window.contentView = nil
         XCTAssertFalse(presenter.isPresenting)
         XCTAssertFalse(GlossaWindowModalPresenter.isAnyModalPresenting)
+        XCTAssertEqual(GlossaWindowModalPresenter.presentingModalCount, 0)
     }
 
     func testPopoverMenuCardUses15ptSymbolIconSize() {

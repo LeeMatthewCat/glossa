@@ -161,7 +161,7 @@ public struct VocabEntryMoreMenuState: Equatable, Sendable {
         self.hasProperNoun = lookupResult.properNounEntry != nil
         self.isViewingProperNoun = lookupResult.showingProperNoun
         self.hasGeneralEntry = lookupResult.generalEntry != nil
-        self.isIgnored = lookupResult.isIgnored
+        self.isIgnored = !lookupResult.showingProperNoun && lookupResult.isIgnored
     }
 
     /// Any existing general entry (including `.ignored`) can be removed back to uncollected state

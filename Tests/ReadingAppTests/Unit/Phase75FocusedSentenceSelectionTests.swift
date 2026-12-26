@@ -437,4 +437,168 @@ final class Phase75FocusedSentenceSelectionTests: XCTestCase {
             XCTAssertGreaterThan(host.fittingSize.height, 14, "\(theme.rawValue): example view height")
         }
     }
+
+    // MARK: - #194: Shared Drag Selection Deduplication, Anti-Chained-Tap & Example Render Cache
+
+    func testSharedDragSelectionDeduplicatesIntraPieceMotionAndBlocksTapOnLoopBack() {
+        let sentence = "Plants adapt quickly."
+        let tokens = WordTokenizer.tokenize(sentence)
+        let clusters = TokenCluster.build(from: tokens)
+        let dragBox = TokenDragSelectionBox()
+        dragBox.clusterRectBox.rects = [
+            CGRect(x: 0, y: 0, width: 60, height: 22),
+            CGRect(x: 68, y: 0, width: 55, height: 22),
+            CGRect(x: 131, y: 0, width: 70, height: 22)
+        ]
+
+        var reportedRanges: [FocusedSentenceSelectionRange?] = []
+        var shortTappedPieces: [Int] = []
+        var currentRange: FocusedSentenceSelectionRange? = nil
+
+        let start = CGPoint(x: 10, y: 11)
+        // Multiple micro-moves within the same second word should emit only once per range change
+        dragBox.handleDragChanged(
+            startLocation: start,
+            location: CGPoint(x: 80, y: 11),
+            unitIndex: 0,
+            clusters: clusters,
+            currentSelectionRange: currentRange,
+            onSelectionChanged: { range in
+                reportedRanges.append(range)
+                currentRange = range
+            }
+        )
+        dragBox.handleDragChanged(
+            startLocation: start,
+            location: CGPoint(x: 85, y: 11),
+            unitIndex: 0,
+            clusters: clusters,
+            currentSelectionRange: currentRange,
+            onSelectionChanged: { range in
+                reportedRanges.append(range)
+                currentRange = range
+            }
+        )
+        dragBox.handleDragChanged(
+            startLocation: start,
+            location: CGPoint(x: 92, y: 11),
+            unitIndex: 0,
+            clusters: clusters,
+            currentSelectionRange: currentRange,
+            onSelectionChanged: { range in
+                reportedRanges.append(range)
+                currentRange = range
+            }
+        )
+        XCTAssertEqual(reportedRanges, [FocusedSentenceSelectionRange(lowerBound: 0, upperBound: 1)])
+
+        // Loop back to the origin word and release: must finalize drag selection without firing short-tap lookup
+        dragBox.handleDragChanged(
+            startLocation: start,
+            location: CGPoint(x: 14, y: 11),
+            unitIndex: 0,
+            clusters: clusters,
+            currentSelectionRange: currentRange,
+            onSelectionChanged: { range in
+                reportedRanges.append(range)
+                currentRange = range
+            }
+        )
+        dragBox.handleDragEnded(
+            startLocation: start,
+            location: CGPoint(x: 14, y: 11),
+            unitIndex: 0,
+            clusters: clusters,
+            currentSelectionRange: currentRange,
+            onSelectionChanged: { range in
+                reportedRanges.append(range)
+                currentRange = range
+            },
+            onShortTap: { shortTappedPieces.append($0) }
+        )
+
+        XCTAssertTrue(shortTappedPieces.isEmpty, "Dragging and looping back to the origin word must never trigger chained word lookup")
+        XCTAssertEqual(currentRange, FocusedSentenceSelectionRange(lowerBound: 0, upperBound: 0))
+        XCTAssertEqual(reportedRanges.count, 2)
+
+        // Subsequent short tap clears previous selection once and fires short-tap for the tapped piece
+        dragBox.handleDragEnded(
+            startLocation: CGPoint(x: 80, y: 11),
+            location: CGPoint(x: 81, y: 11),
+            unitIndex: 0,
+            clusters: clusters,
+            currentSelectionRange: currentRange,
+            onSelectionChanged: { range in
+                reportedRanges.append(range)
+                currentRange = range
+            },
+            onShortTap: { shortTappedPieces.append($0) }
+        )
+        XCTAssertEqual(shortTappedPieces, [1])
+        XCTAssertNil(currentRange)
+    }
+
+    @MainActor
+    func testLookupExampleRenderCacheAvoidsRetokenizingAcrossRedraws() {
+        LookupExampleRenderCache.clear()
+        defer { LookupExampleRenderCache.clear() }
+
+        var tokenizeCalls = 0
+        var resolveLemmaCalls = 0
+        let example = "Plants adapt quickly to dry climates."
+
+        let first = LookupExampleRenderCache.resolve(
+            exampleEn: example,
+            lemma: "adapt",
+            surfaceForms: ["adapt"],
+            inflections: ["adapted", "adapting"],
+            tokenize: { text in
+                tokenizeCalls += 1
+                return WordTokenizer.tokenize(text)
+            },
+            resolveLemma: { word in
+                resolveLemmaCalls += 1
+                return word.lowercased()
+            }
+        )
+        let second = LookupExampleRenderCache.resolve(
+            exampleEn: example,
+            lemma: "adapt",
+            surfaceForms: ["adapt"],
+            inflections: ["adapted", "adapting"],
+            tokenize: { text in
+                tokenizeCalls += 1
+                return WordTokenizer.tokenize(text)
+            },
+            resolveLemma: { word in
+                resolveLemmaCalls += 1
+                return word.lowercased()
+            }
+        )
+
+        XCTAssertEqual(tokenizeCalls, 1)
+        XCTAssertGreaterThan(resolveLemmaCalls, 0)
+        let lemmaCallsAfterFirst = resolveLemmaCalls
+        XCTAssertEqual(first.clusters, second.clusters)
+        XCTAssertEqual(first.pieces, second.pieces)
+        XCTAssertEqual(first.accentHighlightTokenIds, second.accentHighlightTokenIds)
+        XCTAssertEqual(resolveLemmaCalls, lemmaCallsAfterFirst, "Cache hit must skip resolveLemma")
+
+        // Changing lemma or example computes a fresh entry
+        _ = LookupExampleRenderCache.resolve(
+            exampleEn: example,
+            lemma: "climate",
+            surfaceForms: ["climate"],
+            inflections: ["climates"],
+            tokenize: { text in
+                tokenizeCalls += 1
+                return WordTokenizer.tokenize(text)
+            },
+            resolveLemma: { word in
+                resolveLemmaCalls += 1
+                return word.lowercased()
+            }
+        )
+        XCTAssertEqual(tokenizeCalls, 2)
+    }
 }

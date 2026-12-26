@@ -743,7 +743,7 @@ struct LookupTrayView: View {
                         }
                     },
                     onToggleIgnored: {
-                        if result.isIgnored {
+                        if VocabEntryMoreMenuState(lookupResult: result).isIgnored {
                             unignoreWord()
                         } else {
                             markAsIgnored()
@@ -992,16 +992,17 @@ struct LookupTrayView: View {
                     let defs = result.dictionaryEntry?.definitions ?? []
                     let brief = result.dictionaryEntry?.zhBrief ?? ""
                     ForEach(Array(examples.enumerated()), id: \.offset) { exampleIndex, example in
-                        let exampleTokens = appState.service.tokenize(example.en)
-                        let exampleClusters = TokenCluster.build(from: exampleTokens)
-                        let examplePieces = TokenCluster.dragPieces(from: exampleClusters)
-                        let accentIds = ExampleHighlightHelper.matchedEnglishTokenIds(
-                            tokens: exampleTokens,
+                        let cachedExample = LookupExampleRenderCache.resolve(
+                            exampleEn: example.en,
                             lemma: result.lemma,
                             surfaceForms: [result.surfaceForm, headwordText],
                             inflections: inflections,
+                            tokenize: { appState.service.tokenize($0) },
                             resolveLemma: { appState.service.resolveLemma(for: $0).lemma }
                         )
+                        let exampleClusters = cachedExample.clusters
+                        let examplePieces = cachedExample.pieces
+                        let accentIds = cachedExample.accentHighlightTokenIds
                         VStack(alignment: .leading, spacing: s.pt(3)) {
                             InteractiveSentenceTokensView(
                                 clusters: exampleClusters,

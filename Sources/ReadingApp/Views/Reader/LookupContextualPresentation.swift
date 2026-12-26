@@ -297,20 +297,40 @@ struct LookupUnifiedDefinitionsView: View {
                     .transition(.opacity)
             }
 
-            ForEach(state.visibleRows) { row in
-                if row.isWhiteBox {
+            if state.visibleRows.allSatisfy({ !$0.isWhiteBox }) && zhLineLimit == nil && enLineLimit == nil {
+                combinedStandardRowsView(state.visibleRows)
+            } else {
+                let firstWhiteBox = state.visibleRows.first?.isWhiteBox == true ? state.visibleRows.first : nil
+                let trailingStandardRows = firstWhiteBox != nil ? Array(state.visibleRows.dropFirst()) : state.visibleRows
+                if let whiteRow = firstWhiteBox {
                     whiteBoxRow(
-                        row,
+                        whiteRow,
                         showRetryButton: state.retryButtonVisible,
                         enLineLimit: enLineLimit
                     )
                     .transition(.opacity.combined(with: .scale(scale: 0.99, anchor: .top)))
-                } else {
-                    standardRow(
-                        row,
-                        zhLineLimit: zhLineLimit,
-                        enLineLimit: enLineLimit
-                    )
+                }
+                if !trailingStandardRows.isEmpty {
+                    if zhLineLimit == nil && enLineLimit == nil && trailingStandardRows.allSatisfy({ !$0.isWhiteBox }) {
+                        combinedStandardRowsView(trailingStandardRows)
+                    } else {
+                        ForEach(trailingStandardRows) { row in
+                            if row.isWhiteBox {
+                                whiteBoxRow(
+                                    row,
+                                    showRetryButton: state.retryButtonVisible,
+                                    enLineLimit: enLineLimit
+                                )
+                                .transition(.opacity.combined(with: .scale(scale: 0.99, anchor: .top)))
+                            } else {
+                                standardRow(
+                                    row,
+                                    zhLineLimit: zhLineLimit,
+                                    enLineLimit: enLineLimit
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -437,32 +457,20 @@ struct LookupUnifiedDefinitionsView: View {
 
         return VStack(alignment: .leading, spacing: s.pt(7)) {
             HStack(alignment: .center, spacing: s.pt(10)) {
-                HStack(alignment: .firstTextBaseline, spacing: s.pt(10)) {
-                    Text(row.pos)
-                        .font(s.font(12.5, weight: .bold))
-                        .foregroundStyle(posColor)
-                        .frame(width: s.pt(22), alignment: .center)
-                        .textSelection(.enabled)
-
-                    VStack(alignment: .leading, spacing: s.pt(2)) {
-                        if !row.zh.isEmpty {
-                            Text(row.zh)
-                                .font(s.font(14, weight: .medium))
-                                .foregroundStyle(palette.inkPrimary)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .textSelection(.enabled)
-                        }
-                        if shouldShowEnglish {
-                            Text(row.en)
-                                .font(s.font(13))
-                                .foregroundStyle(palette.inkMuted)
-                                .lineLimit(enLineLimit)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .textSelection(.enabled)
-                        }
-                    }
-                }
+                Text(
+                    buildRowAttributedText(
+                        row,
+                        includePos: true,
+                        showEnglish: shouldShowEnglish,
+                        zhWeight: .medium,
+                        zhSize: 14
+                    )
+                )
+                .lineSpacing(s.pt(2.5))
+                .lineLimit(enLineLimit.map { $0 + 3 })
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
 
                 if showRetryButton, let onRetryContextualSense {
                     ContextualSenseRetryButton(
@@ -531,6 +539,67 @@ struct LookupUnifiedDefinitionsView: View {
         .shadow(color: palette.cardShadow, radius: s.pt(4), x: 0, y: s.pt(1))
     }
 
+    private func combinedStandardRowsView(_ rows: [LookupDefinitionRow]) -> some View {
+        var combined = AttributedString()
+        for (index, row) in rows.enumerated() {
+            if index > 0 {
+                combined.append(AttributedString("\n"))
+            }
+            let shouldShowEnglish = FallbackDefinitionCollapsePolicy.shouldShowEnglish(
+                for: DictionaryDefinition(pos: row.pos, zh: row.zh, en: row.en),
+                showEnglishDefinitions: showEnglishDefinitions
+            )
+            combined.append(
+                buildRowAttributedText(
+                    row,
+                    includePos: true,
+                    showEnglish: shouldShowEnglish,
+                    zhWeight: .regular,
+                    zhSize: 13.5
+                )
+            )
+        }
+        return Text(combined)
+            .lineSpacing(s.pt(4))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, s.pt(12))
+            .padding(.vertical, s.pt(4))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .textSelection(.enabled)
+    }
+
+    private func buildRowAttributedText(
+        _ row: LookupDefinitionRow,
+        includePos: Bool,
+        showEnglish: Bool,
+        zhWeight: Font.Weight,
+        zhSize: CGFloat
+    ) -> AttributedString {
+        var combined = AttributedString()
+        if includePos && !row.pos.isEmpty {
+            var posPart = AttributedString("\(row.pos)  ")
+            posPart.font = s.font(12.5, weight: .bold)
+            posPart.foregroundColor = posColor
+            combined.append(posPart)
+        }
+        if !row.zh.isEmpty {
+            var zhPart = AttributedString(row.zh)
+            zhPart.font = s.font(zhSize, weight: zhWeight)
+            zhPart.foregroundColor = palette.inkPrimary
+            combined.append(zhPart)
+        }
+        if showEnglish && !row.en.isEmpty {
+            if !combined.characters.isEmpty {
+                combined.append(AttributedString("\n"))
+            }
+            var enPart = AttributedString(row.en)
+            enPart.font = s.font(13)
+            enPart.foregroundColor = palette.inkMuted
+            combined.append(enPart)
+        }
+        return combined
+    }
+
     private func standardRow(
         _ row: LookupDefinitionRow,
         zhLineLimit: Int?,
@@ -546,26 +615,22 @@ struct LookupUnifiedDefinitionsView: View {
                 .font(s.font(12.5, weight: .bold))
                 .foregroundStyle(posColor)
                 .frame(width: s.pt(22), alignment: .center)
-                .textSelection(.enabled)
 
-            VStack(alignment: .leading, spacing: s.pt(2)) {
-                if !row.zh.isEmpty {
-                    Text(row.zh)
-                        .font(s.font(13.5, weight: .regular))
-                        .foregroundStyle(palette.inkPrimary)
-                        .lineLimit(zhLineLimit)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                }
-                if shouldShowEnglish {
-                    Text(row.en)
-                        .font(s.font(13))
-                        .foregroundStyle(palette.inkMuted)
-                        .lineLimit(enLineLimit)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                }
-            }
+            Text(
+                buildRowAttributedText(
+                    row,
+                    includePos: false,
+                    showEnglish: shouldShowEnglish,
+                    zhWeight: .regular,
+                    zhSize: 13.5
+                )
+            )
+            .lineSpacing(s.pt(2))
+            .lineLimit((zhLineLimit ?? 0) + (shouldShowEnglish ? (enLineLimit ?? 0) : 0) > 0
+                ? (zhLineLimit ?? 0) + (shouldShowEnglish ? (enLineLimit ?? 0) : 0)
+                : nil)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
         }
         .padding(.horizontal, s.pt(12))
         .padding(.vertical, s.pt(4))

@@ -98,7 +98,7 @@ enum RichTokenPiece: Identifiable, Equatable {
     }
 }
 
-struct RichIndexedTokenPiece: Identifiable, Equatable {
+struct RichIndexedTokenPiece: Identifiable, Equatable, DragSelectablePiece {
     let pieceIndex: Int
     let sourceUTF16Range: Range<Int>?
     let piece: RichTokenPiece
@@ -106,9 +106,11 @@ struct RichIndexedTokenPiece: Identifiable, Equatable {
     var id: String { piece.id }
 }
 
-struct RichTokenCluster: Identifiable, Equatable {
+struct RichTokenCluster: Identifiable, Equatable, DragSelectableCluster {
     let id: Int
     let pieces: [RichIndexedTokenPiece]
+
+    var dragSelectablePieces: [RichIndexedTokenPiece] { pieces }
 
     /// Extracts flat selectable pieces for Scheme 2 focused-sentence drag selection & copy reconstruction.
     static func dragPieces(from clusters: [RichTokenCluster]) -> [FocusedSentenceDragPiece] {
@@ -520,37 +522,6 @@ enum RichUnfocusedTextBuilder {
 
 // MARK: - Rich Focused Inline Sentence View
 
-final class SentenceDragStateBox: @unchecked Sendable {
-    let clusterRectBox = WrappingFlowRectBox()
-    var coordinator = FocusedSentenceSelectionCoordinator()
-    var isPointerActive: Bool = false
-
-    func resolvePieceRects(clusters: [RichTokenCluster]) -> [Int: CGRect] {
-        let clusterRects = clusterRectBox.rects
-        var next: [Int: CGRect] = [:]
-        next.reserveCapacity(clusters.count * 2)
-        let count = min(clusterRects.count, clusters.count)
-        for i in 0..<count {
-            let rect = clusterRects[i]
-            let pieces = clusters[i].pieces
-            if pieces.count == 1 {
-                next[pieces[0].pieceIndex] = rect
-            } else if !pieces.isEmpty {
-                let weights = pieces.map { max(1, $0.sourceUTF16Range?.count ?? 1) }
-                let totalWeight = CGFloat(weights.reduce(0, +))
-                var cursorX = rect.minX
-                for (j, piece) in pieces.enumerated() {
-                    let frac = CGFloat(weights[j]) / totalWeight
-                    let w = (j == pieces.count - 1) ? max(0, rect.maxX - cursorX) : rect.width * frac
-                    next[piece.pieceIndex] = CGRect(x: cursorX, y: rect.minY, width: w, height: rect.height)
-                    cursorX += w
-                }
-            }
-        }
-        return next
-    }
-}
-
 struct RichInlineSentenceView: View {
     @Environment(\.interfaceScale) private var uiScale
 
@@ -624,7 +595,6 @@ struct RichInlineSentenceView: View {
                 }
             }
         }
-        .coordinateSpace(name: "sentenceLocal")
         .background {
             if needsLocalRects {
                 MergedSpanPillsBackground(
@@ -634,34 +604,32 @@ struct RichInlineSentenceView: View {
                 )
             }
         }
-        .background {
-            if isDragSelectEnabled, dragSelectionRange != nil, let dragState {
-                SelectionRangeHighlightBackground(
-                    pieceRects: dragState.resolvePieceRects(clusters: clusters),
-                    selectionRange: dragSelectionRange,
-                    palette: palette
-                )
+        .tokenSentenceDragSelection(
+            coordinateSpaceName: "sentenceLocal",
+            clusters: clusters,
+            unitIndex: unitIndex,
+            isDragSelectEnabled: isDragSelectEnabled,
+            dragSelectionRange: dragSelectionRange,
+            dragState: dragState,
+            palette: palette,
+            onDragSelectionChanged: onDragSelectionChanged,
+            onHoverSentenceChanged: onHoverSentenceChanged
+        ) { pieceIndex in
+            guard let tappedPiece = RichTokenCluster.piece(at: pieceIndex, in: clusters) else { return }
+            switch tappedPiece {
+            case .word(let token, _):
+                onTapWord(token)
+            case .numeric(let token, _):
+                let hlStyle = highlightStyles[token.id] ?? .none
+                if hlStyle != .none || selectedTokenIds.contains(token.id) {
+                    onTapWord(token)
+                }
+            case .inlineLink(_, _, let url, _):
+                onOpenURL(url)
+            case .punctuation, .inlineCode, .inlineMath:
+                break
             }
         }
-        .onHover { hovering in
-            if isDragSelectEnabled {
-                onHoverSentenceChanged?(hovering)
-            }
-        }
-        .simultaneousGesture(
-            DragGesture(
-                minimumDistance: FocusedSentenceSelectionCoordinator.dragDistanceThreshold,
-                coordinateSpace: .named("sentenceLocal")
-            )
-            .onChanged { value in
-                guard isDragSelectEnabled else { return }
-                handleDragChanged(value)
-            }
-            .onEnded { value in
-                guard isDragSelectEnabled else { return }
-                handleDragEnded(value)
-            }
-        )
         .onPreferenceChange(LocalTokenRectsPreferenceKey.self) { rects in
             if localTokenRects != rects {
                 localTokenRects = rects
@@ -694,7 +662,7 @@ struct RichInlineSentenceView: View {
                 font: font(for: style),
                 strike: style.strike,
                 palette: palette,
-                onTap: {
+                onTap: isDragSelectEnabled ? nil : {
                     onTapWord(token)
                 }
             )
@@ -790,69 +758,10 @@ struct RichInlineSentenceView: View {
                 font: font(for: style),
                 strike: style.strike,
                 color: theme.richLinkColor,
-                onOpen: {
+                onOpen: isDragSelectEnabled ? nil : {
                     onOpenURL(url)
                 }
             )
-        }
-    }
-
-    private func handleDragChanged(_ value: DragGesture.Value) {
-        guard let dragState else { return }
-        let rects = dragState.resolvePieceRects(clusters: clusters)
-        if !dragState.isPointerActive {
-            dragState.isPointerActive = true
-            dragState.coordinator.beginPointerDown(
-                at: value.startLocation,
-                unitIndex: unitIndex,
-                pieceRects: rects
-            )
-        }
-        let updatedRange = dragState.coordinator.updatePointerDrag(
-            to: value.location,
-            pieceRects: rects
-        )
-        if dragState.coordinator.isDraggingSelection {
-            onDragSelectionChanged?(updatedRange)
-        }
-    }
-
-    private func handleDragEnded(_ value: DragGesture.Value) {
-        guard let dragState else { return }
-        let rects = dragState.resolvePieceRects(clusters: clusters)
-        if !dragState.isPointerActive {
-            dragState.coordinator.beginPointerDown(
-                at: value.startLocation,
-                unitIndex: unitIndex,
-                pieceRects: rects
-            )
-        }
-        dragState.isPointerActive = false
-        let resolution = dragState.coordinator.endPointer(
-            at: value.location,
-            pieceRects: rects
-        )
-        switch resolution {
-        case .shortTap(let pieceIndex):
-            onDragSelectionChanged?(nil)
-            guard let tappedPiece = RichTokenCluster.piece(at: pieceIndex, in: clusters) else { return }
-            switch tappedPiece {
-            case .word(let token, _):
-                onTapWord(token)
-            case .numeric(let token, _):
-                let hlStyle = highlightStyles[token.id] ?? .none
-                if hlStyle != .none || selectedTokenIds.contains(token.id) {
-                    onTapWord(token)
-                }
-            case .inlineLink(_, _, let url, _):
-                onOpenURL(url)
-            case .punctuation, .inlineCode, .inlineMath:
-                break
-            }
-        case .dragSelection(let range):
-            onDragSelectionChanged?(range)
-        case .cleared:
-            onDragSelectionChanged?(nil)
         }
     }
 
@@ -882,7 +791,7 @@ private struct RichInlineLinkPieceView: View {
     let font: Font
     let strike: Bool
     let color: Color
-    let onOpen: () -> Void
+    var onOpen: (() -> Void)? = nil
 
     @State private var isHovered: Bool = false
 
@@ -894,7 +803,7 @@ private struct RichInlineLinkPieceView: View {
             .foregroundStyle(color)
             .contentShape(Rectangle())
             .pointingHandHover { isHovered = $0 }
-            .onTapGesture(perform: onOpen)
+            .modifier(OptionalTapGestureModifier(onTap: onOpen))
     }
 }
 
