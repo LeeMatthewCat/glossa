@@ -22,25 +22,76 @@ struct SettingsView: View {
     private static let themeOrder: [AppTheme] = [.light, .paper, .dark]
     static let speechPreviewSentence = "Deep reading rewards patience, one clear sentence at a time."
 
-    static let shortcuts: [(description: String, keys: [String])] = [
-        ("上一句聚焦句（未選字時亦可用 ←）", ["↑", "←"]),
-        ("下一句聚焦句（未選字時亦可用 →）", ["↓", "→"]),
-        ("選字查詞時，向左／向右多包一字", ["←", "→"]),
-        ("展開／收合目前聚焦句的整句中文翻譯", ["T"]),
-        ("展開／收合查詞區與單字庫例句的中文翻譯", ["⌘ + T"]),
-        ("朗讀／停止目前聚焦句（或標題）", ["R"]),
-        ("朗讀／停止目前查詞區所選單字或片語", ["⌘ + R"]),
-        ("開關目前聚焦句的句下查詞區", ["Space"]),
-        ("查詞區設定不會／不熟／已掌握", ["1", "2", "3"]),
-        ("查詞區將目前詞條從單字庫移除", ["0"]),
-        ("字卡測驗：翻面／例句／翻譯／回溯／不會・會", ["Space", "E", "T", "←", "1", "2"]),
-        ("一次關閉查詞區、收合翻譯、停止朗讀與彈窗", ["Esc"]),
-        ("開啟設定", ["⌘,"]),
-        ("匯入文章", ["⌘N"]),
-        ("收合／展開側邊欄", ["⌘\\"]),
-        ("前往文章庫／單字庫／詞素庫／測驗", ["⌘1", "⌘2", "⌘3", "⌘4"]),
-        ("放大介面／縮小介面／實際大小", ["⌘+", "⌘-", "⌘0"])
+    struct SettingsShortcutItem: Equatable, Sendable {
+        let label: String
+        let keys: [String]
+    }
+
+    struct SettingsShortcutGroup: Identifiable, Equatable, Sendable {
+        let id: String
+        let title: String
+        let items: [SettingsShortcutItem]
+    }
+
+    // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item04Shortcuts
+    static let shortcutGroups: [SettingsShortcutGroup] = [
+        SettingsShortcutGroup(
+            id: "reading",
+            title: "閱讀與導覽",
+            items: [
+                SettingsShortcutItem(label: "上一句聚焦句", keys: ["↑", "←"]),
+                SettingsShortcutItem(label: "下一句聚焦句", keys: ["↓", "→"]),
+                SettingsShortcutItem(label: "選字時向左／右多包一字", keys: ["←", "→"]),
+                SettingsShortcutItem(label: "展開／收合聚焦句整句翻譯", keys: ["T"]),
+                SettingsShortcutItem(label: "朗讀／停止聚焦句（或標題）", keys: ["R"])
+            ]
+        ),
+        SettingsShortcutGroup(
+            id: "lookup",
+            title: "查詞與單字操作",
+            items: [
+                SettingsShortcutItem(label: "開關句下查詞區", keys: ["Space"]),
+                SettingsShortcutItem(label: "展開／收合例句中文翻譯", keys: ["⌘ + T"]),
+                SettingsShortcutItem(label: "朗讀所選單字或片語", keys: ["⌘ + R"]),
+                SettingsShortcutItem(label: "設定不會／不熟／已掌握", keys: ["1", "2", "3"]),
+                SettingsShortcutItem(label: "從單字庫移除目前詞條", keys: ["0"])
+            ]
+        ),
+        SettingsShortcutGroup(
+            id: "quiz",
+            title: "字卡測驗",
+            items: [
+                SettingsShortcutItem(label: "翻面顯示答案", keys: ["Space"]),
+                SettingsShortcutItem(label: "顯示／隱藏語境例句", keys: ["E"]),
+                SettingsShortcutItem(label: "顯示／隱藏例句翻譯", keys: ["T"]),
+                SettingsShortcutItem(label: "回溯檢視上一題", keys: ["←"]),
+                SettingsShortcutItem(label: "評分：不會 ／ 會", keys: ["1", "2"])
+            ]
+        ),
+        SettingsShortcutGroup(
+            id: "window",
+            title: "視窗與全域",
+            items: [
+                SettingsShortcutItem(label: "關閉查詞區、翻譯、朗讀與彈窗", keys: ["Esc"]),
+                SettingsShortcutItem(label: "開啟設定 ／ 匯入文章", keys: ["⌘,", "⌘N"]),
+                SettingsShortcutItem(label: "收合／展開側邊欄", keys: ["⌘\\"]),
+                SettingsShortcutItem(label: "前往文章庫／單字庫／詞素庫／測驗", keys: ["⌘1", "⌘2", "⌘3", "⌘4"]),
+                SettingsShortcutItem(label: "放大介面／縮小介面／實際大小", keys: ["⌘+", "⌘-", "⌘0"])
+            ]
+        )
     ]
+
+    static var shortcuts: [(description: String, keys: [String])] {
+        shortcutGroups.flatMap { group -> [(description: String, keys: [String])] in
+            if group.id == "quiz" {
+                return [(
+                    description: "\(group.title)：\(group.items.map(\.label).joined(separator: "／"))",
+                    keys: group.items.flatMap(\.keys)
+                )]
+            }
+            return group.items.map { ($0.label, $0.keys) }
+        }
+    }
 
     struct RetentionTierOption: Identifiable, Hashable {
         let value: Double
@@ -94,62 +145,63 @@ struct SettingsView: View {
             .padding(.bottom, s.pt(96))
             .frame(maxWidth: .infinity)
         }
+        .scrollIndicators(.automatic)
         .background(palette.bgCanvas)
         .onDisappear {
             if appState.isSpeaking && appState.speakingText == Self.speechPreviewSentence {
                 appState.stopSpeaking()
             }
         }
-        .alert("確定要匯入並覆蓋目前資料？", isPresented: $showImportConfirmation) {
-            Button("取消", role: .cancel) {
+        .glossaConfirmModal(
+            isPresented: showImportConfirmation,
+            spec: GlossaConfirmModalSpec(
+                title: "確定要匯入並覆蓋目前資料？",
+                message: "匯入備份檔「\(pendingImportURL?.lastPathComponent ?? "")」將會取代本機現有的所有文章、翻譯快取、單字庫與偏好設定。建議先匯出目前資料作為備份。",
+                confirmTitle: "確認還原",
+                role: .destructive
+            ),
+            palette: palette,
+            onCancel: {
+                showImportConfirmation = false
                 pendingImportURL = nil
-            }
-            Button("確認還原", role: .destructive) {
-                if let url = pendingImportURL {
+            },
+            onConfirm: {
+                let urlToImport = pendingImportURL
+                showImportConfirmation = false
+                pendingImportURL = nil
+                if let url = urlToImport {
                     performImportBackup(from: url)
                 }
-                pendingImportURL = nil
             }
-        } message: {
-            Text("匯入備份檔「\(pendingImportURL?.lastPathComponent ?? "")」將會取代本機現有的所有文章、翻譯快取、單字庫與偏好設定。建議先匯出目前資料作為備份。")
-        }
+        )
     }
 
-    // MARK: - Top 5 Pill Tabs (#108)
+    // MARK: - Top Pill Tabs (#108, #181)
 
     private var topTabsBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: s.pt(4)) {
-                ForEach(SettingsTab.allCases) { tab in
-                    let isSelected = appState.selectedSettingsTab == tab
-                    Button {
-                        withAnimation(.easeOut(duration: 0.15)) {
-                            appState.selectedSettingsTab = tab
-                        }
-                    } label: {
-                        Text(tab.displayTitle)
-                            .font(s.font(13.5, weight: isSelected ? .semibold : .medium))
-                            .foregroundStyle(isSelected ? palette.inkPrimary : palette.inkSecondary)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .padding(.horizontal, s.pt(14))
-                            .padding(.vertical, s.pt(7))
-                            .background(
-                                RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
-                                    .fill(isSelected ? palette.bgSurface : Color.clear)
-                                    .shadow(color: isSelected ? Color.black.opacity(0.08) : .clear, radius: s.pt(3), y: 1)
-                            )
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .pointingHandHover()
+            SlidingSegmentedControl(
+                items: SettingsTab.allCases,
+                selection: appState.selectedSettingsTab,
+                palette: palette,
+                equalWidth: false,
+                trackCornerRadius: 10,
+                thumbCornerRadius: 7,
+                itemSpacing: 4,
+                trackPadding: 4,
+                tone: { _ in .neutralPrimary },
+                onSelect: { tab in
+                    appState.selectedSettingsTab = tab
                 }
+            ) { tab, isSelected, ink in
+                Text(tab.displayTitle)
+                    .font(s.font(13.5, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(ink)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, s.pt(14))
+                    .padding(.vertical, s.pt(7))
             }
-            .padding(s.pt(4))
-            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
-                    .stroke(palette.borderHairline, lineWidth: 1)
-            )
         }
     }
 
@@ -296,49 +348,48 @@ struct SettingsView: View {
         }
     }
 
-    private var themeSegmentedControl: some View {
-        HStack(spacing: s.pt(2)) {
-            ForEach(Self.themeOrder, id: \.self) { theme in
-                let isSelected = appState.preferences.theme == theme
-                let preview = ThemePalette.forTheme(theme)
-
-                Button {
-                    appState.updatePreferences { $0.theme = theme }
-                } label: {
-                    HStack(spacing: s.pt(6)) {
-                        ZStack {
-                            Circle()
-                                .fill(preview.bgCanvas)
-                                .frame(width: s.pt(13), height: s.pt(13))
-                            Circle()
-                                .fill(preview.accent)
-                                .frame(width: s.pt(5), height: s.pt(5))
-                        }
-                        .overlay(
-                            Circle()
-                                .stroke(preview.borderStrong, lineWidth: 1)
-                        )
-
-                        Text(theme.labelZh)
-                            .font(s.font(13, weight: isSelected ? .semibold : .medium))
-                            .foregroundStyle(isSelected ? palette.inkPrimary : palette.inkSecondary)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                    .padding(.horizontal, s.pt(11))
-                    .padding(.vertical, s.pt(5))
-                    .background(
-                        RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
-                            .fill(isSelected ? palette.bgSurface : Color.clear)
-                            .shadow(color: isSelected ? Color.black.opacity(0.08) : .clear, radius: s.pt(2), y: 1)
-                    )
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
+    // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item01ThemeOptionA
+    private func themeSwatchFill(for theme: AppTheme, preview: ThemePalette) -> Color {
+        switch theme {
+        case .light: return preview.bgCanvas
+        case .paper: return preview.bgSidebar
+        case .dark: return preview.bgSurfaceSoft
         }
-        .padding(s.pt(3))
-        .themedSurface(fill: palette.bgSurfaceSoft, border: palette.borderHairline, cornerRadius: s.pt(8))
+    }
+
+    private var themeSegmentedControl: some View {
+        SlidingSegmentedControl(
+            items: Self.themeOrder,
+            selection: appState.preferences.theme,
+            palette: palette,
+            equalWidth: false,
+            trackCornerRadius: 9,
+            thumbCornerRadius: 6,
+            itemSpacing: 3,
+            tone: { _ in .neutralPrimary },
+            onSelect: { theme in
+                appState.updatePreferences { $0.theme = theme }
+            }
+        ) { theme, isSelected, ink in
+            let preview = ThemePalette.forTheme(theme)
+            HStack(spacing: s.pt(6)) {
+                Circle()
+                    .fill(themeSwatchFill(for: theme, preview: preview))
+                    .frame(width: s.pt(12), height: s.pt(12))
+                    .overlay(
+                        Circle()
+                            .stroke(preview.borderStrong, lineWidth: 1)
+                    )
+
+                Text(theme.labelZh)
+                    .font(s.font(13, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(ink)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .padding(.horizontal, s.pt(11))
+            .padding(.vertical, s.pt(5))
+        }
     }
 
     // MARK: - Tab 2: 朗讀與測驗（FSRS 區段，朗讀引擎與聲線抽屜已獨立至 SpeechSettingsSectionView）
@@ -422,47 +473,44 @@ struct SettingsView: View {
 
     private func settingsSegmentedControl<Item: Hashable>(
         items: [Item],
+        selection: Item,
         spacing: CGFloat = 2,
         fontSize: CGFloat = 13,
         horizontalPadding: CGFloat = 11,
         label: @escaping (Item) -> String,
-        isSelected: @escaping (Item) -> Bool,
         onSelect: @escaping (Item) -> Void
     ) -> some View {
-        HStack(spacing: s.pt(spacing)) {
-            ForEach(items, id: \.self) { item in
-                let selected = isSelected(item)
-                Button { onSelect(item) } label: {
-                    Text(label(item))
-                        .font(s.font(fontSize, weight: selected ? .semibold : .medium))
-                        .foregroundStyle(selected ? palette.inkPrimary : palette.inkSecondary)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, s.pt(horizontalPadding))
-                        .padding(.vertical, s.pt(5))
-                        .background(
-                            RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
-                                .fill(selected ? palette.bgSurface : Color.clear)
-                                .shadow(color: selected ? Color.black.opacity(0.08) : .clear, radius: s.pt(2), y: 1)
-                        )
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
+        SlidingSegmentedControl(
+            items: items,
+            selection: selection,
+            palette: palette,
+            equalWidth: false,
+            trackCornerRadius: 8,
+            thumbCornerRadius: 6,
+            itemSpacing: spacing,
+            trackPadding: 3,
+            tone: { _ in .neutralPrimary },
+            onSelect: onSelect
+        ) { item, selected, ink in
+            Text(label(item))
+                .font(s.font(fontSize, weight: selected ? .semibold : .medium))
+                .foregroundStyle(ink)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, s.pt(horizontalPadding))
+                .padding(.vertical, s.pt(5))
         }
         .fixedSize(horizontal: true, vertical: false)
-        .padding(s.pt(3))
-        .themedSurface(fill: palette.bgSurfaceSoft, border: palette.borderHairline, cornerRadius: s.pt(8))
     }
 
     private var interfaceZoomSelector: some View {
         settingsSegmentedControl(
             items: InterfaceZoom.allCases,
+            selection: appState.preferences.interfaceZoom,
             spacing: 2,
             fontSize: 12.5,
             horizontalPadding: 9,
             label: \.label,
-            isSelected: { appState.preferences.interfaceZoom == $0 },
             onSelect: { zoom in appState.setInterfaceZoom(zoom) }
         )
         .monospacedDigit()
@@ -471,8 +519,8 @@ struct SettingsView: View {
     private var fontSizeSelector: some View {
         settingsSegmentedControl(
             items: ReaderFontSize.allCases,
+            selection: appState.preferences.fontSize,
             label: \.labelZh,
-            isSelected: { appState.preferences.fontSize == $0 },
             onSelect: { size in appState.updatePreferences { $0.fontSize = size } }
         )
     }
@@ -551,41 +599,73 @@ struct SettingsView: View {
         }
     }
 
+    // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item04Shortcuts
     private var shortcutsSection: some View {
-        settingsGroup(title: "鍵盤快捷鍵參考") {
-            let columns = [
-                GridItem(.flexible(), spacing: s.pt(24), alignment: .leading),
-                GridItem(.flexible(), spacing: s.pt(24), alignment: .leading)
-            ]
+        let columns = [
+            GridItem(.flexible(), spacing: s.pt(14), alignment: .top),
+            GridItem(.flexible(), spacing: s.pt(14), alignment: .top)
+        ]
 
-            LazyVGrid(columns: columns, spacing: s.pt(12)) {
-                ForEach(Array(Self.shortcuts.enumerated()), id: \.offset) { _, item in
+        return VStack(alignment: .leading, spacing: s.pt(10)) {
+            Text("鍵盤快捷鍵參考")
+                .font(s.font(13.5, weight: .semibold))
+                .foregroundStyle(palette.inkSecondary)
+
+            LazyVGrid(columns: columns, spacing: s.pt(14)) {
+                ForEach(Self.shortcutGroups) { group in
+                    shortcutGroupCard(group)
+                }
+            }
+        }
+    }
+
+    private func shortcutGroupCard(_ group: SettingsShortcutGroup) -> some View {
+        VStack(alignment: .leading, spacing: s.pt(10)) {
+            Text(group.title)
+                .font(s.font(12.5, weight: .bold))
+                .foregroundStyle(palette.accent)
+
+            Rectangle()
+                .fill(palette.borderHairline)
+                .frame(height: 1)
+
+            VStack(alignment: .leading, spacing: s.pt(9)) {
+                ForEach(Array(group.items.enumerated()), id: \.offset) { _, item in
                     HStack(alignment: .center, spacing: s.pt(10)) {
-                        Text(item.description)
-                            .font(s.font(13))
+                        Text(item.label)
+                            .font(s.font(12.5))
                             .foregroundStyle(palette.inkSecondary)
                             .fixedSize(horizontal: false, vertical: true)
 
-                        Spacer(minLength: s.pt(8))
+                        Spacer(minLength: s.pt(6))
 
                         HStack(spacing: s.pt(4)) {
                             ForEach(Array(item.keys.enumerated()), id: \.offset) { _, key in
                                 keycap(key)
                             }
                         }
+                        .fixedSize(horizontal: true, vertical: true)
+                        .layoutPriority(1)
                     }
-                    .padding(.vertical, s.pt(2))
                 }
             }
-            .padding(.horizontal, s.pt(18))
-            .padding(.vertical, s.pt(16))
         }
+        .padding(.horizontal, s.pt(16))
+        .padding(.vertical, s.pt(14))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(11), style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: s.pt(11), style: .continuous)
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
     }
 
     private func keycap(_ label: String) -> some View {
         Text(label)
             .font(s.font(11.5, weight: .semibold, design: .monospaced))
             .foregroundStyle(palette.inkPrimary)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: true)
             .padding(.horizontal, s.pt(7))
             .padding(.vertical, s.pt(2.5))
             .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(5), style: .continuous))
@@ -593,6 +673,7 @@ struct SettingsView: View {
                 RoundedRectangle(cornerRadius: s.pt(5), style: .continuous)
                     .stroke(palette.borderStrong, lineWidth: 1)
             )
+            .fixedSize(horizontal: true, vertical: true)
     }
 
     // MARK: - Reusable Layout Chrome

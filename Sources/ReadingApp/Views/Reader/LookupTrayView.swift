@@ -86,14 +86,22 @@ struct LookupTrayView: View {
                 Divider()
                     .overlay(palette.borderHairline)
                     .padding(.bottom, s.pt(12))
-            } else if showPhraseSelectionBar {
-                phraseSelectionBar
-                    .padding(.bottom, s.pt(12))
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-                Divider()
-                    .overlay(palette.borderHairline)
-                    .padding(.bottom, s.pt(12))
-                    .transition(.opacity)
+            } else {
+                CollapsibleDrawer(
+                    isExpanded: showPhraseSelectionBar,
+                    openDuration: 0.20,
+                    closeDuration: 0.16,
+                    driftDistance: 4
+                ) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        phraseSelectionBar
+                            .padding(.bottom, s.pt(12))
+                            .clipped()
+                        Divider()
+                            .overlay(palette.borderHairline)
+                            .padding(.bottom, s.pt(12))
+                    }
+                }
             }
 
             headerBar
@@ -488,11 +496,13 @@ struct LookupTrayView: View {
                     .font(s.font(22, weight: .bold))
                     .foregroundStyle(palette.inkPrimary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
 
                 if let ipa = result.dictionaryEntry?.ipa, !ipa.isEmpty {
                     Text(ipa)
                         .font(s.font(13.5))
                         .foregroundStyle(palette.inkMuted)
+                        .textSelection(.enabled)
                 }
 
                 Button {
@@ -523,6 +533,7 @@ struct LookupTrayView: View {
                         .padding(.horizontal, s.pt(8))
                         .padding(.vertical, s.pt(2.5))
                         .background(palette.bgSidebar, in: Capsule())
+                        .textSelection(.enabled)
                 }
 
                 if !result.showingProperNoun,
@@ -539,6 +550,7 @@ struct LookupTrayView: View {
                         Text("\(kindTitle) · 來自 \(sourceLemma)")
                             .font(s.font(12, weight: .medium))
                             .foregroundStyle(dotColor)
+                            .textSelection(.enabled)
                     }
                     .padding(.horizontal, s.pt(8))
                     .padding(.vertical, s.pt(2.5))
@@ -694,45 +706,71 @@ struct LookupTrayView: View {
         .frame(width: s.pt(196))
     }
 
+    // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item08MenuScenario1Default
+    // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item08MenuScenario1AllIcons
     private var moreActionsMenu: some View {
-        Menu {
-            if result.properNounEntry == nil {
-                Button("標為專有名詞") {
-                    markAsProperNoun()
-                }
-            } else {
-                Button("取消專有名詞") {
-                    removeProperNoun()
-                }
-            }
+        GlossaPopoverMenuButton(
+            palette: palette,
+            alignment: .trailing,
+            minWidth: 196,
+            helpText: "更多操作",
+            entries: {
+                var items: [GlossaMenuEntry] = [
+                    .item(GlossaMenuItem(
+                        id: "toggle-proper-noun",
+                        title: result.properNounEntry == nil ? "標為專有名詞" : "取消專有名詞",
+                        systemImage: result.properNounEntry == nil ? "tag" : "tag.slash",
+                        iconColor: .properBlue
+                    ) {
+                        if result.properNounEntry == nil {
+                            markAsProperNoun()
+                        } else {
+                            removeProperNoun()
+                        }
+                    }),
+                    .item(GlossaMenuItem(
+                        id: "toggle-ignored",
+                        title: result.isIgnored ? "取消已忽略" : "標為已忽略",
+                        systemImage: result.isIgnored ? "eye" : "eye.slash",
+                        iconColor: .secondary
+                    ) {
+                        if result.isIgnored {
+                            unignoreWord()
+                        } else {
+                            markAsIgnored()
+                        }
+                    })
+                ]
 
-            if result.isIgnored {
-                Button("取消已忽略") {
-                    unignoreWord()
+                if let general = result.generalEntry, general.entryKind != .ignored {
+                    items.append(.divider(id: "lookup-remove-sep"))
+                    items.append(.item(GlossaMenuItem(
+                        id: "remove-from-vocab",
+                        title: "移出單字庫",
+                        systemImage: "trash",
+                        isDestructive: true
+                    ) {
+                        removeGeneralEntry()
+                    }))
                 }
-            } else {
-                Button("標為已忽略") {
-                    markAsIgnored()
-                }
-            }
 
-            if let general = result.generalEntry, general.entryKind != .ignored {
-                Divider()
-                Button("移出單字庫", role: .destructive) {
-                    removeGeneralEntry()
-                }
+                return items
             }
-        } label: {
+        ) { isOpen in
             Image(systemName: "ellipsis")
                 .font(s.icon(14, weight: .semibold))
-                .foregroundStyle(palette.inkSecondary)
+                .foregroundStyle(isOpen ? palette.accent : palette.inkSecondary)
                 .frame(width: s.pt(28), height: s.pt(28))
-                .background(palette.bgHover, in: RoundedRectangle(cornerRadius: s.pt(7)))
+                .background(
+                    isOpen ? palette.accentSoft : palette.bgHover,
+                    in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
+                        .stroke(isOpen ? palette.accent : Color.clear, lineWidth: 1)
+                )
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
         .fixedSize()
-        .help("更多操作")
     }
 
     // MARK: - Left Column (Contextual Sense, Definitions & Chained-Lookup Examples)
@@ -752,6 +790,7 @@ struct LookupTrayView: View {
                         Text(coref.modelId.isEmpty ? "指代釐清" : "指代釐清 · \(coref.modelId)")
                             .font(s.font(11.5, weight: .semibold))
                             .foregroundStyle(palette.corefInk)
+                            .textSelection(.enabled)
                     }
                 }
 
@@ -760,6 +799,7 @@ struct LookupTrayView: View {
                         .font(s.font(14.5, weight: .medium))
                         .foregroundStyle(palette.inkPrimary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
 
                     Button {
                         onJumpToCoreferenceTarget?()
@@ -838,6 +878,7 @@ struct LookupTrayView: View {
                         Text("離線詞典與系統備援皆尚未收錄此詞條，仍可加入單字庫或標記為專有名詞。")
                             .font(s.font(13.5))
                             .foregroundStyle(palette.inkMuted)
+                            .textSelection(.enabled)
                     }
                 }
 
@@ -877,6 +918,7 @@ struct LookupTrayView: View {
                     Text(notice)
                         .font(s.font(12))
                         .foregroundStyle(palette.inkMuted)
+                        .textSelection(.enabled)
                 }
             }
 
@@ -1022,6 +1064,7 @@ struct LookupTrayView: View {
                 .font(s.font(14.5, weight: .medium))
                 .foregroundStyle(palette.inkPrimary)
                 .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
         }
     }
 
@@ -1088,6 +1131,7 @@ struct LookupTrayView: View {
                                     .font(s.font(12.5, weight: .semibold))
                                     .foregroundStyle(palette.inkPrimary)
                             }
+                            .textSelection(.enabled)
                             .padding(.horizontal, s.pt(8))
                             .padding(.vertical, s.pt(4))
                             .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(6)))

@@ -27,6 +27,14 @@ struct LocalTokenRectsPreferenceKey: PreferenceKey {
     }
 }
 
+struct LocalPieceRectsPreferenceKey: PreferenceKey {
+    static var defaultValue: [Int: CGRect] { [:] }
+
+    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
 /// Visual highlight overlay specification for a single focus unit sentence.
 struct SentenceSpanHighlightSpec: Equatable, Sendable {
     let phraseSegmentGroups: [[Int]]
@@ -202,6 +210,59 @@ struct MergedSpanPillsBackground: View {
             context.fill(pillPath, with: .color(fill))
             context.stroke(pillPath, with: .color(stroke), lineWidth: strokeWidth)
         }
+    }
+}
+
+// MARK: - Focused Sentence Continuous Drag-Selection Highlight Background (#183 / Item 12)
+
+// @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item12ReaderDragSelect
+struct SelectionRangeHighlightBackground: View {
+    @Environment(\.interfaceScale) private var uiScale
+
+    let pieceRects: [Int: CGRect]
+    let selectionRange: FocusedSentenceSelectionRange?
+    let palette: ThemePalette
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
+    var body: some View {
+        Canvas { context, _ in
+            guard let range = selectionRange else { return }
+            let lineTolerance = s.pt(12)
+            let rects = (range.lowerBound...range.upperBound)
+                .compactMap { pieceRects[$0] }
+                .filter { $0.width > 0.5 && $0.height > 0.5 }
+                .sorted { lhs, rhs in
+                    if abs(lhs.midY - rhs.midY) > lineTolerance { return lhs.midY < rhs.midY }
+                    return lhs.minX < rhs.minX
+                }
+            guard !rects.isEmpty else { return }
+
+            var lineGroups: [[CGRect]] = []
+            for rect in rects {
+                if let lastGroup = lineGroups.last, let ref = lastGroup.first, abs(rect.midY - ref.midY) <= lineTolerance {
+                    lineGroups[lineGroups.count - 1].append(rect)
+                } else {
+                    lineGroups.append([rect])
+                }
+            }
+
+            let insetX = -s.pt(2.5)
+            let insetY = -s.pt(1)
+            let cornerRadius = s.pt(4)
+
+            for group in lineGroups {
+                guard var union = group.first else { continue }
+                for r in group.dropFirst() {
+                    union = union.union(r)
+                }
+                let padded = union.insetBy(dx: insetX, dy: insetY)
+                let path = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).path(in: padded)
+                context.fill(path, with: .color(palette.selectionBackground))
+                context.stroke(path, with: .color(palette.selectionBorder), lineWidth: 1.0)
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 

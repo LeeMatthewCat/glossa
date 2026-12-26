@@ -63,9 +63,19 @@ struct FocusedReaderView: View {
     @State private var unitTokens: [Int: [TextToken]] = [:]
     @State private var unitHighlights: [Int: [Int: HighlightStyle]] = [:]
     @State private var highlightRevision: Int = 0
+    @State private var focusedDragSelectionUnitIndex: Int? = nil
+    @State private var focusedDragSelectionRange: FocusedSentenceSelectionRange? = nil
+    @State private var enableUnfocusedTextSelection: Bool = false
+    @State private var focusedSentenceDragState = SentenceDragStateBox()
+    @State private var hoveredFocusedSentenceBox = FocusedSentenceHoverBox()
     @State private var keyMonitor: Any? = nil
+    @State private var rightClickMonitor: Any? = nil
     @State private var persistFocusTask: Task<Void, Never>? = nil
     @State private var pendingPersistIndex: Int? = nil
+
+    private var activeFocusedDragSelectionRange: FocusedSentenceSelectionRange? {
+        focusedDragSelectionUnitIndex == focusedIndex ? focusedDragSelectionRange : nil
+    }
 
     private var palette: ThemePalette { appState.palette }
     private var s: InterfaceScaler { InterfaceScaler(uiScale) }
@@ -123,6 +133,9 @@ struct FocusedReaderView: View {
                                                 highlightStyles: unitHighlights[unit.index] ?? [:],
                                                 highlightRevision: highlightRevision,
                                                 selectedTokenIds: isFocused ? selectedTokenIds : [],
+                                                dragSelectionRange: isFocused ? activeFocusedDragSelectionRange : nil,
+                                                focusedSentenceDragState: isFocused ? focusedSentenceDragState : nil,
+                                                enableUnfocusedTextSelection: enableUnfocusedTextSelection,
                                                 spanHighlight: spanSpec,
                                                 isCorefTargetUnit: isCorefTargetUnit,
                                                 isTranslationOpen: isTranslationOpen,
@@ -164,6 +177,17 @@ struct FocusedReaderView: View {
                                                 palette: palette,
                                                 onFocus: { moveFocus(to: unit.index) },
                                                 onTapWord: { token in handleTapWord(token: token, in: unit) },
+                                                onUpdateDragSelection: { range in
+                                                    updateFocusedDragSelection(range, forUnitIndex: unit.index)
+                                                },
+                                                onClearDragSelection: { clearFocusedDragSelection() },
+                                                onHoverFocusedSentenceChanged: { hovering in
+                                                    if hovering {
+                                                        hoveredFocusedSentenceBox.hoveredUnitIndex = unit.index
+                                                    } else if hoveredFocusedSentenceBox.hoveredUnitIndex == unit.index {
+                                                        hoveredFocusedSentenceBox.hoveredUnitIndex = nil
+                                                    }
+                                                },
                                                 onOpenURL: { url in ExternalLinkOpener.open(url) },
                                                 onToggleTranslation: { toggleTranslation(for: unit) },
                                                 onRetryTranslation: { requestOfflineTranslation(for: unit) },
@@ -419,6 +443,7 @@ struct FocusedReaderView: View {
                 .foregroundStyle(palette.inkSecondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .textSelection(.enabled)
                 .padding(.leading, s.pt(4))
 
             Spacer(minLength: s.pt(16))
@@ -512,6 +537,7 @@ struct FocusedReaderView: View {
 
         ReaderRenderCache.clear(forArticleId: articleId)
         contextualSenseController.resetAll()
+        clearFocusedDragSelection()
         var tokenMap: [Int: [TextToken]] = [:]
         tokenMap.reserveCapacity(units.count)
         for unit in units {
@@ -601,6 +627,7 @@ struct FocusedReaderView: View {
         guard clamped != focusedIndex else { return }
 
         closeLookupTray()
+        clearFocusedDragSelection()
         focusedIndex = clamped
         if clamped > farthestFocusIndex {
             farthestFocusIndex = clamped
@@ -997,6 +1024,7 @@ struct FocusedReaderView: View {
     }
 
     private func handleTapWord(token: TextToken, in unit: FocusUnit) {
+        clearFocusedDragSelection()
         if unit.index != focusedIndex {
             moveFocus(to: unit.index)
         }
@@ -1657,7 +1685,94 @@ struct FocusedReaderView: View {
         )
     }
 
+    private func updateFocusedDragSelection(_ range: FocusedSentenceSelectionRange?, forUnitIndex unitIndex: Int) {
+        guard unitIndex == focusedIndex else { return }
+        if let range {
+            focusedDragSelectionUnitIndex = unitIndex
+            focusedDragSelectionRange = range
+        } else {
+            clearFocusedDragSelection()
+        }
+    }
+
+    private func clearFocusedDragSelection() {
+        focusedSentenceDragState.coordinator.clearSelection()
+        focusedSentenceDragState.isPointerActive = false
+        if focusedDragSelectionRange != nil {
+            focusedDragSelectionRange = nil
+        }
+        if focusedDragSelectionUnitIndex != nil {
+            focusedDragSelectionUnitIndex = nil
+        }
+    }
+
+    private func copyFocusedDragSelection() {
+        guard let unit = currentFocusedUnit,
+              let range = activeFocusedDragSelectionRange else {
+            return
+        }
+        let tokens = unitTokens[unit.index] ?? appState.service.tokenize(unit: unit)
+        let clusters = ReaderRenderCache.clusters(articleId: articleId, unit: unit, tokens: tokens)
+        let pieces = RichTokenCluster.dragPieces(from: clusters)
+        guard let text = FocusedSentenceSelectionCoordinator.copyText(
+            for: range,
+            sentenceText: unit.text,
+            pieces: pieces
+        ) else {
+            return
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item12ReaderCopyMenu
+    private func presentFocusedSentenceCopyMenu(at screenPoint: CGPoint, in window: NSWindow) {
+        guard let unit = currentFocusedUnit else { return }
+        let tokens = unitTokens[unit.index] ?? appState.service.tokenize(unit: unit)
+        let clusters = ReaderRenderCache.clusters(articleId: articleId, unit: unit, tokens: tokens)
+        let pieces = RichTokenCluster.dragPieces(from: clusters)
+        let selectedText = FocusedSentenceSelectionCoordinator.copyText(
+            for: activeFocusedDragSelectionRange,
+            sentenceText: unit.text,
+            pieces: pieces
+        )
+        let fullSentence = FocusedSentenceSelectionCoordinator.copySentenceText(unit.text)
+
+        var entries: [GlossaMenuEntry] = []
+        if let selectedText {
+            entries.append(.item(GlossaMenuItem(
+                id: "copy-selected-text",
+                title: "複製所選文字",
+                systemImage: "doc.on.doc",
+                iconColor: .secondary,
+                shortcutHint: "⌘C"
+            ) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(selectedText, forType: .string)
+            }))
+        }
+        entries.append(.item(GlossaMenuItem(
+            id: "copy-sentence",
+            title: "複製此句",
+            systemImage: "text.alignleft",
+            iconColor: .secondary
+        ) {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(fullSentence, forType: .string)
+        }))
+
+        GlossaFloatingMenuController.shared.showAtScreenPoint(
+            screenPoint,
+            in: window,
+            entries: entries,
+            palette: palette,
+            uiScale: uiScale,
+            minWidth: 214
+        )
+    }
+
     private func handleEscapeCloseAll() {
+        clearFocusedDragSelection()
         closeLookupTray()
         expandedTranslations.remove(focusedIndex)
         appState.stopSpeaking()
@@ -1667,7 +1782,42 @@ struct FocusedReaderView: View {
 
     private func installKeyboardMonitor() {
         removeKeyboardMonitor()
+        rightClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown, .mouseMoved]) { event in
+            guard case .reader(let currentId) = appState.destination, currentId == articleId else {
+                return event
+            }
+            if event.type == .mouseMoved {
+                if !enableUnfocusedTextSelection {
+                    enableUnfocusedTextSelection = true
+                }
+                return event
+            }
+            guard !GlossaWindowModalPresenter.isAnyModalPresenting else {
+                return event
+            }
+            if event.type == .leftMouseDown {
+                if !enableUnfocusedTextSelection {
+                    enableUnfocusedTextSelection = true
+                }
+                if activeFocusedDragSelectionRange != nil,
+                   hoveredFocusedSentenceBox.hoveredUnitIndex != focusedIndex {
+                    clearFocusedDragSelection()
+                }
+                return event
+            }
+            guard hoveredFocusedSentenceBox.hoveredUnitIndex == focusedIndex,
+                  let window = event.window,
+                  window.sheets.isEmpty else {
+                return event
+            }
+            let screenPoint = window.convertPoint(toScreen: event.locationInWindow)
+            presentFocusedSentenceCopyMenu(at: screenPoint, in: window)
+            return nil
+        }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if GlossaWindowModalPresenter.isAnyModalPresenting {
+                return event
+            }
             if let keyWindow = NSApp.keyWindow, !keyWindow.sheets.isEmpty {
                 return event
             }
@@ -1679,12 +1829,18 @@ struct FocusedReaderView: View {
                 return event
             }
 
+            let hasNativeTextSelection: Bool = {
+                guard let textView = NSApp.keyWindow?.firstResponder as? NSTextView else { return false }
+                return textView.selectedRange().length > 0
+            }()
+
             let state = ReaderKeyboardState(
                 hasActiveLookup: activeLookupResult != nil,
                 hasActiveSpan: activeSpan != nil,
                 isChainedLookup: lookupHistory.entries.count > 1,
                 hasExamplesInActiveLookup: !(activeLookupResult?.dictionaryEntry?.examples.isEmpty ?? true),
-                isEditingTextInput: isTextInputFirstResponder()
+                isEditingTextInput: isTextInputFirstResponder(),
+                hasFocusedDragSelection: activeFocusedDragSelectionRange != nil && !hasNativeTextSelection
             )
             let action = ReaderKeyboardRouter.route(
                 keyCode: event.keyCode,
@@ -1694,6 +1850,9 @@ struct FocusedReaderView: View {
             )
 
             switch action {
+            case .copyFocusedSelection:
+                copyFocusedDragSelection()
+                return nil
             case .previousFocusUnit:
                 moveFocus(to: focusedIndex - 1)
                 return nil
@@ -1768,7 +1927,15 @@ struct FocusedReaderView: View {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil
         }
+        if let rightClickMonitor {
+            NSEvent.removeMonitor(rightClickMonitor)
+            self.rightClickMonitor = nil
+        }
     }
+}
+
+private final class FocusedSentenceHoverBox {
+    var hoveredUnitIndex: Int? = nil
 }
 
 // MARK: - Keyboard Shortcut Routing (#23, #26, #29)
@@ -1785,6 +1952,7 @@ enum ReaderKeyAction: Equatable {
     case toggleLookupTray
     case removeFromVocab
     case setFamiliarity(Familiarity)
+    case copyFocusedSelection
     case escapeCloseAll
     case consumeNoOp
     case passthrough
@@ -1796,19 +1964,22 @@ struct ReaderKeyboardState: Equatable {
     let isChainedLookup: Bool
     let hasExamplesInActiveLookup: Bool
     let isEditingTextInput: Bool
+    let hasFocusedDragSelection: Bool
 
     init(
         hasActiveLookup: Bool,
         hasActiveSpan: Bool,
         isChainedLookup: Bool,
         hasExamplesInActiveLookup: Bool,
-        isEditingTextInput: Bool = false
+        isEditingTextInput: Bool = false,
+        hasFocusedDragSelection: Bool = false
     ) {
         self.hasActiveLookup = hasActiveLookup
         self.hasActiveSpan = hasActiveSpan
         self.isChainedLookup = isChainedLookup
         self.hasExamplesInActiveLookup = hasExamplesInActiveLookup
         self.isEditingTextInput = isEditingTextInput
+        self.hasFocusedDragSelection = hasFocusedDragSelection
     }
 }
 
@@ -1827,6 +1998,8 @@ enum ReaderKeyboardRouter {
 
         if relevant == .command {
             switch charactersIgnoringModifiers?.lowercased() {
+            case "c":
+                return state.hasFocusedDragSelection ? .copyFocusedSelection : .passthrough
             case "r":
                 return state.hasActiveLookup ? .speakSelectedWord : .consumeNoOp
             case "t":
@@ -1993,6 +2166,9 @@ private struct FocusUnitRowView: View, Equatable {
     let highlightStyles: [Int: HighlightStyle]
     let highlightRevision: Int
     let selectedTokenIds: Set<Int>
+    let dragSelectionRange: FocusedSentenceSelectionRange?
+    let focusedSentenceDragState: SentenceDragStateBox?
+    let enableUnfocusedTextSelection: Bool
     let spanHighlight: SentenceSpanHighlightSpec
     let isCorefTargetUnit: Bool
     let isTranslationOpen: Bool
@@ -2032,6 +2208,9 @@ private struct FocusUnitRowView: View, Equatable {
 
     let onFocus: () -> Void
     let onTapWord: (TextToken) -> Void
+    let onUpdateDragSelection: (FocusedSentenceSelectionRange?) -> Void
+    let onClearDragSelection: () -> Void
+    let onHoverFocusedSentenceChanged: (Bool) -> Void
     let onOpenURL: (String) -> Void
     let onToggleTranslation: () -> Void
     let onRetryTranslation: () -> Void
@@ -2061,6 +2240,7 @@ private struct FocusUnitRowView: View, Equatable {
               lhs.baseTitleSize == rhs.baseTitleSize,
               lhs.interfaceScale == rhs.interfaceScale,
               lhs.showEnglishDefinitions == rhs.showEnglishDefinitions,
+              lhs.enableUnfocusedTextSelection == rhs.enableUnfocusedTextSelection,
               lhs.needsParagraphGap == rhs.needsParagraphGap,
               lhs.articleId == rhs.articleId,
               lhs.spanHighlight == rhs.spanHighlight else {
@@ -2080,6 +2260,7 @@ private struct FocusUnitRowView: View, Equatable {
         }
         return lhs.unit == rhs.unit &&
         lhs.selectedTokenIds == rhs.selectedTokenIds &&
+        lhs.dragSelectionRange == rhs.dragSelectionRange &&
         lhs.isSpeakingUnit == rhs.isSpeakingUnit &&
         lhs.activeLookupResult == rhs.activeLookupResult &&
         lhs.contextualSense == rhs.contextualSense &&
@@ -2132,6 +2313,8 @@ private struct FocusUnitRowView: View, Equatable {
         isFocused && activeLookupResult != nil
     }
 
+    // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item07ReaderCollapsed
+    // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item07ReaderExpanded
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: s.pt(14)) {
@@ -2180,53 +2363,70 @@ private struct FocusUnitRowView: View, Equatable {
                     .padding(.top, s.pt(unit.isTitle ? 6 : 3))
                 }
             }
+            .zIndex((isTranslationOpen || isLookupOpen) ? 2 : 0)
 
             if isTranslationOpen {
-                translationBlock
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                CollapsibleDrawer(
+                    isExpanded: true,
+                    openDuration: 0.20,
+                    closeDuration: 0.16,
+                    driftDistance: 4,
+                    animateOnAppear: true
+                ) {
+                    translationBlock
+                }
+                .zIndex(1)
             }
 
             if isLookupOpen, let lookupResult = activeLookupResult {
-                LookupTrayView(
-                    appState: appState,
-                    result: lookupResult,
-                    history: lookupHistory,
-                    isFallbackLoading: isFallbackLoading,
-                    fallbackNotice: fallbackNotice,
-                    contextualSense: contextualSense,
-                    isContextualSenseLoading: isContextualSenseLoading,
-                    contextualQuotaNotice: contextualQuotaNotice,
-                    canRetryContextualSense: canRetryContextualSense,
-                    onRetryContextualSense: onRetryContextualSense,
-                    onSelectFallbackPhrase: onSelectFallbackPhrase,
-                    selectionMode: selectionMode,
-                    matchedPhrase: matchedPhrase,
-                    clickedWordText: clickedWordText,
-                    coreferenceResolution: coreferenceResolution,
-                    isCoreferenceLoading: isCoreferenceLoading,
-                    isManualExpandPending: isManualExpandPending,
-                    phraseToggleTitle: phraseToggleTitle,
-                    canExpandLeft: canExpandLeft,
-                    canExpandRight: canExpandRight,
-                    exampleTranslation: exampleTranslation,
-                    sourceArticleId: {
-                        if case .reader(let id) = appState.destination { return id }
-                        return nil
-                    }(),
-                    sourceFocusIndex: unit.index,
-                    availableWidth: max(s.pt(300), lookupColumnWidth - s.pt(48)),
-                    onSelectHistoryIndex: onSelectHistoryIndex,
-                    onGoBack: onGoBackLookup,
-                    onLookupChained: onLookupChained,
-                    onRefreshLookup: onRefreshLookup,
-                    onSwitchSelectionMode: onSwitchSelectionMode,
-                    onJumpToCoreferenceTarget: onJumpToCoreferenceTarget,
-                    onTogglePhraseDowngrade: onTogglePhraseDowngrade,
-                    onExpandSelection: onExpandSelection,
-                    onClose: onCloseLookup
-                )
-                .padding(.top, s.pt(16))
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                CollapsibleDrawer(
+                    isExpanded: true,
+                    openDuration: 0.22,
+                    closeDuration: 0.18,
+                    driftDistance: 4,
+                    animateOnAppear: true
+                ) {
+                    LookupTrayView(
+                        appState: appState,
+                        result: lookupResult,
+                        history: lookupHistory,
+                        isFallbackLoading: isFallbackLoading,
+                        fallbackNotice: fallbackNotice,
+                        contextualSense: contextualSense,
+                        isContextualSenseLoading: isContextualSenseLoading,
+                        contextualQuotaNotice: contextualQuotaNotice,
+                        canRetryContextualSense: canRetryContextualSense,
+                        onRetryContextualSense: onRetryContextualSense,
+                        onSelectFallbackPhrase: onSelectFallbackPhrase,
+                        selectionMode: selectionMode,
+                        matchedPhrase: matchedPhrase,
+                        clickedWordText: clickedWordText,
+                        coreferenceResolution: coreferenceResolution,
+                        isCoreferenceLoading: isCoreferenceLoading,
+                        isManualExpandPending: isManualExpandPending,
+                        phraseToggleTitle: phraseToggleTitle,
+                        canExpandLeft: canExpandLeft,
+                        canExpandRight: canExpandRight,
+                        exampleTranslation: exampleTranslation,
+                        sourceArticleId: {
+                            if case .reader(let id) = appState.destination { return id }
+                            return nil
+                        }(),
+                        sourceFocusIndex: unit.index,
+                        availableWidth: max(s.pt(300), lookupColumnWidth - s.pt(48)),
+                        onSelectHistoryIndex: onSelectHistoryIndex,
+                        onGoBack: onGoBackLookup,
+                        onLookupChained: onLookupChained,
+                        onRefreshLookup: onRefreshLookup,
+                        onSwitchSelectionMode: onSwitchSelectionMode,
+                        onJumpToCoreferenceTarget: onJumpToCoreferenceTarget,
+                        onTogglePhraseDowngrade: onTogglePhraseDowngrade,
+                        onExpandSelection: onExpandSelection,
+                        onClose: onCloseLookup
+                    )
+                    .padding(.top, s.pt(16))
+                }
+                .zIndex(0)
             }
         }
         .padding(.horizontal, s.pt(isFocused ? 24 : 18))
@@ -2249,11 +2449,11 @@ private struct FocusUnitRowView: View, Equatable {
         .onTapGesture {
             if !isFocused {
                 onFocus()
+            } else {
+                onClearDragSelection()
             }
         }
         .animation(.easeOut(duration: 0.16), value: isFocused)
-        .animation(.easeOut(duration: 0.18), value: isTranslationOpen)
-        .animation(.easeOut(duration: 0.18), value: isLookupOpen)
     }
 
     @ViewBuilder
@@ -2291,6 +2491,13 @@ private struct FocusUnitRowView: View, Equatable {
                 highlightStyles: highlightStyles,
                 selectedTokenIds: selectedTokenIds,
                 spanHighlight: spanHighlight,
+                unitIndex: unit.index,
+                sentenceText: unit.text,
+                isDragSelectEnabled: isFocused,
+                dragSelectionRange: isFocused ? dragSelectionRange : nil,
+                dragState: isFocused ? focusedSentenceDragState : nil,
+                onDragSelectionChanged: isFocused ? onUpdateDragSelection : nil,
+                onHoverSentenceChanged: isFocused ? onHoverFocusedSentenceChanged : nil,
                 fontSize: fontSize,
                 unscaledFontSize: unscaledFontSize,
                 fontWeight: fontWeight,
@@ -2301,6 +2508,15 @@ private struct FocusUnitRowView: View, Equatable {
                 onOpenURL: onOpenURL
             )
             .opacity(isFocused ? 1.0 : 0.94)
+        } else if enableUnfocusedTextSelection {
+            Text(unfocusedAttributedText)
+                .font(.system(size: fontSize, weight: fontWeight, design: .serif))
+                .foregroundStyle(palette.inkPrimary)
+                .lineSpacing(fontSize * 0.34)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .opacity(unfocusedOpacity)
+                .textSelection(.enabled)
         } else {
             Text(unfocusedAttributedText)
                 .font(.system(size: fontSize, weight: fontWeight, design: .serif))
@@ -2329,7 +2545,9 @@ private struct FocusUnitRowView: View, Equatable {
     @ViewBuilder
     private var translationBlock: some View {
         let transSize = s.fontSize(isFocused ? max(15, baseBodySize * 0.80) : max(13, baseBodySize * 0.68))
-        let translationText = translationRecord?.translatedZh
+        let effectiveRecord = translationRecord
+        let effectiveError = translationError
+        let translationText = effectiveRecord?.translatedZh
 
         VStack(alignment: .leading, spacing: s.pt(6)) {
             if isFocused {
@@ -2345,8 +2563,9 @@ private struct FocusUnitRowView: View, Equatable {
                     .foregroundStyle(palette.inkSecondary)
                     .lineSpacing(s.pt(4))
                     .opacity(isFocused ? 1.0 : 0.46)
+                    .textSelection(.enabled)
                     .padding(.top, s.pt(isFocused ? 2 : 5))
-                    .id("\(translationRecord?.provider ?? ""):\(translationRecord?.modelId ?? ""):\(translationText)")
+                    .id("\(effectiveRecord?.provider ?? ""):\(effectiveRecord?.modelId ?? ""):\(translationText)")
                     .transition(.opacity)
 
                 if isFocused {
@@ -2359,7 +2578,7 @@ private struct FocusUnitRowView: View, Equatable {
                                     .font(s.font(11.5))
                                     .foregroundStyle(palette.inkMuted)
                             }
-                        } else if let record = translationRecord, record.isAITranslation {
+                        } else if let record = effectiveRecord, record.isAITranslation {
                             Text(record.modelId)
                                 .font(s.font(11.5))
                                 .foregroundStyle(palette.inkMuted)
@@ -2372,7 +2591,7 @@ private struct FocusUnitRowView: View, Equatable {
                         Spacer(minLength: s.pt(8))
 
                         if !isAITranslationLoading,
-                           let record = translationRecord,
+                           let record = effectiveRecord,
                            appState.service.hasEligibleAIModel(for: .translation) {
                             if record.isAITranslation {
                                 Button("換個模型重翻", action: onRetranslateWithNextModel)
@@ -2398,11 +2617,12 @@ private struct FocusUnitRowView: View, Equatable {
                         .foregroundStyle(palette.inkMuted)
                 }
                 .padding(.top, s.pt(4))
-            } else if let translationError {
+            } else if let effectiveError {
                 HStack(alignment: .center, spacing: s.pt(10)) {
-                    Text(translationError)
+                    Text(effectiveError)
                         .font(s.font(13))
                         .foregroundStyle(palette.inkMuted)
+                        .textSelection(.enabled)
                     Button("重試", action: onRetryTranslation)
                         .buttonStyle(.plain)
                         .font(s.font(12.5, weight: .semibold))

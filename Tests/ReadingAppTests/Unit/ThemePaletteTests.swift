@@ -190,6 +190,12 @@ final class ThemePaletteTests: XCTestCase {
         assertRGBA(p.wordHoverBg, r: 17, g: 24, b: 39, a: 0.06, "light.wordHoverBg")
         assertRGBA(p.wordSelectedRing, r: 30, g: 41, b: 59, a: 0.45, "light.wordSelectedRing")
         assertRGBA(p.cardShadow, r: 15, g: 23, b: 42, a: 0.06, "light.cardShadow")
+
+        // Phase 7-5 semantic tokens (.scratch/tokens/colors-light.elyx)
+        assertRGBA(p.selectionBackground, r: 201, g: 224, b: 250, a: 1.0, "light.selectionBackground")
+        assertRGBA(p.selectionBorder, r: 143, g: 186, b: 235, a: 1.0, "light.selectionBorder")
+        assertRGBA(p.unknownBorder, r: 229, g: 186, b: 186, a: 1.0, "light.unknownBorder")
+        assertRGBA(p.backdropScrim, r: 184, g: 191, b: 201, a: 1.0, "light.backdropScrim")
     }
 
     // MARK: - Dark ("石墨極簡 / Graphite Studio") Exact Token Verification
@@ -283,6 +289,50 @@ final class ThemePaletteTests: XCTestCase {
         assertRGBA(p.wordHoverBg, r: 255, g: 255, b: 255, a: 0.08, "dark.wordHoverBg")
         assertRGBA(p.wordSelectedRing, r: 123, g: 167, b: 225, a: 0.65, "dark.wordSelectedRing")
         assertRGBA(p.cardShadow, r: 0, g: 0, b: 0, a: 0.32, "dark.cardShadow")
+
+        // Phase 7-5 semantic tokens (.scratch/tokens/colors-dark.elyx)
+        assertRGBA(p.selectionBackground, r: 51, g: 87, b: 133, a: 1.0, "dark.selectionBackground")
+        assertRGBA(p.selectionBorder, r: 87, g: 133, b: 194, a: 1.0, "dark.selectionBorder")
+        assertRGBA(p.unknownBorder, r: 107, g: 56, b: 61, a: 1.0, "dark.unknownBorder")
+        assertRGBA(p.backdropScrim, r: 8, g: 8, b: 10, a: 1.0, "dark.backdropScrim")
+    }
+
+    func testPhase75SemanticSelectionAndModalTokensAcrossAllThreeThemes() {
+        let paper = ThemePalette.forTheme(.paper)
+        let light = ThemePalette.forTheme(.light)
+        let dark = ThemePalette.forTheme(.dark)
+
+        // Paper exact Elyx alignment (.scratch/tokens/colors.elyx)
+        assertRGBA(paper.selectionBackground, r: 209, g: 227, b: 245, a: 1.0, "paper.selectionBackground")
+        assertRGBA(paper.selectionBorder, r: 158, g: 191, b: 227, a: 1.0, "paper.selectionBorder")
+        assertRGBA(paper.unknownBorder, r: 232, g: 189, b: 189, a: 1.0, "paper.unknownBorder")
+        assertRGBA(paper.backdropScrim, r: 189, g: 184, b: 176, a: 1.0, "paper.backdropScrim")
+
+        // All 3 themes maintain distinct values for each Phase 7-5 semantic token
+        XCTAssertEqual(Set([srgb(paper.selectionBackground).hex24, srgb(light.selectionBackground).hex24, srgb(dark.selectionBackground).hex24]).count, 3)
+        XCTAssertEqual(Set([srgb(paper.selectionBorder).hex24, srgb(light.selectionBorder).hex24, srgb(dark.selectionBorder).hex24]).count, 3)
+        XCTAssertEqual(Set([srgb(paper.unknownBorder).hex24, srgb(light.unknownBorder).hex24, srgb(dark.unknownBorder).hex24]).count, 3)
+        XCTAssertEqual(Set([srgb(paper.backdropScrim).hex24, srgb(light.backdropScrim).hex24, srgb(dark.backdropScrim).hex24]).count, 3)
+
+        // Dark mode selectionBackground luminance must be strictly lower than light and paper for white-ink legibility
+        XCTAssertLessThan(srgb(dark.selectionBackground).relativeLuminance, srgb(light.selectionBackground).relativeLuminance)
+        XCTAssertLessThan(srgb(dark.selectionBackground).relativeLuminance, srgb(paper.selectionBackground).relativeLuminance)
+
+        // Primary text over selectionBackground meets WCAG AA >= 4.5:1 across all 3 themes
+        for theme in AppTheme.allCases {
+            let p = ThemePalette.forTheme(theme)
+            let ratio = srgb(p.inkPrimary).contrastRatio(against: srgb(p.selectionBackground))
+            XCTAssertGreaterThanOrEqual(
+                ratio,
+                4.5,
+                "\(theme.rawValue): inkPrimary over selectionBackground must meet WCAG AA 4.5:1 (got \(String(format: "%.2f", ratio)))"
+            )
+            // Selection blue stays clearly distinct from familiarity highlights (unknown/learning/mastered)
+            let selHex = srgb(p.selectionBackground).hex24
+            XCTAssertNotEqual(selHex, srgb(p.hlUnknownBg).composited(over: srgb(p.bgSurface)).hex24)
+            XCTAssertNotEqual(selHex, srgb(p.hlLearningBg).composited(over: srgb(p.bgSurface)).hex24)
+            XCTAssertNotEqual(selHex, srgb(p.hlMasteredBg).composited(over: srgb(p.bgSurface)).hex24)
+        }
     }
 
     // MARK: - 3-Theme Separation, Layered Depth, Neutral Graphite & Rich Renderer Sync

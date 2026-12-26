@@ -983,6 +983,7 @@ public struct QuizView: View {
                                 Text(card.ipa)
                                     .font(s.font(appState.quizFlipped ? 14 : 15))
                                     .foregroundStyle(palette.inkMuted)
+                                    .textSelection(.enabled)
                             }
                         }
                         .frame(maxWidth: .infinity)
@@ -1390,6 +1391,7 @@ public struct QuizView: View {
                                 )
                                 .lineSpacing(s.pt(5))
                                 .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
 
                                 if appState.quizShowHintTranslation {
                                     hintTranslationContent(card: card)
@@ -1398,6 +1400,7 @@ public struct QuizView: View {
                                 Text(hint.sourceLabel)
                                     .font(s.font(12))
                                     .foregroundStyle(palette.inkMuted)
+                                    .textSelection(.enabled)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, s.pt(16))
@@ -1469,6 +1472,7 @@ public struct QuizView: View {
                 )
                 .lineSpacing(s.pt(4))
                 .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
             }
         }
     }
@@ -1498,10 +1502,12 @@ public struct QuizView: View {
                             .padding(.horizontal, s.pt(6))
                             .padding(.vertical, s.pt(2))
                             .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(4)))
+                            .textSelection(.enabled)
                     }
                     Text(brief)
                         .font(s.font(16, weight: .medium))
                         .foregroundStyle(palette.inkPrimary)
+                        .textSelection(.enabled)
                 }
             } else {
                 Text("離線詞典尚無此詞釋義。")
@@ -1533,9 +1539,11 @@ public struct QuizView: View {
                     )
                     .lineSpacing(s.pt(4))
                     .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
                     Text(hint.sourceLabel)
                         .font(s.font(12))
                         .foregroundStyle(palette.inkMuted)
+                        .textSelection(.enabled)
                 }
                 .padding(.horizontal, s.pt(13))
                 .padding(.vertical, s.pt(10))
@@ -1562,6 +1570,7 @@ public struct QuizView: View {
                                 )
                             )
                             .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
                             if !example.zh.isEmpty {
                                 Text(
                                     ExampleHighlightRenderer.chineseAttributedString(
@@ -1576,6 +1585,7 @@ public struct QuizView: View {
                                     )
                                 )
                                 .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
                             }
                         }
                     }
@@ -1610,6 +1620,7 @@ public struct QuizView: View {
                             RoundedRectangle(cornerRadius: s.pt(5), style: .continuous)
                                 .stroke(palette.rootBorder, lineWidth: 1)
                         )
+                        .textSelection(.enabled)
                 } else {
                     ForEach(Array(breakdown.segments.enumerated()), id: \.offset) { idx, seg in
                         if idx > 0 {
@@ -1631,6 +1642,7 @@ public struct QuizView: View {
                                 RoundedRectangle(cornerRadius: s.pt(5), style: .continuous)
                                     .stroke(isRoot ? palette.rootBorder : palette.affixBorder, lineWidth: 1)
                             )
+                            .textSelection(.enabled)
                     }
                 }
 
@@ -1639,6 +1651,7 @@ public struct QuizView: View {
                         .font(s.font(12))
                         .foregroundStyle(palette.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
             }
 
@@ -1658,6 +1671,7 @@ public struct QuizView: View {
                                 .font(s.font(12, weight: .medium))
                                 .foregroundStyle(palette.inkPrimary)
                                 .lineLimit(1)
+                                .textSelection(.enabled)
                         }
                         .padding(.horizontal, s.pt(8))
                         .padding(.vertical, s.pt(3))
@@ -2347,9 +2361,10 @@ public struct QuizView: View {
     }
 }
 
-// MARK: - Quiz Home Reusable Controls (#54)
+// MARK: - Quiz Home Reusable Controls (#54, Phase 7-5 Item 9 Option A)
 
-private struct QuizHomePrimaryButton: View {
+// @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item09DisabledOptionA
+struct QuizHomePrimaryButton: View {
     let title: String
     var isDisabled: Bool = false
     let palette: ThemePalette
@@ -2361,23 +2376,35 @@ private struct QuizHomePrimaryButton: View {
     private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
-        Button(action: action) {
+        let button = Button(action: action) {
             Text(title)
                 .font(s.font(14, weight: .semibold))
-                .foregroundStyle(palette.accentInk)
+                .foregroundStyle(isDisabled ? palette.inkMuted.opacity(0.65) : palette.accentInk)
                 .lineLimit(1)
                 .padding(.horizontal, s.pt(18))
                 .padding(.vertical, s.pt(9))
                 .background(
-                    (isHovered && !isDisabled ? palette.accentHover : palette.accent),
+                    isDisabled
+                        ? palette.bgSurfaceSoft
+                        : (isHovered ? palette.accentHover : palette.accent),
                     in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                 )
+                .overlay {
+                    if isDisabled {
+                        RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
+                            .stroke(palette.borderHairline, lineWidth: 1)
+                    }
+                }
                 .contentShape(RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)
-        .opacity(isDisabled ? 0.42 : 1.0)
-        .onHover { isHovered = $0 }
+
+        if isDisabled {
+            button
+        } else {
+            button.pointingHandHover { isHovered = $0 }
+        }
     }
 }
 

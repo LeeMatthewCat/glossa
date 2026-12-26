@@ -104,6 +104,7 @@ struct QuickPreviewSheetView: View {
                     Text(card.ipa)
                         .font(s.font(14, design: .monospaced))
                         .foregroundStyle(palette.inkMuted)
+                        .textSelection(.enabled)
                 }
             }
 
@@ -119,17 +120,20 @@ struct QuickPreviewSheetView: View {
                                     .padding(.horizontal, s.pt(6))
                                     .padding(.vertical, s.pt(2))
                                     .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(4), style: .continuous))
+                                    .textSelection(.enabled)
                             }
                             VStack(alignment: .leading, spacing: s.pt(2)) {
                                 if !def.zh.isEmpty {
                                     Text(def.zh)
                                         .font(s.font(14.5, weight: .medium))
                                         .foregroundStyle(palette.inkPrimary)
+                                        .textSelection(.enabled)
                                 }
                                 if !def.en.isEmpty && (def.zh.isEmpty || appState.preferences.showEnglishDefinitions) {
                                     Text(def.en)
                                         .font(s.font(13))
                                         .foregroundStyle(palette.inkSecondary)
+                                        .textSelection(.enabled)
                                 }
                             }
                         }
@@ -146,6 +150,7 @@ struct QuickPreviewSheetView: View {
                 Text(card.zhBrief)
                     .font(s.font(15, weight: .medium))
                     .foregroundStyle(palette.inkPrimary)
+                    .textSelection(.enabled)
             } else {
                 Text("離線詞典尚未收錄此詞條釋義，可在單字庫或閱讀時補查系統詞典。")
                     .font(s.font(13))
@@ -172,6 +177,7 @@ struct QuickPreviewSheetView: View {
                             palette: palette
                         )
                     )
+                    .textSelection(.enabled)
 
                     if !example.zh.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         Text(
@@ -186,6 +192,7 @@ struct QuickPreviewSheetView: View {
                                 palette: palette
                             )
                         )
+                        .textSelection(.enabled)
                     }
                 }
                 .padding(s.pt(14))

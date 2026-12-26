@@ -7,9 +7,19 @@ struct AboutSettingsSectionView: View {
     let appState: AppState
     let palette: ThemePalette
 
-    @State private var showLicenses: Bool = false
+    @State private var showLicenses: Bool
     @State private var loadedLicenses: [LicenseAttribution] = []
     @Environment(\.interfaceScale) private var uiScale
+
+    init(
+        appState: AppState,
+        palette: ThemePalette,
+        initiallyExpandedLicenses: Bool = false
+    ) {
+        self.appState = appState
+        self.palette = palette
+        self._showLicenses = State(initialValue: initiallyExpandedLicenses)
+    }
 
     private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
@@ -35,6 +45,7 @@ struct AboutSettingsSectionView: View {
             softwareUpdateGroup
             openSourceLicensesGroup
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear {
             if loadedLicenses.isEmpty {
                 loadedLicenses = appState.service.dictionaryLicenses()
@@ -388,19 +399,19 @@ struct AboutSettingsSectionView: View {
         .padding(.vertical, s.pt(14))
     }
 
-    // MARK: - Group 3: 開源授權 (#aboutLicensesExpanded)
+    // MARK: - Group 3: 開源授權 (#aboutLicensesExpanded, #181 / Item 5)
 
+    // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item05LicenseCollapsed
+    // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item05LicenseExpanded
     private var openSourceLicensesGroup: some View {
         aboutGroup(title: "開源授權") {
-            VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
                 Button {
-                    withAnimation(.easeOut(duration: 0.18)) {
-                        showLicenses.toggle()
-                    }
+                    showLicenses.toggle()
                 } label: {
                     HStack(alignment: .center, spacing: s.pt(18)) {
                         Text("查看開源授權條款（\(totalLicenseCount) 項）")
-                            .font(s.font(14.5, weight: showLicenses ? .bold : .regular))
+                            .font(s.font(14.5, weight: .bold))
                             .foregroundStyle(palette.inkPrimary)
 
                         Spacer(minLength: s.pt(12))
@@ -409,6 +420,7 @@ struct AboutSettingsSectionView: View {
                             .font(s.font(13, weight: .bold))
                             .foregroundStyle(palette.accent)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, s.pt(18))
                     .padding(.vertical, s.pt(14))
                     .contentShape(Rectangle())
@@ -416,13 +428,22 @@ struct AboutSettingsSectionView: View {
                 .buttonStyle(.plain)
                 .pointingHandHover()
 
-                if showLicenses {
-                    ForEach(licenseSections) { section in
-                        rowDivider
-                        licenseSectionView(section)
+                CollapsibleDrawer(
+                    isExpanded: showLicenses,
+                    openDuration: 0.22,
+                    closeDuration: 0.18,
+                    driftDistance: 6
+                ) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(licenseSections) { section in
+                            rowDivider
+                            licenseSectionView(section)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

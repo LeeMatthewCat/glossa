@@ -147,6 +147,7 @@ struct CollapsibleDefinitionsView: View {
                             .font(s.font(12.5, weight: .semibold))
                             .foregroundStyle(palette.accent)
                             .frame(minWidth: s.pt(24), alignment: .leading)
+                            .textSelection(.enabled)
                     }
 
                     VStack(alignment: .leading, spacing: s.pt(2)) {
@@ -156,6 +157,7 @@ struct CollapsibleDefinitionsView: View {
                                 .foregroundStyle(palette.inkPrimary)
                                 .lineLimit(zhLimit)
                                 .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
                         }
                         if FallbackDefinitionCollapsePolicy.shouldShowEnglish(
                             for: def,
@@ -166,6 +168,7 @@ struct CollapsibleDefinitionsView: View {
                                 .foregroundStyle(palette.inkMuted)
                                 .lineLimit(enLimit)
                                 .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
                         }
                     }
                 }

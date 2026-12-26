@@ -48,16 +48,23 @@ struct AISettingsSectionView: View {
             unifiedPriorityQueuesSection
             aiFeaturesSection
         }
-        .sheet(item: $activeProviderSheet) { context in
-            AIProviderConfigSheet(
-                appState: appState,
-                palette: palette,
-                provider: context.provider,
-                initialTargetQueue: context.initialQueue,
-                allowProviderSwitching: context.allowProviderSwitching,
-                onDismiss: { activeProviderSheet = nil }
-            )
-            .environment(\.interfaceScale, uiScale)
+        .glossaBackdropModal(
+            isPresented: activeProviderSheet != nil,
+            palette: palette,
+            onDismiss: { activeProviderSheet = nil }
+        ) {
+            if let context = activeProviderSheet {
+                AIProviderConfigSheet(
+                    appState: appState,
+                    palette: palette,
+                    provider: context.provider,
+                    initialTargetQueue: context.initialQueue,
+                    allowProviderSwitching: context.allowProviderSwitching,
+                    onDismiss: { activeProviderSheet = nil }
+                )
+                .id(context.id)
+                .environment(\.interfaceScale, uiScale)
+            }
         }
     }
 
@@ -591,6 +598,8 @@ struct AIProviderConfigSheet: View {
     @State private var triggerBottomY: CGFloat = 148
     @State private var escapeMonitor: Any? = nil
 
+    static let modelListContainerHeight: CGFloat = 220
+
     private let sheetCoordinateSpace = "AIProviderConfigSheetSpace"
 
     init(
@@ -609,6 +618,16 @@ struct AIProviderConfigSheet: View {
             initialTargetQueue: initialTargetQueue,
             allowProviderSwitching: allowProviderSwitching
         ))
+    }
+
+    init(
+        model: AIProviderConfigSheetModel,
+        palette: ThemePalette,
+        onDismiss: @escaping () -> Void
+    ) {
+        self.palette = palette
+        self.onDismiss = onDismiss
+        _model = State(initialValue: model)
     }
 
     private var activeProvider: AIProviderKind { model.selectedProvider }
@@ -732,32 +751,29 @@ struct AIProviderConfigSheet: View {
 
                                     Spacer()
 
-                                    HStack(spacing: s.pt(2)) {
-                                        ForEach(AIModelQueueKind.allCases) { kind in
-                                            let selected = model.targetQueue == kind
-                                            Button {
-                                                model.targetQueue = kind
-                                            } label: {
-                                                Text(kind.displayTitle)
-                                                    .font(s.font(12.5, weight: selected ? .semibold : .medium))
-                                                    .foregroundStyle(selected ? palette.inkPrimary : palette.inkSecondary)
-                                                    .padding(.horizontal, s.pt(11))
-                                                    .padding(.vertical, s.pt(5))
-                                                    .background(
-                                                        RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
-                                                            .fill(selected ? palette.bgSurface : Color.clear)
-                                                            .shadow(color: selected ? Color.black.opacity(0.08) : .clear, radius: s.pt(2), y: 1)
-                                                    )
-                                            }
-                                            .buttonStyle(.plain)
+                                    SlidingSegmentedControl(
+                                        items: AIModelQueueKind.allCases,
+                                        selection: model.targetQueue,
+                                        palette: palette,
+                                        equalWidth: false,
+                                        trackCornerRadius: 8,
+                                        thumbCornerRadius: 6,
+                                        itemSpacing: 2,
+                                        trackPadding: 3,
+                                        tone: { _ in .neutralPrimary },
+                                        onSelect: { kind in
+                                            model.targetQueue = kind
                                         }
+                                    ) { kind, selected, ink in
+                                        Text(kind.displayTitle)
+                                            .font(s.font(12.5, weight: selected ? .semibold : .medium))
+                                            .foregroundStyle(ink)
+                                            .lineLimit(1)
+                                            .fixedSize(horizontal: true, vertical: false)
+                                            .padding(.horizontal, s.pt(11))
+                                            .padding(.vertical, s.pt(5))
                                     }
-                                    .padding(s.pt(3))
-                                    .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
-                                            .stroke(palette.borderHairline, lineWidth: 1)
-                                    )
+                                    .fixedSize(horizontal: true, vertical: false)
                                 }
 
                                 // Single merged search + manual add field (strict placeholder: 搜尋模型)
@@ -765,8 +781,16 @@ struct AIProviderConfigSheet: View {
                                     TextField("搜尋模型", text: $model.searchQuery)
                                 }
 
-                                if model.hasFetchedOnce && !model.isFetchingModels {
-                                    HStack(spacing: s.pt(8)) {
+                                // Fixed-height status caption row so loading -> loaded never shifts vertical layout
+                                HStack(spacing: s.pt(8)) {
+                                    if model.isFetchingModels {
+                                        HStack(spacing: s.pt(6)) {
+                                            ProgressView()
+                                                .controlSize(.mini)
+                                            Text("正在自動驗證並讀取 \(activeProvider.displayName) 可用模型…")
+                                                .foregroundStyle(palette.inkMuted)
+                                        }
+                                    } else if model.hasFetchedOnce {
                                         HStack(spacing: s.pt(4)) {
                                             Text("已連線")
                                                 .fontWeight(.semibold)
@@ -781,83 +805,41 @@ struct AIProviderConfigSheet: View {
                                             Text("已隱藏 \(searchResult.hiddenDecisionOnlyCount) 個專用決策模型")
                                                 .foregroundStyle(palette.inkMuted)
                                         }
-                                    }
-                                    .font(s.font(12))
-                                    .monospacedDigit()
-                                }
-
-                                // Pick list
-                                VStack(spacing: 0) {
-                                    if model.isFetchingModels {
-                                        HStack(spacing: s.pt(9)) {
-                                            ProgressView()
-                                                .controlSize(.small)
-                                            Text("正在自動驗證並讀取 \(activeProvider.displayName) 可用模型…")
-                                                .font(s.font(13))
-                                                .foregroundStyle(palette.inkSecondary)
-                                        }
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.horizontal, s.pt(14))
-                                        .padding(.vertical, s.pt(20))
                                     } else {
-                                        if let directId = searchResult.directAddModelId {
-                                            modelPickRow(
-                                                title: directId,
-                                                subtitle: "直接以輸入的名稱加入\(model.targetQueue.displayTitle)清單",
-                                                alreadyInQueue: searchResult.directAddAlreadyInQueue,
-                                                onAdd: {
-                                                    model.addModel(modelId: directId, inputTokenLimit: nil, capability: nil)
-                                                }
-                                            )
-                                        }
-
-                                        if searchResult.filteredModels.isEmpty && searchResult.directAddModelId == nil {
-                                            Text(model.hasFetchedOnce
-                                                 ? "未找到符合條件的模型，可直接輸入完整 Model ID 一鍵加入。"
-                                                 : "輸入 API Key 後點擊「驗證並讀取模型」載入清單，或直接輸入 Model ID 加入。")
-                                                .font(s.font(12.5))
-                                                .foregroundStyle(palette.inkMuted)
-                                                .frame(maxWidth: .infinity, alignment: .leading)
-                                                .padding(.horizontal, s.pt(12))
-                                                .padding(.vertical, s.pt(12))
-                                        } else {
-                                            ScrollView {
-                                                VStack(spacing: 0) {
-                                                    ForEach(Array(searchResult.filteredModels.enumerated()), id: \.element.id) { idx, item in
-                                                        if idx > 0 || searchResult.directAddModelId != nil {
-                                                            Rectangle().fill(palette.borderHairline).frame(height: 1)
-                                                        }
-                                                        let exists = existingQueue.contains {
-                                                            $0.provider == activeProvider && $0.modelId.lowercased() == item.id.lowercased()
-                                                        }
-                                                        modelPickRow(
-                                                            title: item.id,
-                                                            subtitle: AIProviderModelPickerHelper.modelSubtitle(
-                                                                for: item,
-                                                                targetQueue: model.targetQueue
-                                                            ),
-                                                            alreadyInQueue: exists,
-                                                            onAdd: {
-                                                                model.addModel(
-                                                                    modelId: item.id,
-                                                                    inputTokenLimit: item.inputTokenLimit,
-                                                                    capability: item.capability
-                                                                )
-                                                            }
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            .frame(maxHeight: s.pt(220))
-                                        }
+                                        Text("輸入 API Key 後點擊「驗證並讀取模型」，或直接輸入 Model ID")
+                                            .foregroundStyle(palette.inkMuted)
                                     }
                                 }
+                                .font(s.font(12))
+                                .monospacedDigit()
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .frame(height: s.pt(18))
+
+                                // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item03ModalLoading
+                                // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item03ModalLoaded
+                                // Fixed 220px pick list container (zero vertical jump between skeleton & loaded states)
+                                ZStack(alignment: .topLeading) {
+                                    if model.isFetchingModels {
+                                        AIModelListSkeletonView(palette: palette)
+                                            .transition(.opacity)
+                                    } else {
+                                        loadedModelListContent(
+                                            existingQueue: existingQueue,
+                                            searchResult: searchResult
+                                        )
+                                        .transition(.opacity)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity)
+                                .frame(height: s.pt(Self.modelListContainerHeight), alignment: .topLeading)
                                 .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
                                         .stroke(palette.borderHairline, lineWidth: 1)
                                 )
                                 .clipShape(RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
+                                .animation(.easeOut(duration: 0.18), value: model.isFetchingModels)
                             }
                         }
                         .padding(.horizontal, s.pt(20))
@@ -927,11 +909,24 @@ struct AIProviderConfigSheet: View {
                 triggerBottomY = newBottomY
             }
         }
-        .background(palette.bgSurface)
         .interfaceScaledSheet(
             baseWidth: 550,
             baseMinHeight: 450,
             baseMaxHeight: 650
+        )
+        .background(
+            palette.bgSurface,
+            in: RoundedRectangle(cornerRadius: s.pt(16), style: .continuous)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: s.pt(16), style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: s.pt(16), style: .continuous)
+                .stroke(palette.borderStrong, lineWidth: 1)
+        )
+        .shadow(
+            color: Color.black.opacity(palette.colorScheme == .dark ? 0.48 : 0.18),
+            radius: s.pt(24),
+            y: s.pt(10)
         )
         .preferredColorScheme(palette.colorScheme)
         .task {
@@ -946,6 +941,13 @@ struct AIProviderConfigSheet: View {
     }
 
     private func installEscapeMonitorIfNeeded() {
+        GlossaWindowModalPresenter.escapeInterceptor = { [model] in
+            guard model.isProviderMenuOpen else { return false }
+            withAnimation(.easeOut(duration: 0.14)) {
+                model.isProviderMenuOpen = false
+            }
+            return true
+        }
         guard escapeMonitor == nil else { return }
         escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [model] event in
             guard event.keyCode == 53 else { return event } // Esc
@@ -960,6 +962,7 @@ struct AIProviderConfigSheet: View {
     }
 
     private func removeEscapeMonitor() {
+        GlossaWindowModalPresenter.escapeInterceptor = nil
         if let monitor = escapeMonitor {
             NSEvent.removeMonitor(monitor)
             escapeMonitor = nil
@@ -1108,6 +1111,68 @@ struct AIProviderConfigSheet: View {
             )
     }
 
+    @ViewBuilder
+    private func loadedModelListContent(
+        existingQueue: [AIModelConfig],
+        searchResult: AIProviderModelSearchResult
+    ) -> some View {
+        if searchResult.filteredModels.isEmpty && searchResult.directAddModelId == nil {
+            VStack {
+                Text(model.hasFetchedOnce
+                     ? "未找到符合條件的模型，可直接輸入完整 Model ID 一鍵加入。"
+                     : "輸入 API Key 後點擊「驗證並讀取模型」載入清單，或直接輸入 Model ID 加入。")
+                    .font(s.font(12.5))
+                    .foregroundStyle(palette.inkMuted)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, s.pt(14))
+                    .padding(.vertical, s.pt(14))
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } else {
+            ScrollView {
+                VStack(spacing: 0) {
+                    if let directId = searchResult.directAddModelId {
+                        modelPickRow(
+                            title: directId,
+                            subtitle: "直接以輸入的名稱加入\(model.targetQueue.displayTitle)清單",
+                            alreadyInQueue: searchResult.directAddAlreadyInQueue,
+                            onAdd: {
+                                model.addModel(modelId: directId, inputTokenLimit: nil, capability: nil)
+                            }
+                        )
+                    }
+
+                    ForEach(Array(searchResult.filteredModels.enumerated()), id: \.element.id) { idx, item in
+                        if idx > 0 || searchResult.directAddModelId != nil {
+                            Rectangle().fill(palette.borderHairline).frame(height: 1)
+                        }
+                        let exists = existingQueue.contains {
+                            $0.provider == activeProvider && $0.modelId.lowercased() == item.id.lowercased()
+                        }
+                        modelPickRow(
+                            title: item.id,
+                            subtitle: AIProviderModelPickerHelper.modelSubtitle(
+                                for: item,
+                                targetQueue: model.targetQueue
+                            ),
+                            alreadyInQueue: exists,
+                            onAdd: {
+                                model.addModel(
+                                    modelId: item.id,
+                                    inputTokenLimit: item.inputTokenLimit,
+                                    capability: item.capability
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
     private func modelPickRow(
         title: String,
         subtitle: String,
@@ -1148,5 +1213,60 @@ struct AIProviderConfigSheet: View {
         }
         .padding(.horizontal, s.pt(12))
         .padding(.vertical, s.pt(9))
+    }
+}
+
+private struct AIModelListSkeletonView: View {
+    let palette: ThemePalette
+
+    @State private var isPulsing: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.interfaceScale) private var uiScale
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+    private static let rowWidths: [(primary: CGFloat, secondary: CGFloat)] = [
+        (172, 124),
+        (150, 108),
+        (194, 136),
+        (162, 114)
+    ]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(Self.rowWidths.enumerated()), id: \.offset) { idx, widths in
+                if idx > 0 {
+                    Rectangle()
+                        .fill(palette.borderHairline)
+                        .frame(height: 1)
+                }
+
+                HStack(alignment: .center, spacing: s.pt(10)) {
+                    VStack(alignment: .leading, spacing: s.pt(6)) {
+                        RoundedRectangle(cornerRadius: s.pt(4), style: .continuous)
+                            .fill(palette.borderHairline)
+                            .frame(width: s.pt(widths.primary), height: s.pt(12))
+                        RoundedRectangle(cornerRadius: s.pt(4), style: .continuous)
+                            .fill(palette.borderHairline)
+                            .frame(width: s.pt(widths.secondary), height: s.pt(9))
+                    }
+
+                    Spacer(minLength: s.pt(8))
+
+                    RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
+                        .fill(palette.borderHairline)
+                        .frame(width: s.pt(48), height: s.pt(24))
+                }
+                .padding(.horizontal, s.pt(12))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .opacity(reduceMotion ? 0.75 : (isPulsing ? 0.45 : 0.92))
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 0.95).repeatForever(autoreverses: true)) {
+                isPulsing = true
+            }
+        }
     }
 }

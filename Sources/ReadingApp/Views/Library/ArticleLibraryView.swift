@@ -33,23 +33,27 @@ struct ArticleLibraryView: View {
             AddArticleSheet(appState: appState)
                 .environment(\.interfaceScale, uiScale)
         }
-        .alert(
-            "確定要刪除這篇文章嗎？",
-            isPresented: Binding(
-                get: { pendingDeleteArticle != nil },
-                set: { if !$0 { pendingDeleteArticle = nil } }
-            ),
-            presenting: pendingDeleteArticle
-        ) { article in
-            Button("刪除", role: .destructive) {
-                deleteArticle(article)
+        .glossaConfirmModal(
+            isPresented: pendingDeleteArticle != nil,
+            spec: Self.deleteConfirmationSpec(for: pendingDeleteArticle),
+            palette: palette,
+            onCancel: { pendingDeleteArticle = nil },
+            onConfirm: {
+                if let article = pendingDeleteArticle {
+                    deleteArticle(article)
+                }
             }
-            Button("取消", role: .cancel) {
-                pendingDeleteArticle = nil
-            }
-        } message: { article in
-            Text("「\(article.title)」與其整句翻譯快取將會被永久移除，已收藏的單字不會受到影響。")
-        }
+        )
+    }
+
+    // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item10DeleteModal
+    static func deleteConfirmationSpec(for article: Article?) -> GlossaConfirmModalSpec {
+        GlossaConfirmModalSpec(
+            title: "確定要刪除這篇文章嗎？",
+            message: "「\(article?.title ?? "")」與其整句翻譯快取將會被永久移除，已收藏的單字不會受到影響。",
+            confirmTitle: "刪除文章",
+            role: .destructive
+        )
     }
 
     private var headerRow: some View {
@@ -277,15 +281,22 @@ private struct ArticleLibraryRowView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
+            // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item10DeleteHover
             Button(action: onDelete) {
                 Image(systemName: "trash")
                     .font(s.icon(14, weight: .medium))
-                    .foregroundStyle(palette.inkMuted)
+                    .foregroundStyle(palette.inkSecondary)
                     .frame(width: s.pt(32), height: s.pt(32))
-                    .background(palette.bgHover, in: RoundedRectangle(cornerRadius: s.pt(7)))
+                    .background(
+                        palette.bgActive,
+                        in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointingHandHover()
             .opacity(isHovered ? 1 : 0)
+            .allowsHitTesting(isHovered)
             .help("刪除文章")
         }
         .padding(.vertical, s.pt(18))

@@ -205,6 +205,7 @@ struct RootWordCardBrowseView: View {
                             Text(ipa)
                                 .font(s.font(15))
                                 .foregroundStyle(palette.inkMuted)
+                                .textSelection(.enabled)
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -406,6 +407,7 @@ struct RootWordCardBrowseView: View {
                 .font(s.font(13))
                 .foregroundStyle(palette.inkPrimary)
                 .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
 
             Spacer(minLength: s.pt(8))
 
@@ -449,6 +451,7 @@ struct RootWordCardBrowseView: View {
                     Text(affixDetail.affix.headerTitle(forSurface: affixDetail.displaySurface))
                         .font(s.font(13, weight: .bold))
                         .foregroundStyle(palette.affixInk)
+                        .textSelection(.enabled)
 
                     ForEach(affixDetail.affix.categoriesZh, id: \.self) { category in
                         Text(category)
@@ -461,12 +464,14 @@ struct RootWordCardBrowseView: View {
                                 RoundedRectangle(cornerRadius: s.pt(5), style: .continuous)
                                     .stroke(palette.affixBorder, lineWidth: 1)
                             )
+                            .textSelection(.enabled)
                     }
 
                     if !affixDetail.affix.originDisplayZh.isEmpty {
                         Text("· \(affixDetail.affix.originDisplayZh)")
                             .font(s.font(12))
                             .foregroundStyle(palette.inkMuted)
+                            .textSelection(.enabled)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -495,6 +500,7 @@ struct RootWordCardBrowseView: View {
                     .font(s.font(12.5))
                     .foregroundStyle(palette.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
             }
 
             if affixDetail.showsSavedSection {
@@ -513,6 +519,7 @@ struct RootWordCardBrowseView: View {
                     Text(affixDetail.affix.surfaceFormsDisplayText)
                         .font(s.font(11.5, weight: .bold))
                         .foregroundStyle(palette.inkSecondary)
+                        .textSelection(.enabled)
                 }
                 .padding(.top, s.pt(4))
             }
@@ -543,6 +550,7 @@ struct RootWordCardBrowseView: View {
                 Text("同字根詞 · \(group.allomorph.surfaceForm)（\(meta)）")
                     .font(s.font(13, weight: .bold))
                     .foregroundStyle(palette.rootInk)
+                    .textSelection(.enabled)
 
                 Spacer()
 
@@ -747,10 +755,12 @@ struct RootWordCardBrowseView: View {
                             .padding(.horizontal, s.pt(6))
                             .padding(.vertical, s.pt(2))
                             .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(4)))
+                            .textSelection(.enabled)
                     }
                     Text(word.zhBrief)
                         .font(s.font(15.5, weight: .medium))
                         .foregroundStyle(palette.inkPrimary)
+                        .textSelection(.enabled)
                 }
             }
 
@@ -772,6 +782,7 @@ struct RootWordCardBrowseView: View {
                             RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                                 .stroke(palette.borderHairline, lineWidth: 1)
                         )
+                        .textSelection(.enabled)
                     }
                 }
                 .padding(.top, s.pt(2))
@@ -813,12 +824,14 @@ struct RootWordCardBrowseView: View {
                             )
                             .lineSpacing(s.pt(3))
                             .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
 
                             if !example.zh.isEmpty {
                                 Text(example.zh)
                                     .font(s.font(13.5))
                                     .foregroundStyle(palette.inkSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
+                                    .textSelection(.enabled)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)

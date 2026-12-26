@@ -442,6 +442,7 @@ struct LookupUnifiedDefinitionsView: View {
                         .font(s.font(12.5, weight: .bold))
                         .foregroundStyle(posColor)
                         .frame(width: s.pt(22), alignment: .center)
+                        .textSelection(.enabled)
 
                     VStack(alignment: .leading, spacing: s.pt(2)) {
                         if !row.zh.isEmpty {
@@ -449,6 +450,7 @@ struct LookupUnifiedDefinitionsView: View {
                                 .font(s.font(14, weight: .medium))
                                 .foregroundStyle(palette.inkPrimary)
                                 .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
                         }
                         if shouldShowEnglish {
                             Text(row.en)
@@ -456,6 +458,7 @@ struct LookupUnifiedDefinitionsView: View {
                                 .foregroundStyle(palette.inkMuted)
                                 .lineLimit(enLineLimit)
                                 .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
                         }
                     }
                 }
@@ -488,6 +491,7 @@ struct LookupUnifiedDefinitionsView: View {
                         .font(s.font(13.5, weight: .medium))
                         .foregroundStyle(palette.inkPrimary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
             }
 
@@ -542,6 +546,7 @@ struct LookupUnifiedDefinitionsView: View {
                 .font(s.font(12.5, weight: .bold))
                 .foregroundStyle(posColor)
                 .frame(width: s.pt(22), alignment: .center)
+                .textSelection(.enabled)
 
             VStack(alignment: .leading, spacing: s.pt(2)) {
                 if !row.zh.isEmpty {
@@ -550,6 +555,7 @@ struct LookupUnifiedDefinitionsView: View {
                         .foregroundStyle(palette.inkPrimary)
                         .lineLimit(zhLineLimit)
                         .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
                 if shouldShowEnglish {
                     Text(row.en)
@@ -557,6 +563,7 @@ struct LookupUnifiedDefinitionsView: View {
                         .foregroundStyle(palette.inkMuted)
                         .lineLimit(enLineLimit)
                         .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
             }
         }

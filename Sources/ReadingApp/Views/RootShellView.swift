@@ -33,6 +33,7 @@ public struct RootShellView: View {
 private struct RootShellContentView: View {
     @Bindable var appState: AppState
     @Environment(\.interfaceScale) private var uiScale
+    @State private var modalPresenter = GlossaWindowModalPresenter()
 
     private var palette: ThemePalette { appState.palette }
     private var s: InterfaceScaler { InterfaceScaler(uiScale) }
@@ -59,6 +60,9 @@ private struct RootShellContentView: View {
             .background(palette.bgCanvas)
             .animation(.easeOut(duration: 0.2), value: appState.sidebarCollapsed)
             .animation(.easeOut(duration: 0.2), value: isDistractionFreeMorphemeQuiz)
+            .environment(\.glossaModalPresenter, modalPresenter)
+
+            GlossaWindowModalHostView(presenter: modalPresenter)
         }
     }
 

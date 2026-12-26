@@ -325,29 +325,45 @@ extension VocabLibraryView {
             .buttonStyle(.plain)
 
             if let tagName = tagNameForActions {
-                Menu {
-                    Button("重新命名") {
-                        renameTagDraft = tagName
-                        renamingTagName = tagName
+                // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item08MenuTagAndSort
+                GlossaPopoverMenuButton(
+                    palette: palette,
+                    alignment: .trailing,
+                    minWidth: 184,
+                    helpText: "管理標籤「\(tagName)」",
+                    entries: {
+                        Self.tagMenuEntries(
+                            onRename: {
+                                renameTagDraft = tagName
+                                renamingTagName = tagName
+                            },
+                            onDelete: {
+                                if case .tag(let activeName) = tagFilter, activeName.lowercased() == tagName.lowercased() {
+                                    tagFilter = .all
+                                }
+                                appState.deleteTag(named: tagName)
+                            }
+                        )
                     }
-                    Button("刪除標籤", role: .destructive) {
-                        if case .tag(let activeName) = tagFilter, activeName.lowercased() == tagName.lowercased() {
-                            tagFilter = .all
-                        }
-                        appState.deleteTag(named: tagName)
-                    }
-                } label: {
+                ) { isOpen in
                     Image(systemName: "ellipsis")
                         .font(s.icon(10.5, weight: .semibold))
-                        .foregroundStyle(palette.inkMuted)
+                        .foregroundStyle(isOpen ? palette.accent : palette.inkMuted)
                         .frame(width: s.pt(22), height: s.pt(22))
+                        .background(
+                            isOpen ? palette.accentSoft : Color.clear,
+                            in: RoundedRectangle(cornerRadius: s.pt(5), style: .continuous)
+                        )
+                        .overlay {
+                            if isOpen {
+                                RoundedRectangle(cornerRadius: s.pt(5), style: .continuous)
+                                    .stroke(palette.accent, lineWidth: 1)
+                            }
+                        }
                         .contentShape(Rectangle())
+                        .opacity(isOpen || isHovered || isSelected ? 1 : 0.45)
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
                 .fixedSize()
-                .opacity(isHovered || isSelected ? 1 : 0.45)
-                .help("管理標籤「\(tagName)」")
             }
         }
         .background(
@@ -357,6 +373,17 @@ extension VocabLibraryView {
         .onHover { hovering in
             hoveredTagOptionKey = hovering ? key : (hoveredTagOptionKey == key ? nil : hoveredTagOptionKey)
         }
+    }
+
+    static func tagMenuEntries(
+        onRename: @escaping () -> Void,
+        onDelete: @escaping () -> Void
+    ) -> [GlossaMenuEntry] {
+        [
+            .item(GlossaMenuItem(id: "tag-rename", title: "重新命名", systemImage: "pencil", iconColor: .secondary, action: onRename)),
+            .divider(id: "tag-sep"),
+            .item(GlossaMenuItem(id: "tag-delete", title: "刪除標籤", systemImage: "trash", isDestructive: true, action: onDelete))
+        ]
     }
 
     private var tagFilterBadgeLabel: String {

@@ -250,6 +250,7 @@ struct WordRootDrawerView: View {
                 Text(subheaderTitle(for: group))
                     .font(s.font(12, weight: .bold))
                     .foregroundStyle(palette.rootInk)
+                    .textSelection(.enabled)
             }
 
             // 4. Saved Vocab Row (completely hidden when 0 other saved cognates exist)
@@ -283,6 +284,7 @@ struct WordRootDrawerView: View {
                 Text(detail.affix.headerTitle(forSurface: detail.displaySurface))
                     .font(s.font(12, weight: .bold))
                     .foregroundStyle(palette.affixInk)
+                    .textSelection(.enabled)
 
                 ForEach(detail.affix.categoriesZh, id: \.self) { category in
                     Text(category)
@@ -295,6 +297,7 @@ struct WordRootDrawerView: View {
                             RoundedRectangle(cornerRadius: s.pt(4), style: .continuous)
                                 .stroke(palette.affixBorder, lineWidth: 1)
                         )
+                        .textSelection(.enabled)
                 }
 
                 let originLabel = detail.affix.originDisplayZh
@@ -302,6 +305,7 @@ struct WordRootDrawerView: View {
                     Text("· \(originLabel)")
                         .font(s.font(11.5, weight: .regular))
                         .foregroundStyle(palette.inkMuted)
+                        .textSelection(.enabled)
                 }
             }
 
@@ -311,6 +315,7 @@ struct WordRootDrawerView: View {
                     .font(s.font(12, weight: .regular))
                     .foregroundStyle(palette.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
             }
 
             // 5. Saved Vocab Row (completely hidden when 0 matching saved words exist)
@@ -409,6 +414,7 @@ struct WordRootDrawerView: View {
                     .font(s.font(12, weight: .regular))
                     .foregroundStyle(palette.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
             }
         }
     }
@@ -497,6 +503,7 @@ struct WordRootDrawerView: View {
             .buttonStyle(.plain)
         } else {
             label
+                .textSelection(.enabled)
         }
     }
 
@@ -509,6 +516,7 @@ struct WordRootDrawerView: View {
             Text(text)
                 .font(s.font(11.5, weight: .bold))
                 .foregroundStyle(palette.inkSecondary)
+                .textSelection(.enabled)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, showTopDivider ? s.pt(6) : 0)

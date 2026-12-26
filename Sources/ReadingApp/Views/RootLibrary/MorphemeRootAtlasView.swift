@@ -217,82 +217,18 @@ struct MorphemeRootAtlasView: View {
 
     // MARK: - Filter & Sort Bar
 
-    private var filterAndSortBar: some View {
-        let counts = snapshot.counts
-        return ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: s.pt(12)) {
-                HStack(spacing: s.pt(4)) {
-                    statusSegmentsContent(counts: counts)
-                }
-                .padding(.horizontal, s.pt(4))
-                .padding(.vertical, s.pt(3))
-                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
-                        .stroke(palette.borderHairline, lineWidth: 1)
-                )
-                .fixedSize()
+    static let statusFilterOrder: [WordRootLibraryFilter] = [.all, .inProgress, .quizUnlocked, .notStarted]
 
-                Spacer(minLength: s.pt(12))
-
-                sortMenu
-            }
-
-            VStack(alignment: .leading, spacing: s.pt(8)) {
-                WrappingFlowLayout(horizontalSpacing: s.pt(4), verticalSpacing: s.pt(4)) {
-                    statusSegmentsContent(counts: counts)
-                }
-                .padding(.horizontal, s.pt(4))
-                .padding(.vertical, s.pt(3))
-                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
-                        .stroke(palette.borderHairline, lineWidth: 1)
-                )
-
-                sortMenu
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+    static func statusFilterLabel(for filter: WordRootLibraryFilter, counts: WordRootLibraryCounts) -> String {
+        switch filter {
+        case .all: return "全部 \(counts.all.formatted())"
+        case .inProgress: return "常用字瀏覽中 \(counts.inProgress)"
+        case .quizUnlocked: return "字根測驗已解鎖 \(counts.quizUnlocked)"
+        case .notStarted: return "未開始 \(counts.notStarted.formatted())"
         }
     }
 
-    @ViewBuilder
-    private func statusSegmentsContent(counts: WordRootLibraryCounts) -> some View {
-        statusSegment(.all, label: "全部 \(counts.all.formatted())")
-        statusSegment(.inProgress, label: "常用字瀏覽中 \(counts.inProgress)")
-        statusSegment(.quizUnlocked, label: "字根測驗已解鎖 \(counts.quizUnlocked)")
-        statusSegment(.notStarted, label: "未開始 \(counts.notStarted.formatted())")
-    }
-
-    private var sortMenu: some View {
-        Menu {
-            ForEach(WordRootLibrarySort.allCases) { option in
-                Button {
-                    appState.setRootLibrarySort(option)
-                } label: {
-                    HStack {
-                        Text(sortDisplayTitle(option))
-                        if appState.rootLibrarySort == option {
-                            Image(systemName: "checkmark")
-                        }
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: s.pt(4)) {
-                Text("排序：\(sortDisplayTitle(appState.rootLibrarySort))")
-                    .font(s.font(12))
-                    .foregroundStyle(palette.inkMuted)
-                Image(systemName: "chevron.down")
-                    .font(s.icon(10, weight: .semibold))
-                    .foregroundStyle(palette.inkMuted)
-            }
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-    }
-
-    private func sortDisplayTitle(_ sort: WordRootLibrarySort) -> String {
+    static func sortDisplayTitle(_ sort: WordRootLibrarySort) -> String {
         switch sort {
         case .highFrequency: return "常見派生字數由高到低"
         case .totalWordCount: return "總詞彙數由高到低"
@@ -300,24 +236,102 @@ struct MorphemeRootAtlasView: View {
         }
     }
 
-    private func statusSegment(_ filter: WordRootLibraryFilter, label: String) -> some View {
-        let isSelected = appState.rootLibraryFilter == filter
-        return Button {
-            appState.setRootLibraryFilter(filter)
-        } label: {
-            Text(label)
+    // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item08MenuTagAndSort
+    static func sortMenuEntries(
+        currentSort: WordRootLibrarySort,
+        onSelect: @escaping (WordRootLibrarySort) -> Void
+    ) -> [GlossaMenuEntry] {
+        WordRootLibrarySort.allCases.map { option in
+            .item(
+                GlossaMenuItem(
+                    id: option.rawValue,
+                    title: sortDisplayTitle(option),
+                    systemImage: nil,
+                    isSelected: currentSort == option
+                ) {
+                    onSelect(option)
+                }
+            )
+        }
+    }
+
+    // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item11SlideAfter
+    private var filterAndSortBar: some View {
+        let counts = snapshot.counts
+        let segmentedControl = SlidingSegmentedControl(
+            items: Self.statusFilterOrder,
+            selection: appState.rootLibraryFilter,
+            palette: palette,
+            equalWidth: false,
+            trackCornerRadius: 9,
+            thumbCornerRadius: 6,
+            itemSpacing: 2,
+            tone: { _ in .neutralPrimary },
+            onSelect: { appState.setRootLibraryFilter($0) }
+        ) { filter, isSelected, ink in
+            Text(Self.statusFilterLabel(for: filter, counts: counts))
                 .font(s.font(12, weight: isSelected ? .bold : .regular))
                 .monospacedDigit()
-                .foregroundStyle(isSelected ? palette.inkPrimary : palette.inkSecondary)
+                .foregroundStyle(ink)
+                .lineLimit(1)
                 .padding(.horizontal, s.pt(10))
                 .padding(.vertical, s.pt(4))
-                .background(
-                    isSelected ? palette.bgSurface : Color.clear,
-                    in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
-                )
         }
-        .buttonStyle(.plain)
-        .pointingHandHover()
+
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: s.pt(12)) {
+                segmentedControl
+                    .fixedSize()
+
+                Spacer(minLength: s.pt(12))
+
+                sortMenu
+            }
+
+            VStack(alignment: .leading, spacing: s.pt(8)) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    segmentedControl
+                        .fixedSize()
+                }
+
+                sortMenu
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var sortMenu: some View {
+        GlossaPopoverMenuButton(
+            palette: palette,
+            alignment: .trailing,
+            minWidth: 224,
+            entries: {
+                Self.sortMenuEntries(currentSort: appState.rootLibrarySort) { option in
+                    appState.setRootLibrarySort(option)
+                }
+            }
+        ) { isOpen in
+            HStack(spacing: s.pt(5)) {
+                Text("排序：\(Self.sortDisplayTitle(appState.rootLibrarySort))")
+                    .font(s.font(12, weight: isOpen ? .semibold : .regular))
+                    .foregroundStyle(isOpen ? palette.accent : palette.inkMuted)
+                Image(systemName: isOpen ? "chevron.up" : "chevron.down")
+                    .font(s.icon(10, weight: .semibold))
+                    .foregroundStyle(isOpen ? palette.accent : palette.inkMuted)
+            }
+            .padding(.horizontal, s.pt(10))
+            .padding(.vertical, s.pt(5))
+            .background(
+                isOpen ? palette.accentSoft : Color.clear,
+                in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
+                    .stroke(isOpen ? palette.accent : Color.clear, lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .fixedSize()
     }
 
     // MARK: - A–Z Quick Jump Bar

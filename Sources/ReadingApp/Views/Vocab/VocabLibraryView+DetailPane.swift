@@ -197,95 +197,140 @@ extension VocabLibraryView {
         }
     }
 
+    // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item08MenuScenario1Default
+    // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item08MenuScenario1AllIcons
+    static func detailMoreMenuEntries(
+        detail: VocabDetail,
+        onToggleProperNoun: @escaping () -> Void,
+        onToggleIgnored: @escaping () -> Void,
+        onRemoveFromVocab: @escaping () -> Void
+    ) -> [GlossaMenuEntry] {
+        var entries: [GlossaMenuEntry] = [
+            .item(
+                GlossaMenuItem(
+                    id: "toggle-proper",
+                    title: detail.isProperNoun ? "取消專有名詞" : "標為專有名詞",
+                    systemImage: detail.isProperNoun ? "tag.slash" : "tag",
+                    iconColor: .properBlue,
+                    action: onToggleProperNoun
+                )
+            ),
+            .item(
+                GlossaMenuItem(
+                    id: "toggle-ignored",
+                    title: detail.entry?.entryKind == .ignored ? "取消已忽略" : "標為已忽略",
+                    systemImage: detail.entry?.entryKind == .ignored ? "eye" : "eye.slash",
+                    iconColor: .secondary,
+                    action: onToggleIgnored
+                )
+            )
+        ]
+
+        if detail.entry != nil && !detail.isProperNoun {
+            entries.append(.divider(id: "remove-sep"))
+            entries.append(
+                .item(
+                    GlossaMenuItem(
+                        id: "remove-vocab",
+                        title: "移出單字庫",
+                        systemImage: "trash",
+                        isDestructive: true,
+                        action: onRemoveFromVocab
+                    )
+                )
+            )
+        }
+
+        return entries
+    }
+
     private func headerMoreMenu(_ detail: VocabDetail) -> some View {
-        Menu {
-            if detail.isProperNoun {
-                Button("取消專有名詞") {
-                    performMutation(
-                        badge: .info,
-                        title: "已取消專有名詞",
-                        description: "已取消「\(detail.displayForm)」的專有名詞標記。"
-                    ) {
-                        try appState.service.removeProperNoun(lemma: detail.lemma)
-                        if let general = try? appState.service.vocabDetail(lemma: detail.lemma, isProperNoun: false),
-                           general.entry != nil {
-                            selectedTarget = VocabTarget(lemma: detail.lemma, isProperNoun: false)
+        GlossaPopoverMenuButton(
+            palette: palette,
+            alignment: .trailing,
+            minWidth: 196,
+            helpText: "更多詞條操作",
+            entries: {
+                Self.detailMoreMenuEntries(
+                    detail: detail,
+                    onToggleProperNoun: {
+                        if detail.isProperNoun {
+                            performMutation(
+                                badge: .info,
+                                title: "已取消專有名詞",
+                                description: "已取消「\(detail.displayForm)」的專有名詞標記。"
+                            ) {
+                                try appState.service.removeProperNoun(lemma: detail.lemma)
+                                if let general = try? appState.service.vocabDetail(lemma: detail.lemma, isProperNoun: false),
+                                   general.entry != nil {
+                                    selectedTarget = VocabTarget(lemma: detail.lemma, isProperNoun: false)
+                                } else {
+                                    selectedTarget = nil
+                                }
+                            }
                         } else {
-                            selectedTarget = nil
+                            let properDisplay = capitalizedDisplayForm(for: detail.displayForm)
+                            performMutation(
+                                badge: .info,
+                                title: "已標記專有名詞",
+                                description: "已將「\(properDisplay)」標記為專有名詞。"
+                            ) {
+                                try appState.service.markAsProperNoun(lemma: detail.lemma, displayForm: properDisplay)
+                                selectedTarget = VocabTarget(lemma: detail.lemma, isProperNoun: true)
+                            }
+                        }
+                    },
+                    onToggleIgnored: {
+                        if detail.entry?.entryKind == .ignored {
+                            performMutation(
+                                badge: .info,
+                                title: "已取消忽略",
+                                description: "已取消忽略「\(detail.displayForm)」。"
+                            ) {
+                                try appState.service.unignore(lemma: detail.lemma)
+                            }
+                        } else {
+                            performMutation(
+                                badge: .info,
+                                title: "已標記為已忽略",
+                                description: "已將「\(detail.displayForm)」標記為已忽略。"
+                            ) {
+                                try appState.service.markAsIgnored(lemma: detail.lemma)
+                                if navStack.isEmpty {
+                                    selectedTarget = nil
+                                }
+                            }
+                        }
+                    },
+                    onRemoveFromVocab: {
+                        performMutation(
+                            badge: .info,
+                            title: "已移出單字庫",
+                            description: "已將「\(detail.displayForm)」移出單字庫。"
+                        ) {
+                            try appState.service.removeGeneralEntry(lemma: detail.lemma)
+                            if navStack.isEmpty {
+                                selectedTarget = nil
+                            }
                         }
                     }
-                }
-            } else {
-                Button("標為專有名詞") {
-                    let properDisplay = capitalizedDisplayForm(for: detail.displayForm)
-                    performMutation(
-                        badge: .info,
-                        title: "已標記專有名詞",
-                        description: "已將「\(properDisplay)」標記為專有名詞。"
-                    ) {
-                        try appState.service.markAsProperNoun(lemma: detail.lemma, displayForm: properDisplay)
-                        selectedTarget = VocabTarget(lemma: detail.lemma, isProperNoun: true)
-                    }
-                }
+                )
             }
-
-            Divider()
-
-            if detail.entry?.entryKind == .ignored {
-                Button("取消已忽略") {
-                    performMutation(
-                        badge: .info,
-                        title: "已取消忽略",
-                        description: "已取消忽略「\(detail.displayForm)」。"
-                    ) {
-                        try appState.service.unignore(lemma: detail.lemma)
-                    }
-                }
-            } else {
-                Button("標為已忽略") {
-                    performMutation(
-                        badge: .info,
-                        title: "已標記為已忽略",
-                        description: "已將「\(detail.displayForm)」標記為已忽略。"
-                    ) {
-                        try appState.service.markAsIgnored(lemma: detail.lemma)
-                        if navStack.isEmpty {
-                            selectedTarget = nil
-                        }
-                    }
-                }
-            }
-
-            if detail.entry != nil && !detail.isProperNoun {
-                Divider()
-                Button("移出單字庫", role: .destructive) {
-                    performMutation(
-                        badge: .info,
-                        title: "已移出單字庫",
-                        description: "已將「\(detail.displayForm)」移出單字庫。"
-                    ) {
-                        try appState.service.removeGeneralEntry(lemma: detail.lemma)
-                        if navStack.isEmpty {
-                            selectedTarget = nil
-                        }
-                    }
-                }
-            }
-        } label: {
+        ) { isOpen in
             Image(systemName: "ellipsis")
                 .font(s.icon(14, weight: .semibold))
-                .foregroundStyle(palette.inkSecondary)
+                .foregroundStyle(isOpen ? palette.accent : palette.inkSecondary)
                 .frame(width: s.pt(30), height: s.pt(30))
-                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
+                .background(
+                    isOpen ? palette.accentSoft : palette.bgSurfaceSoft,
+                    in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
+                )
                 .overlay(
                     RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
-                        .stroke(palette.borderHairline, lineWidth: 1)
+                        .stroke(isOpen ? palette.accent : palette.borderHairline, lineWidth: 1)
                 )
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
         .fixedSize()
-        .help("更多詞條操作")
     }
 
     static let headerControlHeight: CGFloat = 36
@@ -553,6 +598,7 @@ extension VocabLibraryView {
                                 RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                                     .stroke(palette.borderHairline, lineWidth: 1)
                             )
+                            .textSelection(.enabled)
                         }
                     }
                 }
@@ -570,6 +616,7 @@ extension VocabLibraryView {
                 .font(s.font(15, weight: .regular))
                 .foregroundStyle(palette.inkPrimary)
                 .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
         }
     }
 
@@ -736,6 +783,7 @@ extension VocabLibraryView {
             .pointingHandHover()
         } else {
             pillContent
+                .textSelection(.enabled)
         }
     }
 
@@ -951,78 +999,90 @@ private struct VocabSourceSentenceCardView: View {
     let palette: ThemePalette
 
     @State private var isHovered: Bool = false
+    @State private var isLinkHovered: Bool = false
     @Environment(\.interfaceScale) private var uiScale
     private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
         let isTitleUnit = match.isTitle || match.focusIndex == 0
 
-        Button {
-            appState.openArticle(id: match.articleId, focusIndex: match.focusIndex)
-        } label: {
-            VStack(alignment: .leading, spacing: s.pt(6)) {
-                HStack(spacing: s.pt(6)) {
-                    Text(match.articleTitle)
-                        .font(s.font(12.5, weight: .medium))
-                        .foregroundStyle(palette.inkMuted)
-                        .lineLimit(1)
+        VStack(alignment: .leading, spacing: s.pt(6)) {
+            HStack(spacing: s.pt(6)) {
+                Text(match.articleTitle)
+                    .font(s.font(12.5, weight: .medium))
+                    .foregroundStyle(palette.inkMuted)
+                    .lineLimit(1)
+                    .textSelection(.enabled)
 
-                    if isOriginSentence {
-                        Text("加入原句")
-                            .font(s.font(11, weight: .semibold))
-                            .foregroundStyle(palette.accent)
-                            .padding(.horizontal, s.pt(6))
-                            .padding(.vertical, s.pt(1.5))
-                            .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(4), style: .continuous))
-                    }
+                if isOriginSentence {
+                    Text("加入原句")
+                        .font(s.font(11, weight: .semibold))
+                        .foregroundStyle(palette.accent)
+                        .padding(.horizontal, s.pt(6))
+                        .padding(.vertical, s.pt(1.5))
+                        .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(4), style: .continuous))
+                }
 
-                    if isTitleUnit {
-                        Text("標題")
-                            .font(s.font(11, weight: .semibold))
-                            .foregroundStyle(palette.accent)
-                            .padding(.horizontal, s.pt(6))
-                            .padding(.vertical, s.pt(1.5))
-                            .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(4), style: .continuous))
-                    }
+                if isTitleUnit {
+                    Text("標題")
+                        .font(s.font(11, weight: .semibold))
+                        .foregroundStyle(palette.accent)
+                        .padding(.horizontal, s.pt(6))
+                        .padding(.vertical, s.pt(1.5))
+                        .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(4), style: .continuous))
+                }
 
-                    Spacer(minLength: s.pt(4))
+                Spacer(minLength: s.pt(4))
 
+                Button {
+                    appState.openArticle(id: match.articleId, focusIndex: match.focusIndex)
+                } label: {
                     HStack(spacing: s.pt(3)) {
                         Text("回到該句")
                         Image(systemName: "arrow.up.right")
                             .font(s.icon(10.5, weight: .semibold))
                     }
                     .font(s.font(12, weight: .medium))
-                    .foregroundStyle(isHovered ? palette.accent : palette.inkMuted)
-                }
-
-                Text(
-                    ExampleHighlightRenderer.sourceSentenceAttributedString(
-                        match,
-                        tokenize: { appState.service.tokenize($0) },
-                        palette: palette
+                    .foregroundStyle((isHovered || isLinkHovered) ? palette.accent : palette.inkMuted)
+                    .padding(.horizontal, s.pt(6))
+                    .padding(.vertical, s.pt(2))
+                    .background(
+                        isLinkHovered ? palette.accentSoft : Color.clear,
+                        in: RoundedRectangle(cornerRadius: s.pt(5), style: .continuous)
                     )
-                )
-                .font(s.font(15.5, design: .serif))
-                .foregroundStyle(palette.inkPrimary)
-                .lineSpacing(s.pt(4))
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .pointingHandHover { hovering in
+                    isLinkHovered = hovering
+                }
             }
-            .padding(.horizontal, s.pt(14))
-            .padding(.vertical, s.pt(12))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
-                    .fill(isHovered ? palette.bgHover : palette.bgSurfaceSoft)
+
+            Text(
+                ExampleHighlightRenderer.sourceSentenceAttributedString(
+                    match,
+                    tokenize: { appState.service.tokenize($0) },
+                    palette: palette
+                )
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
-                    .stroke(isHovered ? palette.accent : palette.borderHairline, lineWidth: 1)
-            )
-            .contentShape(Rectangle())
+            .font(s.font(15.5, design: .serif))
+            .foregroundStyle(palette.inkPrimary)
+            .lineSpacing(s.pt(4))
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, s.pt(14))
+        .padding(.vertical, s.pt(12))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
+                .fill(isHovered ? palette.bgHover : palette.bgSurfaceSoft)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
+                .stroke(isHovered ? palette.accent : palette.borderHairline, lineWidth: 1)
+        )
         .onHover { hovering in
             isHovered = hovering
         }

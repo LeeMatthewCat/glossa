@@ -68,6 +68,11 @@ public struct ThemePalette: Sendable {
     public let wordHoverBg: Color
     public let wordSelectedRing: Color
     public let cardShadow: Color
+    // Phase 7-5 semantic tokens (.scratch/tokens/colors*.elyx)
+    public let selectionBackground: Color
+    public let selectionBorder: Color
+    public let unknownBorder: Color
+    public let backdropScrim: Color
 
     private static let paperPalette = ThemePalette(
         colorScheme: .light,
@@ -134,7 +139,11 @@ public struct ThemePalette: Sendable {
         variantActiveInk: Color(hex: 0xFFFFFF),
         wordHoverBg: Color(r: 36, g: 31, b: 27, a: 0.08),
         wordSelectedRing: Color(r: 140, g: 74, b: 39, a: 0.45),
-        cardShadow: Color(r: 35, g: 30, b: 26, a: 0.06)
+        cardShadow: Color(r: 35, g: 30, b: 26, a: 0.06),
+        selectionBackground: Color(.sRGB, red: 0.82, green: 0.89, blue: 0.96, opacity: 1.0),
+        selectionBorder: Color(.sRGB, red: 0.62, green: 0.75, blue: 0.89, opacity: 1.0),
+        unknownBorder: Color(.sRGB, red: 0.91, green: 0.74, blue: 0.74, opacity: 1.0),
+        backdropScrim: Color(.sRGB, red: 0.74, green: 0.72, blue: 0.69, opacity: 1.0)
     )
 
     // @elyx .scratch/tokens/colors-light.elyx#lightColors
@@ -203,7 +212,11 @@ public struct ThemePalette: Sendable {
         variantActiveInk: Color(hex: 0xFFFFFF),
         wordHoverBg: Color(r: 17, g: 24, b: 39, a: 0.06),
         wordSelectedRing: Color(r: 30, g: 41, b: 59, a: 0.45),
-        cardShadow: Color(r: 15, g: 23, b: 42, a: 0.06)
+        cardShadow: Color(r: 15, g: 23, b: 42, a: 0.06),
+        selectionBackground: Color(.sRGB, red: 0.79, green: 0.88, blue: 0.98, opacity: 1.0),
+        selectionBorder: Color(.sRGB, red: 0.56, green: 0.73, blue: 0.92, opacity: 1.0),
+        unknownBorder: Color(.sRGB, red: 0.90, green: 0.73, blue: 0.73, opacity: 1.0),
+        backdropScrim: Color(.sRGB, red: 0.72, green: 0.75, blue: 0.79, opacity: 1.0)
     )
 
     // @elyx .scratch/tokens/colors-dark.elyx#darkColors
@@ -272,7 +285,11 @@ public struct ThemePalette: Sendable {
         variantActiveInk: Color(hex: 0xFFFFFF),
         wordHoverBg: Color(r: 255, g: 255, b: 255, a: 0.08),
         wordSelectedRing: Color(r: 123, g: 167, b: 225, a: 0.65),
-        cardShadow: Color(r: 0, g: 0, b: 0, a: 0.32)
+        cardShadow: Color(r: 0, g: 0, b: 0, a: 0.32),
+        selectionBackground: Color(.sRGB, red: 0.20, green: 0.34, blue: 0.52, opacity: 1.0),
+        selectionBorder: Color(.sRGB, red: 0.34, green: 0.52, blue: 0.76, opacity: 1.0),
+        unknownBorder: Color(.sRGB, red: 0.42, green: 0.22, blue: 0.24, opacity: 1.0),
+        backdropScrim: Color(.sRGB, red: 0.03, green: 0.03, blue: 0.04, opacity: 1.0)
     )
 
     public static func forTheme(_ theme: AppTheme) -> ThemePalette {
@@ -296,6 +313,13 @@ public struct ThemePalette: Sendable {
 
     public var windowAppearanceName: NSAppearance.Name {
         colorScheme == .dark ? .darkAqua : .aqua
+    }
+
+    /// Live-overlay backdrop dimming color derived from `backdropScrim` for in-window modals.
+    public var modalBackdropOverlay: Color {
+        colorScheme == .dark
+            ? backdropScrim.opacity(0.68)
+            : Color.black.opacity(0.28)
     }
 
     public func vocabStatusDotColor(entryKind: VocabEntryKind, familiarity: Familiarity?) -> Color {

@@ -98,9 +98,72 @@ enum RichTokenPiece: Identifiable, Equatable {
     }
 }
 
+struct RichIndexedTokenPiece: Identifiable, Equatable {
+    let pieceIndex: Int
+    let sourceUTF16Range: Range<Int>?
+    let piece: RichTokenPiece
+
+    var id: String { piece.id }
+}
+
 struct RichTokenCluster: Identifiable, Equatable {
     let id: Int
-    let pieces: [RichTokenPiece]
+    let pieces: [RichIndexedTokenPiece]
+
+    /// Extracts flat selectable pieces for Scheme 2 focused-sentence drag selection & copy reconstruction.
+    static func dragPieces(from clusters: [RichTokenCluster]) -> [FocusedSentenceDragPiece] {
+        var result: [FocusedSentenceDragPiece] = []
+        for cluster in clusters {
+            for indexed in cluster.pieces {
+                let text: String
+                let tokenIndex: Int?
+                let isWord: Bool
+                switch indexed.piece {
+                case .word(let token, _):
+                    text = token.text
+                    tokenIndex = token.id
+                    isWord = true
+                case .numeric(let token, _):
+                    text = token.text
+                    tokenIndex = token.id
+                    isWord = false
+                case .punctuation(_, let str, _):
+                    text = str
+                    tokenIndex = nil
+                    isWord = false
+                case .inlineCode(_, let code):
+                    text = code
+                    tokenIndex = nil
+                    isWord = false
+                case .inlineMath(_, let latex):
+                    text = latex
+                    tokenIndex = nil
+                    isWord = false
+                case .inlineLink(_, let label, _, _):
+                    text = label
+                    tokenIndex = nil
+                    isWord = false
+                }
+                result.append(FocusedSentenceDragPiece(
+                    pieceIndex: indexed.pieceIndex,
+                    text: text,
+                    sourceUTF16Range: indexed.sourceUTF16Range,
+                    tokenIndex: tokenIndex,
+                    isWord: isWord
+                ))
+            }
+        }
+        return result
+    }
+
+    static func piece(at pieceIndex: Int, in clusters: [RichTokenCluster]) -> RichTokenPiece? {
+        for cluster in clusters {
+            for indexed in cluster.pieces where indexed.pieceIndex == pieceIndex {
+                return indexed.piece
+            }
+        }
+        return nil
+    }
 
     /// Builds wrapping clusters combining `FocusUnit.runs` (inline styles & exempt code/math/links)
     /// with `TextToken` IDs from `ReadingService.tokenize(unit:)` so word lookup & highlights stay exact.
@@ -110,19 +173,40 @@ struct RichTokenCluster: Identifiable, Equatable {
             return buildPlain(from: tokens)
         }
 
-        // Precompute character ranges for each token.
+        // Precompute character ranges and char->UTF16 index mapping for exact source slicing.
         var tokenRanges: [(token: TextToken, start: Int, end: Int)] = []
         tokenRanges.reserveCapacity(tokens.count)
+        var charToUTF16: [Int] = [0]
         var cursor = 0
+        var utf16Total = 0
         for token in tokens {
             let len = token.text.count
             tokenRanges.append((token, cursor, cursor + len))
             cursor += len
+            for ch in token.text {
+                utf16Total += ch.utf16.count
+                charToUTF16.append(utf16Total)
+            }
+        }
+
+        func utf16Range(charStart: Int, charEnd: Int) -> Range<Int>? {
+            guard charStart >= 0, charEnd >= charStart, charEnd < charToUTF16.count else { return nil }
+            return charToUTF16[charStart]..<charToUTF16[charEnd]
         }
 
         var clusters: [RichTokenCluster] = []
-        var currentPieces: [RichTokenPiece] = []
+        var currentPieces: [RichIndexedTokenPiece] = []
         var nextClusterId = 0
+        var nextPieceIndex = 0
+
+        func appendPiece(_ piece: RichTokenPiece, utf16: Range<Int>?) {
+            currentPieces.append(RichIndexedTokenPiece(
+                pieceIndex: nextPieceIndex,
+                sourceUTF16Range: utf16,
+                piece: piece
+            ))
+            nextPieceIndex += 1
+        }
 
         func flush() {
             if !currentPieces.isEmpty {
@@ -140,26 +224,38 @@ struct RichTokenCluster: Identifiable, Equatable {
 
             switch run.kind {
             case .code:
-                currentPieces.append(.inlineCode(id: "c_\(runIdx)", text: run.text))
+                appendPiece(.inlineCode(id: "c_\(runIdx)", text: run.text), utf16: utf16Range(charStart: runStart, charEnd: runEnd))
             case .math:
-                currentPieces.append(.inlineMath(id: "m_\(runIdx)", latex: run.text))
+                appendPiece(.inlineMath(id: "m_\(runIdx)", latex: run.text), utf16: utf16Range(charStart: runStart, charEnd: runEnd))
             case .link(let url):
                 var chunk = ""
+                var chunkCharStart = runStart
+                var charPos = runStart
                 var subIdx = 0
                 for ch in run.text {
                     if ch.isWhitespace {
                         if !chunk.isEmpty {
-                            currentPieces.append(.inlineLink(id: "l_\(runIdx)_\(subIdx)", text: chunk, url: url, style: style))
+                            appendPiece(
+                                .inlineLink(id: "l_\(runIdx)_\(subIdx)", text: chunk, url: url, style: style),
+                                utf16: utf16Range(charStart: chunkCharStart, charEnd: charPos)
+                            )
                             subIdx += 1
                             chunk = ""
                         }
                         flush()
+                        charPos += 1
+                        chunkCharStart = charPos
                     } else {
+                        if chunk.isEmpty { chunkCharStart = charPos }
                         chunk.append(ch)
+                        charPos += 1
                     }
                 }
                 if !chunk.isEmpty {
-                    currentPieces.append(.inlineLink(id: "l_\(runIdx)_\(subIdx)", text: chunk, url: url, style: style))
+                    appendPiece(
+                        .inlineLink(id: "l_\(runIdx)_\(subIdx)", text: chunk, url: url, style: style),
+                        utf16: utf16Range(charStart: chunkCharStart, charEnd: charPos)
+                    )
                 }
             case .text:
                 while tokIdx < tokenRanges.count && tokenRanges[tokIdx].end <= runStart {
@@ -171,11 +267,11 @@ struct RichTokenCluster: Identifiable, Equatable {
                     if entry.token.isWord {
                         // Emit each word token once (when its start falls inside this run).
                         if entry.start >= runStart {
-                            currentPieces.append(.word(entry.token, style: style))
+                            appendPiece(.word(entry.token, style: style), utf16: utf16Range(charStart: entry.start, charEnd: entry.end))
                         }
                     } else if entry.token.isNumeric {
                         if entry.start >= runStart {
-                            currentPieces.append(.numeric(entry.token, style: style))
+                            appendPiece(.numeric(entry.token, style: style), utf16: utf16Range(charStart: entry.start, charEnd: entry.end))
                         }
                     } else {
                         let ovStart = max(entry.start, runStart)
@@ -185,21 +281,33 @@ struct RichTokenCluster: Identifiable, Equatable {
                             let sliceStart = ovStart - entry.start
                             let sliceEnd = ovEnd - entry.start
                             var buf = ""
+                            var bufCharStart = ovStart
+                            var charPos = ovStart
                             var subIdx = 0
                             for ch in chars[sliceStart..<sliceEnd] {
                                 if ch.isWhitespace {
                                     if !buf.isEmpty {
-                                        currentPieces.append(.punctuation(id: "p_\(entry.token.id)_\(runIdx)_\(subIdx)", text: buf, style: style))
+                                        appendPiece(
+                                            .punctuation(id: "p_\(entry.token.id)_\(runIdx)_\(subIdx)", text: buf, style: style),
+                                            utf16: utf16Range(charStart: bufCharStart, charEnd: charPos)
+                                        )
                                         subIdx += 1
                                         buf = ""
                                     }
                                     flush()
+                                    charPos += 1
+                                    bufCharStart = charPos
                                 } else {
+                                    if buf.isEmpty { bufCharStart = charPos }
                                     buf.append(ch)
+                                    charPos += 1
                                 }
                             }
                             if !buf.isEmpty {
-                                currentPieces.append(.punctuation(id: "p_\(entry.token.id)_\(runIdx)_\(subIdx)", text: buf, style: style))
+                                appendPiece(
+                                    .punctuation(id: "p_\(entry.token.id)_\(runIdx)_\(subIdx)", text: buf, style: style),
+                                    utf16: utf16Range(charStart: bufCharStart, charEnd: charPos)
+                                )
                             }
                         }
                     }
@@ -216,8 +324,19 @@ struct RichTokenCluster: Identifiable, Equatable {
 
     private static func buildPlain(from tokens: [TextToken]) -> [RichTokenCluster] {
         var clusters: [RichTokenCluster] = []
-        var currentPieces: [RichTokenPiece] = []
+        var currentPieces: [RichIndexedTokenPiece] = []
         var nextClusterId = 0
+        var nextPieceIndex = 0
+        var utf16Cursor = 0
+
+        func appendPiece(_ piece: RichTokenPiece, utf16: Range<Int>) {
+            currentPieces.append(RichIndexedTokenPiece(
+                pieceIndex: nextPieceIndex,
+                sourceUTF16Range: utf16,
+                piece: piece
+            ))
+            nextPieceIndex += 1
+        }
 
         func flush() {
             if !currentPieces.isEmpty {
@@ -228,27 +347,42 @@ struct RichTokenCluster: Identifiable, Equatable {
         }
 
         for token in tokens {
+            let tokenUTF16Len = token.text.utf16.count
             if token.isWord {
-                currentPieces.append(.word(token, style: .plain))
+                appendPiece(.word(token, style: .plain), utf16: utf16Cursor..<(utf16Cursor + tokenUTF16Len))
+                utf16Cursor += tokenUTF16Len
             } else if token.isNumeric {
-                currentPieces.append(.numeric(token, style: .plain))
+                appendPiece(.numeric(token, style: .plain), utf16: utf16Cursor..<(utf16Cursor + tokenUTF16Len))
+                utf16Cursor += tokenUTF16Len
             } else {
                 var run = ""
+                var runUTF16Start = utf16Cursor
                 var subIdx = 0
                 for ch in token.text {
+                    let chLen = ch.utf16.count
                     if ch.isWhitespace {
                         if !run.isEmpty {
-                            currentPieces.append(.punctuation(id: "p_\(token.id)_\(subIdx)", text: run, style: .plain))
+                            appendPiece(
+                                .punctuation(id: "p_\(token.id)_\(subIdx)", text: run, style: .plain),
+                                utf16: runUTF16Start..<utf16Cursor
+                            )
                             subIdx += 1
                             run = ""
                         }
                         flush()
+                        utf16Cursor += chLen
+                        runUTF16Start = utf16Cursor
                     } else {
+                        if run.isEmpty { runUTF16Start = utf16Cursor }
                         run.append(ch)
+                        utf16Cursor += chLen
                     }
                 }
                 if !run.isEmpty {
-                    currentPieces.append(.punctuation(id: "p_\(token.id)_\(subIdx)", text: run, style: .plain))
+                    appendPiece(
+                        .punctuation(id: "p_\(token.id)_\(subIdx)", text: run, style: .plain),
+                        utf16: runUTF16Start..<utf16Cursor
+                    )
                 }
             }
         }
@@ -386,6 +520,37 @@ enum RichUnfocusedTextBuilder {
 
 // MARK: - Rich Focused Inline Sentence View
 
+final class SentenceDragStateBox: @unchecked Sendable {
+    let clusterRectBox = WrappingFlowRectBox()
+    var coordinator = FocusedSentenceSelectionCoordinator()
+    var isPointerActive: Bool = false
+
+    func resolvePieceRects(clusters: [RichTokenCluster]) -> [Int: CGRect] {
+        let clusterRects = clusterRectBox.rects
+        var next: [Int: CGRect] = [:]
+        next.reserveCapacity(clusters.count * 2)
+        let count = min(clusterRects.count, clusters.count)
+        for i in 0..<count {
+            let rect = clusterRects[i]
+            let pieces = clusters[i].pieces
+            if pieces.count == 1 {
+                next[pieces[0].pieceIndex] = rect
+            } else if !pieces.isEmpty {
+                let weights = pieces.map { max(1, $0.sourceUTF16Range?.count ?? 1) }
+                let totalWeight = CGFloat(weights.reduce(0, +))
+                var cursorX = rect.minX
+                for (j, piece) in pieces.enumerated() {
+                    let frac = CGFloat(weights[j]) / totalWeight
+                    let w = (j == pieces.count - 1) ? max(0, rect.maxX - cursorX) : rect.width * frac
+                    next[piece.pieceIndex] = CGRect(x: cursorX, y: rect.minY, width: w, height: rect.height)
+                    cursorX += w
+                }
+            }
+        }
+        return next
+    }
+}
+
 struct RichInlineSentenceView: View {
     @Environment(\.interfaceScale) private var uiScale
 
@@ -393,6 +558,13 @@ struct RichInlineSentenceView: View {
     let highlightStyles: [Int: HighlightStyle]
     let selectedTokenIds: Set<Int>
     var spanHighlight: SentenceSpanHighlightSpec = .empty
+    var unitIndex: Int = 0
+    var sentenceText: String = ""
+    var isDragSelectEnabled: Bool = false
+    var dragSelectionRange: FocusedSentenceSelectionRange? = nil
+    var dragState: SentenceDragStateBox? = nil
+    var onDragSelectionChanged: ((FocusedSentenceSelectionRange?) -> Void)? = nil
+    var onHoverSentenceChanged: ((Bool) -> Void)? = nil
     let fontSize: CGFloat
     var unscaledFontSize: CGFloat? = nil
     let fontWeight: Font.Weight
@@ -419,8 +591,8 @@ struct RichInlineSentenceView: View {
 
     private func isClusterBridgeDimmed(_ cluster: RichTokenCluster) -> Bool {
         guard !spanHighlight.bridgeTokenIds.isEmpty else { return false }
-        for piece in cluster.pieces {
-            if case .word(let tok, _) = piece, spanHighlight.bridgeTokenIds.contains(tok.id) {
+        for indexed in cluster.pieces {
+            if case .word(let tok, _) = indexed.piece, spanHighlight.bridgeTokenIds.contains(tok.id) {
                 return true
             }
         }
@@ -433,124 +605,21 @@ struct RichInlineSentenceView: View {
 
         WrappingFlowLayout(
             horizontalSpacing: max(s.pt(4), fontSize * 0.27),
-            verticalSpacing: fontSize * 0.34
+            verticalSpacing: fontSize * 0.34,
+            rectBox: isDragSelectEnabled ? dragState?.clusterRectBox : nil
         ) {
             ForEach(clusters) { cluster in
                 let clusterBridgeDim = isClusterBridgeDimmed(cluster)
                 HStack(spacing: 0) {
-                    ForEach(cluster.pieces) { piece in
-                        switch piece {
-                        case .word(let token, let style):
-                            let inMerged = mergedIds.contains(token.id)
-                            let isBridge = spanHighlight.bridgeTokenIds.contains(token.id)
-                            let phraseSegIdx = spanHighlight.phraseSegmentIndex(for: token.id)
-                            let isCorefPron = spanHighlight.corefPronounTokenId == token.id
-                            let isCorefTarget = spanHighlight.corefAntecedentTokenIds.contains(token.id)
-
-                            WordTokenView(
-                                token: token,
-                                style: highlightStyles[token.id] ?? .none,
-                                isSelected: selectedTokenIds.contains(token.id),
-                                suppressBoxDecoration: inMerged,
-                                dimmedOpacity: isBridge ? 0.34 : 1.0,
-                                font: font(for: style),
-                                strike: style.strike,
-                                palette: palette,
-                                onTap: { onTapWord(token) }
-                            )
-                            .background {
-                                if needsLocalRects && inMerged {
-                                    GeometryReader { geo in
-                                        Color.clear.preference(
-                                            key: LocalTokenRectsPreferenceKey.self,
-                                            value: [token.id: geo.frame(in: .named("sentenceLocal"))]
-                                        )
-                                    }
-                                }
-                            }
-                            .background {
-                                if phraseSegIdx != nil || isCorefPron || isCorefTarget {
-                                    GeometryReader { geo in
-                                        let stageRect = geo.frame(in: .named("readerStage"))
-                                        Color.clear.preference(
-                                            key: ReaderGeometryPreferenceKey.self,
-                                            value: stageAnchors(
-                                                rect: stageRect,
-                                                tokenId: token.id,
-                                                phraseSegIdx: phraseSegIdx,
-                                                isCorefPron: isCorefPron,
-                                                isCorefTarget: isCorefTarget
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                        case .numeric(let token, let style):
-                            let hlStyle = highlightStyles[token.id] ?? .none
-                            let isSelected = selectedTokenIds.contains(token.id)
-                            if hlStyle != .none || isSelected {
-                                let inMerged = mergedIds.contains(token.id)
-                                WordTokenView(
-                                    token: token,
-                                    style: hlStyle,
-                                    isSelected: isSelected,
-                                    suppressBoxDecoration: inMerged,
-                                    dimmedOpacity: clusterBridgeDim ? 0.34 : 1.0,
-                                    font: font(for: style),
-                                    strike: style.strike,
-                                    palette: palette,
-                                    onTap: { onTapWord(token) }
-                                )
-                                .background {
-                                    if needsLocalRects && inMerged {
-                                        GeometryReader { geo in
-                                            Color.clear.preference(
-                                                key: LocalTokenRectsPreferenceKey.self,
-                                                value: [token.id: geo.frame(in: .named("sentenceLocal"))]
-                                            )
-                                        }
-                                    }
-                                }
-                            } else {
-                                Text(token.text)
-                                    .font(font(for: style))
-                                    .strikethrough(style.strike)
-                                    .foregroundStyle(palette.inkPrimary)
-                                    .opacity(clusterBridgeDim ? 0.34 : 1.0)
-                            }
-                        case .punctuation(_, let str, let style):
-                            Text(str)
-                                .font(font(for: style))
-                                .strikethrough(style.strike)
-                                .foregroundStyle(palette.inkPrimary)
-                                .opacity(clusterBridgeDim ? 0.34 : 1.0)
-                        case .inlineCode(_, let code):
-                            Text(code)
-                                .font(.system(size: max(s.fontSize(12), fontSize * 0.80), weight: .regular, design: .monospaced))
-                                .foregroundStyle(palette.inkPrimary)
-                                .padding(.horizontal, s.pt(6))
-                                .padding(.vertical, s.pt(2))
-                                .background(theme.richCodeBackground, in: RoundedRectangle(cornerRadius: s.pt(5)))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: s.pt(5))
-                                        .stroke(palette.borderHairline, lineWidth: 1)
-                                )
-                        case .inlineMath(_, let latex):
-                            OfflineInlineMathWebView(
-                                latex: latex,
-                                fontSize: unscaledFontSize ?? (fontSize / max(0.5, uiScale)),
-                                theme: theme,
-                                palette: palette
-                            )
-                        case .inlineLink(_, let label, let url, let style):
-                            RichInlineLinkPieceView(
-                                label: label,
-                                font: font(for: style),
-                                strike: style.strike,
-                                color: theme.richLinkColor,
-                                onOpen: { onOpenURL(url) }
-                            )
-                        }
+                    ForEach(cluster.pieces) { indexed in
+                        let inDragSelection = dragSelectionRange?.contains(indexed.pieceIndex) ?? false
+                        pieceView(
+                            indexed.piece,
+                            mergedIds: mergedIds,
+                            needsLocalRects: needsLocalRects,
+                            inDragSelection: inDragSelection,
+                            clusterBridgeDim: clusterBridgeDim
+                        )
                     }
                 }
             }
@@ -565,10 +634,225 @@ struct RichInlineSentenceView: View {
                 )
             }
         }
+        .background {
+            if isDragSelectEnabled, dragSelectionRange != nil, let dragState {
+                SelectionRangeHighlightBackground(
+                    pieceRects: dragState.resolvePieceRects(clusters: clusters),
+                    selectionRange: dragSelectionRange,
+                    palette: palette
+                )
+            }
+        }
+        .onHover { hovering in
+            if isDragSelectEnabled {
+                onHoverSentenceChanged?(hovering)
+            }
+        }
+        .simultaneousGesture(
+            DragGesture(
+                minimumDistance: FocusedSentenceSelectionCoordinator.dragDistanceThreshold,
+                coordinateSpace: .named("sentenceLocal")
+            )
+            .onChanged { value in
+                guard isDragSelectEnabled else { return }
+                handleDragChanged(value)
+            }
+            .onEnded { value in
+                guard isDragSelectEnabled else { return }
+                handleDragEnded(value)
+            }
+        )
         .onPreferenceChange(LocalTokenRectsPreferenceKey.self) { rects in
             if localTokenRects != rects {
                 localTokenRects = rects
             }
+        }
+    }
+
+    @ViewBuilder
+    private func pieceView(
+        _ piece: RichTokenPiece,
+        mergedIds: Set<Int>,
+        needsLocalRects: Bool,
+        inDragSelection: Bool,
+        clusterBridgeDim: Bool
+    ) -> some View {
+        switch piece {
+        case .word(let token, let style):
+            let inMerged = mergedIds.contains(token.id)
+            let isBridge = spanHighlight.bridgeTokenIds.contains(token.id)
+            let phraseSegIdx = spanHighlight.phraseSegmentIndex(for: token.id)
+            let isCorefPron = spanHighlight.corefPronounTokenId == token.id
+            let isCorefTarget = spanHighlight.corefAntecedentTokenIds.contains(token.id)
+
+            WordTokenView(
+                token: token,
+                style: highlightStyles[token.id] ?? .none,
+                isSelected: selectedTokenIds.contains(token.id),
+                suppressBoxDecoration: inMerged || inDragSelection,
+                dimmedOpacity: isBridge ? 0.34 : 1.0,
+                font: font(for: style),
+                strike: style.strike,
+                palette: palette,
+                onTap: {
+                    onTapWord(token)
+                }
+            )
+            .background {
+                if needsLocalRects && inMerged {
+                    GeometryReader { geo in
+                        Color.clear.preference(
+                            key: LocalTokenRectsPreferenceKey.self,
+                            value: [token.id: geo.frame(in: .named("sentenceLocal"))]
+                        )
+                    }
+                }
+            }
+            .background {
+                if phraseSegIdx != nil || isCorefPron || isCorefTarget {
+                    GeometryReader { geo in
+                        let stageRect = geo.frame(in: .named("readerStage"))
+                        Color.clear.preference(
+                            key: ReaderGeometryPreferenceKey.self,
+                            value: stageAnchors(
+                                rect: stageRect,
+                                tokenId: token.id,
+                                phraseSegIdx: phraseSegIdx,
+                                isCorefPron: isCorefPron,
+                                isCorefTarget: isCorefTarget
+                            )
+                        )
+                    }
+                }
+            }
+        case .numeric(let token, let style):
+            let hlStyle = highlightStyles[token.id] ?? .none
+            let isSelected = selectedTokenIds.contains(token.id)
+            if hlStyle != .none || isSelected {
+                let inMerged = mergedIds.contains(token.id)
+                WordTokenView(
+                    token: token,
+                    style: hlStyle,
+                    isSelected: isSelected,
+                    suppressBoxDecoration: inMerged || inDragSelection,
+                    dimmedOpacity: clusterBridgeDim ? 0.34 : 1.0,
+                    font: font(for: style),
+                    strike: style.strike,
+                    palette: palette,
+                    onTap: {
+                        onTapWord(token)
+                    }
+                )
+                .background {
+                    if needsLocalRects && inMerged {
+                        GeometryReader { geo in
+                            Color.clear.preference(
+                                key: LocalTokenRectsPreferenceKey.self,
+                                value: [token.id: geo.frame(in: .named("sentenceLocal"))]
+                            )
+                        }
+                    }
+                }
+            } else {
+                Text(token.text)
+                    .font(font(for: style))
+                    .strikethrough(style.strike)
+                    .foregroundStyle(palette.inkPrimary)
+                    .opacity(clusterBridgeDim ? 0.34 : 1.0)
+            }
+        case .punctuation(_, let str, let style):
+            Text(str)
+                .font(font(for: style))
+                .strikethrough(style.strike)
+                .foregroundStyle(palette.inkPrimary)
+                .opacity(clusterBridgeDim ? 0.34 : 1.0)
+        case .inlineCode(_, let code):
+            Text(code)
+                .font(.system(size: max(s.fontSize(12), fontSize * 0.80), weight: .regular, design: .monospaced))
+                .foregroundStyle(palette.inkPrimary)
+                .padding(.horizontal, s.pt(6))
+                .padding(.vertical, s.pt(2))
+                .background(theme.richCodeBackground, in: RoundedRectangle(cornerRadius: s.pt(5)))
+                .overlay(
+                    RoundedRectangle(cornerRadius: s.pt(5))
+                        .stroke(palette.borderHairline, lineWidth: 1)
+                )
+        case .inlineMath(_, let latex):
+            OfflineInlineMathWebView(
+                latex: latex,
+                fontSize: unscaledFontSize ?? (fontSize / max(0.5, uiScale)),
+                theme: theme,
+                palette: palette
+            )
+        case .inlineLink(_, let label, let url, let style):
+            RichInlineLinkPieceView(
+                label: label,
+                font: font(for: style),
+                strike: style.strike,
+                color: theme.richLinkColor,
+                onOpen: {
+                    onOpenURL(url)
+                }
+            )
+        }
+    }
+
+    private func handleDragChanged(_ value: DragGesture.Value) {
+        guard let dragState else { return }
+        let rects = dragState.resolvePieceRects(clusters: clusters)
+        if !dragState.isPointerActive {
+            dragState.isPointerActive = true
+            dragState.coordinator.beginPointerDown(
+                at: value.startLocation,
+                unitIndex: unitIndex,
+                pieceRects: rects
+            )
+        }
+        let updatedRange = dragState.coordinator.updatePointerDrag(
+            to: value.location,
+            pieceRects: rects
+        )
+        if dragState.coordinator.isDraggingSelection {
+            onDragSelectionChanged?(updatedRange)
+        }
+    }
+
+    private func handleDragEnded(_ value: DragGesture.Value) {
+        guard let dragState else { return }
+        let rects = dragState.resolvePieceRects(clusters: clusters)
+        if !dragState.isPointerActive {
+            dragState.coordinator.beginPointerDown(
+                at: value.startLocation,
+                unitIndex: unitIndex,
+                pieceRects: rects
+            )
+        }
+        dragState.isPointerActive = false
+        let resolution = dragState.coordinator.endPointer(
+            at: value.location,
+            pieceRects: rects
+        )
+        switch resolution {
+        case .shortTap(let pieceIndex):
+            onDragSelectionChanged?(nil)
+            guard let tappedPiece = RichTokenCluster.piece(at: pieceIndex, in: clusters) else { return }
+            switch tappedPiece {
+            case .word(let token, _):
+                onTapWord(token)
+            case .numeric(let token, _):
+                let hlStyle = highlightStyles[token.id] ?? .none
+                if hlStyle != .none || selectedTokenIds.contains(token.id) {
+                    onTapWord(token)
+                }
+            case .inlineLink(_, _, let url, _):
+                onOpenURL(url)
+            case .punctuation, .inlineCode, .inlineMath:
+                break
+            }
+        case .dragSelection(let range):
+            onDragSelectionChanged?(range)
+        case .cleared:
+            onDragSelectionChanged?(nil)
         }
     }
 
@@ -706,6 +990,7 @@ struct RichVisualBlockView: View, Equatable {
                                 Text(text)
                                     .font(s.font(max(13.5, baseBodySize * 0.74), weight: .semibold))
                                     .foregroundStyle(palette.inkPrimary)
+                                    .textSelection(.enabled)
                                     .padding(.horizontal, s.pt(14))
                                     .padding(.vertical, s.pt(10))
                                     .frame(minWidth: s.pt(110), maxWidth: .infinity, alignment: .leading)
@@ -722,6 +1007,7 @@ struct RichVisualBlockView: View, Equatable {
                                 Text(tableCellAttributedText(cell))
                                     .font(s.font(max(13.5, baseBodySize * 0.74)))
                                     .foregroundStyle(palette.inkSecondary)
+                                    .textSelection(.enabled)
                                     .padding(.horizontal, s.pt(14))
                                     .padding(.vertical, s.pt(9))
                                     .frame(minWidth: s.pt(110), maxWidth: .infinity, alignment: .leading)
@@ -757,27 +1043,46 @@ struct RichVisualBlockView: View, Equatable {
 
     private func standaloneLinkBlockView(url: String) -> some View {
         HStack(spacing: s.pt(12)) {
-            Button {
-                onOpenURL(url)
-            } label: {
-                HStack(spacing: s.pt(6)) {
+            HStack(spacing: s.pt(6)) {
+                Button {
+                    onOpenURL(url)
+                } label: {
                     Image(systemName: "link")
                         .font(s.icon(12.5, weight: .medium))
-                    Text(url)
-                        .font(s.font(14))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                        .foregroundStyle(theme.richLinkColor)
                 }
-                .foregroundStyle(theme.richLinkColor)
+                .buttonStyle(.plain)
+                .pointingHandHover()
+                .help("在預設瀏覽器開啟連結")
+
+                Text(url)
+                    .font(s.font(14))
+                    .foregroundStyle(theme.richLinkColor)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
             }
-            .buttonStyle(.plain)
 
             Spacer(minLength: s.pt(8))
 
-            Text("純網址行 · 點擊開啟／方向鍵跳過")
-                .font(s.font(12))
-                .foregroundStyle(palette.inkMuted)
-                .fixedSize()
+            Button {
+                onOpenURL(url)
+            } label: {
+                HStack(spacing: s.pt(4)) {
+                    Image(systemName: "arrow.up.right.square")
+                        .font(s.icon(11.5, weight: .medium))
+                    Text("開啟")
+                        .font(s.font(12, weight: .medium))
+                }
+                .foregroundStyle(palette.inkSecondary)
+                .padding(.horizontal, s.pt(8))
+                .padding(.vertical, s.pt(3.5))
+                .background(palette.bgHover, in: RoundedRectangle(cornerRadius: s.pt(6)))
+            }
+            .buttonStyle(.plain)
+            .pointingHandHover()
+            .fixedSize()
+            .help("在預設瀏覽器開啟連結")
         }
         .padding(.horizontal, s.pt(14))
         .padding(.vertical, s.pt(11))
@@ -815,6 +1120,7 @@ struct RichVisualBlockView: View, Equatable {
                     .font(s.font(13))
                     .foregroundStyle(palette.inkMuted)
                     .multilineTextAlignment(.leading)
+                    .textSelection(.enabled)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -118,6 +118,7 @@ struct ExampleTranslationSubtextView: View {
                     )
                 )
                 .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
             } else if presentation.isLoading {
                 HStack(spacing: s.pt(6)) {
                     ProgressView()

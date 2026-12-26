@@ -52,7 +52,20 @@ public enum SpeechSettingsPresentationHelper {
     }
 }
 
-/// 設定頁「朗讀與測驗」的方案 B 雙引擎卡片、模型兩階段管理與內嵌雙欄聲線抽屜（#123、#124）。
+/// 純函式下載進度計算助手（#181 / Item 2：由左至右的確定型百分比進度條）。
+public enum SpeechDownloadProgressHelper {
+    public static func clampedFraction(_ fraction: Double) -> Double {
+        guard fraction.isFinite else { return 0.0 }
+        return min(1.0, max(0.0, fraction))
+    }
+
+    public static func percentageText(_ fraction: Double) -> String {
+        let percent = Int((clampedFraction(fraction) * 100.0).rounded())
+        return "\(percent)%"
+    }
+}
+
+/// 設定頁「朗讀與測驗」的方案 B 雙引擎卡片、模型兩階段管理與內嵌雙欄聲線抽屜（#123、#124、#181）。
 struct SpeechSettingsSectionView: View {
     let appState: AppState
     let palette: ThemePalette
@@ -61,7 +74,6 @@ struct SpeechSettingsSectionView: View {
     @State private var selectedNeuralGroup: NeuralVoiceGroup? = nil
     @State private var selectedSystemGroup: SystemVoiceAccentGroup? = nil
     @State private var voiceSearchQuery: String = ""
-    @State private var showDeleteModelConfirmation: Bool = false
     @Environment(\.interfaceScale) private var uiScale
 
     private var s: InterfaceScaler { InterfaceScaler(uiScale) }
@@ -110,18 +122,18 @@ struct SpeechSettingsSectionView: View {
             }
             appState.cleanupTemporaryNeuralVoices(stopActivePreview: true)
         }
-        .alert("確定要刪除本機 TTS 朗讀模型？", isPresented: $showDeleteModelConfirmation) {
-            Button("取消", role: .cancel) {}
-            Button("刪除並釋放空間", role: .destructive) {
-                isVoiceDrawerExpanded = false
-                appState.deleteNeuralTTSModel()
-            }
-        } message: {
-            Text("這將移除本機儲存的 TTS 朗讀神經模型與已下載聲線檔案，並自動切回系統朗讀。日後隨時可重新下載。")
-        }
     }
 
     // MARK: - Block 1: 引擎雙卡 ＋ 模型兩階段管理 ＋ 內嵌雙欄聲線抽屜
+
+    private var showsModelLifecycleBanner: Bool {
+        switch modelState {
+        case .ready, .downloading, .compiling:
+            return false
+        case .notDownloaded, .failed:
+            return true
+        }
+    }
 
     private var engineAndVoiceGroup: some View {
         settingsGroup(title: supportsNeural ? "朗讀引擎與聲線" : "系統朗讀與聲線") {
@@ -130,11 +142,13 @@ struct SpeechSettingsSectionView: View {
                     dualEngineCardsSection
                         .padding(.horizontal, s.pt(18))
                         .padding(.top, s.pt(16))
-                        .padding(.bottom, s.pt(14))
+                        .padding(.bottom, showsModelLifecycleBanner ? s.pt(14) : s.pt(16))
 
-                    modelLifecycleBanner
-                        .padding(.horizontal, s.pt(18))
-                        .padding(.bottom, s.pt(16))
+                    if showsModelLifecycleBanner {
+                        modelLifecycleBanner
+                            .padding(.horizontal, s.pt(18))
+                            .padding(.bottom, s.pt(16))
+                    }
 
                     rowDivider
                 }
@@ -168,27 +182,126 @@ struct SpeechSettingsSectionView: View {
                 appState.selectSpeechEngine(.system)
             }
 
-            engineCard(
-                kind: .localNeural,
-                icon: "sparkles",
-                title: "TTS 朗讀",
-                subtitle: "本機離線神經語音（Kokoro-82M），自然抑揚頓挫",
-                badgeText: neuralCardBadgeText,
-                badgeIsAccent: activeEngine == .localNeural || modelState.isBusy,
-                isSelected: activeEngine == .localNeural,
-                isInteractive: modelState.isReady || modelState == .notDownloaded || isFailedState
-            ) {
-                switch modelState {
-                case .ready:
-                    voiceSearchQuery = ""
-                    appState.selectSpeechEngine(.localNeural)
-                case .notDownloaded, .failed:
-                    appState.startNeuralTTSModelDownload()
-                case .downloading, .compiling:
-                    break
+            if modelState.isBusy {
+                neuralBusyEngineCard
+            } else {
+                engineCard(
+                    kind: .localNeural,
+                    icon: "sparkles",
+                    title: "TTS 朗讀",
+                    subtitle: "本機離線神經語音（Kokoro-82M），自然抑揚頓挫",
+                    badgeText: neuralCardBadgeText,
+                    badgeIsAccent: activeEngine == .localNeural || modelState.isBusy,
+                    isSelected: activeEngine == .localNeural,
+                    isInteractive: modelState.isReady || modelState == .notDownloaded || isFailedState
+                ) {
+                    switch modelState {
+                    case .ready:
+                        voiceSearchQuery = ""
+                        appState.selectSpeechEngine(.localNeural)
+                    case .notDownloaded, .failed:
+                        appState.startNeuralTTSModelDownload()
+                    case .downloading, .compiling:
+                        break
+                    }
                 }
             }
         }
+    }
+
+    // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item02TtsDownloading
+    private var neuralBusyEngineCard: some View {
+        VStack(alignment: .leading, spacing: s.pt(10)) {
+            HStack(alignment: .center, spacing: s.pt(8)) {
+                Image(systemName: "sparkles")
+                    .font(s.icon(13.5, weight: .semibold))
+                    .foregroundStyle(palette.inkPrimary)
+
+                Text("TTS 朗讀")
+                    .font(s.font(14, weight: .semibold))
+                    .foregroundStyle(palette.inkPrimary)
+
+                Spacer(minLength: s.pt(4))
+
+                if case .downloading = modelState {
+                    Button {
+                        appState.cancelNeuralTTSModelDownload()
+                    } label: {
+                        Text("取消")
+                            .font(s.font(11, weight: .regular))
+                            .foregroundStyle(palette.inkSecondary)
+                            .padding(.horizontal, s.pt(8))
+                            .padding(.vertical, s.pt(2.5))
+                            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
+                                    .stroke(palette.borderStrong, lineWidth: 1)
+                            )
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .pointingHandHover()
+                }
+            }
+
+            switch modelState {
+            case .downloading(let progress, let received, let total):
+                VStack(alignment: .leading, spacing: s.pt(6)) {
+                    HStack(alignment: .center, spacing: s.pt(6)) {
+                        Text("步驟 1 / 2：下載模型中（\(SpeechSettingsPresentationHelper.formatByteCount(received)) / \(SpeechSettingsPresentationHelper.formatByteCount(total))）")
+                            .font(s.font(11))
+                            .monospacedDigit()
+                            .foregroundStyle(palette.inkSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+
+                        Spacer(minLength: s.pt(4))
+
+                        Text(SpeechDownloadProgressHelper.percentageText(progress))
+                            .font(s.font(11.5, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(palette.accent)
+                            .fixedSize()
+                    }
+
+                    determinateProgressBar(fraction: progress)
+                }
+
+            case .compiling(let progress):
+                VStack(alignment: .leading, spacing: s.pt(6)) {
+                    HStack(alignment: .center, spacing: s.pt(6)) {
+                        Text("步驟 2 / 2：神經引擎最佳化編譯中…")
+                            .font(s.font(11))
+                            .foregroundStyle(palette.inkSecondary)
+                            .lineLimit(1)
+
+                        Spacer(minLength: s.pt(4))
+
+                        Text(SpeechDownloadProgressHelper.percentageText(max(0.05, SpeechDownloadProgressHelper.clampedFraction(progress))))
+                            .font(s.font(11.5, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(palette.accent)
+                            .fixedSize()
+                    }
+
+                    determinateProgressBar(fraction: max(0.05, SpeechDownloadProgressHelper.clampedFraction(progress)))
+                }
+
+            default:
+                EmptyView()
+            }
+        }
+        .padding(.horizontal, s.pt(14))
+        .padding(.vertical, s.pt(13))
+        .frame(maxWidth: .infinity, minHeight: s.pt(84), alignment: .topLeading)
+        .background(
+            palette.bgSurfaceSoft,
+            in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
+                .stroke(palette.borderStrong, lineWidth: 1)
+        )
     }
 
     private var isFailedState: Bool {
@@ -201,7 +314,7 @@ struct SpeechSettingsSectionView: View {
         case .notDownloaded:
             return "尚未下載"
         case .downloading(let progress, _, _):
-            return "下載中 \(Int((progress * 100).rounded()))%"
+            return "下載中 \(SpeechDownloadProgressHelper.percentageText(progress))"
         case .compiling:
             return "最佳化中"
         case .ready(let bytes):
@@ -321,11 +434,13 @@ struct SpeechSettingsSectionView: View {
             VStack(alignment: .leading, spacing: s.pt(8)) {
                 HStack(alignment: .center, spacing: s.pt(10)) {
                     VStack(alignment: .leading, spacing: s.pt(2)) {
-                        Text("步驟 1 / 2：下載 TTS 朗讀模型（\(Int((progress * 100).rounded()))%）")
+                        Text("步驟 1 / 2：下載 TTS 朗讀模型（\(SpeechDownloadProgressHelper.percentageText(progress))）")
                             .font(s.font(13, weight: .semibold))
+                            .monospacedDigit()
                             .foregroundStyle(palette.inkPrimary)
                         Text("已下載 \(SpeechSettingsPresentationHelper.formatByteCount(received)) / \(SpeechSettingsPresentationHelper.formatByteCount(total))，期間閱讀區仍可正常使用系統朗讀")
                             .font(s.font(12))
+                            .monospacedDigit()
                             .foregroundStyle(palette.inkMuted)
                     }
 
@@ -349,9 +464,7 @@ struct SpeechSettingsSectionView: View {
                     .pointingHandHover()
                 }
 
-                ProgressView(value: min(1.0, max(0.0, progress)))
-                    .progressViewStyle(.linear)
-                    .tint(palette.accent)
+                determinateProgressBar(fraction: progress)
             }
             .padding(.horizontal, s.pt(14))
             .padding(.vertical, s.pt(12))
@@ -377,9 +490,7 @@ struct SpeechSettingsSectionView: View {
                     Spacer(minLength: 0)
                 }
 
-                ProgressView(value: min(1.0, max(0.05, progress)))
-                    .progressViewStyle(.linear)
-                    .tint(palette.accent)
+                determinateProgressBar(fraction: max(0.05, SpeechDownloadProgressHelper.clampedFraction(progress)))
             }
             .padding(.horizontal, s.pt(14))
             .padding(.vertical, s.pt(12))
@@ -428,43 +539,26 @@ struct SpeechSettingsSectionView: View {
                     .stroke(palette.hlUnknownDot.opacity(0.45), lineWidth: 1)
             )
 
-        case .ready(let diskBytes):
-            HStack(alignment: .center, spacing: s.pt(12)) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(s.icon(13.5, weight: .regular))
-                    .foregroundStyle(palette.hlMasteredDot)
-
-                Text("本機模型已就緒（佔用 \(SpeechSettingsPresentationHelper.formatByteCount(diskBytes)) · 閒置 3 分鐘自動釋放記憶體）")
-                    .font(s.font(12))
-                    .foregroundStyle(palette.inkMuted)
-
-                Spacer(minLength: s.pt(8))
-
-                Button {
-                    showDeleteModelConfirmation = true
-                } label: {
-                    Text("刪除模型")
-                        .font(s.font(12, weight: .medium))
-                        .foregroundStyle(palette.hlUnknownInk)
-                        .padding(.horizontal, s.pt(10))
-                        .padding(.vertical, s.pt(4.5))
-                        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
-                                .stroke(palette.borderStrong, lineWidth: 1)
-                        )
-                }
-                .buttonStyle(.plain)
-                .pointingHandHover()
-            }
-            .padding(.horizontal, s.pt(14))
-            .padding(.vertical, s.pt(9))
-            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
-                    .stroke(palette.borderHairline, lineWidth: 1)
-            )
+        case .ready:
+            EmptyView()
         }
+    }
+
+    // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item02TtsDownloading
+    private func determinateProgressBar(fraction: Double) -> some View {
+        let clampedFraction = SpeechDownloadProgressHelper.clampedFraction(fraction)
+        return GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(palette.borderHairline)
+                Capsule()
+                    .fill(palette.accent)
+                    .frame(width: geo.size.width * clampedFraction)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+        .frame(height: s.pt(6))
+        .animation(.easeOut(duration: 0.2), value: clampedFraction)
     }
 
     // MARK: - Voice Summary Row & Inline 2-Column Drawer (#124)
@@ -496,26 +590,24 @@ struct SpeechSettingsSectionView: View {
 
             Spacer(minLength: s.pt(12))
 
+            // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item06VoiceCollapsed
+            // @elyx .scratch/phase7-5-ui-polish/phase7-5-ui-polish.elyx#item06VoiceExpanded
             Button {
                 withAnimation(.easeOut(duration: 0.18)) {
                     isVoiceDrawerExpanded.toggle()
                 }
             } label: {
-                HStack(spacing: s.pt(5)) {
-                    Text(isVoiceDrawerExpanded ? "收合清單" : "展開挑選")
-                        .font(s.font(12.5, weight: .semibold))
-                    Image(systemName: isVoiceDrawerExpanded ? "chevron.up" : "chevron.down")
-                        .font(s.icon(10.5, weight: .semibold))
-                }
-                .foregroundStyle(palette.accent)
-                .padding(.horizontal, s.pt(11))
-                .padding(.vertical, s.pt(6))
-                .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
-                        .stroke(palette.accent.opacity(0.35), lineWidth: 1)
-                )
-                .contentShape(Rectangle())
+                Text(isVoiceDrawerExpanded ? "收合" : "展開")
+                    .font(s.font(12.5, weight: .bold))
+                    .foregroundStyle(palette.accent)
+                    .padding(.horizontal, s.pt(12))
+                    .padding(.vertical, s.pt(6))
+                    .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
+                            .stroke(palette.accent, lineWidth: 1)
+                    )
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .pointingHandHover()
@@ -745,9 +837,7 @@ struct SpeechSettingsSectionView: View {
                     .lineLimit(1)
 
                 if isDownloading {
-                    ProgressView(value: min(1.0, max(0.05, composite?.voiceDownloadProgress ?? 0.1)))
-                        .progressViewStyle(.linear)
-                        .tint(palette.accent)
+                    determinateProgressBar(fraction: max(0.05, SpeechDownloadProgressHelper.clampedFraction(composite?.voiceDownloadProgress ?? 0.1)))
                 }
             }
             .padding(.horizontal, s.pt(12))
@@ -904,30 +994,30 @@ struct SpeechSettingsSectionView: View {
     }
 
     private var speechRateSelector: some View {
-        HStack(spacing: s.pt(2)) {
-            ForEach(SpeechRate.allCases, id: \.self) { rate in
-                let selected = appState.preferences.speechRate == rate
-                Button {
-                    appState.updatePreferences { $0.speechRate = rate }
-                    appState.speak(SettingsView.speechPreviewSentence)
-                } label: {
-                    Text(rate.displayTitle)
-                        .font(s.font(12.5, weight: selected ? .semibold : .medium))
-                        .foregroundStyle(selected ? palette.inkPrimary : palette.inkSecondary)
-                        .padding(.horizontal, s.pt(9))
-                        .padding(.vertical, s.pt(5))
-                        .background(
-                            RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
-                                .fill(selected ? palette.bgSurface : Color.clear)
-                                .shadow(color: selected ? Color.black.opacity(0.08) : .clear, radius: s.pt(2), y: 1)
-                        )
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+        SlidingSegmentedControl(
+            items: SpeechRate.allCases,
+            selection: appState.preferences.speechRate,
+            palette: palette,
+            equalWidth: false,
+            trackCornerRadius: 8,
+            thumbCornerRadius: 6,
+            itemSpacing: 2,
+            trackPadding: 3,
+            tone: { _ in .neutralPrimary },
+            onSelect: { rate in
+                appState.updatePreferences { $0.speechRate = rate }
+                appState.speak(SettingsView.speechPreviewSentence)
             }
+        ) { rate, selected, ink in
+            Text(rate.displayTitle)
+                .font(s.font(12.5, weight: selected ? .semibold : .medium))
+                .foregroundStyle(ink)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, s.pt(9))
+                .padding(.vertical, s.pt(5))
         }
-        .padding(s.pt(3))
-        .themedSurface(fill: palette.bgSurfaceSoft, border: palette.borderHairline, cornerRadius: s.pt(8))
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private var speechPreviewButton: some View {

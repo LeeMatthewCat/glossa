@@ -118,10 +118,12 @@ struct RootHomeOverviewView: View {
                     Text(summary.surfaceForm)
                         .font(s.customFont("Georgia", size: 34).weight(.bold))
                         .foregroundStyle(palette.inkPrimary)
+                        .textSelection(.enabled)
 
                     Text(summary.coreMeaningZh)
                         .font(s.font(19, weight: .bold))
                         .foregroundStyle(palette.accent)
+                        .textSelection(.enabled)
 
                     let originChip = summary.originChipDisplayZh.isEmpty
                         ? summary.originDisplayZh
@@ -137,6 +139,7 @@ struct RootHomeOverviewView: View {
                                 Capsule()
                                     .stroke(palette.rootBorder, lineWidth: 1)
                             )
+                            .textSelection(.enabled)
                     }
                 }
 
@@ -146,6 +149,7 @@ struct RootHomeOverviewView: View {
                         .foregroundStyle(palette.inkSecondary)
                         .lineSpacing(s.pt(4))
                         .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -183,12 +187,14 @@ struct RootHomeOverviewView: View {
                     .font(s.font(22, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(palette.inkPrimary)
+                    .textSelection(.enabled)
 
                 Text("常用字 \(summary.commonWordCount)（上限 \(WordRootLibraryPolicy.maxCommonWordCount)）· 較不常用 \(summary.uncommonWordCount)")
                     .font(s.font(12))
                     .monospacedDigit()
                     .foregroundStyle(palette.inkMuted)
                     .lineLimit(2)
+                    .textSelection(.enabled)
             }
 
             // Card 2: In user vocab library
@@ -197,12 +203,14 @@ struct RootHomeOverviewView: View {
                     .font(s.font(22, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(palette.accent)
+                    .textSelection(.enabled)
 
                 Text("不會 \(summary.unknownWordCount) · 不熟 \(summary.learningWordCount) · 已掌握 \(summary.masteredWordCount)")
                     .font(s.font(12))
                     .monospacedDigit()
                     .foregroundStyle(palette.inkMuted)
                     .lineLimit(2)
+                    .textSelection(.enabled)
             }
 
             // Card 3: Reading & quiz unlock status (+ inline 進入測驗 → when unlocked)
@@ -213,6 +221,7 @@ struct RootHomeOverviewView: View {
                             .font(s.font(18, weight: .bold))
                             .foregroundStyle(palette.hlMasteredInk)
                             .lineLimit(1)
+                            .textSelection(.enabled)
 
                         Spacer(minLength: s.pt(4))
 
@@ -238,27 +247,32 @@ struct RootHomeOverviewView: View {
                         .monospacedDigit()
                         .foregroundStyle(palette.inkMuted)
                         .lineLimit(2)
+                        .textSelection(.enabled)
                 } else if summary.progressStatus == .inProgress {
                     Text("\(summary.viewedCommonCount) / \(summary.commonWordCount) 常用字")
                         .font(s.font(19, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(palette.hlLearningInk)
+                        .textSelection(.enabled)
 
                     Text("尚餘 \(summary.remainingCommonWordCount) 字即解鎖字根測驗")
                         .font(s.font(12))
                         .monospacedDigit()
                         .foregroundStyle(palette.inkMuted)
                         .lineLimit(2)
+                        .textSelection(.enabled)
                 } else {
                     Text("尚未開始")
                         .font(s.font(19, weight: .bold))
                         .foregroundStyle(palette.inkMuted)
+                        .textSelection(.enabled)
 
                     Text("看完 \(summary.commonWordCount) 個常用字即解鎖字根測驗")
                         .font(s.font(12))
                         .monospacedDigit()
                         .foregroundStyle(palette.inkMuted)
                         .lineLimit(2)
+                        .textSelection(.enabled)
                 }
             }
         }
@@ -366,6 +380,7 @@ struct RootHomeOverviewView: View {
                         .foregroundStyle(palette.inkPrimary)
                         .lineLimit(1)
                         .fixedSize()
+                        .textSelection(.enabled)
 
                     progressBarView(ratio: ratio)
 
@@ -374,6 +389,7 @@ struct RootHomeOverviewView: View {
                         .foregroundStyle(palette.inkMuted)
                         .lineLimit(1)
                         .fixedSize()
+                        .textSelection(.enabled)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -389,6 +405,7 @@ struct RootHomeOverviewView: View {
                         .font(s.font(14, weight: .semibold))
                         .foregroundStyle(palette.inkPrimary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
 
                     progressBarView(ratio: ratio)
 
@@ -396,6 +413,7 @@ struct RootHomeOverviewView: View {
                         .font(s.font(12.5))
                         .foregroundStyle(palette.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
 
                 WrappingFlowLayout(horizontalSpacing: s.pt(8), verticalSpacing: s.pt(8)) {

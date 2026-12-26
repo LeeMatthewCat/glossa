@@ -289,18 +289,15 @@ struct VocabLibraryView: View {
         .offlineBatchTranslationTask(request: $exampleTranslationRequest) { req, result in
             handleExampleTranslationCompletion(request: req, result: result)
         }
-        .alert(
-            "重新命名標籤",
-            isPresented: Binding(
-                get: { renamingTagName != nil },
-                set: { if !$0 { renamingTagName = nil } }
-            )
-        ) {
-            TextField("新標籤名稱", text: $renameTagDraft)
-            Button("取消", role: .cancel) {
+        .glossaTextInputModal(
+            isPresented: renamingTagName != nil,
+            spec: Self.renameTagModalSpec(oldName: renamingTagName ?? ""),
+            text: $renameTagDraft,
+            palette: palette,
+            onCancel: {
                 renamingTagName = nil
-            }
-            Button("儲存") {
+            },
+            onConfirm: {
                 if let oldName = renamingTagName {
                     let cleanedNew = ReadingService.normalizeTagName(renameTagDraft)
                     if !cleanedNew.isEmpty {
@@ -312,11 +309,7 @@ struct VocabLibraryView: View {
                 }
                 renamingTagName = nil
             }
-        } message: {
-            if let oldName = renamingTagName {
-                Text("將「#\(oldName)」更名為新名稱（若新名稱已存在將自動合併詞條）。")
-            }
-        }
+        )
         .sheet(isPresented: $showBatchImportSheet) {
             BatchImportSheetView(
                 appState: appState,
@@ -366,6 +359,16 @@ struct VocabLibraryView: View {
             )
             .environment(\.interfaceScale, uiScale)
         }
+    }
+
+    static func renameTagModalSpec(oldName: String) -> GlossaConfirmModalSpec {
+        GlossaConfirmModalSpec(
+            title: "重新命名標籤",
+            message: "將「#\(oldName)」更名為新名稱（若新名稱已存在將自動合併詞條）。",
+            confirmTitle: "儲存",
+            role: .primary,
+            textFieldPlaceholder: "新標籤名稱"
+        )
     }
 
     // MARK: - Actions & Data Loading
@@ -633,6 +636,9 @@ struct VocabLibraryView: View {
     private func installKeyboardMonitor() {
         removeKeyboardMonitor()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if GlossaWindowModalPresenter.isAnyModalPresenting {
+                return event
+            }
             if let keyWindow = NSApp.keyWindow, !keyWindow.sheets.isEmpty {
                 return event
             }

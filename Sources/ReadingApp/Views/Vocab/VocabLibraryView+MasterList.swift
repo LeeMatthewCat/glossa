@@ -228,6 +228,15 @@ extension VocabLibraryView {
     private static let primaryCategoryFilters: [VocabFilter] = [.all, .unknown, .learning, .mastered]
     private static let secondaryCategoryFilters: [VocabFilter] = [.posFamily, .related, .properNoun]
 
+    static func primaryCategorySegmentTone(for filter: VocabFilter) -> SlidingSegmentTone {
+        switch filter {
+        case .unknown: return .unknown
+        case .learning: return .learning
+        case .mastered: return .mastered
+        default: return .neutralPrimary
+        }
+    }
+
     private var categoryFilterSection: some View {
         let primarySelection: VocabFilter? = Self.primaryCategoryFilters.contains(selectedFilter) ? selectedFilter : nil
 
@@ -236,14 +245,7 @@ extension VocabLibraryView {
                 items: Self.primaryCategoryFilters,
                 selection: primarySelection,
                 palette: palette,
-                tone: { filter in
-                    switch filter {
-                    case .unknown: return .unknown
-                    case .learning: return .learning
-                    case .mastered: return .mastered
-                    default: return .neutral
-                    }
-                },
+                tone: Self.primaryCategorySegmentTone(for:),
                 onSelect: { filter in
                     selectedFilter = filter
                 }

@@ -14,54 +14,33 @@ struct MorphemeFamiliaritySegmentedControl: View {
 
     private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
-    private static let tiers: [(Familiarity, String)] = [
-        (.unknown, "不會"),
-        (.learning, "不熟"),
-        (.mastered, "已掌握")
-    ]
+    static let tiers: [Familiarity] = [.unknown, .learning, .mastered]
+
+    static func tone(for tier: Familiarity) -> SlidingSegmentTone {
+        switch tier {
+        case .unknown: return .unknown
+        case .learning: return .learning
+        case .mastered: return .mastered
+        }
+    }
 
     var body: some View {
-        HStack(spacing: s.pt(2)) {
-            ForEach(Self.tiers, id: \.0) { tier, title in
-                let isSelected = (selected == tier)
-                Button {
-                    onSelect(tier)
-                } label: {
-                    Text(title)
-                        .font(s.font(12, weight: isSelected ? .bold : .regular))
-                        .foregroundStyle(isSelected ? activeInk(for: tier) : palette.inkSecondary)
-                        .frame(width: s.pt(68), height: s.pt(26))
-                        .background(
-                            isSelected ? activeBackground(for: tier) : Color.clear,
-                            in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
-                        )
-                        .contentShape(RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .pointingHandHover()
-            }
-        }
-        .padding(s.pt(3))
-        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
-                .stroke(palette.borderHairline, lineWidth: 1)
-        )
-    }
-
-    private func activeBackground(for tier: Familiarity) -> Color {
-        switch tier {
-        case .unknown: return palette.hlUnknownBg
-        case .learning: return palette.hlLearningBg
-        case .mastered: return palette.hlMasteredBg
-        }
-    }
-
-    private func activeInk(for tier: Familiarity) -> Color {
-        switch tier {
-        case .unknown: return palette.hlUnknownInk
-        case .learning: return palette.hlLearningInk
-        case .mastered: return palette.hlMasteredInk
+        SlidingSegmentedControl(
+            items: Self.tiers,
+            selection: selected,
+            palette: palette,
+            equalWidth: false,
+            trackCornerRadius: 8,
+            thumbCornerRadius: 6,
+            itemSpacing: 2,
+            trackPadding: 3,
+            tone: Self.tone(for:),
+            onSelect: onSelect
+        ) { tier, isSelected, ink in
+            Text(tier.displayTitle)
+                .font(s.font(12, weight: isSelected ? .bold : .regular))
+                .foregroundStyle(ink)
+                .frame(width: s.pt(68), height: s.pt(26))
         }
     }
 }
@@ -168,11 +147,13 @@ struct MorphemeAffixDetailView: View {
                     Text(detail.displayForm)
                         .font(s.font(34, weight: .bold))
                         .foregroundStyle(accentColor)
+                        .textSelection(.enabled)
 
                     Text(metaParts.joined(separator: " · "))
                         .font(s.font(13.5))
                         .foregroundStyle(palette.inkMuted)
                         .lineLimit(2)
+                        .textSelection(.enabled)
                 }
 
                 if detail.affix.hasMultipleSurfaceForms {
@@ -180,6 +161,7 @@ struct MorphemeAffixDetailView: View {
                         .font(s.font(13))
                         .foregroundStyle(palette.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
 
                 if detail.meaningCards.count > 1,
@@ -189,6 +171,7 @@ struct MorphemeAffixDetailView: View {
                         .foregroundStyle(palette.inkSecondary)
                         .lineSpacing(s.pt(3))
                         .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                         .padding(.top, s.pt(2))
                 }
             }
@@ -230,6 +213,7 @@ struct MorphemeAffixDetailView: View {
                         .font(s.font(14.5, weight: .bold))
                         .foregroundStyle(palette.inkPrimary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
 
                     if !card.detail.isEmpty {
                         Text(card.detail)
@@ -237,6 +221,7 @@ struct MorphemeAffixDetailView: View {
                             .foregroundStyle(palette.inkSecondary)
                             .lineSpacing(s.pt(3))
                             .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
                     }
                 }
                 .padding(.horizontal, s.pt(18))
@@ -397,6 +382,7 @@ struct MorphemeAffixDetailView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .textSelection(.enabled)
 
             Button {
                 _ = appState.collectWordFromAffixDetail(

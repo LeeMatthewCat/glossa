@@ -225,6 +225,7 @@ public struct MorphemeQuizView: View {
                     .foregroundStyle(palette.inkMuted)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
             }
             .padding(.horizontal, s.pt(38))
             .padding(.vertical, s.pt(isCompactHeight ? 20 : 28))
@@ -344,6 +345,7 @@ public struct MorphemeQuizView: View {
                     .font(s.font(13))
                     .foregroundStyle(result.isCorrect ? palette.hlMasteredInk : palette.hlUnknownInk)
                     .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
 
                 Spacer(minLength: s.pt(12))
 
@@ -429,6 +431,7 @@ public struct MorphemeQuizView: View {
                     .foregroundStyle(textColor)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
             }
 
             Spacer(minLength: s.pt(8))
@@ -464,6 +467,7 @@ public struct MorphemeQuizView: View {
                         .font(s.font(13.5, weight: .semibold))
                         .foregroundStyle(palette.inkPrimary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
 
                 if hasVariant {
@@ -471,6 +475,7 @@ public struct MorphemeQuizView: View {
                         .font(s.font(13.5, weight: .bold))
                         .foregroundStyle(palette.inkPrimary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
 
                 if hasExample {
@@ -478,6 +483,7 @@ public struct MorphemeQuizView: View {
                         .font(s.font(13))
                         .foregroundStyle(palette.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
             }
             .padding(.horizontal, s.pt(20))

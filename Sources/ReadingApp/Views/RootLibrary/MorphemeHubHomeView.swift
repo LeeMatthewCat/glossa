@@ -40,12 +40,14 @@ struct MorphemeHubHomeView: View {
                 Text("詞素庫")
                     .font(s.font(28, weight: .bold))
                     .foregroundStyle(palette.inkPrimary)
+                    .textSelection(.enabled)
                     .padding(.leading, appState.sidebarCollapsed ? s.pt(32) : 0)
 
                 Text("依字根、前綴與後綴建立構詞直覺，點選任一分類進入瀏覽。")
                     .font(s.font(13.5))
                     .foregroundStyle(palette.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
                     .padding(.leading, appState.sidebarCollapsed ? s.pt(32) : 0)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -223,10 +225,12 @@ struct MorphemeHubHomeView: View {
                         .foregroundStyle(palette.inkPrimary)
                         .lineLimit(1)
                         .fixedSize()
+                        .textSelection(.enabled)
 
                     quizStripSubtitle(activeSession: activeSession)
                         .lineLimit(1)
                         .fixedSize()
+                        .textSelection(.enabled)
                 }
 
                 Spacer(minLength: s.pt(12))
@@ -243,9 +247,11 @@ struct MorphemeHubHomeView: View {
                         .font(s.font(16, weight: .bold))
                         .foregroundStyle(palette.inkPrimary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
 
                     quizStripSubtitle(activeSession: activeSession)
                         .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
 
                 WrappingFlowLayout(horizontalSpacing: s.pt(10), verticalSpacing: s.pt(8)) {
@@ -310,29 +316,40 @@ struct MorphemeHubHomeView: View {
         .buttonStyle(.plain)
         .pointingHandHover()
 
-        Button {
+        quizStripDueReviewButton(dueCount: dueCount)
+    }
+
+    @ViewBuilder
+    private func quizStripDueReviewButton(dueCount: Int) -> some View {
+        let isDisabled = dueCount == 0
+        let button = Button {
             appState.requestMorphemeQuiz(isDueReview: true, scopeKind: nil)
         } label: {
-            Text(dueCount > 0 ? "開始到期複習（\(dueCount)）" : "目前無到期詞素")
+            Text(isDisabled ? "目前無到期詞素" : "開始到期複習（\(dueCount)）")
                 .font(s.font(13, weight: .bold))
                 .monospacedDigit()
-                .foregroundStyle(dueCount > 0 ? palette.accentInk : palette.inkMuted)
+                .foregroundStyle(isDisabled ? palette.inkMuted.opacity(0.65) : palette.accentInk)
                 .padding(.horizontal, s.pt(18))
                 .padding(.vertical, s.pt(9))
                 .background(
-                    dueCount > 0 ? palette.accent : palette.bgSurface,
+                    isDisabled ? palette.bgSurfaceSoft : palette.accent,
                     in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                 )
                 .overlay {
-                    if dueCount == 0 {
+                    if isDisabled {
                         RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                             .stroke(palette.borderHairline, lineWidth: 1)
                     }
                 }
         }
         .buttonStyle(.plain)
-        .disabled(dueCount == 0)
-        .pointingHandHover()
+        .disabled(isDisabled)
+
+        if isDisabled {
+            button
+        } else {
+            button.pointingHandHover()
+        }
     }
 
     // MARK: - Continue Learning Section

@@ -445,11 +445,16 @@ struct DashedUnderlineShape: Shape {
     }
 }
 
+final class WrappingFlowRectBox: @unchecked Sendable {
+    var rects: [CGRect] = []
+}
+
 /// Wrapping horizontal flow layout with cached child sizing and configurable vertical row alignment.
 struct WrappingFlowLayout: Layout {
     var horizontalSpacing: CGFloat = 6
     var verticalSpacing: CGFloat = 6
     var verticalAlignment: VerticalAlignment = .center
+    var rectBox: WrappingFlowRectBox? = nil
 
     struct Cache {
         var intrinsicSizes: [CGSize] = []
@@ -542,6 +547,11 @@ struct WrappingFlowLayout: Layout {
         ensureSizes(maxWidth: bounds.width, subviews: subviews, cache: &cache)
         let rows = ensureRows(maxWidth: bounds.width, cache: &cache)
         var currentY = bounds.minY
+        if let rectBox {
+            if rectBox.rects.count != subviews.count {
+                rectBox.rects = Array(repeating: .zero, count: subviews.count)
+            }
+        }
 
         for row in rows {
             var currentX = bounds.minX
@@ -552,11 +562,21 @@ struct WrappingFlowLayout: Layout {
                 case .bottom: row.height - size.height
                 default: (row.height - size.height) / 2
                 }
+                let placedWidth = min(size.width, bounds.width)
+                let origin = CGPoint(x: currentX, y: currentY + yOffset)
                 subviews[idx].place(
-                    at: CGPoint(x: currentX, y: currentY + yOffset),
+                    at: origin,
                     anchor: .topLeading,
-                    proposal: ProposedViewSize(width: min(size.width, bounds.width), height: size.height)
+                    proposal: ProposedViewSize(width: placedWidth, height: size.height)
                 )
+                if let rectBox {
+                    rectBox.rects[idx] = CGRect(
+                        x: origin.x - bounds.minX,
+                        y: origin.y - bounds.minY,
+                        width: placedWidth,
+                        height: size.height
+                    )
+                }
                 currentX += size.width + horizontalSpacing
             }
             currentY += row.height + verticalSpacing
