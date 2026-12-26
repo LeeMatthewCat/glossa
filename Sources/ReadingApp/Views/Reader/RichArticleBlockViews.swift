@@ -612,6 +612,7 @@ struct RichInlineSentenceView: View {
             dragSelectionRange: dragSelectionRange,
             dragState: dragState,
             palette: palette,
+            hitSlop: EdgeInsets(top: s.pt(14), leading: s.pt(28), bottom: s.pt(12), trailing: s.pt(12)),
             onDragSelectionChanged: onDragSelectionChanged,
             onHoverSentenceChanged: onHoverSentenceChanged
         ) { pieceIndex in
@@ -878,7 +879,7 @@ struct RichVisualBlockView: View, Equatable {
                     .font(s.font(max(13, baseBodySize * 0.72), design: .monospaced))
                     .foregroundStyle(palette.inkPrimary)
                     .lineSpacing(s.pt(4))
-                    .textSelection(.enabled)
+                    .glossaTextSelection()
                     .padding(.horizontal, s.pt(16))
                     .padding(.vertical, s.pt(14))
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -899,7 +900,7 @@ struct RichVisualBlockView: View, Equatable {
                                 Text(text)
                                     .font(s.font(max(13.5, baseBodySize * 0.74), weight: .semibold))
                                     .foregroundStyle(palette.inkPrimary)
-                                    .textSelection(.enabled)
+                                    .glossaTextSelection()
                                     .padding(.horizontal, s.pt(14))
                                     .padding(.vertical, s.pt(10))
                                     .frame(minWidth: s.pt(110), maxWidth: .infinity, alignment: .leading)
@@ -916,7 +917,7 @@ struct RichVisualBlockView: View, Equatable {
                                 Text(tableCellAttributedText(cell))
                                     .font(s.font(max(13.5, baseBodySize * 0.74)))
                                     .foregroundStyle(palette.inkSecondary)
-                                    .textSelection(.enabled)
+                                    .glossaTextSelection()
                                     .padding(.horizontal, s.pt(14))
                                     .padding(.vertical, s.pt(9))
                                     .frame(minWidth: s.pt(110), maxWidth: .infinity, alignment: .leading)
@@ -969,7 +970,7 @@ struct RichVisualBlockView: View, Equatable {
                     .foregroundStyle(theme.richLinkColor)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .textSelection(.enabled)
+                    .glossaTextSelection()
             }
 
             Spacer(minLength: s.pt(8))
@@ -1029,7 +1030,7 @@ struct RichVisualBlockView: View, Equatable {
                     .font(s.font(13))
                     .foregroundStyle(palette.inkMuted)
                     .multilineTextAlignment(.leading)
-                    .textSelection(.enabled)
+                    .glossaTextSelection()
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

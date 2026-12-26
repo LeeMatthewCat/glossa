@@ -942,7 +942,7 @@ struct OfflineRichBlockWebView: View {
             Text(source)
                 .font(s.font(max(13, baseBodySize * 0.72), design: .monospaced))
                 .foregroundStyle(palette.inkPrimary)
-                .textSelection(.enabled)
+                .glossaTextSelection()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, s.pt(16))
@@ -1079,6 +1079,7 @@ struct OfflineInlineMathWebView: View {
             Text(latex)
                 .font(.system(size: scaledFontSize * 0.92, weight: .regular, design: .serif).italic())
                 .foregroundStyle(palette.inkPrimary)
+                .glossaTextSelection(hitSlop: EdgeInsets(top: 3, leading: 4, bottom: 3, trailing: 4))
                 .padding(.horizontal, s.pt(6))
                 .padding(.vertical, s.pt(1))
                 .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(5)))

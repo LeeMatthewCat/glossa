@@ -601,4 +601,232 @@ final class Phase75FocusedSentenceSelectionTests: XCTestCase {
         )
         XCTAssertEqual(tokenizeCalls, 2)
     }
+
+    func testExpandedHitSlopMarginAndInterWordGapStartSelectIntuitively() {
+        var coordinator = FocusedSentenceSelectionCoordinator()
+        let rects = sampleSingleLineRects(count: 4, pieceWidth: 50, gap: 10, height: 24)
+        // Piece 0: x 0..50, Piece 1: x 60..110, Piece 2: x 120..170, Piece 3: x 180..230
+
+        // 1. Starting in inter-word gap (x=55) and dragging right selects starting at right neighbor (piece 1)
+        let gapPoint = CGPoint(x: 55, y: 12)
+        coordinator.beginPointerDown(at: gapPoint, unitIndex: 0, pieceRects: rects)
+        let rightRange = coordinator.updatePointerDrag(to: CGPoint(x: 135, y: 12), pieceRects: rects)
+        XCTAssertEqual(rightRange, FocusedSentenceSelectionRange(lowerBound: 1, upperBound: 2))
+        XCTAssertEqual(
+            coordinator.endPointer(at: CGPoint(x: 135, y: 12), pieceRects: rects),
+            .dragSelection(FocusedSentenceSelectionRange(lowerBound: 1, upperBound: 2))
+        )
+
+        // 2. Starting in the same gap (x=55) and dragging left selects starting at left neighbor (piece 0)
+        coordinator.beginPointerDown(at: gapPoint, unitIndex: 0, pieceRects: rects)
+        let leftRange = coordinator.updatePointerDrag(to: CGPoint(x: 20, y: 12), pieceRects: rects)
+        XCTAssertEqual(leftRange, FocusedSentenceSelectionRange(lowerBound: 0, upperBound: 0))
+        XCTAssertEqual(
+            coordinator.endPointer(at: CGPoint(x: 20, y: 12), pieceRects: rects),
+            .dragSelection(FocusedSentenceSelectionRange(lowerBound: 0, upperBound: 0))
+        )
+
+        // 3. Starting inside expanded negative hit-slop margin above/left of first word still starts selection smoothly
+        let hitSlop = EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12)
+        let adjustedStart = TokenDragSelectionBox.adjustedLocalPoint(CGPoint(x: 4, y: 4), hitSlop: hitSlop)
+        let adjustedEnd = TokenDragSelectionBox.adjustedLocalPoint(CGPoint(x: 140, y: 20), hitSlop: hitSlop)
+        XCTAssertEqual(adjustedStart, CGPoint(x: -8, y: -6))
+        coordinator.beginPointerDown(at: adjustedStart, unitIndex: 0, pieceRects: rects)
+        let marginRange = coordinator.updatePointerDrag(to: adjustedEnd, pieceRects: rects)
+        XCTAssertEqual(marginRange, FocusedSentenceSelectionRange(lowerBound: 0, upperBound: 2))
+    }
+
+    @MainActor
+    func testExpandedTextSelectionModifierExpandsHitAreaWithoutBlockingNativeTextField() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 120),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        let view = HStack {
+            Text("critical")
+                .font(.system(size: 22, weight: .bold))
+                .glossaTextSelection(hitSlop: EdgeInsets(top: 8, leading: 10, bottom: 4, trailing: 5))
+            Spacer()
+        }
+        .padding(24)
+        .frame(width: 320, height: 120)
+
+        let host = NSHostingView(rootView: view)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+
+        func findHitArea(in v: NSView) -> ExpandedTextSelectionHitAreaNSView? {
+            if let hit = v as? ExpandedTextSelectionHitAreaNSView { return hit }
+            for sub in v.subviews {
+                if let found = findHitArea(in: sub) { return found }
+            }
+            return nil
+        }
+
+        guard let hitArea = findHitArea(in: host) else {
+            XCTFail("Expected ExpandedTextSelectionHitAreaNSView in view hierarchy")
+            return
+        }
+
+        let areaWinRect = hitArea.convert(hitArea.bounds, to: nil)
+        guard let targetField = hitArea.findTargetTextField(near: NSPoint(x: areaWinRect.minX + 2, y: areaWinRect.midY)) else {
+            XCTFail("Expected hit area to resolve underlying selectable NSTextField")
+            return
+        }
+
+        let fieldWinRect = targetField.convert(targetField.bounds, to: nil)
+        XCTAssertEqual(targetField.stringValue, "critical")
+        XCTAssertLessThan(areaWinRect.minX, fieldWinRect.minX, "Hit area should extend left of the text field")
+        XCTAssertGreaterThan(areaWinRect.height, fieldWinRect.height, "Hit area should extend vertically beyond text field")
+
+        // Point inside expanded left margin hits our hit-area view; point on text itself hits native NSTextField
+        let leftMarginPt = NSPoint(x: areaWinRect.minX + 2, y: fieldWinRect.midY)
+        let onTextPt = NSPoint(x: fieldWinRect.midX, y: fieldWinRect.midY)
+        XCTAssertTrue(host.hitTest(leftMarginPt) === hitArea)
+        XCTAssertTrue(host.hitTest(onTextPt) === targetField)
+
+        // Clamping margin point maps into valid bounds of the target field
+        let clamped = ExpandedTextSelectionHitAreaNSView.clampPoint(leftMarginPt, into: fieldWinRect)
+        XCTAssertTrue(fieldWinRect.contains(clamped))
+    }
+
+    @MainActor
+    func testExpandedTextSelectionWithShortTapArbitratesFocusClickAndUnderlyingSelection() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 120),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        var tappedCount = 0
+        let view = Text("Unfocused sentence line.")
+            .font(.system(size: 16))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glossaTextSelection(
+                hitSlop: EdgeInsets(top: 4, leading: 10, bottom: 4, trailing: 10),
+                onShortTap: { tappedCount += 1 }
+            )
+            .padding(20)
+            .frame(width: 320, height: 120)
+
+        let host = NSHostingView(rootView: view)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+
+        func findHitArea(in v: NSView) -> ExpandedTextSelectionHitAreaNSView? {
+            if let hit = v as? ExpandedTextSelectionHitAreaNSView { return hit }
+            for sub in v.subviews {
+                if let found = findHitArea(in: sub) { return found }
+            }
+            return nil
+        }
+
+        guard let hitArea = findHitArea(in: host) else {
+            XCTFail("Expected overlay ExpandedTextSelectionHitAreaNSView")
+            return
+        }
+        let areaWinRect = hitArea.convert(hitArea.bounds, to: nil)
+        guard let targetField = hitArea.findTargetTextField(near: NSPoint(x: areaWinRect.midX, y: areaWinRect.midY)) else {
+            XCTFail("Expected underlying selectable NSTextField for drag selection")
+            return
+        }
+        let fieldWinRect = targetField.convert(targetField.bounds, to: nil)
+        XCTAssertEqual(targetField.stringValue, "Unfocused sentence line.")
+        // Overlay mode intercepts points directly on text so short clicks can trigger focus switching
+        XCTAssertTrue(host.hitTest(NSPoint(x: fieldWinRect.midX, y: fieldWinRect.midY)) === hitArea)
+        hitArea.onShortTap?()
+        XCTAssertEqual(tappedCount, 1)
+    }
+
+    @MainActor
+    func testPhraseLocalTokenRectsRemainUnshiftedByExpandedHitSlop() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 140),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+
+        let sentence = "take in different views"
+        let tokens = WordTokenizer.tokenize(sentence)
+        let unit = FocusUnit(index: 0, text: sentence, isTitle: false, paragraphIndex: 0)
+        let clusters = RichTokenCluster.build(from: unit.runs, tokens: tokens)
+        let wordTokens = tokens.filter(\.isWord)
+        let phraseSpec = SentenceSpanHighlightSpec(
+            phraseSegmentGroups: [[wordTokens[0].id, wordTokens[1].id]],
+            bridgeTokenIds: [],
+            manualSpanTokenIds: [],
+            properSelectedTokenIds: [],
+            corefPronounTokenId: nil,
+            corefAntecedentTokenIds: [],
+            isCorefClause: false,
+            isCorefFlashing: false
+        )
+
+        var capturedRects: [Int: CGRect] = [:]
+        let dragState = SentenceDragStateBox()
+        let view = RichInlineSentenceView(
+            clusters: clusters,
+            highlightStyles: [:],
+            selectedTokenIds: [],
+            spanHighlight: phraseSpec,
+            unitIndex: 0,
+            sentenceText: sentence,
+            isDragSelectEnabled: true,
+            dragSelectionRange: nil,
+            dragState: dragState,
+            fontSize: 20,
+            fontWeight: .regular,
+            isSerif: true,
+            theme: .paper,
+            palette: ThemePalette.forTheme(.paper),
+            onTapWord: { _ in },
+            onOpenURL: { _ in }
+        )
+        .onPreferenceChange(LocalTokenRectsPreferenceKey.self) { rects in
+            capturedRects = rects
+        }
+        .padding(32)
+        .frame(width: 480, height: 140, alignment: .topLeading)
+
+        let host = NSHostingView(rootView: view)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        host.layoutSubtreeIfNeeded()
+
+        guard let takeRect = capturedRects[wordTokens[0].id] else {
+            XCTFail("Expected LocalTokenRectsPreferenceKey to capture rect for first phrase word")
+            return
+        }
+
+        // Before the coordinate-space fix, hitSlop (leading: 28, top: 14) shifted takeRect by (+28, +14).
+        // Keeping .coordinateSpace(name: "sentenceLocal") on the unpadded content keeps origin near (0, 0).
+        XCTAssertLessThan(takeRect.minX, 6.0, "Phrase token minX must not be shifted right by hitSlop.leading")
+        XCTAssertLessThan(takeRect.minY, 6.0, "Phrase token minY must not be shifted down by hitSlop.top")
+    }
+
+    @MainActor
+    func testLeftMarginExpandedHitSlopCoversCardPaddingAndAnchorsAtLeadingEdge() {
+        let rect = NSRect(x: 40, y: 20, width: 200, height: 24)
+        let leftMarginPoint = NSPoint(x: 16, y: 32) // 24pt left of text field
+        let clamped = ExpandedTextSelectionHitAreaNSView.clampPoint(leftMarginPoint, into: rect)
+        XCTAssertEqual(clamped.x, rect.minX, accuracy: 0.01, "Left-margin drag should anchor at exact leading edge")
+        XCTAssertTrue(rect.contains(clamped))
+
+        let hitSlop = EdgeInsets(top: 14, leading: 28, bottom: 12, trailing: 12)
+        let adjusted = TokenDragSelectionBox.adjustedLocalPoint(CGPoint(x: 4, y: 18), hitSlop: hitSlop)
+        XCTAssertEqual(adjusted, CGPoint(x: -24, y: 4))
+    }
 }

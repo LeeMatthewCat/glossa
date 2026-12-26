@@ -111,6 +111,7 @@ struct RootWordCardBrowseView: View {
             .font(s.font(12.5))
             .foregroundStyle(palette.inkMuted)
             .lineLimit(1)
+            .glossaTextSelection(hitSlop: EdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 6))
 
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: s.pt(12)) {
@@ -205,7 +206,7 @@ struct RootWordCardBrowseView: View {
                             Text(ipa)
                                 .font(s.font(15))
                                 .foregroundStyle(palette.inkMuted)
-                                .textSelection(.enabled)
+                                .glossaTextSelection(hitSlop: EdgeInsets(top: 4, leading: 8, bottom: 6, trailing: 8))
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -385,6 +386,7 @@ struct RootWordCardBrowseView: View {
             .pointingHandHover()
         } else {
             tile
+                .glossaTextSelection(hitSlop: EdgeInsets(top: 3, leading: 2, bottom: 3, trailing: 2))
         }
     }
 
@@ -407,7 +409,7 @@ struct RootWordCardBrowseView: View {
                 .font(s.font(13))
                 .foregroundStyle(palette.inkPrimary)
                 .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
+                .glossaTextSelection()
 
             Spacer(minLength: s.pt(8))
 
@@ -451,7 +453,7 @@ struct RootWordCardBrowseView: View {
                     Text(affixDetail.affix.headerTitle(forSurface: affixDetail.displaySurface))
                         .font(s.font(13, weight: .bold))
                         .foregroundStyle(palette.affixInk)
-                        .textSelection(.enabled)
+                        .glossaTextSelection()
 
                     ForEach(affixDetail.affix.categoriesZh, id: \.self) { category in
                         Text(category)
@@ -464,14 +466,14 @@ struct RootWordCardBrowseView: View {
                                 RoundedRectangle(cornerRadius: s.pt(5), style: .continuous)
                                     .stroke(palette.affixBorder, lineWidth: 1)
                             )
-                            .textSelection(.enabled)
+                            .glossaTextSelection(hitSlop: EdgeInsets(top: 3, leading: 4, bottom: 3, trailing: 4))
                     }
 
                     if !affixDetail.affix.originDisplayZh.isEmpty {
                         Text("· \(affixDetail.affix.originDisplayZh)")
                             .font(s.font(12))
                             .foregroundStyle(palette.inkMuted)
-                            .textSelection(.enabled)
+                            .glossaTextSelection(hitSlop: EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -500,7 +502,7 @@ struct RootWordCardBrowseView: View {
                     .font(s.font(12.5))
                     .foregroundStyle(palette.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+                    .glossaTextSelection()
             }
 
             if affixDetail.showsSavedSection {
@@ -519,7 +521,7 @@ struct RootWordCardBrowseView: View {
                     Text(affixDetail.affix.surfaceFormsDisplayText)
                         .font(s.font(11.5, weight: .bold))
                         .foregroundStyle(palette.inkSecondary)
-                        .textSelection(.enabled)
+                        .glossaTextSelection()
                 }
                 .padding(.top, s.pt(4))
             }
@@ -550,7 +552,7 @@ struct RootWordCardBrowseView: View {
                 Text("同字根詞 · \(group.allomorph.surfaceForm)（\(meta)）")
                     .font(s.font(13, weight: .bold))
                     .foregroundStyle(palette.rootInk)
-                    .textSelection(.enabled)
+                    .glossaTextSelection()
 
                 Spacer()
 
@@ -755,12 +757,12 @@ struct RootWordCardBrowseView: View {
                             .padding(.horizontal, s.pt(6))
                             .padding(.vertical, s.pt(2))
                             .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(4)))
-                            .textSelection(.enabled)
+                            .glossaTextSelection(hitSlop: EdgeInsets(top: 3, leading: 4, bottom: 3, trailing: 4))
                     }
                     Text(word.zhBrief)
                         .font(s.font(15.5, weight: .medium))
                         .foregroundStyle(palette.inkPrimary)
-                        .textSelection(.enabled)
+                        .glossaTextSelection()
                 }
             }
 
@@ -782,7 +784,7 @@ struct RootWordCardBrowseView: View {
                             RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                                 .stroke(palette.borderHairline, lineWidth: 1)
                         )
-                        .textSelection(.enabled)
+                        .glossaTextSelection(hitSlop: EdgeInsets(top: 3, leading: 4, bottom: 3, trailing: 4))
                     }
                 }
                 .padding(.top, s.pt(2))
@@ -824,14 +826,14 @@ struct RootWordCardBrowseView: View {
                             )
                             .lineSpacing(s.pt(3))
                             .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
+                            .glossaTextSelection()
 
                             if !example.zh.isEmpty {
                                 Text(example.zh)
                                     .font(s.font(13.5))
                                     .foregroundStyle(palette.inkSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
-                                    .textSelection(.enabled)
+                                    .glossaTextSelection()
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)

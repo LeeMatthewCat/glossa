@@ -977,13 +977,13 @@ public struct QuizView: View {
                                 .font(s.customFont("Georgia", size: appState.quizFlipped ? 38 : 42).weight(.semibold))
                                 .foregroundStyle(palette.inkPrimary)
                                 .multilineTextAlignment(.center)
-                                .textSelection(.enabled)
+                                .glossaTextSelection(hitSlop: EdgeInsets(top: 8, leading: 12, bottom: 6, trailing: 12))
 
                             if !card.ipa.isEmpty {
                                 Text(card.ipa)
                                     .font(s.font(appState.quizFlipped ? 14 : 15))
                                     .foregroundStyle(palette.inkMuted)
-                                    .textSelection(.enabled)
+                                    .glossaTextSelection(hitSlop: EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 4))
                             }
                         }
                         .frame(maxWidth: .infinity)
@@ -1301,6 +1301,7 @@ public struct QuizView: View {
                 .font(s.font(13))
                 .foregroundStyle(palette.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
+                .glossaTextSelection(hitSlop: EdgeInsets(top: 3, leading: 5, bottom: 3, trailing: 5))
         }
     }
 
@@ -1391,7 +1392,7 @@ public struct QuizView: View {
                                 )
                                 .lineSpacing(s.pt(5))
                                 .fixedSize(horizontal: false, vertical: true)
-                                .textSelection(.enabled)
+                                .glossaTextSelection()
 
                                 if appState.quizShowHintTranslation {
                                     hintTranslationContent(card: card)
@@ -1400,7 +1401,7 @@ public struct QuizView: View {
                                 Text(hint.sourceLabel)
                                     .font(s.font(12))
                                     .foregroundStyle(palette.inkMuted)
-                                    .textSelection(.enabled)
+                                    .glossaTextSelection()
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, s.pt(16))
@@ -1472,7 +1473,7 @@ public struct QuizView: View {
                 )
                 .lineSpacing(s.pt(4))
                 .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
+                .glossaTextSelection()
             }
         }
     }
@@ -1502,12 +1503,12 @@ public struct QuizView: View {
                             .padding(.horizontal, s.pt(6))
                             .padding(.vertical, s.pt(2))
                             .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(4)))
-                            .textSelection(.enabled)
+                            .glossaTextSelection(hitSlop: EdgeInsets(top: 3, leading: 5, bottom: 3, trailing: 5))
                     }
                     Text(brief)
                         .font(s.font(16, weight: .medium))
                         .foregroundStyle(palette.inkPrimary)
-                        .textSelection(.enabled)
+                        .glossaTextSelection()
                 }
             } else {
                 Text("離線詞典尚無此詞釋義。")
@@ -1539,11 +1540,11 @@ public struct QuizView: View {
                     )
                     .lineSpacing(s.pt(4))
                     .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+                    .glossaTextSelection()
                     Text(hint.sourceLabel)
                         .font(s.font(12))
                         .foregroundStyle(palette.inkMuted)
-                        .textSelection(.enabled)
+                        .glossaTextSelection()
                 }
                 .padding(.horizontal, s.pt(13))
                 .padding(.vertical, s.pt(10))
@@ -1570,7 +1571,7 @@ public struct QuizView: View {
                                 )
                             )
                             .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
+                            .glossaTextSelection()
                             if !example.zh.isEmpty {
                                 Text(
                                     ExampleHighlightRenderer.chineseAttributedString(
@@ -1585,7 +1586,7 @@ public struct QuizView: View {
                                     )
                                 )
                                 .fixedSize(horizontal: false, vertical: true)
-                                .textSelection(.enabled)
+                                .glossaTextSelection()
                             }
                         }
                     }
@@ -1620,7 +1621,7 @@ public struct QuizView: View {
                             RoundedRectangle(cornerRadius: s.pt(5), style: .continuous)
                                 .stroke(palette.rootBorder, lineWidth: 1)
                         )
-                        .textSelection(.enabled)
+                        .glossaTextSelection(hitSlop: EdgeInsets(top: 3, leading: 5, bottom: 3, trailing: 5))
                 } else {
                     ForEach(Array(breakdown.segments.enumerated()), id: \.offset) { idx, seg in
                         if idx > 0 {
@@ -1642,7 +1643,7 @@ public struct QuizView: View {
                                 RoundedRectangle(cornerRadius: s.pt(5), style: .continuous)
                                     .stroke(isRoot ? palette.rootBorder : palette.affixBorder, lineWidth: 1)
                             )
-                            .textSelection(.enabled)
+                            .glossaTextSelection(hitSlop: EdgeInsets(top: 3, leading: 5, bottom: 3, trailing: 5))
                     }
                 }
 
@@ -1651,7 +1652,7 @@ public struct QuizView: View {
                         .font(s.font(12))
                         .foregroundStyle(palette.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                        .glossaTextSelection()
                 }
             }
 
@@ -1671,7 +1672,7 @@ public struct QuizView: View {
                                 .font(s.font(12, weight: .medium))
                                 .foregroundStyle(palette.inkPrimary)
                                 .lineLimit(1)
-                                .textSelection(.enabled)
+                                .glossaTextSelection(hitSlop: EdgeInsets(top: 3, leading: 5, bottom: 3, trailing: 5))
                         }
                         .padding(.horizontal, s.pt(8))
                         .padding(.vertical, s.pt(3))

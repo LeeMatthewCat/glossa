@@ -500,13 +500,13 @@ struct LookupTrayView: View {
                     .font(s.font(22, weight: .bold))
                     .foregroundStyle(palette.inkPrimary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+                    .glossaTextSelection(hitSlop: EdgeInsets(top: 8, leading: 10, bottom: 4, trailing: 5))
 
                 if let ipa = result.dictionaryEntry?.ipa, !ipa.isEmpty {
                     Text(ipa)
                         .font(s.font(13.5))
                         .foregroundStyle(palette.inkMuted)
-                        .textSelection(.enabled)
+                        .glossaTextSelection(hitSlop: EdgeInsets(top: 6, leading: 4, bottom: 4, trailing: 5))
                 }
 
                 Button {
@@ -537,7 +537,7 @@ struct LookupTrayView: View {
                         .padding(.horizontal, s.pt(8))
                         .padding(.vertical, s.pt(2.5))
                         .background(palette.bgSidebar, in: Capsule())
-                        .textSelection(.enabled)
+                        .glossaTextSelection()
                 }
 
                 if !result.showingProperNoun,
@@ -554,7 +554,7 @@ struct LookupTrayView: View {
                         Text("\(kindTitle) · 來自 \(sourceLemma)")
                             .font(s.font(12, weight: .medium))
                             .foregroundStyle(dotColor)
-                            .textSelection(.enabled)
+                            .glossaTextSelection()
                     }
                     .padding(.horizontal, s.pt(8))
                     .padding(.vertical, s.pt(2.5))
@@ -788,7 +788,7 @@ struct LookupTrayView: View {
                         Text(coref.modelId.isEmpty ? "指代釐清" : "指代釐清 · \(coref.modelId)")
                             .font(s.font(11.5, weight: .semibold))
                             .foregroundStyle(palette.corefInk)
-                            .textSelection(.enabled)
+                            .glossaTextSelection()
                     }
                 }
 
@@ -797,7 +797,7 @@ struct LookupTrayView: View {
                         .font(s.font(14.5, weight: .medium))
                         .foregroundStyle(palette.inkPrimary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                        .glossaTextSelection()
 
                     Button {
                         onJumpToCoreferenceTarget?()
@@ -876,7 +876,7 @@ struct LookupTrayView: View {
                         Text("離線詞典與系統備援皆尚未收錄此詞條，仍可加入單字庫或標記為專有名詞。")
                             .font(s.font(13.5))
                             .foregroundStyle(palette.inkMuted)
-                            .textSelection(.enabled)
+                            .glossaTextSelection()
                     }
                 }
 
@@ -916,7 +916,7 @@ struct LookupTrayView: View {
                     Text(notice)
                         .font(s.font(12))
                         .foregroundStyle(palette.inkMuted)
-                        .textSelection(.enabled)
+                        .glossaTextSelection()
                 }
             }
 
@@ -1074,7 +1074,7 @@ struct LookupTrayView: View {
                 .font(s.font(14.5, weight: .medium))
                 .foregroundStyle(palette.inkPrimary)
                 .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
+                .glossaTextSelection()
         }
     }
 
@@ -1141,7 +1141,7 @@ struct LookupTrayView: View {
                                     .font(s.font(12.5, weight: .semibold))
                                     .foregroundStyle(palette.inkPrimary)
                             }
-                            .textSelection(.enabled)
+                            .glossaTextSelection()
                             .padding(.horizontal, s.pt(8))
                             .padding(.vertical, s.pt(4))
                             .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(6)))

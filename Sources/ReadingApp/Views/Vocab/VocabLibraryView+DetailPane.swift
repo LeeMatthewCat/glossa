@@ -123,7 +123,7 @@ extension VocabLibraryView {
                 Text(detail.displayForm)
                     .font(s.font(30, weight: .bold, design: .serif))
                     .foregroundStyle(palette.inkPrimary)
-                    .textSelection(.enabled)
+                    .glossaTextSelection(hitSlop: EdgeInsets(top: 8, leading: 10, bottom: 4, trailing: 5))
 
                 let isWordSpeaking = appState.isSpeaking && appState.speakingText == detail.displayForm
                 Button {
@@ -166,7 +166,7 @@ extension VocabLibraryView {
                 Text(ipa)
                     .font(s.font(14, design: .monospaced))
                     .foregroundStyle(palette.inkMuted)
-                    .textSelection(.enabled)
+                    .glossaTextSelection(hitSlop: EdgeInsets(top: 6, leading: 4, bottom: 4, trailing: 5))
             }
 
             headerStatusControls(detail)
@@ -519,6 +519,7 @@ extension VocabLibraryView {
                 Text("離線詞典與系統備援皆尚未收錄此詞條，仍可點擊上方加入單字庫或標記為專有名詞。")
                     .font(s.font(13.5))
                     .foregroundStyle(palette.inkMuted)
+                    .glossaTextSelection()
             }
 
             if let linkedProper = detail.linkedProperNoun {
@@ -541,6 +542,7 @@ extension VocabLibraryView {
                     Text(notice)
                         .font(s.font(12))
                         .foregroundStyle(palette.inkMuted)
+                        .glossaTextSelection()
                 }
             }
 
@@ -570,7 +572,7 @@ extension VocabLibraryView {
                                 RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
                                     .stroke(palette.borderHairline, lineWidth: 1)
                             )
-                            .textSelection(.enabled)
+                            .glossaTextSelection(hitSlop: EdgeInsets(top: 3, leading: 4, bottom: 3, trailing: 4))
                         }
                     }
                 }
@@ -588,7 +590,7 @@ extension VocabLibraryView {
                 .font(s.font(15, weight: .regular))
                 .foregroundStyle(palette.inkPrimary)
                 .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
+                .glossaTextSelection()
         }
     }
 
@@ -622,7 +624,7 @@ extension VocabLibraryView {
                                     )
                                 )
                                 .lineSpacing(s.pt(3))
-                                .textSelection(.enabled)
+                                .glossaTextSelection()
                                 .fixedSize(horizontal: false, vertical: true)
 
                                 ExampleTranslationSubtextView(
@@ -755,7 +757,7 @@ extension VocabLibraryView {
             .pointingHandHover()
         } else {
             pillContent
-                .textSelection(.enabled)
+                .glossaTextSelection(hitSlop: EdgeInsets(top: 3, leading: 4, bottom: 3, trailing: 4))
         }
     }
 
@@ -984,7 +986,7 @@ private struct VocabSourceSentenceCardView: View {
                     .font(s.font(12.5, weight: .medium))
                     .foregroundStyle(palette.inkMuted)
                     .lineLimit(1)
-                    .textSelection(.enabled)
+                    .glossaTextSelection(hitSlop: EdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 4))
 
                 if isOriginSentence {
                     Text("加入原句")
@@ -1042,7 +1044,7 @@ private struct VocabSourceSentenceCardView: View {
             .lineSpacing(s.pt(4))
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
+            .glossaTextSelection()
         }
         .padding(.horizontal, s.pt(14))
         .padding(.vertical, s.pt(12))

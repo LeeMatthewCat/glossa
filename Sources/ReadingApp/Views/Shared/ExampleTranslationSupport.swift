@@ -118,7 +118,8 @@ struct ExampleTranslationSubtextView: View {
                     )
                 )
                 .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .glossaTextSelection()
             } else if presentation.isLoading {
                 HStack(spacing: s.pt(6)) {
                     ProgressView()

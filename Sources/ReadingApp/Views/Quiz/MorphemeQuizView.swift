@@ -216,7 +216,7 @@ public struct MorphemeQuizView: View {
                     .font(s.customFont("Georgia", size: 42).weight(.bold))
                     .foregroundStyle(palette.inkPrimary)
                     .multilineTextAlignment(.center)
-                    .textSelection(.enabled)
+                    .glossaTextSelection(hitSlop: EdgeInsets(top: 8, leading: 12, bottom: 6, trailing: 12))
 
                 Spacer(minLength: s.pt(isCompactHeight ? 10 : 16))
 
@@ -225,7 +225,7 @@ public struct MorphemeQuizView: View {
                     .foregroundStyle(palette.inkMuted)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+                    .glossaTextSelection()
             }
             .padding(.horizontal, s.pt(38))
             .padding(.vertical, s.pt(isCompactHeight ? 20 : 28))
@@ -295,6 +295,7 @@ public struct MorphemeQuizView: View {
                         Text("\(question.kind.labelZh)\(originSuffix)")
                             .font(s.font(13))
                             .foregroundStyle(palette.inkMuted)
+                            .glossaTextSelection()
                     }
 
                     Spacer(minLength: s.pt(12))
@@ -310,7 +311,7 @@ public struct MorphemeQuizView: View {
                     .font(s.customFont("Georgia", size: 38).weight(.bold))
                     .foregroundStyle(palette.inkPrimary)
                     .multilineTextAlignment(.center)
-                    .textSelection(.enabled)
+                    .glossaTextSelection(hitSlop: EdgeInsets(top: 8, leading: 12, bottom: 6, trailing: 12))
 
                 Spacer(minLength: s.pt(isCompactHeight ? 8 : 12))
             }
@@ -345,7 +346,7 @@ public struct MorphemeQuizView: View {
                     .font(s.font(13))
                     .foregroundStyle(result.isCorrect ? palette.hlMasteredInk : palette.hlUnknownInk)
                     .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+                    .glossaTextSelection(hitSlop: EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 4))
 
                 Spacer(minLength: s.pt(12))
 
@@ -431,7 +432,7 @@ public struct MorphemeQuizView: View {
                     .foregroundStyle(textColor)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+                    .glossaTextSelection()
             }
 
             Spacer(minLength: s.pt(8))
@@ -467,7 +468,7 @@ public struct MorphemeQuizView: View {
                         .font(s.font(13.5, weight: .semibold))
                         .foregroundStyle(palette.inkPrimary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                        .glossaTextSelection()
                 }
 
                 if hasVariant {
@@ -475,7 +476,7 @@ public struct MorphemeQuizView: View {
                         .font(s.font(13.5, weight: .bold))
                         .foregroundStyle(palette.inkPrimary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                        .glossaTextSelection()
                 }
 
                 if hasExample {
@@ -483,7 +484,7 @@ public struct MorphemeQuizView: View {
                         .font(s.font(13))
                         .foregroundStyle(palette.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                        .glossaTextSelection()
                 }
             }
             .padding(.horizontal, s.pt(20))

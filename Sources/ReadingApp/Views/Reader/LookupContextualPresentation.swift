@@ -470,7 +470,7 @@ struct LookupUnifiedDefinitionsView: View {
                 .lineLimit(enLineLimit.map { $0 + 3 })
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled)
+                .glossaTextSelection()
 
                 if showRetryButton, let onRetryContextualSense {
                     ContextualSenseRetryButton(
@@ -499,7 +499,7 @@ struct LookupUnifiedDefinitionsView: View {
                         .font(s.font(13.5, weight: .medium))
                         .foregroundStyle(palette.inkPrimary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                        .glossaTextSelection()
                 }
             }
 
@@ -562,10 +562,11 @@ struct LookupUnifiedDefinitionsView: View {
         return Text(combined)
             .lineSpacing(s.pt(4))
             .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glossaTextSelection()
             .padding(.horizontal, s.pt(12))
             .padding(.vertical, s.pt(4))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .textSelection(.enabled)
+            .contentShape(Rectangle())
     }
 
     private func buildRowAttributedText(
@@ -615,6 +616,7 @@ struct LookupUnifiedDefinitionsView: View {
                 .font(s.font(12.5, weight: .bold))
                 .foregroundStyle(posColor)
                 .frame(width: s.pt(22), alignment: .center)
+                .glossaTextSelection(hitSlop: EdgeInsets(top: 3, leading: 4, bottom: 3, trailing: 4))
 
             Text(
                 buildRowAttributedText(
@@ -630,7 +632,8 @@ struct LookupUnifiedDefinitionsView: View {
                 ? (zhLineLimit ?? 0) + (shouldShowEnglish ? (enLineLimit ?? 0) : 0)
                 : nil)
             .fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glossaTextSelection()
         }
         .padding(.horizontal, s.pt(12))
         .padding(.vertical, s.pt(4))

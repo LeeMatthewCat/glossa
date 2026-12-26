@@ -502,7 +502,7 @@ struct FocusedReaderView: View {
                 .foregroundStyle(palette.inkSecondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .textSelection(.enabled)
+                .glossaTextSelection(hitSlop: EdgeInsets(top: 5, leading: 4, bottom: 5, trailing: 10))
                 .padding(.leading, s.pt(4))
 
             Spacer(minLength: s.pt(16))
@@ -3013,7 +3013,10 @@ private struct FocusUnitRowView: View, Equatable {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .opacity(unfocusedOpacity)
-                .textSelection(.enabled)
+                .glossaTextSelection(
+                    hitSlop: EdgeInsets(top: s.pt(5), leading: s.pt(28), bottom: s.pt(5), trailing: s.pt(12)),
+                    onShortTap: onFocus
+                )
         } else {
             Text(unfocusedAttributedText)
                 .font(.system(size: fontSize, weight: fontWeight, design: .serif))
@@ -3060,8 +3063,9 @@ private struct FocusUnitRowView: View, Equatable {
                     .font(.system(size: transSize))
                     .foregroundStyle(palette.inkSecondary)
                     .lineSpacing(s.pt(4))
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .opacity(blockFocused ? 1.0 : 0.46)
-                    .textSelection(.enabled)
+                    .glossaTextSelection(hitSlop: EdgeInsets(top: s.pt(6), leading: s.pt(24), bottom: s.pt(4), trailing: s.pt(12)))
                     .padding(.top, s.pt(blockFocused ? 2 : 5))
                     .id("\(effectiveRecord?.provider ?? ""):\(effectiveRecord?.modelId ?? ""):\(translationText)")
                     .transition(.opacity)
@@ -3120,7 +3124,7 @@ private struct FocusUnitRowView: View, Equatable {
                     Text(effectiveError)
                         .font(s.font(13))
                         .foregroundStyle(palette.inkMuted)
-                        .textSelection(.enabled)
+                        .glossaTextSelection(hitSlop: EdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 5))
                     Button("重試", action: onRetryTranslation)
                         .buttonStyle(.plain)
                         .font(s.font(12.5, weight: .semibold))

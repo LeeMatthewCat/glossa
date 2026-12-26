@@ -26,6 +26,10 @@ final class TokenDragSelectionBox: @unchecked Sendable {
     private var cachedClusterSignature: Int = 0
     private var cachedPieceRects: [Int: CGRect] = [:]
 
+    static func adjustedLocalPoint(_ point: CGPoint, hitSlop: EdgeInsets) -> CGPoint {
+        CGPoint(x: point.x - hitSlop.leading, y: point.y - hitSlop.top)
+    }
+
     func clearSelection() {
         coordinator.clearSelection()
         isPointerActive = false
@@ -171,12 +175,20 @@ private struct TokenSentenceDragSelectionModifier<C: DragSelectableCluster>: Vie
     let dragSelectionRange: FocusedSentenceSelectionRange?
     let dragState: TokenDragSelectionBox?
     let palette: ThemePalette
+    let hitSlop: EdgeInsets
     let onDragSelectionChanged: ((FocusedSentenceSelectionRange?) -> Void)?
     let onHoverSentenceChanged: ((Bool) -> Void)?
     let onShortTapPiece: (Int) -> Void
 
+    private var activeHitSlop: EdgeInsets {
+        isDragSelectEnabled ? hitSlop : EdgeInsets()
+    }
+
     func body(content: Content) -> some View {
+        let slop = activeHitSlop
+        let gestureSpaceName = "\(coordinateSpaceName)_hitSlop"
         content
+            .frame(maxWidth: .infinity, alignment: .leading)
             .coordinateSpace(name: coordinateSpaceName)
             .background {
                 if isDragSelectEnabled, dragSelectionRange != nil, let dragState {
@@ -187,6 +199,9 @@ private struct TokenSentenceDragSelectionModifier<C: DragSelectableCluster>: Vie
                     )
                 }
             }
+            .padding(slop)
+            .contentShape(Rectangle())
+            .coordinateSpace(name: gestureSpaceName)
             .onHover { hovering in
                 if isDragSelectEnabled {
                     onHoverSentenceChanged?(hovering)
@@ -195,13 +210,13 @@ private struct TokenSentenceDragSelectionModifier<C: DragSelectableCluster>: Vie
             .gesture(
                 DragGesture(
                     minimumDistance: 0,
-                    coordinateSpace: .named(coordinateSpaceName)
+                    coordinateSpace: .named(gestureSpaceName)
                 )
                 .onChanged { value in
                     guard isDragSelectEnabled, let dragState else { return }
                     dragState.handleDragChanged(
-                        startLocation: value.startLocation,
-                        location: value.location,
+                        startLocation: TokenDragSelectionBox.adjustedLocalPoint(value.startLocation, hitSlop: slop),
+                        location: TokenDragSelectionBox.adjustedLocalPoint(value.location, hitSlop: slop),
                         unitIndex: unitIndex,
                         clusters: clusters,
                         currentSelectionRange: dragSelectionRange,
@@ -211,8 +226,8 @@ private struct TokenSentenceDragSelectionModifier<C: DragSelectableCluster>: Vie
                 .onEnded { value in
                     guard isDragSelectEnabled, let dragState else { return }
                     dragState.handleDragEnded(
-                        startLocation: value.startLocation,
-                        location: value.location,
+                        startLocation: TokenDragSelectionBox.adjustedLocalPoint(value.startLocation, hitSlop: slop),
+                        location: TokenDragSelectionBox.adjustedLocalPoint(value.location, hitSlop: slop),
                         unitIndex: unitIndex,
                         clusters: clusters,
                         currentSelectionRange: dragSelectionRange,
@@ -221,6 +236,14 @@ private struct TokenSentenceDragSelectionModifier<C: DragSelectableCluster>: Vie
                     )
                 },
                 including: isDragSelectEnabled ? .all : .none
+            )
+            .padding(
+                EdgeInsets(
+                    top: -slop.top,
+                    leading: -slop.leading,
+                    bottom: -slop.bottom,
+                    trailing: -slop.trailing
+                )
             )
     }
 }
@@ -234,6 +257,7 @@ extension View {
         dragSelectionRange: FocusedSentenceSelectionRange?,
         dragState: TokenDragSelectionBox?,
         palette: ThemePalette,
+        hitSlop: EdgeInsets = EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12),
         onDragSelectionChanged: ((FocusedSentenceSelectionRange?) -> Void)?,
         onHoverSentenceChanged: ((Bool) -> Void)?,
         onShortTapPiece: @escaping (Int) -> Void
@@ -247,6 +271,7 @@ extension View {
                 dragSelectionRange: dragSelectionRange,
                 dragState: dragState,
                 palette: palette,
+                hitSlop: hitSlop,
                 onDragSelectionChanged: onDragSelectionChanged,
                 onHoverSentenceChanged: onHoverSentenceChanged,
                 onShortTapPiece: onShortTapPiece
@@ -485,6 +510,7 @@ struct InteractiveSentenceTokensView: View {
             dragSelectionRange: dragSelectionRange,
             dragState: dragState,
             palette: palette,
+            hitSlop: EdgeInsets(top: 6, leading: 12, bottom: 4, trailing: 12),
             onDragSelectionChanged: onDragSelectionChanged,
             onHoverSentenceChanged: onHoverSentenceChanged
         ) { pieceIndex in

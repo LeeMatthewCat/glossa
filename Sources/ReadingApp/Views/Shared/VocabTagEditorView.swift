@@ -123,6 +123,7 @@ struct VocabTagEditorView: View {
                 .font(s.font(compact ? 11.5 : 12, weight: .medium))
                 .foregroundStyle(palette.inkSecondary)
                 .lineLimit(1)
+                .glossaTextSelection(hitSlop: EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 2))
 
             Button {
                 onRemoveTag(tag)

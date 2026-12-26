@@ -53,6 +53,7 @@ struct QuickPreviewSheetView: View {
                     .padding(.vertical, s.pt(3))
                     .background(palette.bgSurfaceSoft, in: Capsule())
                     .overlay(Capsule().stroke(palette.borderStrong, lineWidth: 1))
+                    .glossaTextSelection(hitSlop: EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 4))
             }
 
             Spacer()
@@ -87,7 +88,7 @@ struct QuickPreviewSheetView: View {
                     Text(card.displayForm)
                         .font(s.font(28, weight: .bold, design: .serif))
                         .foregroundStyle(palette.inkPrimary)
-                        .textSelection(.enabled)
+                        .glossaTextSelection(hitSlop: EdgeInsets(top: 8, leading: 10, bottom: 4, trailing: 5))
 
                     SpeakerToggleButton(
                         isActive: appState.isSpeaking && appState.speakingText == card.displayForm,
@@ -104,7 +105,7 @@ struct QuickPreviewSheetView: View {
                     Text(card.ipa)
                         .font(s.font(14, design: .monospaced))
                         .foregroundStyle(palette.inkMuted)
-                        .textSelection(.enabled)
+                        .glossaTextSelection(hitSlop: EdgeInsets(top: 3, leading: 8, bottom: 6, trailing: 5))
                 }
             }
 
@@ -120,20 +121,20 @@ struct QuickPreviewSheetView: View {
                                     .padding(.horizontal, s.pt(6))
                                     .padding(.vertical, s.pt(2))
                                     .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(4), style: .continuous))
-                                    .textSelection(.enabled)
+                                    .glossaTextSelection(hitSlop: EdgeInsets(top: 3, leading: 4, bottom: 3, trailing: 4))
                             }
                             VStack(alignment: .leading, spacing: s.pt(2)) {
                                 if !def.zh.isEmpty {
                                     Text(def.zh)
                                         .font(s.font(14.5, weight: .medium))
                                         .foregroundStyle(palette.inkPrimary)
-                                        .textSelection(.enabled)
+                                        .glossaTextSelection()
                                 }
                                 if !def.en.isEmpty && (def.zh.isEmpty || appState.preferences.showEnglishDefinitions) {
                                     Text(def.en)
                                         .font(s.font(13))
                                         .foregroundStyle(palette.inkSecondary)
-                                        .textSelection(.enabled)
+                                        .glossaTextSelection()
                                 }
                             }
                         }
@@ -150,11 +151,12 @@ struct QuickPreviewSheetView: View {
                 Text(card.zhBrief)
                     .font(s.font(15, weight: .medium))
                     .foregroundStyle(palette.inkPrimary)
-                    .textSelection(.enabled)
+                    .glossaTextSelection()
             } else {
                 Text("離線詞典尚未收錄此詞條釋義，可在單字庫或閱讀時補查系統詞典。")
                     .font(s.font(13))
                     .foregroundStyle(palette.inkMuted)
+                    .glossaTextSelection()
             }
 
             // First example sentence
@@ -177,7 +179,7 @@ struct QuickPreviewSheetView: View {
                             palette: palette
                         )
                     )
-                    .textSelection(.enabled)
+                    .glossaTextSelection()
 
                     if !example.zh.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         Text(
@@ -192,7 +194,7 @@ struct QuickPreviewSheetView: View {
                                 palette: palette
                             )
                         )
-                        .textSelection(.enabled)
+                        .glossaTextSelection()
                     }
                 }
                 .padding(s.pt(14))

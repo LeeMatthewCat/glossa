@@ -40,14 +40,14 @@ struct MorphemeHubHomeView: View {
                 Text("詞素庫")
                     .font(s.font(28, weight: .bold))
                     .foregroundStyle(palette.inkPrimary)
-                    .textSelection(.enabled)
+                    .glossaTextSelection()
                     .padding(.leading, appState.sidebarCollapsed ? s.pt(32) : 0)
 
                 Text("依字根、前綴與後綴建立構詞直覺，點選任一分類進入瀏覽。")
                     .font(s.font(13.5))
                     .foregroundStyle(palette.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+                    .glossaTextSelection()
                     .padding(.leading, appState.sidebarCollapsed ? s.pt(32) : 0)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -225,12 +225,12 @@ struct MorphemeHubHomeView: View {
                         .foregroundStyle(palette.inkPrimary)
                         .lineLimit(1)
                         .fixedSize()
-                        .textSelection(.enabled)
+                        .glossaTextSelection()
 
                     quizStripSubtitle(activeSession: activeSession)
                         .lineLimit(1)
                         .fixedSize()
-                        .textSelection(.enabled)
+                        .glossaTextSelection()
                 }
 
                 Spacer(minLength: s.pt(12))
@@ -247,11 +247,11 @@ struct MorphemeHubHomeView: View {
                         .font(s.font(16, weight: .bold))
                         .foregroundStyle(palette.inkPrimary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                        .glossaTextSelection()
 
                     quizStripSubtitle(activeSession: activeSession)
                         .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                        .glossaTextSelection()
                 }
 
                 WrappingFlowLayout(horizontalSpacing: s.pt(10), verticalSpacing: s.pt(8)) {

@@ -147,13 +147,13 @@ struct MorphemeAffixDetailView: View {
                     Text(detail.displayForm)
                         .font(s.font(34, weight: .bold))
                         .foregroundStyle(accentColor)
-                        .textSelection(.enabled)
+                        .glossaTextSelection()
 
                     Text(metaParts.joined(separator: " · "))
                         .font(s.font(13.5))
                         .foregroundStyle(palette.inkMuted)
                         .lineLimit(2)
-                        .textSelection(.enabled)
+                        .glossaTextSelection()
                 }
 
                 if detail.affix.hasMultipleSurfaceForms {
@@ -161,7 +161,7 @@ struct MorphemeAffixDetailView: View {
                         .font(s.font(13))
                         .foregroundStyle(palette.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                        .glossaTextSelection()
                 }
 
                 if detail.meaningCards.count > 1,
@@ -171,7 +171,7 @@ struct MorphemeAffixDetailView: View {
                         .foregroundStyle(palette.inkSecondary)
                         .lineSpacing(s.pt(3))
                         .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                        .glossaTextSelection()
                         .padding(.top, s.pt(2))
                 }
             }
@@ -213,7 +213,7 @@ struct MorphemeAffixDetailView: View {
                         .font(s.font(14.5, weight: .bold))
                         .foregroundStyle(palette.inkPrimary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                        .glossaTextSelection()
 
                     if !card.detail.isEmpty {
                         Text(card.detail)
@@ -221,7 +221,7 @@ struct MorphemeAffixDetailView: View {
                             .foregroundStyle(palette.inkSecondary)
                             .lineSpacing(s.pt(3))
                             .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
+                            .glossaTextSelection()
                     }
                 }
                 .padding(.horizontal, s.pt(18))
@@ -382,7 +382,7 @@ struct MorphemeAffixDetailView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .textSelection(.enabled)
+            .glossaTextSelection(hitSlop: EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 6))
 
             Button {
                 _ = appState.collectWordFromAffixDetail(

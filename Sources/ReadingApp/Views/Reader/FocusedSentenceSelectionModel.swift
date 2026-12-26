@@ -51,7 +51,8 @@ public enum FocusedSentencePointerResolution: Equatable, Sendable {
 /// Pure, testable state machine for Scheme 2 focused-sentence interaction:
 /// short press/release triggers instant word lookup, while press-and-drag selects a continuous span.
 public struct FocusedSentenceSelectionCoordinator: Equatable, Sendable {
-    public static let dragDistanceThreshold: CGFloat = 6.0
+    public static let dragDistanceThreshold: CGFloat = 4.0
+    public static let tapHitTolerance: CGFloat = 2.0
 
     public private(set) var anchorPieceIndex: Int? = nil
     public private(set) var directTapPieceIndex: Int? = nil
@@ -161,8 +162,17 @@ public struct FocusedSentenceSelectionCoordinator: Equatable, Sendable {
         let crossedPiece = current != anchor
 
         if isDraggingSelection || distance >= Self.dragDistanceThreshold || crossedPiece {
+            if !isDraggingSelection && directTapPieceIndex == nil,
+               let directionalAnchor = directionalGapAnchor(
+                   anchorPoint: anchorPoint,
+                   dragPoint: point,
+                   pieceRects: pieceRects
+               ) {
+                anchorPieceIndex = directionalAnchor
+            }
             isDraggingSelection = true
-            let range = FocusedSentenceSelectionRange(lowerBound: anchor, upperBound: current)
+            let effectiveAnchor = anchorPieceIndex ?? anchor
+            let range = FocusedSentenceSelectionRange(lowerBound: effectiveAnchor, upperBound: current)
             selectedRange = range
             return range
         }
@@ -264,7 +274,9 @@ public struct FocusedSentenceSelectionCoordinator: Equatable, Sendable {
 
     private func exactHitPiece(at point: CGPoint, pieceRects: [Int: CGRect]) -> Int? {
         let matches = pieceRects.compactMap { key, rect -> (index: Int, rect: CGRect)? in
-            guard rect.width > 0.5 && rect.height > 0.5 && rect.contains(point) else { return nil }
+            guard rect.width > 0.5 && rect.height > 0.5 else { return nil }
+            let expanded = rect.insetBy(dx: -Self.tapHitTolerance, dy: -Self.tapHitTolerance)
+            guard expanded.contains(point) else { return nil }
             return (key, rect)
         }
         return matches.min(by: { lhs, rhs in
@@ -272,6 +284,57 @@ public struct FocusedSentenceSelectionCoordinator: Equatable, Sendable {
             let dr = hypot(point.x - rhs.rect.midX, point.y - rhs.rect.midY)
             return dl < dr
         })?.index
+    }
+
+    private func directionalGapAnchor(
+        anchorPoint: CGPoint,
+        dragPoint: CGPoint,
+        pieceRects: [Int: CGRect]
+    ) -> Int? {
+        let valid: [(index: Int, rect: CGRect)] = pieceRects.compactMap { key, rect in
+            (rect.width > 0.5 && rect.height > 0.5) ? (key, rect) : nil
+        }
+        guard !valid.isEmpty else { return nil }
+
+        let avgHeight = valid.reduce(CGFloat(0)) { $0 + $1.rect.height } / CGFloat(valid.count)
+        let lineTolerance = max(10, avgHeight * 0.55)
+        let sorted = valid.sorted { lhs, rhs in
+            if abs(lhs.rect.midY - rhs.rect.midY) > lineTolerance {
+                return lhs.rect.midY < rhs.rect.midY
+            }
+            return lhs.rect.minX < rhs.rect.minX
+        }
+
+        var lines: [[(index: Int, rect: CGRect)]] = []
+        for entry in sorted {
+            if let last = lines.last, let ref = last.first, abs(entry.rect.midY - ref.rect.midY) <= lineTolerance {
+                lines[lines.count - 1].append(entry)
+            } else {
+                lines.append([entry])
+            }
+        }
+
+        guard let targetLine = lines.min(by: { lhs, rhs in
+            let lhsDist = verticalDistance(of: anchorPoint.y, toLine: lhs)
+            let rhsDist = verticalDistance(of: anchorPoint.y, toLine: rhs)
+            if abs(lhsDist.band - rhsDist.band) > 0.5 {
+                return lhsDist.band < rhsDist.band
+            }
+            return lhsDist.center < rhsDist.center
+        }), targetLine.count >= 2 else {
+            return nil
+        }
+
+        for pair in zip(targetLine, targetLine.dropFirst()) {
+            if pair.0.rect.maxX <= anchorPoint.x && anchorPoint.x <= pair.1.rect.minX {
+                if dragPoint.x > anchorPoint.x + 0.5 {
+                    return pair.1.index
+                } else if dragPoint.x < anchorPoint.x - 0.5 {
+                    return pair.0.index
+                }
+            }
+        }
+        return nil
     }
 
     private func verticalDistance(
