@@ -1,3 +1,6 @@
+import ".scratch/assets/menu-eye-slash.svg" as iconEyeSlash
+import ".scratch/assets/menu-tag.svg" as iconTag
+import ".scratch/assets/menu-trash.svg" as iconTrash
 import ".scratch/tokens/colors.elyx" as c
 
 export primaryButton = frame {
@@ -79,10 +82,87 @@ export searchInput = frame {
   }
 }
 
-export fourWayStatusControl = frame {
-  doc: "四段單字狀態切換 [ 暫存 | 不會 | 不熟 | 已掌握 ]，對齊 FourWayVocabStatusControl.swift（284x36）",
+export slidingSegmentedControl = frame {
+  doc: "通用滑動分段控制器（SlidingSegmentedControl，.neutralPrimary 白色凸起膠囊）：全 App 凡膠囊分段切換（設定外觀主題、介面縮放、字級、語速、分頁、詞素篩選等）一律共用此元件，切換須透過 matchedGeometryEffect 連續滑動（例：第 1 項切到第 3 項時順暢滑過第 2 項），不可瞬間跳換。",
   left: 40px,
   top: 325px,
+  width: .auto,
+  height: 36px,
+  layout: {stack: {align-items: .center, item-gap: 2px}},
+  fill: c.colors.bg-surface-soft,
+  border: c.colors.border-hairline,
+  corner-radius: 9px,
+  padding: 3px,
+  children: [segOpt1, segOpt2, segOpt3, segOpt4],
+
+  segOpt1 = frame {
+    width: .auto,
+    height: 30px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    corner-radius: 6px,
+    padding: [0px, 14px],
+    children: segOpt1Label,
+
+    segOpt1Label = text {
+      fill: c.colors.ink-secondary,
+      contents: "小",
+      font-size: 13
+    }
+  }
+
+  segOpt2 = frame {
+    width: .auto,
+    height: 30px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: c.colors.bg-surface,
+    border: c.colors.border-hairline,
+    corner-radius: 6px,
+    padding: [0px, 14px],
+    children: segOpt2Label,
+
+    segOpt2Label = text {
+      fill: c.colors.ink-primary,
+      contents: "標準",
+      font-size: 13,
+      font-style: "Bold"
+    }
+  }
+
+  segOpt3 = frame {
+    width: .auto,
+    height: 30px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    corner-radius: 6px,
+    padding: [0px, 14px],
+    children: segOpt3Label,
+
+    segOpt3Label = text {
+      fill: c.colors.ink-secondary,
+      contents: "大",
+      font-size: 13
+    }
+  }
+
+  segOpt4 = frame {
+    width: .auto,
+    height: 30px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    corner-radius: 6px,
+    padding: [0px, 14px],
+    children: segOpt4Label,
+
+    segOpt4Label = text {
+      fill: c.colors.ink-secondary,
+      contents: "特大",
+      font-size: 13
+    }
+  }
+}
+
+export fourWayStatusControl = frame {
+  doc: "四段單字狀態切換，共用 SlidingSegmentedControl 連續滑動動畫與語意底色",
+  left: 40px,
+  top: 445px,
   width: 284px,
   height: 36px,
   layout: {stack: {align-items: .center, item-gap: 2px}},
@@ -152,9 +232,9 @@ export fourWayStatusControl = frame {
 }
 
 export familiarityControl = frame {
-  doc: "三段熟悉度切換 [ 不會 | 不熟 | 已掌握 ]，對應 FamiliaritySegmentedControl",
+  doc: "三段熟悉度切換，共用 SlidingSegmentedControl 連續滑動動畫",
   left: 40px,
-  top: 415px,
+  top: 545px,
   width: 214px,
   height: 32px,
   layout: {stack: {align-items: .center, item-gap: 2px}},
@@ -212,7 +292,7 @@ export familiarityControl = frame {
 export statusPill = frame {
   doc: "圓角標籤膠囊，可覆寫填色與字色作為詞素／狀態／來源標籤",
   left: 40px,
-  top: 495px,
+  top: 640px,
   width: .auto,
   height: .auto,
   layout: {stack: {align-items: .center, item-gap: 6px}},
@@ -233,7 +313,7 @@ export statusPill = frame {
 export surfaceCard = frame {
   doc: "標準卡片容器，對應 ThemedChrome.themedSurface（10px 圓角、1px hairline 外框）",
   left: 40px,
-  top: 565px,
+  top: 725px,
   width: 320px,
   height: .auto,
   layout: {stack: {direction: .column, item-gap: 6px}},
@@ -255,5 +335,166 @@ export surfaceCard = frame {
     fill: c.colors.ink-secondary,
     contents: "卡片說明文字或統計摘要內容。",
     font-size: 12.5
+  }
+}
+
+export confirmModal = frame {
+  doc: "自訂確認彈窗（GlossaConfirmModalCard，寬 448px、圓角 16px），全面取代 macOS 原生 .alert；實作時搭配全視窗 backdropScrim 遮罩，點擊外部或 Esc 可關閉。危險操作使用實心 unknown-dot 按鈕，一般確認改用 accent。",
+  left: 680px,
+  top: 40px,
+  width: 448px,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 14px}},
+  fill: c.colors.bg-surface,
+  border: c.colors.border-hairline,
+  corner-radius: 16px,
+  padding: [22px, 24px],
+  children: [modalTitle, modalMessage, modalActions],
+
+  modalTitle = text {
+    width: 100%,
+    fill: c.colors.ink-primary,
+    contents: "確定要刪除此項目？",
+    font-size: 16.5,
+    font-style: "Bold"
+  }
+
+  modalMessage = text {
+    width: 100%,
+    fill: c.colors.ink-secondary,
+    contents: "刪除後將無法復原，相關紀錄也會一併移除。",
+    font-size: 13.5
+  }
+
+  modalActions = frame {
+    width: 100%,
+    height: .auto,
+    layout: {
+      stack: {justify-content: .end, align-items: .center, item-gap: 10px}
+    },
+    padding: [4px, 0px, 0px],
+    children: [modalCancelBtn, modalConfirmBtn],
+
+    modalCancelBtn = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      fill: c.colors.bg-surface-soft,
+      border: c.colors.border-strong,
+      corner-radius: 8px,
+      padding: [8px, 16px],
+      children: modalCancelLabel,
+
+      modalCancelLabel = text {
+        fill: c.colors.ink-primary,
+        contents: "取消",
+        font-size: 13,
+        font-style: "Bold"
+      }
+    }
+
+    modalConfirmBtn = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      fill: c.colors.unknown-dot,
+      corner-radius: 8px,
+      padding: [8px, 16px],
+      children: modalConfirmLabel,
+
+      modalConfirmLabel = text {
+        fill: c.colors.accent-ink,
+        contents: "刪除",
+        font-size: 13,
+        font-style: "Bold"
+      }
+    }
+  }
+}
+
+export popoverMenu = frame {
+  doc: "自訂 Popover 選單（GlossaPopoverMenuCard，圓角 10px、無外框 15px 語意圖示），全面取代 macOS 原生 Menu（單字詳情 ⋯、查詞底盤 ⋯、標籤 ⋯、詞素排序 ⌄ 與聚焦句右鍵選單皆共用此樣式）。",
+  left: 680px,
+  top: 260px,
+  width: 196px,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 2px}},
+  fill: c.colors.bg-surface,
+  border: c.colors.border-strong,
+  corner-radius: 10px,
+  padding: 5px,
+  children: [menuItemProper, menuItemIgnore, menuDivider, menuItemRemove],
+
+  menuItemProper = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {align-items: .center, item-gap: 9px}},
+    corner-radius: 6px,
+    padding: [7px, 10px],
+    children: [menuProperIcon, menuProperLabel],
+
+    menuProperIcon = asset {
+      width: 15px,
+      height: 15px,
+      fill: c.colors.proper-dot,
+      contents: iconTag
+    }
+
+    menuProperLabel = text {
+      fill: c.colors.ink-secondary,
+      contents: "標為專有名詞",
+      font-size: 13
+    }
+  }
+
+  menuItemIgnore = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {align-items: .center, item-gap: 9px}},
+    corner-radius: 6px,
+    padding: [7px, 10px],
+    children: [menuIgnoreIcon, menuIgnoreLabel],
+
+    menuIgnoreIcon = asset {
+      width: 15px,
+      height: 15px,
+      fill: c.colors.ink-secondary,
+      contents: iconEyeSlash
+    }
+
+    menuIgnoreLabel = text {
+      fill: c.colors.ink-secondary,
+      contents: "標為已忽略",
+      font-size: 13
+    }
+  }
+
+  menuDivider = frame {
+    width: 100%,
+    height: 1px,
+    fill: c.colors.border-hairline
+  }
+
+  menuItemRemove = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {align-items: .center, item-gap: 9px}},
+    corner-radius: 6px,
+    padding: [7px, 10px],
+    children: [menuRemoveIcon, menuRemoveLabel],
+
+    menuRemoveIcon = asset {
+      width: 15px,
+      height: 15px,
+      fill: c.colors.unknown-ink,
+      contents: iconTrash
+    }
+
+    menuRemoveLabel = text {
+      fill: c.colors.unknown-ink,
+      contents: "移出單字庫",
+      font-size: 13,
+      font-style: "Bold"
+    }
   }
 }

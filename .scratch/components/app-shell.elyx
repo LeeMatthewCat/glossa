@@ -1,4 +1,9 @@
 import ".scratch/assets/glossa-app-icon.png" as glossaIcon
+import ".scratch/assets/nav-book-closed.svg" as iconBook
+import ".scratch/assets/nav-character-book.svg" as iconMorpheme
+import ".scratch/assets/nav-doc-text.svg" as iconDoc
+import ".scratch/assets/nav-gearshape.svg" as iconGear
+import ".scratch/assets/nav-quiz-cards.svg" as iconQuiz
 import ".scratch/tokens/colors.elyx" as c
 
 export windowChrome = frame {
@@ -50,7 +55,7 @@ export windowChrome = frame {
 }
 
 export sidebar = frame {
-  doc: "固定寬度 216px 主側邊欄，完全對齊 RootShellView.swift（品牌列 + 導覽項目 + 底部設定）",
+  doc: "固定寬度 216px 主側邊欄，完全對齊 RootShellView.swift（品牌列 + 4 項含圖示導覽 + 底部導覽列小卡插槽 + 設定）",
   left: 40px,
   top: 120px,
   width: 216px,
@@ -71,7 +76,7 @@ export sidebar = frame {
       width: 100%,
       height: .auto,
       layout: {stack: {justify-content: .space-between, align-items: .center}},
-      padding: [0px, 6px],
+      padding: [0px, 10px],
       children: [brandLeft, collapseBtn],
 
       brandLeft = frame {
@@ -81,8 +86,8 @@ export sidebar = frame {
         children: [brandMark, brandName],
 
         brandMark = asset {
-          width: 28px,
-          height: 28px,
+          width: 26px,
+          height: 26px,
           contents: glossaIcon
         }
 
@@ -128,7 +133,7 @@ export sidebar = frame {
       width: 100%,
       height: .auto,
       layout: {stack: {direction: .column, item-gap: 3px}},
-      children: [navArticles, navVocab, navQuiz],
+      children: [navArticles, navVocab, navMorphemes, navQuiz],
 
       navArticles = frame {
         width: 100%,
@@ -137,13 +142,27 @@ export sidebar = frame {
         fill: c.colors.bg-active,
         corner-radius: 8px,
         padding: [8px, 10px],
-        children: [navArticlesLabel, navArticlesCount],
+        children: [navArticlesLeft, navArticlesCount],
 
-        navArticlesLabel = text {
-          fill: c.colors.accent,
-          contents: "文章庫",
-          font-size: 14,
-          font-style: "Bold"
+        navArticlesLeft = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 10px}},
+          children: [navArticlesIcon, navArticlesLabel],
+
+          navArticlesIcon = asset {
+            width: 16px,
+            height: 16px,
+            fill: c.colors.accent,
+            contents: iconDoc
+          }
+
+          navArticlesLabel = text {
+            fill: c.colors.accent,
+            contents: "文章庫",
+            font-size: 14,
+            font-style: "Bold"
+          }
         }
 
         navArticlesCount = text {
@@ -159,17 +178,66 @@ export sidebar = frame {
         layout: {stack: {justify-content: .space-between, align-items: .center}},
         corner-radius: 8px,
         padding: [8px, 10px],
-        children: [navVocabLabel, navVocabCount],
+        children: [navVocabLeft, navVocabCount],
 
-        navVocabLabel = text {
-          fill: c.colors.ink-secondary,
-          contents: "單字庫",
-          font-size: 14
+        navVocabLeft = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 10px}},
+          children: [navVocabIcon, navVocabLabel],
+
+          navVocabIcon = asset {
+            width: 16px,
+            height: 16px,
+            fill: c.colors.ink-secondary,
+            contents: iconBook
+          }
+
+          navVocabLabel = text {
+            fill: c.colors.ink-secondary,
+            contents: "單字庫",
+            font-size: 14
+          }
         }
 
         navVocabCount = text {
           fill: c.colors.ink-muted,
           contents: "138",
+          font-size: 12.5
+        }
+      }
+
+      navMorphemes = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        corner-radius: 8px,
+        padding: [8px, 10px],
+        children: [navMorphemesLeft, navMorphemesCount],
+
+        navMorphemesLeft = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 10px}},
+          children: [navMorphemesIcon, navMorphemesLabel],
+
+          navMorphemesIcon = asset {
+            width: 16px,
+            height: 16px,
+            fill: c.colors.ink-secondary,
+            contents: iconMorpheme
+          }
+
+          navMorphemesLabel = text {
+            fill: c.colors.ink-secondary,
+            contents: "詞素庫",
+            font-size: 14
+          }
+        }
+
+        navMorphemesCount = text {
+          fill: c.colors.ink-muted,
+          contents: "2,995",
           font-size: 12.5
         }
       }
@@ -180,12 +248,26 @@ export sidebar = frame {
         layout: {stack: {justify-content: .space-between, align-items: .center}},
         corner-radius: 8px,
         padding: [8px, 10px],
-        children: [navQuizLabel, navQuizBadge],
+        children: [navQuizLeft, navQuizBadge],
 
-        navQuizLabel = text {
-          fill: c.colors.ink-secondary,
-          contents: "測驗",
-          font-size: 14
+        navQuizLeft = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 10px}},
+          children: [navQuizIcon, navQuizLabel],
+
+          navQuizIcon = asset {
+            width: 16px,
+            height: 16px,
+            fill: c.colors.ink-secondary,
+            contents: iconQuiz
+          }
+
+          navQuizLabel = text {
+            fill: c.colors.ink-secondary,
+            contents: "測驗",
+            font-size: 14
+          }
         }
 
         navQuizBadge = frame {
@@ -212,7 +294,14 @@ export sidebar = frame {
     width: 100%,
     height: .auto,
     layout: {stack: {direction: .column, item-gap: 10px}},
-    children: [sideDivider, navSettings],
+    children: [noticeSlot, sideDivider, navSettings],
+
+    noticeSlot = frame {
+      doc: "導覽列小卡插槽（對應 SidebarNoticeStackContainerView）：可插入 .scratch/components/sidebar-notice-card.elyx，未插入時高度為 0 不佔空間。",
+      width: 100%,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 8px}}
+    }
 
     sideDivider = frame {
       width: 100%,
@@ -223,10 +312,17 @@ export sidebar = frame {
     navSettings = frame {
       width: 100%,
       height: .auto,
-      layout: {stack: {align-items: .center}},
+      layout: {stack: {align-items: .center, item-gap: 10px}},
       corner-radius: 8px,
       padding: [8px, 10px],
-      children: navSettingsLabel,
+      children: [navSettingsIcon, navSettingsLabel],
+
+      navSettingsIcon = asset {
+        width: 16px,
+        height: 16px,
+        fill: c.colors.ink-secondary,
+        contents: iconGear
+      }
 
       navSettingsLabel = text {
         fill: c.colors.ink-secondary,
@@ -238,7 +334,7 @@ export sidebar = frame {
 }
 
 export appShell = frame {
-  doc: "Glossa 標準 1440x900 主視窗外框：新功能原型直接實例化此元件，再把內容插進 body > workspace，避免重畫標題列與側邊欄。",
+  doc: "Glossa 標準 1440x900 主視窗外框：新功能原型直接實例化此元件，再把內容插進 body > workspace，避免重畫標題列與側邊欄。背景上下文標註 [背景上下文／勿動]。",
   left: 560px,
   top: 120px,
   width: 1440px,
