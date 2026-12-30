@@ -20,7 +20,7 @@ final class AboutTabAndLicensesGuardTests: XCTestCase {
             "外觀與閱讀",
             "朗讀與測驗",
             "AI 模型",
-            "資料與備份",
+            "資料與安全",
             "說明與教學",
             "關於"
         ])

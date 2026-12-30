@@ -322,7 +322,7 @@ final class Phase51SettingsFlowsTests: XCTestCase {
         appState.reloadAll()
 
         XCTAssertEqual(SettingsTab.allCases.map(\.displayTitle), [
-            "外觀與閱讀", "朗讀與測驗", "AI 模型", "資料與備份", "說明與教學", "關於"
+            "外觀與閱讀", "朗讀與測驗", "AI 模型", "資料與安全", "說明與教學", "關於"
         ])
 
         // Verify updated quiz shortcut includes `1` and `2` (without old `3`)

@@ -53,6 +53,7 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
     private let lock = NSLock()
     private var _transport: (any AIHTTPTransport)?
     private var _keyStore: any APIKeyStoring
+    private var _keyStoreUnlockHandler: (@Sendable () async throws -> Void)?
     private var _now: @Sendable () -> Date
     private let _retrySleep: (@Sendable (UInt64) async throws -> Void)?
 
@@ -101,6 +102,87 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         lock.withLock {
             _keyStore = keyStore
             cachedKeys.removeAll()
+        }
+    }
+
+    /// Registers an async interactive unlock hook (e.g., synchronized post-update Keychain guide)
+    /// invoked before credential reads when `keyStore.requiresDeferredInteractiveUnlock` is true.
+    public func setKeyStoreUnlockHandler(_ handler: (@Sendable () async throws -> Void)?) {
+        lock.withLock { _keyStoreUnlockHandler = handler }
+    }
+
+    public var keyStoreRequiresDeferredUnlock: Bool {
+        lock.withLock { _keyStore.requiresDeferredInteractiveUnlock }
+    }
+
+    public func clearAPIKeyCache() {
+        lock.withLock { cachedKeys.removeAll() }
+    }
+
+    public func clearKeyReadFailureCooldown() {
+        lock.withLock {
+            cachedKeys = cachedKeys.filter { _, entry in
+                if case .failed = entry { return false }
+                return true
+            }
+        }
+    }
+
+    public func recordKeyReadFailureCooldown(
+        error: any Error,
+        providers: [AIProviderKind] = AIProviderKind.allCases
+    ) {
+        let retryAfter = currentDate.addingTimeInterval(Self.keyReadFailureCooldownSeconds)
+        lock.withLock {
+            for provider in providers {
+                cachedKeys[provider] = .failed(error: error, retryAfter: retryAfter)
+            }
+        }
+    }
+
+    public func isKeyReadFailureCoolingDown(for provider: AIProviderKind) -> Bool {
+        let now = currentDate
+        return lock.withLock {
+            if case .failed(_, let retryAfter) = cachedKeys[provider] {
+                return now < retryAfter
+            }
+            return false
+        }
+    }
+
+    /// Runs the deferred interactive unlock handler (if required and not inside failure cooldown).
+    public func prepareCredentialsIfNeeded(for providers: [AIProviderKind]) async throws {
+        let keyProviders = providers.filter(\.requiresAPIKey)
+        guard !keyProviders.isEmpty else { return }
+
+        let (store, unlockHandler, cachedSnapshot) = lock.withLock {
+            (_keyStore, _keyStoreUnlockHandler, cachedKeys)
+        }
+        let now = currentDate
+        var allCoolingDown = true
+        var lastCooldownError: (any Error)? = nil
+        for provider in keyProviders {
+            if case .failed(let error, let retryAfter) = cachedSnapshot[provider], now < retryAfter {
+                lastCooldownError = error
+            } else {
+                allCoolingDown = false
+                break
+            }
+        }
+        if allCoolingDown, let lastCooldownError {
+            throw lastCooldownError
+        }
+
+        guard store.requiresDeferredInteractiveUnlock, let unlockHandler else {
+            return
+        }
+
+        do {
+            try await unlockHandler()
+            clearKeyReadFailureCooldown()
+        } catch {
+            recordKeyReadFailureCooldown(error: error, providers: AIProviderKind.allCases)
+            throw error
         }
     }
 
@@ -452,6 +534,9 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         }
 
         let candidates = orderedCandidateModels(in: config, queue: queueKind, skipModelId: skipModelId)
+        if !candidates.isEmpty {
+            try await prepareCredentialsIfNeeded(for: candidates.map(\.provider))
+        }
         var newlyInvalidToToast: [AIProviderKind] = []
         var lastKeyReadError: (any Error)? = nil
         var lastDecodingError: AIError? = nil
@@ -685,6 +770,16 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         throw AIError.noAvailableModel(newlyInvalidProviders: [])
     }
 
+    /// Async counterpart to `ensureDecisionQueueCredentialsReady(in:)` that invokes any deferred
+    /// interactive unlock handler before inspecting decision-queue credentials.
+    public func ensureDecisionQueueCredentialsReadyAsync(in config: AISettingsConfig) async throws {
+        let enabled = config.decisionModels.filter(\.isEnabled)
+        if !enabled.isEmpty {
+            try await prepareCredentialsIfNeeded(for: enabled.map(\.provider))
+        }
+        try ensureDecisionQueueCredentialsReady(in: config)
+    }
+
     /// Verifies transport, provider auth state, and Google AI Studio API key once before spawning concurrent batches.
     public func ensureDecisionModelCredentialsReady() throws {
         _ = try resolveDecisionModelContext()
@@ -698,6 +793,7 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         maxOutputTokens: Int = 1024
     ) async throws -> AITextGenerationResponse {
         try Task.checkCancellation()
+        try await prepareCredentialsIfNeeded(for: [.google])
         let (transport, key) = try resolveDecisionModelContext()
         try Task.checkCancellation()
 
@@ -765,6 +861,9 @@ public final class AIQueueOrchestrator: @unchecked Sendable {
         guard model.isEnabled else { return false }
         if lock.withLock({ invalidKeyProviders.contains(model.provider) }) { return false }
         if model.provider.requiresAPIKey {
+            if keyStore.requiresDeferredInteractiveUnlock {
+                return !isKeyReadFailureCoolingDown(for: model.provider)
+            }
             let key = try loadCachedAPIKey(for: model.provider, store: keyStore)?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if key.isEmpty { return false }

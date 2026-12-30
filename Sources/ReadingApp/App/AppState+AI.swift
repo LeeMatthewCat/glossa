@@ -148,6 +148,14 @@ public final class AIProviderConfigSheetModel {
     }
 
     public func loadInitialStateAndAutoFetchIfNeeded() async {
+        if appState.shouldTriggerPostUpdateKeychainGuide() {
+            let authorized = await appState.performPostUpdateKeychainAuthorization()
+            guard authorized else {
+                apiKeyDraft = ""
+                customBaseURLDraft = appState.aiSettings.customOpenAIBaseURL
+                return
+            }
+        }
         syncDraftsFromAppState()
         if appState.hasStoredCredentials(for: selectedProvider) {
             await fetchModels(isAuto: true)
@@ -304,6 +312,11 @@ extension AppState {
     /// Returns true when the provider has a saved API key (or a configured custom OpenAI-compatible URL),
     /// regardless of whether the key was later flagged invalid, so the config sheet knows whether to auto-verify.
     public func hasStoredCredentials(for provider: AIProviderKind) -> Bool {
+        if dualAPIKeyStore.requiresDeferredInteractiveUnlock {
+            let usedInQueues = aiSettings.textModels.contains(where: { $0.provider == provider })
+                || aiSettings.decisionModels.contains(where: { $0.provider == provider })
+            return usedInQueues || dualAPIKeyStore.keychainStore.hasAnyItemMetadata()
+        }
         let hasKey = ((try? service.apiKey(for: provider)) ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .isEmpty == false
@@ -336,9 +349,31 @@ extension AppState {
         }
     }
 
+    private func handleAPIKeyStorageReadError(_ error: APIKeyStorageError) {
+        switch error {
+        case .localFileDecryptionFailed:
+            presentResetAPIKeyNotice()
+        case .keychainAccessDenied, .keychainAuthNotPermanent:
+            break
+        case .keychainUnavailable, .localFileIOFailed:
+            showSidebarToast(
+                badge: .error,
+                title: "讀取金鑰失敗",
+                description: error.localizedDescription,
+                duration: .long
+            )
+        }
+    }
+
     public func apiKey(for provider: AIProviderKind) -> String {
+        if dualAPIKeyStore.requiresDeferredInteractiveUnlock {
+            return ""
+        }
         do {
             return try service.apiKey(for: provider) ?? ""
+        } catch let error as APIKeyStorageError {
+            handleAPIKeyStorageReadError(error)
+            return ""
         } catch {
             showSidebarToast(
                 badge: .error,
@@ -354,6 +389,10 @@ extension AppState {
         do {
             try service.setAPIKey(key, for: provider)
             reconcileInvalidAPIKeyNoticeAfterKeyUpdate(clearedProvider: provider)
+            let cleaned = key?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !cleaned.isEmpty {
+                dismissResetAPIKeyNotice()
+            }
             aiRuntimeRevision += 1
         } catch {
             showSidebarToast(
@@ -562,6 +601,10 @@ extension AppState {
             if case .noAvailableModel(let newlyInvalid) = error {
                 notifyInvalidAIProvidersIfNeeded(newlyInvalid, degradedToOffline: true)
             }
+            aiRuntimeRevision += 1
+            return fallback
+        } catch let error as APIKeyStorageError {
+            handleAPIKeyStorageReadError(error)
             aiRuntimeRevision += 1
             return fallback
         } catch let error as ReadingCoreError {

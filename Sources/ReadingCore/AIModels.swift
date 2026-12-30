@@ -25,10 +25,17 @@ public protocol AIHTTPTransport: Sendable {
     func send(_ request: URLRequest) async throws -> AIHTTPResponse
 }
 
-/// Thin credential storage boundary isolating API keys from SQLite backups (macOS Keychain in production).
+/// Thin credential storage boundary isolating API keys from SQLite backups (macOS Keychain or local encrypted file in production).
 public protocol APIKeyStoring: Sendable {
+    /// True when the store has persisted credentials that have not yet been unlocked for this app binary
+    /// and reading them synchronously on the main thread should be deferred to an async unlock flow.
+    var requiresDeferredInteractiveUnlock: Bool { get }
     func apiKey(for provider: AIProviderKind) throws -> String?
     func setAPIKey(_ key: String?, for provider: AIProviderKind) throws
+}
+
+public extension APIKeyStoring {
+    var requiresDeferredInteractiveUnlock: Bool { false }
 }
 
 /// Thread-safe in-memory API key store used in tests and non-Keychain environments.

@@ -60,10 +60,31 @@ private struct RootShellContentView: View {
             .background(palette.bgCanvas)
             .animation(.easeOut(duration: 0.2), value: appState.sidebarCollapsed)
             .animation(.easeOut(duration: 0.2), value: isDistractionFreeMorphemeQuiz)
-            .environment(\.glossaModalPresenter, modalPresenter)
+            .glossaBackdropModal(
+                isPresented: appState.keychainDeniedFallbackContext != nil,
+                palette: palette,
+                onDismiss: {
+                    appState.dismissKeychainDeniedFallbackModal()
+                }
+            ) {
+                KeychainDeniedFallbackModalView(appState: appState, palette: palette)
+                    .environment(\.interfaceScale, uiScale)
+            }
 
             GlossaWindowModalHostView(presenter: modalPresenter)
+
+            if appState.keychainSyncGuideState.isVisible {
+                KeychainSyncGuideOverlayView(
+                    theme: appState.preferences.theme,
+                    palette: palette,
+                    sidebarVisibleWidth: (!appState.sidebarCollapsed && !isDistractionFreeMorphemeQuiz) ? s.pt(216) : 0
+                )
+                .zIndex(998)
+                .transition(.opacity)
+            }
         }
+        .environment(\.glossaModalPresenter, modalPresenter)
+        .animation(.easeOut(duration: 0.18), value: appState.keychainSyncGuideState.isVisible)
     }
 
     // MARK: - Left Sidebar

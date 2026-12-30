@@ -1,0 +1,89 @@
+// 僅供 Phase 7-5.5 原型全視窗定位參考的閱讀背景工作區（[背景上下文／勿動]）
+import ".scratch/tokens/colors.elyx" as c
+
+export readerWorkspaceBackdrop = frame {
+  doc: "[背景上下文／勿動] 模擬 Glossa 閱讀中主畫面背景（1224×866），供檢視三種事前引導彈窗在 1440×900 全視窗中的實際視覺位置與比例。",
+  left: 40px,
+  top: 40px,
+  width: 1224px,
+  height: 866px,
+  layout: {
+    stack: {direction: .column, align-items: .center, item-gap: 24px}
+  },
+  fill: c.colors.bg-canvas,
+  padding: [48px, 80px],
+  children: articleCol,
+
+  articleCol = frame {
+    width: 720px,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 18px}},
+    children: [metaRow, artTitle, focusSentCard, para2, para3],
+
+    metaRow = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [metaLeft, metaRight],
+
+      metaLeft = text {
+        fill: c.colors.ink-muted,
+        contents: "The Atlantic · 閱讀進度 12%",
+        font-size: 12
+      }
+
+      metaRight = text {
+        fill: c.colors.ink-muted,
+        contents: "聚焦句 2 / 18",
+        font-size: 12
+      }
+    }
+
+    artTitle = text {
+      width: 100%,
+      fill: c.colors.ink-primary,
+      contents: "How Quiet Tools Reshape Deep Reading",
+      font-size: 28,
+      font-style: "Bold"
+    }
+
+    focusSentCard = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {direction: .column, item-gap: 8px}},
+      fill: c.colors.bg-surface,
+      border: c.colors.border-hairline,
+      corner-radius: 12px,
+      padding: [16px, 20px],
+      children: [sentEn, sentZh],
+
+      sentEn = text {
+        width: 100%,
+        fill: c.colors.ink-primary,
+        contents: "When software stays out of the way, readers recover the patience required for complex prose and unfamiliar vocabulary.",
+        font-size: 18
+      }
+
+      sentZh = text {
+        width: 100%,
+        fill: c.colors.ink-secondary,
+        contents: "當軟體不喧賓奪主地退居幕後，讀者便能重拾面對複雜散文與陌生詞彙所需的耐心。",
+        font-size: 14
+      }
+    }
+
+    para2 = text {
+      width: 100%,
+      fill: c.colors.ink-secondary,
+      contents: "Most modern reading environments interrupt attention with popups, badges, and credential prompts that arrive at the exact moment curiosity peaks. A well-crafted desktop reader treats every interruption as a debt that must be justified.",
+      font-size: 17
+    }
+
+    para3 = text {
+      width: 100%,
+      fill: c.colors.ink-muted,
+      contents: "Over weeks of daily practice, small reductions in friction compound into lasting reading habits, turning scattered lookups into a cohesive personal vocabulary.",
+      font-size: 17
+    }
+  }
+}

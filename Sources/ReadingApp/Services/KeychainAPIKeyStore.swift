@@ -1,78 +1,397 @@
 import Foundation
-import Security
+import LocalAuthentication
 import ReadingCore
+import Security
 
-/// Production `APIKeyStoring` backed by macOS Keychain (never written into SQLite or backup files).
+/// Result of a single macOS Keychain secret-data read.
+public enum KeychainReadResult: Equatable, Sendable {
+    case found(Data)
+    case notFound
+    case authFailed(status: Int32)
+    case error(status: Int32)
+}
+
+/// Outcome of a Keychain secret read, including whether the call required interactive user approval.
+public struct KeychainReadOutcome: Equatable, Sendable {
+    public let result: KeychainReadResult
+    public let requiredUserInteraction: Bool
+
+    public init(result: KeychainReadResult, requiredUserInteraction: Bool = false) {
+        self.result = result
+        self.requiredUserInteraction = requiredUserInteraction
+    }
+}
+
+/// Thin injectable system boundary around macOS Keychain APIs so unit and flow tests
+/// never trigger real system password dialogs.
+public protocol KeychainBackend: Sendable {
+    /// Non-secret metadata-only existence check (`kSecReturnAttributes: true`, never `kSecReturnData`).
+    func itemExists(service: String, account: String) -> Bool
+    func readItem(service: String, account: String, allowUserInteraction: Bool) -> KeychainReadOutcome
+    func writeItem(service: String, account: String, label: String, data: Data) -> OSStatus
+    func deleteItem(service: String, account: String) -> OSStatus
+}
+
+/// Production `KeychainBackend` backed by Security.framework and LocalAuthentication.
+public struct SystemKeychainBackend: KeychainBackend {
+    /// Threshold above which a `SecItemCopyMatching` call is considered to have waited on a user dialog.
+    public static let nonInteractiveThresholdSeconds: TimeInterval = 0.35
+
+    public init() {}
+
+    public func itemExists(service: String, account: String) -> Bool {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        let status = SecItemCopyMatching(query as CFDictionary, nil)
+        return status == errSecSuccess
+    }
+
+    public func readItem(service: String, account: String, allowUserInteraction: Bool) -> KeychainReadOutcome {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+
+        if !allowUserInteraction {
+            let context = LAContext()
+            context.interactionNotAllowed = true
+            query[kSecUseAuthenticationContext as String] = context
+            query[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail
+        }
+
+        let start = CFAbsoluteTimeGetCurrent()
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        let elapsed = CFAbsoluteTimeGetCurrent() - start
+        let requiredInteraction = elapsed >= Self.nonInteractiveThresholdSeconds
+
+        if status == errSecSuccess {
+            guard let data = item as? Data else {
+                return KeychainReadOutcome(result: .error(status: errSecDecode), requiredUserInteraction: requiredInteraction)
+            }
+            return KeychainReadOutcome(result: .found(data), requiredUserInteraction: requiredInteraction)
+        }
+        if status == errSecItemNotFound {
+            return KeychainReadOutcome(result: .notFound, requiredUserInteraction: false)
+        }
+        if KeychainAPIKeyStore.isAuthStatus(status) {
+            return KeychainReadOutcome(result: .authFailed(status: status), requiredUserInteraction: requiredInteraction)
+        }
+        return KeychainReadOutcome(result: .error(status: status), requiredUserInteraction: requiredInteraction)
+    }
+
+    public func writeItem(service: String, account: String, label: String, data: Data) -> OSStatus {
+        let baseQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrLabel as String: label
+        ]
+        let updateStatus = SecItemUpdate(baseQuery as CFDictionary, attributes as CFDictionary)
+        if updateStatus == errSecSuccess {
+            return errSecSuccess
+        }
+        if updateStatus == errSecItemNotFound {
+            var addQuery = baseQuery
+            addQuery[kSecValueData as String] = data
+            addQuery[kSecAttrLabel as String] = label
+            addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            return SecItemAdd(addQuery as CFDictionary, nil)
+        }
+        return updateStatus
+    }
+
+    public func deleteItem(service: String, account: String) -> OSStatus {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        let status = SecItemDelete(query as CFDictionary)
+        return status == errSecItemNotFound ? errSecSuccess : status
+    }
+}
+
+/// Consolidated single-item macOS Keychain store (ADR-0020).
+/// Packs all AI provider keys into one JSON dictionary item so users grant "Always Allow"
+/// at most once per app update, while transparently migrating legacy per-provider items.
 public final class KeychainAPIKeyStore: APIKeyStoring, @unchecked Sendable {
-    private let serviceName: String
-    private let lock = NSLock()
-
     public static let defaultServiceName = "com.glossa.apikeys"
+    public static let consolidatedAccount = "glossa_all_providers_v1"
+    public static let consolidatedLabel = "API Key"
 
-    public init(serviceName: String = KeychainAPIKeyStore.defaultServiceName) {
+    private let serviceName: String
+    private let backend: any KeychainBackend
+    private let lock = NSLock()
+    private var cachedDictionary: [AIProviderKind: String]? = nil
+
+    public init(
+        serviceName: String = KeychainAPIKeyStore.defaultServiceName,
+        backend: any KeychainBackend = SystemKeychainBackend()
+    ) {
         self.serviceName = serviceName
+        self.backend = backend
+    }
+
+    public var hasLoadedMemoryCache: Bool {
+        lock.withLock { cachedDictionary != nil }
+    }
+
+    public func hasConsolidatedItemMetadata() -> Bool {
+        backend.itemExists(service: serviceName, account: Self.consolidatedAccount)
+    }
+
+    public func hasLegacyItemMetadata() -> Bool {
+        AIProviderKind.allCases.contains {
+            backend.itemExists(service: serviceName, account: $0.rawValue)
+        }
+    }
+
+    public func hasAnyItemMetadata() -> Bool {
+        hasConsolidatedItemMetadata() || hasLegacyItemMetadata()
+    }
+
+    public func invalidateCache() {
+        lock.withLock { cachedDictionary = nil }
+    }
+
+    /// Reads the consolidated item directly from the backend, bypassing in-memory cache
+    /// (used by Two-Check permanent-authorization verification).
+    public func readConsolidatedItemDirectly(allowUserInteraction: Bool) -> KeychainReadOutcome {
+        backend.readItem(
+            service: serviceName,
+            account: Self.consolidatedAccount,
+            allowUserInteraction: allowUserInteraction
+        )
     }
 
     public func apiKey(for provider: AIProviderKind) throws -> String? {
-        try lock.withLock {
-            let query: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: serviceName,
-                kSecAttrAccount as String: provider.rawValue,
-                kSecReturnData as String: true,
-                kSecMatchLimit as String: kSecMatchLimitOne
-            ]
-            var item: CFTypeRef?
-            let status = SecItemCopyMatching(query as CFDictionary, &item)
-            if status == errSecItemNotFound {
-                return nil
-            }
-            guard status == errSecSuccess else {
-                throw ReadingCoreError.ioError("無法從 Keychain 讀取金鑰（狀態碼 \(status)）。")
-            }
-            guard let data = item as? Data, let key = String(data: data, encoding: .utf8) else {
-                throw ReadingCoreError.ioError("無法解碼 Keychain 金鑰資料。")
-            }
-            return key
+        if let cached = lock.withLock({ cachedDictionary }) {
+            return cached[provider]
         }
+        let loaded = try loadAllKeysUncached(allowUserInteraction: true)
+        return loaded.keys[provider]
     }
 
     public func setAPIKey(_ key: String?, for provider: AIProviderKind) throws {
-        try lock.withLock {
-            let baseQuery: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: serviceName,
-                kSecAttrAccount as String: provider.rawValue
-            ]
-
-            let trimmed = key?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if trimmed.isEmpty {
-                let status = SecItemDelete(baseQuery as CFDictionary)
-                if status != errSecSuccess && status != errSecItemNotFound {
-                    throw ReadingCoreError.ioError("無法從 Keychain 移除金鑰（狀態碼 \(status)）。")
-                }
-                return
-            }
-
-            let data = Data(trimmed.utf8)
-            let updateStatus = SecItemUpdate(
-                baseQuery as CFDictionary,
-                [kSecValueData as String: data] as CFDictionary
-            )
-            if updateStatus == errSecSuccess {
-                return
-            }
-            if updateStatus == errSecItemNotFound {
-                var addQuery = baseQuery
-                addQuery[kSecValueData as String] = data
-                addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-                let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
-                if addStatus != errSecSuccess {
-                    throw ReadingCoreError.ioError("無法儲存金鑰至 Keychain（狀態碼 \(addStatus)）。")
-                }
-                return
-            }
-            throw ReadingCoreError.ioError("無法更新 Keychain 金鑰（狀態碼 \(updateStatus)）。")
+        var existing: [AIProviderKind: String]
+        if let cached = lock.withLock({ cachedDictionary }) {
+            existing = cached
+        } else if hasAnyItemMetadata() {
+            existing = try loadAllKeysUncached(allowUserInteraction: true).keys
+        } else {
+            existing = [:]
         }
+
+        let trimmed = key?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmed.isEmpty {
+            existing.removeValue(forKey: provider)
+        } else {
+            existing[provider] = trimmed
+        }
+        try saveAllKeys(existing)
+    }
+
+    /// Loads all provider keys directly from the Keychain backend, migrating legacy
+    /// per-provider items into the single consolidated item when needed.
+    public func loadAllKeysUncached(
+        allowUserInteraction: Bool = true
+    ) throws -> (keys: [AIProviderKind: String], requiredUserInteraction: Bool) {
+        let outcome = backend.readItem(
+            service: serviceName,
+            account: Self.consolidatedAccount,
+            allowUserInteraction: allowUserInteraction
+        )
+
+        switch outcome.result {
+        case .found(let data):
+            let dict = try decodeDictionary(from: data)
+            lock.withLock { cachedDictionary = dict }
+            return (dict, outcome.requiredUserInteraction)
+
+        case .authFailed(let status):
+            throw APIKeyStorageError.keychainAccessDenied(status: status)
+
+        case .error(let status):
+            throw APIKeyStorageError.keychainUnavailable(status: status, detail: "讀取合併項目失敗")
+
+        case .notFound:
+            return try migrateLegacyItemsIfPresent(allowUserInteraction: allowUserInteraction)
+        }
+    }
+
+    /// Writes all non-empty provider keys into the single consolidated Keychain item,
+    /// cleaning up any legacy per-provider items after the consolidated write succeeds.
+    public func saveAllKeys(_ keys: [AIProviderKind: String]) throws {
+        let cleaned = Self.sanitize(keys)
+        if cleaned.isEmpty {
+            try deleteAllKeys()
+            lock.withLock { cachedDictionary = [:] }
+            return
+        }
+
+        let data = try encodeDictionary(cleaned)
+        let status = backend.writeItem(
+            service: serviceName,
+            account: Self.consolidatedAccount,
+            label: Self.consolidatedLabel,
+            data: data
+        )
+        guard status == errSecSuccess else {
+            if Self.isAuthStatus(status) {
+                throw APIKeyStorageError.keychainAccessDenied(status: status)
+            }
+            throw APIKeyStorageError.keychainUnavailable(status: status, detail: "寫入合併項目失敗")
+        }
+
+        for provider in AIProviderKind.allCases {
+            let deleteStatus = backend.deleteItem(service: serviceName, account: provider.rawValue)
+            if deleteStatus != errSecSuccess && deleteStatus != errSecItemNotFound {
+                throw APIKeyStorageError.keychainUnavailable(status: deleteStatus, detail: "清除舊版鑰匙圈項目失敗")
+            }
+        }
+        lock.withLock { cachedDictionary = cleaned }
+    }
+
+    /// Removes both the consolidated item and any legacy per-provider items.
+    public func deleteAllKeys() throws {
+        var firstError: OSStatus? = nil
+        let consolidatedStatus = backend.deleteItem(service: serviceName, account: Self.consolidatedAccount)
+        if consolidatedStatus != errSecSuccess && consolidatedStatus != errSecItemNotFound {
+            firstError = consolidatedStatus
+        }
+        for provider in AIProviderKind.allCases {
+            let status = backend.deleteItem(service: serviceName, account: provider.rawValue)
+            if status != errSecSuccess && status != errSecItemNotFound && firstError == nil {
+                firstError = status
+            }
+        }
+        lock.withLock { cachedDictionary = nil }
+        if let err = firstError {
+            if Self.isAuthStatus(err) {
+                throw APIKeyStorageError.keychainAccessDenied(status: err)
+            }
+            throw APIKeyStorageError.keychainUnavailable(status: err, detail: "刪除舊鑰匙圈紀錄失敗")
+        }
+    }
+
+    // MARK: - Private Helpers
+
+    private func migrateLegacyItemsIfPresent(
+        allowUserInteraction: Bool
+    ) throws -> (keys: [AIProviderKind: String], requiredUserInteraction: Bool) {
+        let legacyProviders = AIProviderKind.allCases.filter {
+            backend.itemExists(service: serviceName, account: $0.rawValue)
+        }
+        guard !legacyProviders.isEmpty else {
+            lock.withLock { cachedDictionary = [:] }
+            return ([:], false)
+        }
+
+        var migrated: [AIProviderKind: String] = [:]
+        var anyRequiredInteraction = false
+
+        for provider in legacyProviders {
+            let outcome = backend.readItem(
+                service: serviceName,
+                account: provider.rawValue,
+                allowUserInteraction: allowUserInteraction
+            )
+            if outcome.requiredUserInteraction {
+                anyRequiredInteraction = true
+            }
+            switch outcome.result {
+            case .found(let data):
+                guard let key = String(data: data, encoding: .utf8)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) else {
+                    continue
+                }
+                if !key.isEmpty {
+                    migrated[provider] = key
+                }
+            case .notFound:
+                continue
+            case .authFailed(let status):
+                throw APIKeyStorageError.keychainAccessDenied(status: status)
+            case .error(let status):
+                throw APIKeyStorageError.keychainUnavailable(status: status, detail: "讀取舊版鑰匙圈項目失敗")
+            }
+        }
+
+        guard !migrated.isEmpty else {
+            lock.withLock { cachedDictionary = [:] }
+            return ([:], anyRequiredInteraction)
+        }
+
+        let data = try encodeDictionary(migrated)
+        let writeStatus = backend.writeItem(
+            service: serviceName,
+            account: Self.consolidatedAccount,
+            label: Self.consolidatedLabel,
+            data: data
+        )
+        guard writeStatus == errSecSuccess else {
+            if Self.isAuthStatus(writeStatus) {
+                throw APIKeyStorageError.keychainAccessDenied(status: writeStatus)
+            }
+            throw APIKeyStorageError.keychainUnavailable(status: writeStatus, detail: "整併寫入合併項目失敗")
+        }
+
+        // Only remove legacy per-provider items after consolidated write succeeds.
+        for provider in legacyProviders {
+            let deleteStatus = backend.deleteItem(service: serviceName, account: provider.rawValue)
+            if deleteStatus != errSecSuccess && deleteStatus != errSecItemNotFound {
+                throw APIKeyStorageError.keychainUnavailable(status: deleteStatus, detail: "清除舊版鑰匙圈項目失敗")
+            }
+        }
+        lock.withLock { cachedDictionary = migrated }
+        return (migrated, anyRequiredInteraction)
+    }
+
+    private func encodeDictionary(_ dict: [AIProviderKind: String]) throws -> Data {
+        let raw = Dictionary(uniqueKeysWithValues: dict.map { ($0.key.rawValue, $0.value) })
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return try encoder.encode(raw)
+    }
+
+    private func decodeDictionary(from data: Data) throws -> [AIProviderKind: String] {
+        guard let raw = try? JSONDecoder().decode([String: String].self, from: data) else {
+            throw APIKeyStorageError.keychainUnavailable(status: errSecDecode, detail: "無法解碼鑰匙圈合併資料")
+        }
+        var result: [AIProviderKind: String] = [:]
+        for (key, value) in raw {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let provider = AIProviderKind(rawValue: key), !trimmed.isEmpty {
+                result[provider] = trimmed
+            }
+        }
+        return result
+    }
+
+    private static func sanitize(_ keys: [AIProviderKind: String]) -> [AIProviderKind: String] {
+        var result: [AIProviderKind: String] = [:]
+        for (provider, value) in keys {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                result[provider] = trimmed
+            }
+        }
+        return result
+    }
+
+    fileprivate static func isAuthStatus(_ status: OSStatus) -> Bool {
+        status == errSecAuthFailed || status == errSecUserCanceled || status == errSecInteractionNotAllowed
     }
 }

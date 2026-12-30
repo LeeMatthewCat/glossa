@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Observation
 import ReadingCore
+import Security
 
 public enum MainDestination: Equatable {
     case articles
@@ -27,7 +28,7 @@ public enum SettingsTab: String, CaseIterable, Hashable, Sendable, Identifiable 
         case .appearance: return "外觀與閱讀"
         case .speechAndQuiz: return "朗讀與測驗"
         case .ai: return "AI 模型"
-        case .dataBackup: return "資料與備份"
+        case .dataBackup: return "資料與安全"
         case .helpAndGuide: return "說明與教學"
         case .about: return "關於"
         }
@@ -99,6 +100,14 @@ public final class AppState {
     public let sidebarNotices = SidebarNoticeQueue()
     public let updateController: AppUpdateController
     public internal(set) var dismissedUpdatePromoVersion: String? = nil
+    public let dualAPIKeyStore: DualModeAPIKeyStore
+    public var apiKeyStorageMode: APIKeyStorageMode = .keychain
+    public var keychainSyncGuideState: KeychainSyncGuideState = .hidden
+    public var keychainDeniedFallbackContext: KeychainDeniedFallbackContext? = nil
+    public var isSwitchingAPIKeyStorageMode: Bool = false
+    @ObservationIgnored var activeKeychainAuthTask: Task<Bool, Never>? = nil
+    @ObservationIgnored var lastKeychainAuthError: APIKeyStorageError? = nil
+    @ObservationIgnored var preKeychainPromptYieldNanoseconds: UInt64 = 30_000_000
     public var preferences: AppPreferences
     public var aiSettings: AISettingsConfig = AISettingsConfig()
     public var aiRuntimeRevision: Int = 0
@@ -346,7 +355,14 @@ public final class AppState {
         let sysDict = SystemDictionaryService()
         let webFetcher = URLSessionWebFetcher()
         let aiTransport = URLSessionAITransport()
-        let apiKeyStore = KeychainAPIKeyStore()
+        let dualStore = DualModeAPIKeyStore(
+            keychainStore: KeychainAPIKeyStore(),
+            localFileStore: LocalEncryptedAPIKeyStore(fileURL: LocalEncryptedAPIKeyStore.defaultFileURL()),
+            preferencesStore: UserDefaultsAPIKeyStoragePreferencesStore(),
+            currentAppVersion: AppVersion.resolveCurrent().rawValue
+        )
+        self.dualAPIKeyStore = dualStore
+        self.apiKeyStorageMode = dualStore.currentMode
         do {
             self.service = try ReadingService(
                 userDBPath: userDBPath,
@@ -354,7 +370,7 @@ public final class AppState {
                 systemDictionary: sysDict,
                 webFetcher: webFetcher,
                 aiTransport: aiTransport,
-                apiKeyStore: apiKeyStore
+                apiKeyStore: dualStore
             )
         } catch {
             // Fall back to in-memory DB if disk path fails unexpectedly.
@@ -364,7 +380,7 @@ public final class AppState {
                 systemDictionary: sysDict,
                 webFetcher: webFetcher,
                 aiTransport: aiTransport,
-                apiKeyStore: apiKeyStore
+                apiKeyStore: dualStore
             )
         }
 
@@ -374,6 +390,8 @@ public final class AppState {
         self.reloadAll()
         self.installMemoryLifecycleObservers()
         self.bindUpdateControllerToSidebarNotices()
+        self.bindAPIKeyStorageCallbacks()
+        self.checkLocalEncryptedFileHealthIfNeeded()
         self.updateController.startLifecycle()
     }
 
@@ -382,6 +400,7 @@ public final class AppState {
         speechService: any SpeechSynthesizing = CompositeSpeechService.makeDefault(),
         systemDictionarySheetPresenter: (any SystemDictionarySheetPresenting)? = nil,
         updateController: AppUpdateController? = nil,
+        apiKeyStorageStore: DualModeAPIKeyStore? = nil,
         didUserDatabaseExistBeforeLaunch: Bool = false,
         idleHideReleaseDelaySeconds: TimeInterval = 0
     ) {
@@ -392,6 +411,12 @@ public final class AppState {
             driver: NoOpUpdateDriver(),
             settingsStore: InMemoryUpdateSettingsStore()
         )
+        let resolvedStore = apiKeyStorageStore ?? DualModeAPIKeyStore.makeIsolatedFallback()
+        self.dualAPIKeyStore = resolvedStore
+        self.apiKeyStorageMode = resolvedStore.currentMode
+        if let injectedStore = apiKeyStorageStore {
+            service.setAPIKeyStore(injectedStore)
+        }
         self.didUserDatabaseExistBeforeLaunch = didUserDatabaseExistBeforeLaunch
         self.idleHideReleaseDelaySeconds = idleHideReleaseDelaySeconds
         self.preferences = (try? service.getPreferences()) ?? AppPreferences()
@@ -400,6 +425,10 @@ public final class AppState {
         self.reloadAll()
         self.installMemoryLifecycleObservers()
         self.bindUpdateControllerToSidebarNotices()
+        if apiKeyStorageStore != nil {
+            self.bindAPIKeyStorageCallbacks()
+            self.checkLocalEncryptedFileHealthIfNeeded()
+        }
     }
 
     public func reloadAll(now: Date = Date()) {
@@ -743,6 +772,7 @@ public final class AppState {
     // MARK: - Unified Sidebar Notice Toasts (Phase 7-2, #164)
 
     public static let invalidAPIKeyNoticeId = "glossa.ai.invalidKey"
+    public static let resetAPIKeyNoticeId = "glossa.ai.resetEncryptedKeyFile"
 
     /// Presents an auto-dismissing toast card in the shared left-sidebar notice container (no `×` button).
     public func showSidebarToast(
@@ -862,6 +892,63 @@ public final class AppState {
     public func dismissInvalidAPIKeyNotice() {
         activeInvalidAPIKeyProviders.removeAll()
         sidebarNotices.dismiss(id: Self.invalidAPIKeyNoticeId, notify: false)
+    }
+
+    // @elyx .scratch/phase7-5.5-api-key-storage/phase7-5.5-api-key-storage.elyx#sidebarNoticeShowcase
+    /// Presents a persistent error notice with `×` and "前往設定" when the local encrypted key file
+    /// cannot be decrypted on this device or account (ADR-0020).
+    public func presentResetAPIKeyNotice() {
+        let item = SidebarNoticeItem(
+            id: Self.resetAPIKeyNoticeId,
+            payload: .toast(
+                badge: .error,
+                title: "請重設 API",
+                description: "本機加密檔無法於此裝置解開，已切回離線閱讀，請重新設定金鑰。",
+                action: SidebarNoticeAction(id: "open-ai-settings", title: "前往設定", isPrimary: false),
+                autoDismissSeconds: nil
+            )
+        )
+        sidebarNotices.upsert(
+            item,
+            handlers: SidebarNoticeActionHandlers(
+                onSecondaryAction: { [weak self] in
+                    self?.openAISettings()
+                }
+            ),
+            atFront: true
+        )
+    }
+
+    public func dismissResetAPIKeyNotice() {
+        sidebarNotices.dismiss(id: Self.resetAPIKeyNoticeId, notify: false)
+    }
+
+    func bindAPIKeyStorageCallbacks() {
+        dualAPIKeyStore.setOnLocalFileDecryptionFailed { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.presentResetAPIKeyNotice()
+            }
+        }
+        service.aiOrchestrator.setKeyStoreUnlockHandler { [weak self] in
+            guard let self else {
+                throw APIKeyStorageError.keychainAccessDenied(status: errSecAuthFailed)
+            }
+            try await self.performPostUpdateKeychainAuthorizationForUnlockHandler()
+        }
+    }
+
+    public func checkLocalEncryptedFileHealthIfNeeded() {
+        guard apiKeyStorageMode == .localEncryptedFile,
+              dualAPIKeyStore.localFileStore.fileExists else {
+            return
+        }
+        do {
+            _ = try dualAPIKeyStore.localFileStore.loadAllKeys()
+        } catch APIKeyStorageError.localFileDecryptionFailed {
+            presentResetAPIKeyNotice()
+        } catch {
+            // Leave non-decryption I/O errors to surface when the user actually accesses keys.
+        }
     }
 
     public func speak(_ text: String) {

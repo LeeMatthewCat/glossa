@@ -1,0 +1,438 @@
+import Foundation
+import ReadingCore
+import Security
+
+// MARK: - Phase 7-5.5 State Models (ADR-0020)
+
+public enum KeychainSyncGuideStyle: Equatable, Sendable {
+    case light
+    case dark
+
+    /// Maps Glossa's 3 reading themes to the prototype's Light/Dark Keychain guide variants:
+    /// `.paper` & `.light` -> `.light` (`#keychainGuideLight`); `.dark` -> `.dark` (`#keychainGuideDark`).
+    public static func resolve(for theme: AppTheme) -> KeychainSyncGuideStyle {
+        switch theme {
+        case .paper, .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
+public enum KeychainSyncGuideState: Equatable, Sendable {
+    case hidden
+    case authorizing(attempt: Int)
+
+    public var isVisible: Bool {
+        if case .authorizing = self { return true }
+        return false
+    }
+}
+
+public enum KeychainDeniedFallbackContext: Equatable, Sendable {
+    case postUpdateAuth
+    case switchToLocalFile
+}
+
+// MARK: - Post-Update Keychain Two-Check Authorization
+
+extension AppState {
+    private enum TwoCheckOutcome: Sendable {
+        case permanentSuccess
+        case noKeys
+        case denied(APIKeyStorageError)
+        case notPermanent
+    }
+
+    /// True when at least one enabled AI model requires an API key.
+    public var hasEnabledKeyRequiringAIModel: Bool {
+        aiSettings.textModels.contains(where: { $0.isEnabled && $0.provider.requiresAPIKey })
+            || aiSettings.decisionModels.contains(where: { $0.isEnabled && $0.provider.requiresAPIKey })
+    }
+
+    /// Checks whether the post-update "Always Allow" synchronized guide should appear:
+    /// only in `.keychain` mode, when at least one AI provider is enabled, Keychain metadata exists,
+    /// and the current app version has not completed permanent authorization yet.
+    public func shouldTriggerPostUpdateKeychainGuide() -> Bool {
+        guard apiKeyStorageMode == .keychain else { return false }
+        guard !dualAPIKeyStore.isCurrentVersionKeychainAuthorized else { return false }
+        guard hasEnabledKeyRequiringAIModel else { return false }
+        return dualAPIKeyStore.keychainStore.hasAnyItemMetadata()
+    }
+
+    private func allRelevantKeyProvidersCoolingDown() -> Bool {
+        let configured = Set(
+            (aiSettings.textModels + aiSettings.decisionModels)
+                .map(\.provider)
+                .filter(\.requiresAPIKey)
+        )
+        let targets = configured.isEmpty
+            ? AIProviderKind.allCases.filter(\.requiresAPIKey)
+            : Array(configured)
+        return targets.allSatisfy { service.aiOrchestrator.isKeyReadFailureCoolingDown(for: $0) }
+    }
+
+    func performPostUpdateKeychainAuthorizationForUnlockHandler() async throws {
+        let ok = await performPostUpdateKeychainAuthorization(bypassCooldown: false)
+        if !ok {
+            throw lastKeychainAuthError ?? APIKeyStorageError.keychainAccessDenied(status: errSecAuthFailed)
+        }
+    }
+
+    /// Runs the synchronized post-update Keychain guide and Two-Check verification off the main thread.
+    /// Coalesces concurrent triggers so only one guide/prompt sequence runs at a time.
+    @discardableResult
+    public func performPostUpdateKeychainAuthorization(bypassCooldown: Bool = false) async -> Bool {
+        if let existing = activeKeychainAuthTask {
+            return await existing.value
+        }
+
+        guard apiKeyStorageMode == .keychain else { return true }
+        guard dualAPIKeyStore.keychainStore.hasAnyItemMetadata() else { return true }
+        if dualAPIKeyStore.isCurrentVersionKeychainAuthorized { return true }
+        if !bypassCooldown && allRelevantKeyProvidersCoolingDown() {
+            return false
+        }
+
+        let keychainStore = dualAPIKeyStore.keychainStore
+        let yieldNanos = preKeychainPromptYieldNanoseconds
+
+        let task = Task<Bool, Never> { @MainActor [weak self] in
+            guard let self else { return false }
+            self.lastKeychainAuthError = nil
+            self.keychainSyncGuideState = .authorizing(attempt: 1)
+
+            // Give SwiftUI one short tick to paint the dark scrim + bottom guide before the OS modal opens.
+            if yieldNanos > 0 {
+                try? await Task.sleep(nanoseconds: yieldNanos)
+            } else {
+                await Task.yield()
+            }
+
+            let outcome: TwoCheckOutcome = await Task.detached(priority: .userInitiated) { [weak self] in
+                // Check 1: loads consolidated item or auto-migrates legacy per-provider items.
+                do {
+                    let loaded = try keychainStore.loadAllKeysUncached(allowUserInteraction: true)
+                    if loaded.keys.isEmpty && !keychainStore.hasConsolidatedItemMetadata() {
+                        return .noKeys
+                    }
+                } catch let error as APIKeyStorageError {
+                    return .denied(error)
+                } catch {
+                    return .denied(.keychainAccessDenied(status: errSecAuthFailed))
+                }
+
+                // Transition guide attempt while keeping scrim and bottom guide visible.
+                await MainActor.run { [weak self] in
+                    self?.keychainSyncGuideState = .authorizing(attempt: 2)
+                }
+
+                // Check 2: verify whether Check 1 granted "Always Allow" (no interaction required).
+                let check2 = keychainStore.readConsolidatedItemDirectly(allowUserInteraction: true)
+                switch check2.result {
+                case .authFailed(let status):
+                    return .denied(.keychainAccessDenied(status: status))
+                case .error(let status):
+                    return .denied(.keychainUnavailable(status: status, detail: "第二次驗證讀取失敗"))
+                case .notFound:
+                    return .noKeys
+                case .found:
+                    // Always confirm permanent authorization via a silent non-interactive probe so a fast
+                    // Touch ID / Enter (< 350ms) on Check 2 can never falsely record "Always Allow".
+                    let silentProbe = keychainStore.readConsolidatedItemDirectly(allowUserInteraction: false)
+                    if case .found = silentProbe.result, !silentProbe.requiredUserInteraction {
+                        return .permanentSuccess
+                    }
+                    return .notPermanent
+                }
+            }.value
+
+            self.keychainSyncGuideState = .hidden
+            self.activeKeychainAuthTask = nil
+
+            switch outcome {
+            case .permanentSuccess:
+                self.dualAPIKeyStore.preferencesStore.authorizedKeychainAppVersion = self.dualAPIKeyStore.currentAppVersion
+                self.lastKeychainAuthError = nil
+                self.service.aiOrchestrator.clearKeyReadFailureCooldown()
+                self.aiRuntimeRevision += 1
+                return true
+
+            case .noKeys:
+                self.lastKeychainAuthError = nil
+                return true
+
+            case .denied(let error):
+                self.lastKeychainAuthError = error
+                self.service.aiOrchestrator.recordKeyReadFailureCooldown(error: error)
+                self.keychainDeniedFallbackContext = .postUpdateAuth
+                self.aiRuntimeRevision += 1
+                return false
+
+            case .notPermanent:
+                let error = APIKeyStorageError.keychainAuthNotPermanent
+                self.lastKeychainAuthError = error
+                self.service.aiOrchestrator.recordKeyReadFailureCooldown(error: error)
+                self.keychainDeniedFallbackContext = .postUpdateAuth
+                self.aiRuntimeRevision += 1
+                return false
+            }
+        }
+
+        activeKeychainAuthTask = task
+        return await task.value
+    }
+
+    // MARK: - Dual-Mode Switching & Single-Copy Migration (#200)
+
+    /// Switches between macOS Keychain and the local encrypted file, migrating existing keys
+    /// and strictly removing the old copy after the destination write succeeds.
+    public func switchAPIKeyStorageMode(to target: APIKeyStorageMode) async {
+        guard target != apiKeyStorageMode, !isSwitchingAPIKeyStorageMode else { return }
+        isSwitchingAPIKeyStorageMode = true
+        defer { isSwitchingAPIKeyStorageMode = false }
+
+        let keychainStore = dualAPIKeyStore.keychainStore
+        let localFileStore = dualAPIKeyStore.localFileStore
+
+        switch target {
+        case .keychain:
+            let loadedKeys: [AIProviderKind: String]
+            do {
+                loadedKeys = try localFileStore.loadAllKeys()
+            } catch APIKeyStorageError.localFileDecryptionFailed {
+                try? localFileStore.deleteFile()
+                applySwitchedStorageMode(.keychain, authorizedKeychainVersion: nil)
+                dismissResetAPIKeyNotice()
+                showSidebarToast(
+                    badge: .success,
+                    title: "API 已切換至鑰匙圈",
+                    description: "已切換至 macOS 鑰匙圈，請至「AI 模型」重新設定金鑰。",
+                    duration: .long
+                )
+                return
+            } catch {
+                showSidebarToast(
+                    badge: .error,
+                    title: "切換失敗",
+                    description: error.localizedDescription,
+                    duration: .long
+                )
+                return
+            }
+
+            if loadedKeys.isEmpty {
+                // No keys configured: switch silently without touching macOS Keychain.
+                try? localFileStore.deleteFile()
+                applySwitchedStorageMode(.keychain, authorizedKeychainVersion: nil)
+                dismissResetAPIKeyNotice()
+                showSidebarToast(
+                    badge: .success,
+                    title: "API 已切換至鑰匙圈",
+                    description: "已切換為 macOS 鑰匙圈，改由 macOS 系統權限把關。",
+                    duration: .long
+                )
+                return
+            }
+
+            let writeError: (any Error)? = await Task.detached(priority: .userInitiated) {
+                do {
+                    try keychainStore.saveAllKeys(loadedKeys)
+                    return nil
+                } catch {
+                    return error
+                }
+            }.value
+
+            if let writeError {
+                // Preserve `.localEncryptedFile` mode and intact encrypted file when canceled or failed.
+                if case APIKeyStorageError.keychainAccessDenied = writeError {
+                    return
+                }
+                showSidebarToast(
+                    badge: .error,
+                    title: "切換失敗",
+                    description: writeError.localizedDescription,
+                    duration: .long
+                )
+                return
+            }
+
+            // Strictly remove the old local encrypted file only after Keychain write succeeded.
+            do {
+                try localFileStore.deleteFile()
+            } catch {
+                try? await Task.detached(priority: .userInitiated) {
+                    try keychainStore.deleteAllKeys()
+                }.value
+                showSidebarToast(
+                    badge: .error,
+                    title: "切換失敗",
+                    description: "無法移除舊本機加密檔，已還原並維持原本模式。",
+                    duration: .long
+                )
+                return
+            }
+            applySwitchedStorageMode(.keychain, authorizedKeychainVersion: dualAPIKeyStore.currentAppVersion)
+            dismissResetAPIKeyNotice()
+            showSidebarToast(
+                badge: .success,
+                title: "API 已切換至鑰匙圈",
+                description: "已搬移既有金鑰並刪除本機加密檔，改由 macOS 系統權限把關。",
+                duration: .long
+            )
+
+        case .localEncryptedFile:
+            if !keychainStore.hasAnyItemMetadata() {
+                // No keys configured in Keychain: switch silently without triggering a password dialog.
+                applySwitchedStorageMode(.localEncryptedFile, authorizedKeychainVersion: nil)
+                showSidebarToast(
+                    badge: .success,
+                    title: "API 已切換至加密檔",
+                    description: "已切換為本機加密檔，日後更新不再詢問密碼。",
+                    duration: .long
+                )
+                return
+            }
+
+            let readResult: Result<[AIProviderKind: String], any Error> = await Task.detached(priority: .userInitiated) {
+                do {
+                    let loaded = try keychainStore.loadAllKeysUncached(allowUserInteraction: true)
+                    return .success(loaded.keys)
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+
+            let keys: [AIProviderKind: String]
+            switch readResult {
+            case .success(let loaded):
+                keys = loaded
+            case .failure(let error):
+                if let storageError = error as? APIKeyStorageError,
+                   case .keychainAccessDenied = storageError {
+                    service.aiOrchestrator.recordKeyReadFailureCooldown(error: storageError)
+                    keychainDeniedFallbackContext = .switchToLocalFile
+                    return
+                }
+                showSidebarToast(
+                    badge: .error,
+                    title: "切換失敗",
+                    description: error.localizedDescription,
+                    duration: .long
+                )
+                return
+            }
+
+            let writeError: (any Error)? = await Task.detached(priority: .userInitiated) {
+                do {
+                    if !keys.isEmpty {
+                        try localFileStore.saveAllKeys(keys)
+                    }
+                    return nil
+                } catch {
+                    return error
+                }
+            }.value
+
+            if let writeError {
+                showSidebarToast(
+                    badge: .error,
+                    title: "切換失敗",
+                    description: writeError.localizedDescription,
+                    duration: .long
+                )
+                return
+            }
+
+            // Strictly remove old Keychain entries (consolidated + legacy) after encrypted file write succeeded.
+            let deleteError: (any Error)? = await Task.detached(priority: .userInitiated) {
+                do {
+                    try keychainStore.deleteAllKeys()
+                    return nil
+                } catch {
+                    return error
+                }
+            }.value
+
+            if deleteError != nil {
+                if !keys.isEmpty {
+                    try? localFileStore.deleteFile()
+                }
+                showSidebarToast(
+                    badge: .error,
+                    title: "切換失敗",
+                    description: "無法清除舊鑰匙圈紀錄，已還原並維持 macOS 鑰匙圈模式。",
+                    duration: .long
+                )
+                return
+            }
+
+            applySwitchedStorageMode(.localEncryptedFile, authorizedKeychainVersion: nil)
+            dismissResetAPIKeyNotice()
+            showSidebarToast(
+                badge: .success,
+                title: "API 已切換至加密檔",
+                description: "已搬移既有金鑰並清除舊鑰匙圈紀錄，日後更新不再詢問密碼。",
+                duration: .long
+            )
+        }
+    }
+
+    func applySwitchedStorageMode(
+        _ mode: APIKeyStorageMode,
+        authorizedKeychainVersion: String?
+    ) {
+        dualAPIKeyStore.preferencesStore.storageMode = mode
+        dualAPIKeyStore.preferencesStore.authorizedKeychainAppVersion = authorizedKeychainVersion
+        apiKeyStorageMode = mode
+        dualAPIKeyStore.invalidateCaches()
+        service.aiOrchestrator.clearAPIKeyCache()
+        aiRuntimeRevision += 1
+    }
+
+    // MARK: - Unified Denied Fallback Modal Actions (#201)
+
+    /// Dismisses the unified fallback modal while keeping the existing 30-second
+    /// key-read failure cooldown active (identical to backdrop click / `Esc` /「先略過，離線閱讀」).
+    public func dismissKeychainDeniedFallbackModal() {
+        keychainDeniedFallbackContext = nil
+        if !allRelevantKeyProvidersCoolingDown() {
+            let err = lastKeychainAuthError ?? APIKeyStorageError.keychainAccessDenied(status: errSecUserCanceled)
+            service.aiOrchestrator.recordKeyReadFailureCooldown(error: err)
+        }
+        aiRuntimeRevision += 1
+    }
+
+    /// Immediately clears the 30-second key-read failure cooldown and retries Keychain authorization
+    /// according to the modal entry context.
+    public func retryKeychainAuthorizationFromFallbackModal() async {
+        guard let context = keychainDeniedFallbackContext else { return }
+        keychainDeniedFallbackContext = nil
+        service.aiOrchestrator.clearKeyReadFailureCooldown()
+        lastKeychainAuthError = nil
+
+        switch context {
+        case .postUpdateAuth:
+            _ = await performPostUpdateKeychainAuthorization(bypassCooldown: true)
+        case .switchToLocalFile:
+            await switchAPIKeyStorageMode(to: .localEncryptedFile)
+        }
+    }
+
+    /// Switches directly to the local encrypted file mode with an empty file, skipping migration
+    /// when the Keychain remains locked (explicit single-valid-copy exception per ADR-0020).
+    public func switchToLocalEncryptedFileSkippingMigrationFromFallbackModal() {
+        keychainDeniedFallbackContext = nil
+        lastKeychainAuthError = nil
+        try? dualAPIKeyStore.localFileStore.saveAllKeys([:])
+        applySwitchedStorageMode(.localEncryptedFile, authorizedKeychainVersion: nil)
+        service.aiOrchestrator.clearKeyReadFailureCooldown()
+        dismissResetAPIKeyNotice()
+        showSidebarToast(
+            badge: .success,
+            title: "API 已切換至加密檔",
+            description: "已略過搬移並啟用本機加密檔，請至「AI 模型」重貼金鑰，日後更新不再詢問密碼。",
+            duration: .long
+        )
+    }
+}

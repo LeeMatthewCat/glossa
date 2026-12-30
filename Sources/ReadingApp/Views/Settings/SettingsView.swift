@@ -218,7 +218,10 @@ struct SettingsView: View {
         case .ai:
             AISettingsSectionView(appState: appState, palette: palette)
         case .dataBackup:
-            backupSection
+            VStack(alignment: .leading, spacing: s.pt(22)) {
+                APIKeyStorageSettingsSectionView(appState: appState, palette: palette)
+                backupSection
+            }
         case .helpAndGuide:
             VStack(alignment: .leading, spacing: s.pt(22)) {
                 onboardingReplaySection

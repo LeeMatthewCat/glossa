@@ -1,0 +1,1515 @@
+import ".scratch/tokens/colors.elyx" as c
+import ".scratch/assets/glossa-app-icon.png" as glossaIcon
+import ".scratch/components/sidebar-notice-card.elyx" as notice
+import ".scratch/components/shared-controls.elyx" as ui
+import ".scratch/assets/nav-gearshape.svg" as iconGear
+import ".scratch/components/app-shell.elyx" as shell
+import ".scratch/phase7-5.5-api-key-storage/reader-backdrop.elyx" as backdrop
+import ".scratch/assets/macos-keychain-padlock.svg" as macPadlock
+import ".scratch/assets/doc-file.svg" as iconDocFile
+import ".scratch/assets/laptop.svg" as iconLaptop
+import ".scratch/assets/sparkle.svg" as iconSparkle
+import ".scratch/assets/square-and-arrow-up.svg" as iconExport
+import ".scratch/assets/square-and-arrow-down.svg" as iconImport
+
+@with-context()
+file {
+  draw-connections: .true
+}
+
+// ============================================================================
+// Row 1｜更新後「永遠允許」伴隨提醒 — 淺色／紙張模式（全視窗）＋ 深色模式對照
+// 採用 Glossa 導覽「發光亮框＋下方柔和提示卡」語言；與系統彈窗同時出現，按永遠允許後自動消失
+// ============================================================================
+export keychainGuideLight = frame {
+  doc: "[本次改動範圍] 淺色／紙張模式（對應白色與暖紙橘色主題）：背景加全畫面深色遮罩（套用三主題彈窗遮罩色票），正下方浮出導覽亮框復刻的淺色 macOS 鑰匙圈彈窗並高亮「永遠允許」，下方附柔和導覽提示卡；與 macOS 系統密碼框同時出現，若兩次授權仍未點選永遠允許或直接拒絕，則進入退路提醒。",
+  left: 40px,
+  top: 60px,
+  width: 1440px,
+  height: 900px,
+  corner-radius: 12px,
+  overflow: .clip,
+  children: [shellBg, readerBg, scrimOverlay, bottomGuideLayer],
+
+  shellBg = frame : shell.appShell {
+    left: 0px,
+    top: 0px
+  }
+
+  readerBg = frame : backdrop.readerWorkspaceBackdrop {
+    left: 216px,
+    top: 34px
+  }
+
+  scrimOverlay = frame {
+    left: 0px,
+    top: 0px,
+    width: 1440px,
+    height: 900px,
+    opacity: 0.42,
+    fill: .black
+  }
+
+  bottomGuideLayer = frame {
+    left: 216px,
+    top: 34px,
+    width: 1224px,
+    height: 866px,
+    layout: {
+      stack: {
+        direction: .column,
+        justify-content: .end,
+        align-items: .center,
+        item-gap: 10px
+      }
+    },
+    padding: [0px, 0px, 32px],
+    children: [lightGlowDialog, lightTourTipCard],
+
+    // 導覽風格發光外框包覆淺色 macOS 鑰匙圈彈窗
+    lightGlowDialog = frame {
+      doc: "導覽風格亮框（2px 主題色邊框）包覆淺色版 macOS 鑰匙圈彈窗；左側橫紋金色鎖頭＋右下角 App 圖示，並於「永遠允許」加上亮起外框。",
+      width: 486px,
+      height: .auto,
+      layout: {stack: {direction: .column}},
+      fill: rgb(95.2941%, 95.2941%, 96.0784%),
+      border: {color: c.colors.accent, width: 2px},
+      corner-radius: 14px,
+      padding: [18px, 20px, 16px],
+      connections: {
+        target: deniedFallbackModal,
+        label: "拒絕或兩次仍未按「永遠允許」→ 退路提醒"
+      },
+      children: [macBodyL, macBtnsL],
+
+      macBodyL = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {item-gap: 16px}},
+        padding: [0px, 0px, 16px],
+        children: [lockWrapL, textColL],
+
+        lockWrapL = frame {
+          width: 60px,
+          height: 60px,
+          children: [padlockL, badgeL],
+
+          padlockL = asset {
+            left: 0px,
+            top: 0px,
+            width: 56px,
+            height: 56px,
+            contents: macPadlock
+          }
+
+          badgeL = asset {
+            left: 34px,
+            top: 34px,
+            width: 24px,
+            height: 24px,
+            contents: glossaIcon
+          }
+        }
+
+        textColL = frame {
+          width: 366px,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 7px}},
+          children: [titleL, subL, passRowL],
+
+          titleL = text {
+            width: 100%,
+            fill: rgb(11.3725%, 11.3725%, 12.1569%),
+            contents: "Glossa 想要使用儲存在您鑰匙圈中的機密資訊「API Key」。",
+            font-size: 13,
+            font-style: "Bold"
+          }
+
+          subL = text {
+            width: 100%,
+            fill: rgb(22.7451%, 22.7451%, 23.5294%),
+            contents: "若要允許此動作，請輸入「登入」鑰匙圈密碼。",
+            font-size: 11.5
+          }
+
+          passRowL = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 8px}},
+            padding: [4px, 0px, 0px],
+            children: [passLbL, passBoxL],
+
+            passLbL = text {
+              fill: rgb(11.3725%, 11.3725%, 12.1569%),
+              contents: "密碼：",
+              font-size: 12
+            }
+
+            passBoxL = frame {
+              width: 296px,
+              height: 24px,
+              layout: {stack: {align-items: .center}},
+              fill: .white,
+              border: rgb(78.0392%, 78.0392%, 80%),
+              corner-radius: 5px,
+              padding: [0px, 8px],
+              children: passHintL,
+
+              passHintL = text {
+                fill: rgb(55.6863%, 55.6863%, 57.6471%),
+                contents: "輸入你的 Mac 電腦登入密碼",
+                font-size: 11
+              }
+            }
+          }
+        }
+      }
+
+      macBtnsL = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        children: [leftBtnsL, rightBtnsL],
+
+        leftBtnsL = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 28px}},
+          children: [helpL, alwaysGlowL],
+
+          helpL = frame {
+            width: 22px,
+            height: 22px,
+            layout: {stack: {justify-content: .center, align-items: .center}},
+            fill: .white,
+            border: rgb(78.0392%, 78.0392%, 80%),
+            corner-radius: 99px,
+            children: helpTL,
+
+            helpTL = text {
+              fill: rgb(22.7451%, 22.7451%, 23.5294%),
+              contents: "?",
+              font-size: 11.5,
+              font-style: "Bold"
+            }
+          }
+
+          alwaysGlowL = frame {
+            width: .auto,
+            height: .auto,
+            layout: {stack: {justify-content: .center, align-items: .center}},
+            fill: c.colors.accent-soft,
+            border: {color: c.colors.accent, width: 2px},
+            corner-radius: 9px,
+            padding: 3px,
+            children: alwaysBtnL,
+
+            alwaysBtnL = frame {
+              width: .auto,
+              height: 24px,
+              layout: {stack: {justify-content: .center, align-items: .center}},
+              fill: .white,
+              border: rgb(78.0392%, 78.0392%, 80%),
+              corner-radius: 6px,
+              padding: [0px, 14px],
+              children: alwaysTL,
+
+              alwaysTL = text {
+                fill: rgb(11.3725%, 11.3725%, 12.1569%),
+                contents: "永遠允許",
+                font-size: 12,
+                font-style: "Bold"
+              }
+            }
+          }
+        }
+
+        rightBtnsL = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 8px}},
+          children: [denyL, allowL],
+
+          denyL = frame {
+            width: .auto,
+            height: 24px,
+            opacity: 0.52,
+            layout: {stack: {justify-content: .center, align-items: .center}},
+            fill: .white,
+            border: rgb(78.0392%, 78.0392%, 80%),
+            corner-radius: 6px,
+            padding: [0px, 14px],
+            children: denyTL,
+
+            denyTL = text {
+              fill: rgb(11.3725%, 11.3725%, 12.1569%),
+              contents: "拒絕",
+              font-size: 12
+            }
+          }
+
+          allowL = frame {
+            width: .auto,
+            height: 24px,
+            opacity: 0.52,
+            layout: {stack: {justify-content: .center, align-items: .center}},
+            fill: rgb(0%, 47.8431%, 100%),
+            corner-radius: 6px,
+            padding: [0px, 14px],
+            children: allowTL,
+
+            allowTL = text {
+              fill: .white,
+              contents: "允許",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+      }
+    }
+
+    // 仿 Glossa 導覽底部柔和提示卡（星芒圖示＋簡潔說明）
+    lightTourTipCard = frame {
+      doc: "比照 Glossa 導覽頁底部提示卡樣式：柔和暖色底＋左側星芒圖示＋簡潔白話引導，允許後自動消失。",
+      width: 486px,
+      height: .auto,
+      layout: {stack: {item-gap: 10px}},
+      fill: c.colors.bg-surface-soft,
+      border: c.colors.border-strong,
+      corner-radius: 12px,
+      padding: [12px, 15px],
+      children: [sparkleL, tipTextL],
+
+      sparkleL = asset {
+        width: 15px,
+        height: 15px,
+        fill: c.colors.accent,
+        contents: iconSparkle
+      }
+
+      tipTextL = text {
+        width: 426px,
+        fill: c.colors.ink-primary,
+        contents: "請在系統彈窗輸入你的 Mac 電腦登入密碼，並點最左邊亮起的「永遠允許」；完成授權後此提示會自動消失。",
+        font-size: 12.5
+      }
+    }
+  }
+}
+
+export keychainGuideDark = frame {
+  doc: "[本次改動範圍] 深色模式對照（對應黑色主題）：深炭灰 macOS 鑰匙圈彈窗搭配暖琥珀導覽亮框與深色底部導覽提示卡，與左側淺色／紙張模式成對切換。",
+  left: 1780px,
+  top: 290px,
+  width: 560px,
+  height: .auto,
+  layout: {stack: {direction: .column, align-items: .center, item-gap: 14px}},
+  fill: rgb(10.1961%, 9.8039%, 9.4118%),
+  border: rgb(21.1765%, 20%, 18.8235%),
+  corner-radius: 16px,
+  padding: [24px, 32px, 28px],
+  children: [darkBadgeRow, darkGlowDialog, darkTourTipCard],
+
+  darkBadgeRow = frame {
+    width: 486px,
+    height: .auto,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    children: [darkModeLabel, darkModeSub],
+
+    darkModeLabel = text {
+      fill: rgb(94.902%, 93.3333%, 91.3726%),
+      contents: "深色模式對應樣式（黑色主題）",
+      font-size: 13,
+      font-style: "Bold"
+    }
+
+    darkModeSub = text {
+      fill: rgb(63.9216%, 60.7843%, 57.6471%),
+      contents: "白／橘主題 → 淺色版；黑主題 → 深色版",
+      font-size: 11
+    }
+  }
+
+  // 深色版 macOS 鑰匙圈彈窗（對齊使用者附圖）
+  darkGlowDialog = frame {
+    width: 486px,
+    height: .auto,
+    layout: {stack: {direction: .column}},
+    fill: rgb(14.1176%, 14.1176%, 14.902%),
+    border: {color: rgb(85.098%, 54.902%, 37.2549%), width: 2px},
+    corner-radius: 14px,
+    padding: [18px, 20px, 16px],
+    children: [macBodyD, macBtnsD],
+
+    macBodyD = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {item-gap: 16px}},
+      padding: [0px, 0px, 16px],
+      children: [lockWrapD, textColD],
+
+      lockWrapD = frame {
+        width: 60px,
+        height: 60px,
+        children: [padlockD, badgeD],
+
+        padlockD = asset {
+          left: 0px,
+          top: 0px,
+          width: 56px,
+          height: 56px,
+          contents: macPadlock
+        }
+
+        badgeD = asset {
+          left: 34px,
+          top: 34px,
+          width: 24px,
+          height: 24px,
+          contents: glossaIcon
+        }
+      }
+
+      textColD = frame {
+        width: 366px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 7px}},
+        children: [titleD, subD, passRowD],
+
+        titleD = text {
+          width: 100%,
+          fill: rgb(96.0784%, 96.0784%, 96.8627%),
+          contents: "Glossa 想要使用儲存在您鑰匙圈中的機密資訊「API Key」。",
+          font-size: 13,
+          font-style: "Bold"
+        }
+
+        subD = text {
+          width: 100%,
+          fill: rgb(81.9608%, 81.9608%, 83.9216%),
+          contents: "若要允許此動作，請輸入「登入」鑰匙圈密碼。",
+          font-size: 11.5
+        }
+
+        passRowD = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 8px}},
+          padding: [4px, 0px, 0px],
+          children: [passLbD, passBoxD],
+
+          passLbD = text {
+            fill: rgb(96.0784%, 96.0784%, 96.8627%),
+            contents: "密碼：",
+            font-size: 12
+          }
+
+          passBoxD = frame {
+            width: 296px,
+            height: 24px,
+            layout: {stack: {align-items: .center}},
+            fill: rgb(22.7451%, 22.7451%, 23.5294%),
+            border: rgb(32.9412%, 32.9412%, 34.5098%),
+            corner-radius: 5px,
+            padding: [0px, 8px],
+            children: passHintD,
+
+            passHintD = text {
+              fill: rgb(59.6078%, 59.6078%, 61.5686%),
+              contents: "輸入你的 Mac 電腦登入密碼",
+              font-size: 11
+            }
+          }
+        }
+      }
+    }
+
+    macBtnsD = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [leftBtnsD, rightBtnsD],
+
+      leftBtnsD = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 28px}},
+        children: [helpD, alwaysGlowD],
+
+        helpD = frame {
+          width: 22px,
+          height: 22px,
+          layout: {stack: {justify-content: .center, align-items: .center}},
+          fill: rgb(28.2353%, 28.2353%, 29.0196%),
+          corner-radius: 99px,
+          children: helpTD,
+
+          helpTD = text {
+            fill: rgb(89.8039%, 89.8039%, 91.7647%),
+            contents: "?",
+            font-size: 11.5,
+            font-style: "Bold"
+          }
+        }
+
+        alwaysGlowD = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {justify-content: .center, align-items: .center}},
+          fill: rgb(23.1373%, 16.0784%, 11.7647%),
+          border: {color: rgb(85.098%, 54.902%, 37.2549%), width: 2px},
+          corner-radius: 9px,
+          padding: 3px,
+          children: alwaysBtnD,
+
+          alwaysBtnD = frame {
+            width: .auto,
+            height: 24px,
+            layout: {stack: {justify-content: .center, align-items: .center}},
+            fill: rgb(36.0784%, 36.0784%, 37.6471%),
+            corner-radius: 6px,
+            padding: [0px, 14px],
+            children: alwaysTD,
+
+            alwaysTD = text {
+              fill: .white,
+              contents: "永遠允許",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+        }
+      }
+
+      rightBtnsD = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 8px}},
+        children: [denyD, allowD],
+
+        denyD = frame {
+          width: .auto,
+          height: 24px,
+          opacity: 0.52,
+          layout: {stack: {justify-content: .center, align-items: .center}},
+          fill: rgb(32.9412%, 32.9412%, 34.5098%),
+          corner-radius: 6px,
+          padding: [0px, 14px],
+          children: denyTD,
+
+          denyTD = text {
+            fill: rgb(92.1569%, 92.1569%, 96.0784%),
+            contents: "拒絕",
+            font-size: 12
+          }
+        }
+
+        allowD = frame {
+          width: .auto,
+          height: 24px,
+          opacity: 0.52,
+          layout: {stack: {justify-content: .center, align-items: .center}},
+          fill: rgb(32.9412%, 32.9412%, 34.5098%),
+          corner-radius: 6px,
+          padding: [0px, 14px],
+          children: allowTD,
+
+          allowTD = text {
+            fill: rgb(92.1569%, 92.1569%, 96.0784%),
+            contents: "允許",
+            font-size: 12,
+            font-style: "Bold"
+          }
+        }
+      }
+    }
+  }
+
+  darkTourTipCard = frame {
+    width: 486px,
+    height: .auto,
+    layout: {stack: {item-gap: 10px}},
+    fill: rgb(15.2941%, 13.7255%, 12.549%),
+    border: rgb(27.451%, 23.9216%, 21.1765%),
+    corner-radius: 12px,
+    padding: [12px, 15px],
+    children: [sparkleD, tipTextD],
+
+    sparkleD = asset {
+      width: 15px,
+      height: 15px,
+      fill: rgb(85.098%, 54.902%, 37.2549%),
+      contents: iconSparkle
+    }
+
+    tipTextD = text {
+      width: 426px,
+      fill: rgb(92.9412%, 90.5882%, 87.8431%),
+      contents: "請在系統彈窗輸入你的 Mac 電腦登入密碼，並點最左邊亮起的「永遠允許」；完成授權後此提示會自動消失。",
+      font-size: 12.5
+    }
+  }
+}
+
+// ============================================================================
+// Row 2｜設定頁第 4 分頁「資料與安全」— 模仿「朗讀與測驗」雙引擎卡片 UI（筆電＋檔案圖示）
+// ============================================================================
+export settingsDataAndSecurity = frame {
+  doc: "[本次改動範圍] 設定頁第 4 分頁「資料與安全」：將「API 金鑰儲存方式」雙卡片區塊（筆電＋檔案圖示，對齊「朗讀與測驗」風格）擺放於「個人資料庫備份」上方。",
+  left: 40px,
+  top: 1120px,
+  width: 860px,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 20px}},
+  fill: c.colors.bg-canvas,
+  border: c.colors.border-strong,
+  corner-radius: 14px,
+  padding: [28px, 36px],
+  children: [pageHeader, tabsBar, storageGroup, backupGroup],
+
+  pageHeader = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    children: h1,
+
+    h1 = text {
+      fill: c.colors.ink-primary,
+      contents: "設定",
+      font-size: 22,
+      font-style: "Bold"
+    }
+  }
+
+  tabsBar = frame {
+    doc: "[本次改動範圍] 第 4 分頁原名「資料與備份」，擬更名為「資料與安全」",
+    width: .auto,
+    height: 38px,
+    layout: {stack: {align-items: .center, item-gap: 4px}},
+    fill: c.colors.bg-surface-soft,
+    border: c.colors.border-hairline,
+    corner-radius: 10px,
+    padding: 4px,
+    children: [t1, t2, t3, t4, t5, t6],
+
+    t1 = frame {
+      width: .auto,
+      height: 30px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      padding: [0px, 12px],
+      children: t1L,
+
+      t1L = text {
+        fill: c.colors.ink-secondary,
+        contents: "外觀與閱讀",
+        font-size: 13
+      }
+    }
+
+    t2 = frame {
+      width: .auto,
+      height: 30px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      padding: [0px, 12px],
+      children: t2L,
+
+      t2L = text {
+        fill: c.colors.ink-secondary,
+        contents: "朗讀與測驗",
+        font-size: 13
+      }
+    }
+
+    t3 = frame {
+      width: .auto,
+      height: 30px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      padding: [0px, 12px],
+      children: t3L,
+
+      t3L = text {
+        fill: c.colors.ink-secondary,
+        contents: "AI 模型",
+        font-size: 13
+      }
+    }
+
+    t4 = frame {
+      width: .auto,
+      height: 30px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      fill: c.colors.bg-surface,
+      border: c.colors.border-hairline,
+      corner-radius: 7px,
+      padding: [0px, 12px],
+      children: t4L,
+
+      t4L = text {
+        fill: c.colors.ink-primary,
+        contents: "資料與安全",
+        font-size: 13,
+        font-style: "Bold"
+      }
+    }
+
+    t5 = frame {
+      width: .auto,
+      height: 30px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      padding: [0px, 12px],
+      children: t5L,
+
+      t5L = text {
+        fill: c.colors.ink-secondary,
+        contents: "說明與教學",
+        font-size: 13
+      }
+    }
+
+    t6 = frame {
+      width: .auto,
+      height: 30px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      padding: [0px, 12px],
+      children: t6L,
+
+      t6L = text {
+        fill: c.colors.ink-secondary,
+        contents: "關於",
+        font-size: 13
+      }
+    }
+  }
+
+  backupGroup = frame {
+    doc: "[背景上下文／勿動] 既有個人資料庫備份區塊（完全維持 SettingsView.swift 現狀）",
+    width: 100%,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 10px}},
+    children: [backupHeading, backupCard],
+
+    backupHeading = text {
+      fill: c.colors.ink-secondary,
+      contents: "個人資料庫備份",
+      font-size: 13.5,
+      font-style: "Bold"
+    }
+
+    backupCard = frame {
+      width: 100%,
+      height: .auto,
+      layout: {
+        stack: {
+          justify-content: .space-between,
+          align-items: .center,
+          item-gap: 16px
+        }
+      },
+      fill: c.colors.bg-surface,
+      border: c.colors.border-hairline,
+      corner-radius: 11px,
+      padding: [14px, 18px],
+      children: [backupInfo, backupBtns],
+
+      backupInfo = frame {
+        width: 530px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 2px}},
+        children: [bTitle, bSub],
+
+        bTitle = text {
+          fill: c.colors.ink-primary,
+          contents: "本機 SQLite 資料庫",
+          font-size: 14,
+          font-style: "Bold"
+        }
+
+        bSub = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "所有文章、翻譯快取、單字庫、專有名詞筆記、詞條標籤與偏好設定皆完整存於本機（不含 API 金鑰）",
+          font-size: 12
+        }
+      }
+
+      backupBtns = frame {
+        width: .auto,
+        height: .auto,
+        layout: {stack: {align-items: .center, item-gap: 8px}},
+        children: [expBtn, impBtn],
+
+        expBtn = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 6px}},
+          fill: c.colors.bg-surface-soft,
+          border: c.colors.border-strong,
+          corner-radius: 7px,
+          padding: [6px, 12px],
+          children: [expIcon, expLabel],
+
+          expIcon = asset {
+            width: 13px,
+            height: 13px,
+            fill: c.colors.ink-primary,
+            contents: iconExport
+          }
+
+          expLabel = text {
+            fill: c.colors.ink-primary,
+            contents: "匯出備份",
+            font-size: 13
+          }
+        }
+
+        impBtn = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 6px}},
+          fill: c.colors.bg-surface-soft,
+          border: c.colors.border-strong,
+          corner-radius: 7px,
+          padding: [6px, 12px],
+          children: [impIcon, impLabel],
+
+          impIcon = asset {
+            width: 13px,
+            height: 13px,
+            fill: c.colors.ink-primary,
+            contents: iconImport
+          }
+
+          impLabel = text {
+            fill: c.colors.ink-primary,
+            contents: "匯入還原",
+            font-size: 13
+          }
+        }
+      }
+    }
+  }
+
+  storageGroup = frame {
+    doc: "[本次改動範圍] API 金鑰儲存方式：左側筆電圖示代表 macOS 鑰匙圈，右側檔案圖示代表本機加密檔。",
+    width: 100%,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 10px}},
+    children: [stHeading, stContainer],
+
+    stHeading = text {
+      fill: c.colors.ink-secondary,
+      contents: "API 金鑰儲存方式",
+      font-size: 13.5,
+      font-style: "Bold"
+    }
+
+    stContainer = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {direction: .column}},
+      fill: c.colors.bg-surface,
+      border: c.colors.border-hairline,
+      corner-radius: 11px,
+      overflow: .clip,
+      children: [dualCardsWrap, stDivider, stSummaryRow],
+
+      dualCardsWrap = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {align-items: .stretch, item-gap: 12px}},
+        padding: [16px, 18px],
+        children: [cardKeychain, cardLocalFile],
+
+        cardKeychain = frame {
+          width: 368px,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 8px}},
+          fill: c.colors.accent-soft,
+          border: {color: c.colors.accent, width: 1.5px},
+          corner-radius: 10px,
+          padding: [13px, 14px],
+          children: [kcHeadRow, kcSubText],
+
+          kcHeadRow = frame {
+            width: 100%,
+            height: .auto,
+            layout: {
+              stack: {justify-content: .space-between, align-items: .center}
+            },
+            children: [kcLeft, kcBadge],
+
+            kcLeft = frame {
+              width: .auto,
+              height: .auto,
+              layout: {stack: {align-items: .center, item-gap: 8px}},
+              children: [kcIcon, kcTitle],
+
+              kcIcon = asset {
+                width: 16px,
+                height: 16px,
+                fill: c.colors.accent,
+                contents: iconLaptop
+              }
+
+              kcTitle = text {
+                fill: c.colors.accent,
+                contents: "macOS 鑰匙圈",
+                font-size: 14,
+                font-style: "Bold"
+              }
+            }
+
+            kcBadge = frame {
+              width: .auto,
+              height: .auto,
+              layout: {stack: {justify-content: .center, align-items: .center}},
+              fill: c.colors.accent-soft,
+              border: c.colors.root-border,
+              corner-radius: 99px,
+              padding: [3px, 8px],
+              children: kcBadgeT,
+
+              kcBadgeT = text {
+                fill: c.colors.accent,
+                contents: "使用中",
+                font-size: 11,
+                font-style: "Bold"
+              }
+            }
+          }
+
+          kcSubText = text {
+            width: 100%,
+            fill: c.colors.ink-muted,
+            contents: "交由系統權限把關，防護層級最高；每次更新 App 後需重新點一次「永遠允許」。",
+            font-size: 12
+          }
+        }
+
+        cardLocalFile = frame {
+          width: 368px,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 8px}},
+          fill: c.colors.bg-surface-soft,
+          border: c.colors.border-hairline,
+          corner-radius: 10px,
+          padding: [13px, 14px],
+          connections: [
+            {
+              target: deniedFallbackModal,
+              label: "未授權且拒絕密碼框 → 退路提醒"
+            },
+            {
+              target: sidebarNoticeShowcase,
+              label: "切換完成 → 左下角顯示小卡"
+            }
+          ],
+          children: [flHeadRow, flSubText],
+
+          flHeadRow = frame {
+            width: 100%,
+            height: .auto,
+            layout: {
+              stack: {justify-content: .space-between, align-items: .center}
+            },
+            children: [flLeft, flBadge],
+
+            flLeft = frame {
+              width: .auto,
+              height: .auto,
+              layout: {stack: {align-items: .center, item-gap: 8px}},
+              children: [flIcon, flTitle],
+
+              flIcon = asset {
+                width: 16px,
+                height: 16px,
+                fill: c.colors.ink-secondary,
+                contents: iconDocFile
+              }
+
+              flTitle = text {
+                fill: c.colors.ink-primary,
+                contents: "本機加密檔",
+                font-size: 14,
+                font-style: "Bold"
+              }
+            }
+
+            flBadge = frame {
+              width: .auto,
+              height: .auto,
+              layout: {stack: {justify-content: .center, align-items: .center}},
+              fill: c.colors.bg-surface,
+              border: c.colors.border-hairline,
+              corner-radius: 99px,
+              padding: [3px, 8px],
+              children: flBadgeT,
+
+              flBadgeT = text {
+                fill: c.colors.ink-muted,
+                contents: "更新免彈窗",
+                font-size: 11,
+                font-style: "Bold"
+              }
+            }
+          }
+
+          flSubText = text {
+            width: 100%,
+            fill: c.colors.ink-muted,
+            contents: "獨立加密存放於本機且排除系統備份，更新零彈窗；換機需重填，防護力弱於鑰匙圈。",
+            font-size: 12
+          }
+        }
+      }
+
+      stDivider = frame {
+        width: 100%,
+        height: 1px,
+        fill: c.colors.border-hairline
+      }
+
+      stSummaryRow = frame {
+        width: 100%,
+        height: .auto,
+        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        padding: [13px, 18px],
+        children: [summaryCopy, summaryTag],
+
+        summaryCopy = frame {
+          width: 620px,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 2px}},
+          children: [sumTitle, sumDesc],
+
+          sumTitle = text {
+            fill: c.colors.ink-primary,
+            contents: "擇一儲存與自動搬移",
+            font-size: 13.5,
+            font-style: "Bold"
+          }
+
+          sumDesc = text {
+            width: 100%,
+            fill: c.colors.ink-muted,
+            contents: "切換儲存方式時會自動搬移既有金鑰並清除舊位置，絕不殘留雙份、也不會寫入 SQLite 資料庫備份。",
+            font-size: 12
+          }
+        }
+
+        summaryTag = frame {
+          width: .auto,
+          height: .auto,
+          layout: {stack: {justify-content: .center, align-items: .center}},
+          fill: c.colors.bg-surface-soft,
+          border: c.colors.border-hairline,
+          corner-radius: 7px,
+          padding: [5px, 10px],
+          children: sumTagT,
+
+          sumTagT = text {
+            fill: c.colors.ink-secondary,
+            contents: "預設：鑰匙圈",
+            font-size: 11.5
+          }
+        }
+      }
+    }
+  }
+}
+
+// ============================================================================
+// Row 3｜未授權／拒絕密碼框退路提醒（定案採用方案 B：直覺雙選卡＋白色底部按鈕）
+// ============================================================================
+export deniedFallbackModal = frame {
+  doc: "[本次改動範圍] 退路提醒定案（原方案 B）：當使用者拒絕系統密碼框，或兩次授權皆未點選「永遠允許」時跳出。兩張操作卡統一採用筆電與檔案圖示，底部「先略過，離線閱讀」改為標準白色邊框按鈕。",
+  left: 40px,
+  top: 1860px,
+  width: 640px,
+  height: 440px,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: c.colors.backdrop-scrim,
+  border: c.colors.border-strong,
+  corner-radius: 14px,
+  children: cardB,
+
+  cardB = frame {
+    width: 492px,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 14px}},
+    fill: c.colors.bg-surface,
+    border: c.colors.border-hairline,
+    corner-radius: 16px,
+    padding: [22px, 24px],
+    children: [headB, subB, choiceCardsRowB, footerRowB],
+
+    headB = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 10px}},
+      children: [warnB, titleB],
+
+      warnB = frame : notice.noticeBadgeWarning {
+        left: 0px,
+        top: 0px,
+        width: 24px,
+        height: 24px
+      }
+
+      titleB = text {
+        fill: c.colors.ink-primary,
+        contents: "尚未取得鑰匙圈永久授權",
+        font-size: 15.5,
+        font-style: "Bold"
+      }
+    }
+
+    subB = text {
+      width: 100%,
+      fill: c.colors.ink-secondary,
+      contents: "系統未收到「永遠允許」授權，請點選下方任一方式繼續：",
+      font-size: 12.5
+    }
+
+    choiceCardsRowB = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {align-items: .stretch, item-gap: 10px}},
+      children: [optRetryCard, optSwitchCard],
+
+      optRetryCard = frame {
+        width: 217px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.accent-soft,
+        border: {color: c.colors.accent, width: 1.5px},
+        corner-radius: 11px,
+        padding: [13px, 14px],
+        children: [rHead, rDesc],
+
+        rHead = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 7px}},
+          children: [rIcon, rTitle],
+
+          rIcon = asset {
+            width: 16px,
+            height: 16px,
+            fill: c.colors.accent,
+            contents: iconLaptop
+          }
+
+          rTitle = text {
+            fill: c.colors.accent,
+            contents: "再試一次授權",
+            font-size: 13.5,
+            font-style: "Bold"
+          }
+        }
+
+        rDesc = text {
+          width: 100%,
+          fill: c.colors.ink-secondary,
+          contents: "重開系統密碼框，輸入密碼並點「永遠允許」即可繼續使用。",
+          font-size: 11.5
+        }
+      }
+
+      optSwitchCard = frame {
+        width: 217px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        fill: c.colors.bg-surface-soft,
+        border: c.colors.border-hairline,
+        corner-radius: 11px,
+        padding: [13px, 14px],
+        connections: {
+          target: sidebarNoticeShowcase,
+          label: "改用本機加密檔 → 顯示小卡"
+        },
+        children: [sHead, sDesc],
+
+        sHead = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 7px}},
+          children: [sIcon, sTitle],
+
+          sIcon = asset {
+            width: 16px,
+            height: 16px,
+            fill: c.colors.ink-secondary,
+            contents: iconDocFile
+          }
+
+          sTitle = text {
+            fill: c.colors.ink-primary,
+            contents: "改用本機加密檔",
+            font-size: 13.5,
+            font-style: "Bold"
+          }
+        }
+
+        sDesc = text {
+          width: 100%,
+          fill: c.colors.ink-muted,
+          contents: "直接免密碼切換，稍後再到「AI 模型」重貼金鑰即可。",
+          font-size: 11.5
+        }
+      }
+    }
+
+    footerRowB = frame {
+      width: 100%,
+      height: .auto,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      padding: [2px, 0px, 0px],
+      children: offlineBtnB,
+
+      offlineBtnB = frame : ui.secondaryButton {
+        left: 0px,
+        top: 0px,
+        width: 100%,
+
+        label {
+          contents: "先略過，離線閱讀"
+        }
+      }
+    }
+  }
+}
+
+// ============================================================================
+// Row 4｜左下角「導覽列小卡」三種完整狀態（已確認定案）
+// ============================================================================
+export sidebarNoticeShowcase = frame {
+  doc: "[本次改動範圍] 左下角「導覽列小卡」三種狀態（已確認定案）：(1) API 已切換至加密檔（自動消失・無關閉鈕）、(2) API 已切換至鑰匙圈（自動消失・無關閉鈕）、(3) 請重設 API（換機／加密檔失效常駐卡＋前往設定鈕）。",
+  left: 40px,
+  top: 2440px,
+  width: 1240px,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 20px}},
+  fill: c.colors.bg-sidebar,
+  border: c.colors.border-strong,
+  corner-radius: 14px,
+  padding: [24px, 28px],
+  children: [noticeHeader, threeColsRow],
+
+  noticeHeader = frame {
+    width: 100%,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 4px}},
+    children: [nhTitle, nhSub],
+
+    nhTitle = text {
+      fill: c.colors.ink-primary,
+      contents: "左下角「導覽列小卡」三種狀態預覽（錨定於側邊欄「設定」上方 10px）",
+      font-size: 16,
+      font-style: "Bold"
+    }
+
+    nhSub = text {
+      fill: c.colors.ink-secondary,
+      contents: "狀態 1、2 為自動消失型輕量通知，取消右上角 × 按鈕讓標題完整呈現不擠壓；狀態 3 標題精簡為「請重設 API」。",
+      font-size: 12.5
+    }
+  }
+
+  threeColsRow = frame {
+    width: 100%,
+    height: .auto,
+    layout: {
+      stack: {
+        justify-content: .space-between,
+        align-items: .end,
+        item-gap: 24px
+      }
+    },
+    children: [colSuccessFile, colSuccessKeychain, colDeviceChanged],
+
+    colSuccessFile = frame {
+      width: 360px,
+      height: .auto,
+      layout: {
+        stack: {direction: .column, align-items: .center, item-gap: 10px}
+      },
+      fill: c.colors.bg-canvas,
+      border: c.colors.border-hairline,
+      corner-radius: 12px,
+      padding: [16px, 18px],
+      children: [c1Title, mockSidebar1],
+
+      c1Title = text {
+        fill: c.colors.ink-secondary,
+        contents: "狀態 1 · 切換成功（自動消失・無 ×）",
+        font-size: 12,
+        font-style: "Bold"
+      }
+
+      mockSidebar1 = frame {
+        width: 216px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 10px}},
+        fill: c.colors.bg-sidebar,
+        border: c.colors.border-hairline,
+        corner-radius: 10px,
+        padding: [16px, 12px, 12px],
+        children: [cardSuccessFile, divS1, navSetS1],
+
+        cardSuccessFile = frame {
+          width: 192px,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 6px}},
+          fill: c.colors.bg-surface,
+          border: c.colors.border-hairline,
+          corner-radius: 14px,
+          overflow: .clip,
+          padding: 12px,
+          children: [sfHead, sfDesc],
+
+          sfHead = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [sfBadge, sfTitle],
+
+            sfBadge = frame : notice.noticeCheckBadge {
+              left: 0px,
+              top: 0px
+            }
+
+            sfTitle = text {
+              fill: c.colors.ink-primary,
+              contents: "API 已切換至加密檔",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+
+          sfDesc = text {
+            width: 100%,
+            fill: c.colors.ink-muted,
+            contents: "已搬移既有金鑰並清除舊鑰匙圈紀錄，日後更新不再詢問密碼。",
+            font-size: 11
+          }
+        }
+
+        divS1 = frame {
+          width: 100%,
+          height: 1px,
+          fill: c.colors.border-hairline
+        }
+
+        navSetS1 = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 10px}},
+          fill: c.colors.bg-active,
+          corner-radius: 8px,
+          padding: [8px, 10px],
+          children: [icSet1, lbSet1],
+
+          icSet1 = asset {
+            width: 16px,
+            height: 16px,
+            fill: c.colors.accent,
+            contents: iconGear
+          }
+
+          lbSet1 = text {
+            fill: c.colors.accent,
+            contents: "設定",
+            font-size: 13.5,
+            font-style: "Bold"
+          }
+        }
+      }
+    }
+
+    colSuccessKeychain = frame {
+      width: 360px,
+      height: .auto,
+      layout: {
+        stack: {direction: .column, align-items: .center, item-gap: 10px}
+      },
+      fill: c.colors.bg-canvas,
+      border: c.colors.border-hairline,
+      corner-radius: 12px,
+      padding: [16px, 18px],
+      children: [c2Title, mockSidebar2],
+
+      c2Title = text {
+        fill: c.colors.ink-secondary,
+        contents: "狀態 2 · 切換成功（自動消失・無 ×）",
+        font-size: 12,
+        font-style: "Bold"
+      }
+
+      mockSidebar2 = frame {
+        width: 216px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 10px}},
+        fill: c.colors.bg-sidebar,
+        border: c.colors.border-hairline,
+        corner-radius: 10px,
+        padding: [16px, 12px, 12px],
+        children: [cardSuccessKc, divS2, navSetS2],
+
+        cardSuccessKc = frame {
+          width: 192px,
+          height: .auto,
+          layout: {stack: {direction: .column, item-gap: 6px}},
+          fill: c.colors.bg-surface,
+          border: c.colors.border-hairline,
+          corner-radius: 14px,
+          overflow: .clip,
+          padding: 12px,
+          children: [skHead, skDesc],
+
+          skHead = frame {
+            width: 100%,
+            height: .auto,
+            layout: {stack: {align-items: .center, item-gap: 6px}},
+            children: [skBadge, skTitle],
+
+            skBadge = frame : notice.noticeCheckBadge {
+              left: 0px,
+              top: 0px
+            }
+
+            skTitle = text {
+              fill: c.colors.ink-primary,
+              contents: "API 已切換至鑰匙圈",
+              font-size: 12,
+              font-style: "Bold"
+            }
+          }
+
+          skDesc = text {
+            width: 100%,
+            fill: c.colors.ink-muted,
+            contents: "已搬移既有金鑰並刪除本機加密檔，改由 macOS 系統權限把關。",
+            font-size: 11
+          }
+        }
+
+        divS2 = frame {
+          width: 100%,
+          height: 1px,
+          fill: c.colors.border-hairline
+        }
+
+        navSetS2 = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 10px}},
+          fill: c.colors.bg-active,
+          corner-radius: 8px,
+          padding: [8px, 10px],
+          children: [icSet2, lbSet2],
+
+          icSet2 = asset {
+            width: 16px,
+            height: 16px,
+            fill: c.colors.accent,
+            contents: iconGear
+          }
+
+          lbSet2 = text {
+            fill: c.colors.accent,
+            contents: "設定",
+            font-size: 13.5,
+            font-style: "Bold"
+          }
+        }
+      }
+    }
+
+    colDeviceChanged = frame {
+      width: 360px,
+      height: .auto,
+      layout: {
+        stack: {direction: .column, align-items: .center, item-gap: 10px}
+      },
+      fill: c.colors.bg-canvas,
+      border: c.colors.border-hairline,
+      corner-radius: 12px,
+      padding: [16px, 18px],
+      children: [c3Title, mockSidebar3],
+
+      c3Title = text {
+        fill: c.colors.ink-secondary,
+        contents: "狀態 3 · 換機／加密檔失效（常駐行動卡）",
+        font-size: 12,
+        font-style: "Bold"
+      }
+
+      mockSidebar3 = frame {
+        width: 216px,
+        height: .auto,
+        layout: {stack: {direction: .column, item-gap: 10px}},
+        fill: c.colors.bg-sidebar,
+        border: c.colors.border-hairline,
+        corner-radius: 10px,
+        padding: [16px, 12px, 12px],
+        children: [cardDeviceErr, divS3, navSetS3],
+
+        cardDeviceErr = frame : notice.sidebarToastActionCard {
+          left: 0px,
+          top: 0px,
+
+          actionBtn {
+            connections[0].target: settingsDataAndSecurity,
+            connections[0].label: "跳轉至設定重設 API 金鑰",
+
+            label {
+              contents: "前往設定"
+            }
+          }
+
+          toastDesc {
+            contents: "本機加密檔無法於此裝置解開，已切回離線閱讀，請重新設定金鑰。"
+          }
+
+          toastHead {
+            toastLeft {
+              title {
+                contents: "請重設 API"
+              }
+            }
+          }
+        }
+
+        divS3 = frame {
+          width: 100%,
+          height: 1px,
+          fill: c.colors.border-hairline
+        }
+
+        navSetS3 = frame {
+          width: 100%,
+          height: .auto,
+          layout: {stack: {align-items: .center, item-gap: 10px}},
+          corner-radius: 8px,
+          padding: [8px, 10px],
+          children: [icSet3, lbSet3],
+
+          icSet3 = asset {
+            width: 16px,
+            height: 16px,
+            fill: c.colors.ink-secondary,
+            contents: iconGear
+          }
+
+          lbSet3 = text {
+            fill: c.colors.ink-secondary,
+            contents: "設定",
+            font-size: 13.5
+          }
+        }
+      }
+    }
+  }
+}

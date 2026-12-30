@@ -10,7 +10,7 @@ extension ReadingService {
         if config.needsLegacyDecisionMigration {
             config.needsLegacyDecisionMigration = false
             config.schemaVersion = AISettingsConfig.currentSchemaVersion
-            if config.properNounDetectionEnabled && config.decisionModels.isEmpty {
+            if config.properNounDetectionEnabled && config.decisionModels.isEmpty && !aiOrchestrator.keyStoreRequiresDeferredUnlock {
                 if let googleKey = try? aiOrchestrator.apiKey(for: .google),
                    !googleKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     config.decisionModels = [
@@ -935,7 +935,7 @@ extension ReadingService {
         }
 
         // Pre-verify credentials once up front so key-read errors or invalid auth never storm across concurrent batches.
-        try aiOrchestrator.ensureDecisionQueueCredentialsReady(in: config)
+        try await aiOrchestrator.ensureDecisionQueueCredentialsReadyAsync(in: config)
 
         let batchSize = max(1, Self.properNounDecisionBatchSize)
         var batches: [[DetectedProperNoun]] = []
