@@ -4,6 +4,14 @@ import ReadingCore
 // @elyx .scratch/phase7-5.5-api-key-storage/phase7-5.5-api-key-storage.elyx#keychainGuideLight
 // @elyx .scratch/phase7-5.5-api-key-storage/phase7-5.5-api-key-storage.elyx#keychainGuideDark
 
+struct KeychainSyncGuideContentFramePreferenceKey: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next != .zero { value = next }
+    }
+}
+
 /// Custom SwiftUI vector illustration faithfully reproducing `.scratch/assets/macos-keychain-padlock.svg`
 /// (anodized silver shackle + smooth satin warm-gold body with no ribs or keyhole) plus the Glossa badge.
 struct MacOSKeychainPadlockGraphic: View {
@@ -131,12 +139,11 @@ struct MacOSKeychainPadlockGraphic: View {
 
 /// Full-window synchronized Keychain authorization guide overlay (ADR-0020).
 /// - Clicking the dark scrim MUST NOT dismiss the guide so interacting with the OS dialog never closes it.
-/// - Anchors near the bottom edge, horizontally centered over the reading workspace pane.
+/// - Anchors near the bottom edge, horizontally centered across the entire Glossa window regardless of sidebar state.
 /// - Adapts between Light (`#keychainGuideLight` for Paper/Light themes) and Dark (`#keychainGuideDark`).
 struct KeychainSyncGuideOverlayView: View {
     let theme: AppTheme
     let palette: ThemePalette
-    let sidebarVisibleWidth: CGFloat
 
     @Environment(\.interfaceScale) private var uiScale
     private var s: InterfaceScaler { InterfaceScaler(uiScale) }
@@ -220,20 +227,22 @@ struct KeychainSyncGuideOverlayView: View {
                 .contentShape(Rectangle())
                 .accessibilityIdentifier("keychainSyncGuideScrim")
 
-            HStack(spacing: 0) {
-                if sidebarVisibleWidth > 0 {
-                    Color.clear
-                        .frame(width: sidebarVisibleWidth)
-                        .allowsHitTesting(false)
-                }
-
-                VStack(spacing: s.pt(10)) {
-                    replicaDialogCard
-                    bottomTipCard
-                }
-                .padding(.bottom, s.pt(32))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            VStack(spacing: s.pt(10)) {
+                replicaDialogCard
+                bottomTipCard
             }
+            .background(
+                GeometryReader { proxy in
+                    Color.clear.preference(
+                        key: KeychainSyncGuideContentFramePreferenceKey.self,
+                        value: proxy.frame(in: .global)
+                    )
+                }
+            )
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("keychainSyncGuideContent")
+            .padding(.bottom, s.pt(32))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .allowsHitTesting(false)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -103,6 +103,30 @@ final class Phase755APIKeyStorageFlowTests: XCTestCase {
         }
     }
 
+    private final class ReadAttemptRecorder: @unchecked Sendable {
+        private let lock = NSLock()
+        private var entries: [(callIndex: Int, allowUI: Bool, guideState: KeychainSyncGuideState)] = []
+
+        func attach(to backend: ScriptedKeychainBackend, observing appState: AppState) {
+            backend.onReadAttempt = { [weak self, weak appState] callIndex, allowUI in
+                guard let self else { return }
+                let state: KeychainSyncGuideState
+                if Thread.isMainThread {
+                    state = MainActor.assumeIsolated { appState?.keychainSyncGuideState ?? .hidden }
+                } else {
+                    state = DispatchQueue.main.sync { appState?.keychainSyncGuideState ?? .hidden }
+                }
+                self.lock.withLock {
+                    self.entries.append((callIndex, allowUI, state))
+                }
+            }
+        }
+
+        func snapshot() -> [(callIndex: Int, allowUI: Bool, guideState: KeychainSyncGuideState)] {
+            lock.withLock { entries }
+        }
+    }
+
     private struct StaticDeviceIdentity: DeviceIdentityProviding {
         let uuid: String
         let username: String
@@ -117,6 +141,11 @@ final class Phase755APIKeyStorageFlowTests: XCTestCase {
 
         func send(_ request: URLRequest) async throws -> AIHTTPResponse {
             lock.withLock { _requestCount += 1 }
+            let urlStr = request.url?.absoluteString ?? ""
+            if request.httpMethod?.uppercased() == "GET", urlStr.contains("/models") {
+                let modelsJSON = #"{"models":[{"name":"models/gemini-2.5-flash","displayName":"Gemini 2.5 Flash","inputTokenLimit":1048576,"supportedGenerationMethods":["generateContent"]}]}"#
+                return AIHTTPResponse(statusCode: 200, data: Data(modelsJSON.utf8))
+            }
             let ok = #"{"candidates":[{"content":{"parts":[{"text":"翻譯結果"}]}}]}"#
             return AIHTTPResponse(statusCode: 200, data: Data(ok.utf8))
         }
@@ -170,15 +199,33 @@ final class Phase755APIKeyStorageFlowTests: XCTestCase {
     // MARK: - #199 Trigger Conditions & Theme Mapping
 
     func testPostUpdateGuideTriggersOnlyInKeychainModeWithUnverifiedVersionAndConfiguredKeys() throws {
-        // 1. Unauthorized keychain mode with items -> triggers
+        // 1. Unauthorized keychain mode with locked item -> triggers
         let f1 = try makeFixture(mode: .keychain, authorizedVersion: "1.9.0", currentVersion: "2.0.0")
         defer { try? FileManager.default.removeItem(at: f1.tempDir) }
+        f1.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false)
+        ])
         XCTAssertTrue(f1.appState.shouldTriggerPostUpdateKeychainGuide())
 
-        // 2. Already authorized for current version -> never triggers
+        // 2. Already authorized for current version & permanently allowed -> never triggers
         let f2 = try makeFixture(mode: .keychain, authorizedVersion: "2.0.0", currentVersion: "2.0.0")
         defer { try? FileManager.default.removeItem(at: f2.tempDir) }
+        f2.backend.defaultReadRequiresInteraction = false
         XCTAssertFalse(f2.appState.shouldTriggerPostUpdateKeychainGuide())
+
+        // 2b. Same version, but re-signed / ACL reset (silent probe returns interaction required) -> triggers!
+        let f2b = try makeFixture(mode: .keychain, authorizedVersion: "2.0.0", currentVersion: "2.0.0")
+        defer { try? FileManager.default.removeItem(at: f2b.tempDir) }
+        f2b.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false)
+        ])
+        XCTAssertTrue(f2b.appState.shouldTriggerPostUpdateKeychainGuide())
+
+        // 2c. Older authorizedVersion, but macOS already permanently allows this binary -> never triggers!
+        let f2c = try makeFixture(mode: .keychain, authorizedVersion: "1.9.0", currentVersion: "2.0.0")
+        defer { try? FileManager.default.removeItem(at: f2c.tempDir) }
+        f2c.backend.defaultReadRequiresInteraction = false
+        XCTAssertFalse(f2c.appState.shouldTriggerPostUpdateKeychainGuide())
 
         // 3. Local encrypted file mode -> never triggers
         let f3 = try makeFixture(mode: .localEncryptedFile, authorizedVersion: nil, currentVersion: "2.0.0")
@@ -190,9 +237,12 @@ final class Phase755APIKeyStorageFlowTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: f4.tempDir) }
         XCTAssertFalse(f4.appState.shouldTriggerPostUpdateKeychainGuide())
 
-        // 5. Keychain mode with items but all models disabled -> never triggers
+        // 5. Keychain mode with locked items but all models disabled -> never triggers
         let f5 = try makeFixture(mode: .keychain, authorizedVersion: "1.9.0", currentVersion: "2.0.0")
         defer { try? FileManager.default.removeItem(at: f5.tempDir) }
+        f5.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false)
+        ])
         f5.appState.saveAISettings(AISettingsConfig(queue: [
             AIModelConfig(provider: .google, modelId: "gemini-2.5-flash", isEnabled: false)
         ]))
@@ -211,8 +261,7 @@ final class Phase755APIKeyStorageFlowTests: XCTestCase {
             let hosting = NSHostingView(
                 rootView: KeychainSyncGuideOverlayView(
                     theme: theme,
-                    palette: palette,
-                    sidebarVisibleWidth: 216
+                    palette: palette
                 )
                 .frame(width: 1220, height: 820)
                 .preferredColorScheme(palette.colorScheme)
@@ -232,8 +281,9 @@ final class Phase755APIKeyStorageFlowTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: f.tempDir) }
 
         let payload = try JSONEncoder().encode(["google": "AIza-test"])
-        // Check 1 required interaction; Check 2 + unconditional Silent Probe passed immediately without interaction -> Always Allow!
+        // Silent pre-check requires interaction; Check 1 required interaction; Check 2 + unconditional Silent Probe passed without interaction -> Always Allow!
         f.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false),
             KeychainReadOutcome(result: .found(payload), requiredUserInteraction: true),
             KeychainReadOutcome(result: .found(payload), requiredUserInteraction: false),
             KeychainReadOutcome(result: .found(payload), requiredUserInteraction: false)
@@ -242,6 +292,7 @@ final class Phase755APIKeyStorageFlowTests: XCTestCase {
         let article = try XCTUnwrap(f.appState.articles.first)
         let translated = await f.appState.translateFocusUnitWithAI(articleId: article.id, focusIndex: 0)
         XCTAssertNotNil(translated)
+        XCTAssertEqual(f.backend.readAllowInteractionFlags, [false, true, true, false])
         XCTAssertEqual(f.prefsStore.authorizedKeychainAppVersion, "2.0.0")
         XCTAssertEqual(f.appState.keychainSyncGuideState, .hidden)
         XCTAssertNil(f.appState.keychainDeniedFallbackContext)
@@ -253,8 +304,9 @@ final class Phase755APIKeyStorageFlowTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: f.tempDir) }
 
         let payload = try JSONEncoder().encode(["google": "AIza-test"])
-        // Check 1 prompted (single Allow), Check 2 prompted again (Always Allow), Silent Probe passed silently!
+        // Silent pre-check locked; Check 1 prompted (single Allow); Check 2 prompted again (Always Allow); Silent Probe passed silently!
         f.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false),
             KeychainReadOutcome(result: .found(payload), requiredUserInteraction: true),
             KeychainReadOutcome(result: .found(payload), requiredUserInteraction: true),
             KeychainReadOutcome(result: .found(payload), requiredUserInteraction: false)
@@ -262,8 +314,8 @@ final class Phase755APIKeyStorageFlowTests: XCTestCase {
 
         let ok = await f.appState.performPostUpdateKeychainAuthorization()
         XCTAssertTrue(ok)
-        XCTAssertEqual(f.backend.readCallCount, 3)
-        XCTAssertEqual(f.backend.readAllowInteractionFlags, [true, true, false])
+        XCTAssertEqual(f.backend.readCallCount, 4)
+        XCTAssertEqual(f.backend.readAllowInteractionFlags, [false, true, true, false])
         XCTAssertEqual(f.prefsStore.authorizedKeychainAppVersion, "2.0.0")
         XCTAssertEqual(f.appState.keychainSyncGuideState, .hidden)
         XCTAssertNil(f.appState.keychainDeniedFallbackContext)
@@ -275,6 +327,7 @@ final class Phase755APIKeyStorageFlowTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: f1.tempDir) }
 
         f1.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false),
             KeychainReadOutcome(result: .authFailed(status: errSecUserCanceled), requiredUserInteraction: true)
         ])
 
@@ -291,6 +344,7 @@ final class Phase755APIKeyStorageFlowTests: XCTestCase {
 
         let payload = try JSONEncoder().encode(["google": "AIza-test"])
         f2.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false),
             KeychainReadOutcome(result: .found(payload), requiredUserInteraction: true),
             KeychainReadOutcome(result: .found(payload), requiredUserInteraction: true),
             KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false)
@@ -308,6 +362,7 @@ final class Phase755APIKeyStorageFlowTests: XCTestCase {
         let f3 = try makeFixture(mode: .keychain, authorizedVersion: "1.9.0", currentVersion: "2.0.0")
         defer { try? FileManager.default.removeItem(at: f3.tempDir) }
         f3.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false),
             KeychainReadOutcome(result: .found(payload), requiredUserInteraction: true),
             KeychainReadOutcome(result: .found(payload), requiredUserInteraction: false),
             KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false)
@@ -315,7 +370,7 @@ final class Phase755APIKeyStorageFlowTests: XCTestCase {
 
         let ok3 = await f3.appState.performPostUpdateKeychainAuthorization()
         XCTAssertFalse(ok3)
-        XCTAssertEqual(f3.backend.readAllowInteractionFlags, [true, true, false])
+        XCTAssertEqual(f3.backend.readAllowInteractionFlags, [false, true, true, false])
         XCTAssertEqual(f3.appState.keychainDeniedFallbackContext, .postUpdateAuth)
         XCTAssertNotEqual(f3.prefsStore.authorizedKeychainAppVersion, "2.0.0")
     }
@@ -508,6 +563,7 @@ final class Phase755APIKeyStorageFlowTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: fA.tempDir) }
 
         fA.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false),
             KeychainReadOutcome(result: .authFailed(status: errSecUserCanceled), requiredUserInteraction: true)
         ])
         let okInitial = await fA.appState.performPostUpdateKeychainAuthorization()
@@ -517,6 +573,7 @@ final class Phase755APIKeyStorageFlowTests: XCTestCase {
 
         // Retry immediately (0s elapsed, still inside 30s cooldown) -> clears cooldown & succeeds!
         fA.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false),
             KeychainReadOutcome(result: .found(payload), requiredUserInteraction: true),
             KeychainReadOutcome(result: .found(payload), requiredUserInteraction: false),
             KeychainReadOutcome(result: .found(payload), requiredUserInteraction: false)
@@ -587,6 +644,7 @@ final class Phase755APIKeyStorageFlowTests: XCTestCase {
 
         let payload = try JSONEncoder().encode(["google": "AIza-test"])
         f.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false),
             KeychainReadOutcome(result: .authFailed(status: errSecUserCanceled), requiredUserInteraction: true)
         ])
         let article = try XCTUnwrap(f.appState.articles.first)
@@ -613,6 +671,7 @@ final class Phase755APIKeyStorageFlowTests: XCTestCase {
         // After 30s cooldown expires: next AI lookup re-triggers Keychain auth and succeeds when Always Allow is chosen.
         clock.advance(by: AIQueueOrchestrator.keyReadFailureCooldownSeconds + 1)
         f.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false),
             KeychainReadOutcome(result: .found(payload), requiredUserInteraction: true),
             KeychainReadOutcome(result: .found(payload), requiredUserInteraction: false),
             KeychainReadOutcome(result: .found(payload), requiredUserInteraction: false)
@@ -621,5 +680,297 @@ final class Phase755APIKeyStorageFlowTests: XCTestCase {
         XCTAssertNotNil(recovered)
         XCTAssertEqual(f.prefsStore.authorizedKeychainAppVersion, "2.0.0")
         XCTAssertEqual(f.transport.requestCount, 1)
+    }
+
+    // MARK: - #202-1 Locked Keychain Connection Status
+
+    func testLockedKeychainOnlyShowsConnectedForQueuedOrConfiguredCustomProviders() throws {
+        let f = try makeFixture(
+            mode: .keychain,
+            authorizedVersion: "1.9.0",
+            currentVersion: "2.0.0",
+            seedKeychain: [.google: "AIza-test"]
+        )
+        defer { try? FileManager.default.removeItem(at: f.tempDir) }
+
+        f.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false)
+        ])
+
+        // Initially only .google is in textModels.
+        XCTAssertEqual(f.appState.providerConnectionStatus(for: .google), .connected)
+        XCTAssertEqual(f.appState.providerConnectionStatus(for: .openai), .unconfigured)
+        XCTAssertEqual(f.appState.providerConnectionStatus(for: .anthropic), .unconfigured)
+        XCTAssertEqual(f.appState.providerConnectionStatus(for: .openrouter), .unconfigured)
+        XCTAssertEqual(f.appState.providerConnectionStatus(for: .openaiCompatible), .unconfigured)
+
+        // Adding an .anthropic model to decisionModels shows .anthropic as connected.
+        var updated = f.appState.aiSettings
+        updated.decisionModels = [AIModelConfig(provider: .anthropic, modelId: "claude-haiku-4-5")]
+        f.appState.saveAISettings(updated)
+        XCTAssertEqual(f.appState.providerConnectionStatus(for: .anthropic), .connected)
+        XCTAssertEqual(f.appState.providerConnectionStatus(for: .openai), .unconfigured)
+
+        // Explicitly enabling custom OpenAI-compatible endpoint with non-empty URL shows .connected.
+        updated.customOpenAIEnabled = true
+        updated.customOpenAIBaseURL = "http://localhost:11434/v1"
+        f.appState.saveAISettings(updated)
+        XCTAssertEqual(f.appState.providerConnectionStatus(for: .openaiCompatible), .connected)
+
+        // Rendering provider statuses must never read or prompt Keychain.
+        XCTAssertEqual(f.backend.readCallCount, 0)
+    }
+
+    // MARK: - #202-2 Reset API Key Notice Dismissal via Test Connection
+
+    func testDiscoverAIModelsDismissesResetAPIKeyNoticeAfterRecoveringCorruptedLocalFile() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("phase755-reset-discover-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let fileURL = tempDir.appendingPathComponent("api-keys.enc")
+        try Data("corrupted".utf8).write(to: fileURL, options: .atomic)
+
+        let backend = ScriptedKeychainBackend()
+        let localStore = LocalEncryptedAPIKeyStore(
+            fileURL: fileURL,
+            deviceIdentity: StaticDeviceIdentity(uuid: "test-mac", username: "tester")
+        )
+        let prefsStore = InMemoryAPIKeyStoragePreferencesStore(
+            storageMode: .localEncryptedFile,
+            authorizedKeychainAppVersion: nil
+        )
+        let dualStore = DualModeAPIKeyStore(
+            keychainStore: KeychainAPIKeyStore(backend: backend),
+            localFileStore: localStore,
+            preferencesStore: prefsStore,
+            currentAppVersion: "2.0.0"
+        )
+        let transport = StubAITransport()
+        let service = try ReadingService(
+            userDBPath: tempDir.appendingPathComponent("user.sqlite").path,
+            aiTransport: transport,
+            apiKeyStore: dualStore
+        )
+        let appState = AppState(service: service, apiKeyStorageStore: dualStore)
+
+        XCTAssertTrue(appState.sidebarNotices.items.contains(where: { $0.id == AppState.resetAPIKeyNoticeId }))
+
+        let model = AIProviderConfigSheetModel(
+            appState: appState,
+            initialProvider: .google,
+            initialTargetQueue: .text
+        )
+        model.apiKeyDraft = "AIza-recovered-via-test"
+        await model.fetchModels(isAuto: false)
+
+        XCTAssertTrue(model.hasFetchedOnce)
+        XCTAssertEqual(try service.apiKey(for: .google), "AIza-recovered-via-test")
+        XCTAssertFalse(appState.sidebarNotices.items.contains(where: { $0.id == AppState.resetAPIKeyNoticeId }))
+    }
+
+    // MARK: - #202-3 Fresh Install Save / Update Syncs Authorized Version
+
+    func testFreshInstallSaveOrUpdateKeyMarksCurrentVersionAuthorizedAndRelaunchDoesNotShowGuide() async throws {
+        let f = try makeFixture(
+            mode: .keychain,
+            authorizedVersion: nil,
+            currentVersion: "2.0.0",
+            seedKeychain: nil
+        )
+        defer { try? FileManager.default.removeItem(at: f.tempDir) }
+
+        // 1. Fresh save in Settings marks current app version as authorized.
+        f.appState.saveAPIKey("AIza-fresh-save", for: .google)
+        XCTAssertEqual(f.prefsStore.authorizedKeychainAppVersion, "2.0.0")
+
+        // 2. Updating key via test-connection discovery also keeps current app version authorized.
+        f.prefsStore.authorizedKeychainAppVersion = nil
+        _ = try await f.appState.discoverAIModels(provider: .google, apiKeyDraft: "AIza-fresh-discovered")
+        XCTAssertEqual(f.prefsStore.authorizedKeychainAppVersion, "2.0.0")
+
+        // 3. Simulate cold relaunch (new KeychainAPIKeyStore with empty memory cache, same backend & prefsStore).
+        f.backend.defaultReadRequiresInteraction = false
+        f.backend.readCallCount = 0
+        let relaunchedDualStore = DualModeAPIKeyStore(
+            keychainStore: KeychainAPIKeyStore(backend: f.backend),
+            localFileStore: f.localStore,
+            preferencesStore: f.prefsStore,
+            currentAppVersion: "2.0.0"
+        )
+        let relaunchedService = try ReadingService(
+            userDBPath: f.tempDir.appendingPathComponent("user.sqlite").path,
+            aiTransport: f.transport,
+            apiKeyStore: relaunchedDualStore
+        )
+        let relaunchedAppState = AppState(service: relaunchedService, apiKeyStorageStore: relaunchedDualStore)
+        relaunchedAppState.preKeychainPromptYieldNanoseconds = 0
+
+        let recorder = ReadAttemptRecorder()
+        recorder.attach(to: f.backend, observing: relaunchedAppState)
+
+        let article = try XCTUnwrap(relaunchedAppState.articles.first)
+        let translated = await relaunchedAppState.translateFocusUnitWithAI(articleId: article.id, focusIndex: 0)
+        XCTAssertNotNil(translated)
+        XCTAssertEqual(f.backend.readAllowInteractionFlags, [false])
+        XCTAssertEqual(recorder.snapshot().map(\.guideState), [.hidden])
+        XCTAssertEqual(relaunchedAppState.keychainSyncGuideState, .hidden)
+    }
+
+    // MARK: - #202-4 Twice Single Allow Clears Memory Cache
+
+    func testTwiceSingleAllowClearsKeychainCacheAndRePromptsAfter30SecondCooldown() async throws {
+        let clock = MutableClock(Date(timeIntervalSince1970: 1_765_000_000))
+        let f = try makeFixture(mode: .keychain, authorizedVersion: "1.9.0", currentVersion: "2.0.0", clock: clock)
+        defer { try? FileManager.default.removeItem(at: f.tempDir) }
+
+        let payload = try JSONEncoder().encode(["google": "AIza-test"])
+        // First attempt: silent probe locked -> Check 1 Allow -> Check 2 Allow -> silent confirm fails.
+        f.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false),
+            KeychainReadOutcome(result: .found(payload), requiredUserInteraction: true),
+            KeychainReadOutcome(result: .found(payload), requiredUserInteraction: true),
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false)
+        ])
+
+        let article = try XCTUnwrap(f.appState.articles.first)
+        let first = await f.appState.translateFocusUnitWithAI(articleId: article.id, focusIndex: 0)
+        XCTAssertNil(first)
+        XCTAssertEqual(f.appState.keychainDeniedFallbackContext, .postUpdateAuth)
+        XCTAssertFalse(
+            f.appState.dualAPIKeyStore.keychainStore.hasLoadedMemoryCache,
+            "Memory cache must be cleared after failing to obtain Always Allow"
+        )
+        XCTAssertEqual(f.transport.requestCount, 0)
+
+        f.appState.dismissKeychainDeniedFallbackModal()
+        XCTAssertTrue(f.service.aiOrchestrator.isKeyReadFailureCoolingDown(for: .google))
+
+        // Inside 30s cooldown: stays offline without touching Keychain or network.
+        let readsBeforeCooldownWait = f.backend.readCallCount
+        clock.advance(by: 15)
+        let blocked = await f.appState.translateFocusUnitWithAI(articleId: article.id, focusIndex: 0)
+        XCTAssertNil(blocked)
+        XCTAssertEqual(f.backend.readCallCount, readsBeforeCooldownWait)
+        XCTAssertEqual(f.transport.requestCount, 0)
+
+        // After 30s cooldown expires: re-triggers silent probe + sync guide + prompt and recovers on Always Allow.
+        clock.advance(by: AIQueueOrchestrator.keyReadFailureCooldownSeconds + 1)
+        let recorder = ReadAttemptRecorder()
+        recorder.attach(to: f.backend, observing: f.appState)
+        f.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false),
+            KeychainReadOutcome(result: .found(payload), requiredUserInteraction: true),
+            KeychainReadOutcome(result: .found(payload), requiredUserInteraction: false),
+            KeychainReadOutcome(result: .found(payload), requiredUserInteraction: false)
+        ])
+
+        let recovered = await f.appState.translateFocusUnitWithAI(articleId: article.id, focusIndex: 0)
+        XCTAssertNotNil(recovered)
+        XCTAssertEqual(f.transport.requestCount, 1)
+        let observed = recorder.snapshot()
+        XCTAssertEqual(observed.map(\.allowUI), [false, true, true, false])
+        XCTAssertEqual(observed[0].guideState, .hidden)
+        XCTAssertEqual(observed[1].guideState, .authorizing(attempt: 1))
+        XCTAssertEqual(f.prefsStore.authorizedKeychainAppVersion, "2.0.0")
+    }
+
+    // MARK: - #203-1 Silent Probe Detection
+
+    func testSameVersionResignOrResetACLDetectedBySilentProbeShowsGuideBeforePrompt() async throws {
+        let f = try makeFixture(mode: .keychain, authorizedVersion: "2.0.0", currentVersion: "2.0.0")
+        defer { try? FileManager.default.removeItem(at: f.tempDir) }
+
+        let payload = try JSONEncoder().encode(["google": "AIza-test"])
+        f.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false),
+            KeychainReadOutcome(result: .found(payload), requiredUserInteraction: true),
+            KeychainReadOutcome(result: .found(payload), requiredUserInteraction: false),
+            KeychainReadOutcome(result: .found(payload), requiredUserInteraction: false)
+        ])
+
+        let recorder = ReadAttemptRecorder()
+        recorder.attach(to: f.backend, observing: f.appState)
+
+        let article = try XCTUnwrap(f.appState.articles.first)
+        let translated = await f.appState.translateFocusUnitWithAI(articleId: article.id, focusIndex: 0)
+        XCTAssertNotNil(translated)
+        let observed = recorder.snapshot()
+        XCTAssertEqual(observed.count, 4)
+        XCTAssertEqual(observed[0].allowUI, false)
+        XCTAssertEqual(observed[0].guideState, .hidden, "Silent probe must not flash guide before knowing interaction is required")
+        XCTAssertEqual(observed[1].allowUI, true)
+        XCTAssertEqual(observed[1].guideState, .authorizing(attempt: 1), "Guide must appear before interactive prompt")
+        XCTAssertEqual(observed[2].allowUI, true)
+        XCTAssertEqual(observed[2].guideState, .authorizing(attempt: 2))
+        XCTAssertEqual(observed[3].allowUI, false)
+        XCTAssertEqual(f.appState.keychainSyncGuideState, .hidden)
+    }
+
+    func testPermanentlyAllowedKeychainLoadsSilentlyWithoutShowingGuide() async throws {
+        let f = try makeFixture(mode: .keychain, authorizedVersion: "1.9.0", currentVersion: "2.0.0")
+        defer { try? FileManager.default.removeItem(at: f.tempDir) }
+
+        let payload = try JSONEncoder().encode(["google": "AIza-test"])
+        f.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .found(payload), requiredUserInteraction: false)
+        ])
+
+        let recorder = ReadAttemptRecorder()
+        recorder.attach(to: f.backend, observing: f.appState)
+
+        let article = try XCTUnwrap(f.appState.articles.first)
+        let translated = await f.appState.translateFocusUnitWithAI(articleId: article.id, focusIndex: 0)
+        XCTAssertNotNil(translated)
+        XCTAssertEqual(f.backend.readAllowInteractionFlags, [false])
+        XCTAssertEqual(recorder.snapshot().map(\.guideState), [.hidden])
+        XCTAssertEqual(f.prefsStore.authorizedKeychainAppVersion, "2.0.0")
+        XCTAssertEqual(f.appState.keychainSyncGuideState, .hidden)
+    }
+
+    // MARK: - #203-2 Full-Window Horizontal Centering
+
+    func testKeychainSyncGuideCentersAcrossFullWindowRegardlessOfSidebarState() throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+
+        func measureGuideTipMidX(sidebarCollapsed: Bool) throws -> CGFloat {
+            let f = try makeFixture(mode: .keychain)
+            defer { try? FileManager.default.removeItem(at: f.tempDir) }
+            f.appState.sidebarCollapsed = sidebarCollapsed
+            f.appState.keychainSyncGuideState = .authorizing(attempt: 1)
+
+            let windowSize = NSSize(width: 1220, height: 820)
+            let window = NSWindow(
+                contentRect: NSRect(origin: NSPoint(x: -4000, y: -4000), size: windowSize),
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
+            var captured: CGRect = .zero
+            let rootView = RootShellView(appState: f.appState)
+                .frame(width: windowSize.width, height: windowSize.height)
+                .onPreferenceChange(KeychainSyncGuideContentFramePreferenceKey.self) { frame in
+                    if frame != .zero {
+                        captured = frame
+                    }
+                }
+            let hosting = NSHostingView(rootView: rootView)
+            hosting.frame = NSRect(origin: .zero, size: windowSize)
+            window.contentView = hosting
+            hosting.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+            hosting.layoutSubtreeIfNeeded()
+
+            XCTAssertGreaterThan(captured.width, 0, "Expected KeychainSyncGuideContentFramePreferenceKey to capture content frame (sidebarCollapsed=\(sidebarCollapsed))")
+            return captured.midX
+        }
+
+        let expandedMidX = try measureGuideTipMidX(sidebarCollapsed: false)
+        let collapsedMidX = try measureGuideTipMidX(sidebarCollapsed: true)
+
+        XCTAssertEqual(expandedMidX, 610, accuracy: 2.0, "Guide must be centered across the full 1220px window even when sidebar is expanded")
+        XCTAssertEqual(collapsedMidX, 610, accuracy: 2.0, "Guide must be centered across the full 1220px window when sidebar is collapsed")
+        XCTAssertEqual(expandedMidX, collapsedMidX, accuracy: 1.0, "Guide horizontal center must not shift when toggling sidebar")
     }
 }

@@ -148,7 +148,7 @@ public final class AIProviderConfigSheetModel {
     }
 
     public func loadInitialStateAndAutoFetchIfNeeded() async {
-        if appState.shouldTriggerPostUpdateKeychainGuide() {
+        if appState.dualAPIKeyStore.requiresDeferredInteractiveUnlock {
             let authorized = await appState.performPostUpdateKeychainAuthorization()
             guard authorized else {
                 apiKeyDraft = ""
@@ -312,10 +312,14 @@ extension AppState {
     /// Returns true when the provider has a saved API key (or a configured custom OpenAI-compatible URL),
     /// regardless of whether the key was later flagged invalid, so the config sheet knows whether to auto-verify.
     public func hasStoredCredentials(for provider: AIProviderKind) -> Bool {
+        let usedInQueues = aiSettings.textModels.contains(where: { $0.provider == provider })
+            || aiSettings.decisionModels.contains(where: { $0.provider == provider })
         if dualAPIKeyStore.requiresDeferredInteractiveUnlock {
-            let usedInQueues = aiSettings.textModels.contains(where: { $0.provider == provider })
-                || aiSettings.decisionModels.contains(where: { $0.provider == provider })
-            return usedInQueues || dualAPIKeyStore.keychainStore.hasAnyItemMetadata()
+            if provider.supportsCustomBaseURL {
+                let hasURL = !aiSettings.customOpenAIBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                return hasURL && (aiSettings.customOpenAIEnabled || usedInQueues)
+            }
+            return usedInQueues
         }
         let hasKey = ((try? service.apiKey(for: provider)) ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -325,8 +329,6 @@ extension AppState {
         }
         if provider.supportsCustomBaseURL {
             let hasURL = !aiSettings.customOpenAIBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            let usedInQueues = aiSettings.textModels.contains(where: { $0.provider == provider })
-                || aiSettings.decisionModels.contains(where: { $0.provider == provider })
             return hasURL && (aiSettings.customOpenAIEnabled || usedInQueues)
         }
         return false
@@ -385,14 +387,19 @@ extension AppState {
         }
     }
 
+    private func handleSuccessfulAPIKeyWrite(_ key: String?, for provider: AIProviderKind) {
+        reconcileInvalidAPIKeyNoticeAfterKeyUpdate(clearedProvider: provider)
+        let cleaned = key?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !cleaned.isEmpty {
+            dismissResetAPIKeyNotice()
+            service.aiOrchestrator.clearKeyReadFailureCooldown()
+        }
+    }
+
     public func saveAPIKey(_ key: String?, for provider: AIProviderKind) {
         do {
             try service.setAPIKey(key, for: provider)
-            reconcileInvalidAPIKeyNoticeAfterKeyUpdate(clearedProvider: provider)
-            let cleaned = key?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !cleaned.isEmpty {
-                dismissResetAPIKeyNotice()
-            }
+            handleSuccessfulAPIKeyWrite(key, for: provider)
             aiRuntimeRevision += 1
         } catch {
             showSidebarToast(
@@ -420,9 +427,13 @@ extension AppState {
             apiKeyOverride: apiKeyDraft,
             customBaseURL: effectiveBase
         )
-        // Persist key & clear any prior invalid-key pause once verified by successful discovery.
-        try? service.setAPIKey(apiKeyDraft, for: provider)
-        reconcileInvalidAPIKeyNoticeAfterKeyUpdate(clearedProvider: provider)
+        // Persist key & clear any prior invalid-key pause or reset-API notice once verified by successful discovery.
+        do {
+            try service.setAPIKey(apiKeyDraft, for: provider)
+            handleSuccessfulAPIKeyWrite(apiKeyDraft, for: provider)
+        } catch {
+            // Keep discovery results usable even if optional persistence fails.
+        }
         if provider.supportsCustomBaseURL {
             var updated = aiSettings
             updated.customOpenAIEnabled = true

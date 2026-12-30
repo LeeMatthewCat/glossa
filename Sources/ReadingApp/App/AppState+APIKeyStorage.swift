@@ -49,14 +49,16 @@ extension AppState {
             || aiSettings.decisionModels.contains(where: { $0.isEnabled && $0.provider.requiresAPIKey })
     }
 
-    /// Checks whether the post-update "Always Allow" synchronized guide should appear:
+    /// Checks whether the synchronized "Always Allow" guide should appear:
     /// only in `.keychain` mode, when at least one AI provider is enabled, Keychain metadata exists,
-    /// and the current app version has not completed permanent authorization yet.
+    /// memory cache has not been loaded yet, and a non-interactive silent probe reports that macOS
+    /// requires interactive authorization (covers version updates, same-version re-signs, and ACL resets).
     public func shouldTriggerPostUpdateKeychainGuide() -> Bool {
         guard apiKeyStorageMode == .keychain else { return false }
-        guard !dualAPIKeyStore.isCurrentVersionKeychainAuthorized else { return false }
         guard hasEnabledKeyRequiringAIModel else { return false }
-        return dualAPIKeyStore.keychainStore.hasAnyItemMetadata()
+        guard !dualAPIKeyStore.keychainStore.hasLoadedMemoryCache else { return false }
+        guard dualAPIKeyStore.keychainStore.hasAnyItemMetadata() else { return false }
+        return dualAPIKeyStore.keychainStore.probeRequiresInteractiveAuthorization()
     }
 
     private func allRelevantKeyProvidersCoolingDown() -> Bool {
@@ -87,8 +89,8 @@ extension AppState {
         }
 
         guard apiKeyStorageMode == .keychain else { return true }
+        guard !dualAPIKeyStore.keychainStore.hasLoadedMemoryCache else { return true }
         guard dualAPIKeyStore.keychainStore.hasAnyItemMetadata() else { return true }
-        if dualAPIKeyStore.isCurrentVersionKeychainAuthorized { return true }
         if !bypassCooldown && allRelevantKeyProvidersCoolingDown() {
             return false
         }
@@ -99,6 +101,36 @@ extension AppState {
         let task = Task<Bool, Never> { @MainActor [weak self] in
             guard let self else { return false }
             self.lastKeychainAuthError = nil
+
+            // Phase 0: Silent non-interactive pre-check while guide remains hidden.
+            let silentOutcome = await Task.detached(priority: .userInitiated) {
+                keychainStore.probeSilentLoad()
+            }.value
+
+            switch silentOutcome {
+            case .loadedSilently:
+                self.dualAPIKeyStore.preferencesStore.authorizedKeychainAppVersion = self.dualAPIKeyStore.currentAppVersion
+                self.lastKeychainAuthError = nil
+                self.service.aiOrchestrator.clearKeyReadFailureCooldown()
+                self.activeKeychainAuthTask = nil
+                self.aiRuntimeRevision += 1
+                return true
+
+            case .noKeys:
+                self.lastKeychainAuthError = nil
+                self.activeKeychainAuthTask = nil
+                return true
+
+            case .unavailable(let error):
+                self.clearKeychainCachesAndRecordAuthFailure(error: error)
+                self.activeKeychainAuthTask = nil
+                return false
+
+            case .requiresInteractiveAuth:
+                break
+            }
+
+            // Phase 1: Show full-window dark scrim + bottom guide before opening the OS dialog.
             self.keychainSyncGuideState = .authorizing(attempt: 1)
 
             // Give SwiftUI one short tick to paint the dark scrim + bottom guide before the OS modal opens.
@@ -116,8 +148,10 @@ extension AppState {
                         return .noKeys
                     }
                 } catch let error as APIKeyStorageError {
+                    keychainStore.invalidateCache()
                     return .denied(error)
                 } catch {
+                    keychainStore.invalidateCache()
                     return .denied(.keychainAccessDenied(status: errSecAuthFailed))
                 }
 
@@ -130,10 +164,13 @@ extension AppState {
                 let check2 = keychainStore.readConsolidatedItemDirectly(allowUserInteraction: true)
                 switch check2.result {
                 case .authFailed(let status):
+                    keychainStore.invalidateCache()
                     return .denied(.keychainAccessDenied(status: status))
                 case .error(let status):
+                    keychainStore.invalidateCache()
                     return .denied(.keychainUnavailable(status: status, detail: "第二次驗證讀取失敗"))
                 case .notFound:
+                    keychainStore.invalidateCache()
                     return .noKeys
                 case .found:
                     // Always confirm permanent authorization via a silent non-interactive probe so a fast
@@ -142,6 +179,7 @@ extension AppState {
                     if case .found = silentProbe.result, !silentProbe.requiredUserInteraction {
                         return .permanentSuccess
                     }
+                    keychainStore.invalidateCache()
                     return .notPermanent
                 }
             }.value
@@ -162,24 +200,29 @@ extension AppState {
                 return true
 
             case .denied(let error):
-                self.lastKeychainAuthError = error
-                self.service.aiOrchestrator.recordKeyReadFailureCooldown(error: error)
-                self.keychainDeniedFallbackContext = .postUpdateAuth
-                self.aiRuntimeRevision += 1
+                self.clearKeychainCachesAndRecordAuthFailure(error: error)
                 return false
 
             case .notPermanent:
-                let error = APIKeyStorageError.keychainAuthNotPermanent
-                self.lastKeychainAuthError = error
-                self.service.aiOrchestrator.recordKeyReadFailureCooldown(error: error)
-                self.keychainDeniedFallbackContext = .postUpdateAuth
-                self.aiRuntimeRevision += 1
+                self.clearKeychainCachesAndRecordAuthFailure(error: APIKeyStorageError.keychainAuthNotPermanent)
                 return false
             }
         }
 
         activeKeychainAuthTask = task
         return await task.value
+    }
+
+    private func clearKeychainCachesAndRecordAuthFailure(error: APIKeyStorageError) {
+        dualAPIKeyStore.invalidateCaches()
+        service.aiOrchestrator.clearAPIKeyCache()
+        if dualAPIKeyStore.isCurrentVersionKeychainAuthorized {
+            dualAPIKeyStore.preferencesStore.authorizedKeychainAppVersion = nil
+        }
+        lastKeychainAuthError = error
+        service.aiOrchestrator.recordKeyReadFailureCooldown(error: error)
+        keychainDeniedFallbackContext = .postUpdateAuth
+        aiRuntimeRevision += 1
     }
 
     // MARK: - Dual-Mode Switching & Single-Copy Migration (#200)

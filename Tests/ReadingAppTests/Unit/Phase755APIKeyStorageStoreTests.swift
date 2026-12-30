@@ -337,4 +337,76 @@ final class Phase755APIKeyStorageStoreTests: XCTestCase {
         XCTAssertEqual(try localStore.apiKey(for: .google), "AIza-new-key-after-reset")
         XCTAssertNil(appState.sidebarNotices.items.first(where: { $0.id == AppState.resetAPIKeyNoticeId }))
     }
+
+    // MARK: - #202-3 & #203-1 Keychain Silent Probe & Version Sync Unit Tests
+
+    func testProbeSilentLoadAndRequiresInteractiveAuthorization() throws {
+        // 1. Empty Keychain
+        let emptyBackend = FakeKeychainBackend()
+        let emptyStore = KeychainAPIKeyStore(backend: emptyBackend)
+        XCTAssertEqual(emptyStore.probeSilentLoad(), .noKeys)
+        XCTAssertFalse(emptyStore.probeRequiresInteractiveAuthorization())
+
+        // 2. Consolidated item, permanently allowed
+        let allowedBackend = FakeKeychainBackend()
+        let payload = try JSONEncoder().encode(["google": "AIza-silent"])
+        allowedBackend.seed(account: KeychainAPIKeyStore.consolidatedAccount, data: payload)
+        allowedBackend.readRequiresInteraction = false
+        let allowedStore = KeychainAPIKeyStore(backend: allowedBackend)
+        XCTAssertFalse(allowedStore.probeRequiresInteractiveAuthorization())
+        XCTAssertEqual(allowedStore.probeSilentLoad(), .loadedSilently([.google: "AIza-silent"]))
+        XCTAssertTrue(allowedStore.hasLoadedMemoryCache)
+
+        // 3. Consolidated item, locked (errSecInteractionNotAllowed)
+        let lockedBackend = FakeKeychainBackend()
+        lockedBackend.seed(account: KeychainAPIKeyStore.consolidatedAccount, data: payload)
+        lockedBackend.nextReadStatus = errSecInteractionNotAllowed
+        let lockedStore = KeychainAPIKeyStore(backend: lockedBackend)
+        XCTAssertTrue(lockedStore.probeRequiresInteractiveAuthorization())
+        XCTAssertEqual(lockedStore.probeSilentLoad(), .requiresInteractiveAuth)
+        XCTAssertFalse(lockedStore.hasLoadedMemoryCache)
+
+        // 4. Legacy per-provider item, permanently allowed (migrates silently)
+        let legacyAllowedBackend = FakeKeychainBackend()
+        legacyAllowedBackend.seed(account: AIProviderKind.google.rawValue, data: Data("AIza-legacy-ok".utf8))
+        legacyAllowedBackend.readRequiresInteraction = false
+        let legacyAllowedStore = KeychainAPIKeyStore(backend: legacyAllowedBackend)
+        XCTAssertFalse(legacyAllowedStore.probeRequiresInteractiveAuthorization())
+        XCTAssertEqual(legacyAllowedStore.probeSilentLoad(), .loadedSilently([.google: "AIza-legacy-ok"]))
+        XCTAssertEqual(legacyAllowedBackend.allStoredAccounts(), [KeychainAPIKeyStore.consolidatedAccount])
+
+        // 5. Legacy per-provider item, locked
+        let legacyLockedBackend = FakeKeychainBackend()
+        legacyLockedBackend.seed(account: AIProviderKind.google.rawValue, data: Data("AIza-legacy-locked".utf8))
+        legacyLockedBackend.nextReadStatus = errSecInteractionNotAllowed
+        let legacyLockedStore = KeychainAPIKeyStore(backend: legacyLockedBackend)
+        XCTAssertTrue(legacyLockedStore.probeRequiresInteractiveAuthorization())
+        XCTAssertEqual(legacyLockedStore.probeSilentLoad(), .requiresInteractiveAuth)
+        XCTAssertFalse(legacyLockedStore.hasLoadedMemoryCache)
+    }
+
+    func testDualModeSetAPIKeyMarksCurrentVersionAuthorizedAndClearsWhenLastKeyDeleted() throws {
+        let tempDir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let backend = FakeKeychainBackend()
+        let prefs = InMemoryAPIKeyStoragePreferencesStore(storageMode: .keychain, authorizedKeychainAppVersion: nil)
+        let dualStore = DualModeAPIKeyStore(
+            keychainStore: KeychainAPIKeyStore(backend: backend),
+            localFileStore: LocalEncryptedAPIKeyStore(
+                fileURL: tempDir.appendingPathComponent("api-keys.enc"),
+                deviceIdentity: MutableDeviceIdentity(uuid: "mac-u", username: "bob")
+            ),
+            preferencesStore: prefs,
+            currentAppVersion: "2.1.0"
+        )
+
+        try dualStore.setAPIKey("AIza-first", for: .google)
+        XCTAssertEqual(prefs.authorizedKeychainAppVersion, "2.1.0")
+
+        // Deleting the only key leaves no Keychain items and clears authorized version.
+        try dualStore.setAPIKey(nil, for: .google)
+        XCTAssertNil(prefs.authorizedKeychainAppVersion)
+        XCTAssertFalse(dualStore.keychainStore.hasAnyItemMetadata())
+    }
 }

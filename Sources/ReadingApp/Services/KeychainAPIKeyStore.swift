@@ -11,6 +11,14 @@ public enum KeychainReadResult: Equatable, Sendable {
     case error(status: Int32)
 }
 
+/// Outcome of a non-interactive silent probe before showing the synchronized Keychain guide.
+public enum KeychainSilentProbeOutcome: Equatable, Sendable {
+    case loadedSilently([AIProviderKind: String])
+    case noKeys
+    case requiresInteractiveAuth
+    case unavailable(APIKeyStorageError)
+}
+
 /// Outcome of a Keychain secret read, including whether the call required interactive user approval.
 public struct KeychainReadOutcome: Equatable, Sendable {
     public let result: KeychainReadResult
@@ -164,6 +172,75 @@ public final class KeychainAPIKeyStore: APIKeyStoring, @unchecked Sendable {
 
     public func invalidateCache() {
         lock.withLock { cachedDictionary = nil }
+    }
+
+    /// Performs a non-interactive silent load of Keychain credentials so the app can either
+    /// proceed silently when macOS already permanently allows this binary, or show the
+    /// synchronized guide before triggering an OS password prompt (including same-version re-signs).
+    public func probeSilentLoad() -> KeychainSilentProbeOutcome {
+        guard hasAnyItemMetadata() else { return .noKeys }
+        do {
+            let loaded = try loadAllKeysUncached(allowUserInteraction: false)
+            if loaded.requiredUserInteraction {
+                invalidateCache()
+                return .requiresInteractiveAuth
+            }
+            if loaded.keys.isEmpty && !hasConsolidatedItemMetadata() {
+                return .noKeys
+            }
+            return .loadedSilently(loaded.keys)
+        } catch let error as APIKeyStorageError {
+            invalidateCache()
+            switch error {
+            case .keychainAccessDenied, .keychainAuthNotPermanent:
+                return .requiresInteractiveAuth
+            case .keychainUnavailable, .localFileDecryptionFailed, .localFileIOFailed:
+                return .unavailable(error)
+            }
+        } catch {
+            invalidateCache()
+            return .requiresInteractiveAuth
+        }
+    }
+
+    /// Non-mutating check reporting whether macOS currently requires interactive authorization
+    /// to read stored Keychain credentials (consolidated or legacy per-provider items).
+    public func probeRequiresInteractiveAuthorization() -> Bool {
+        if hasConsolidatedItemMetadata() {
+            let outcome = backend.readItem(
+                service: serviceName,
+                account: Self.consolidatedAccount,
+                allowUserInteraction: false
+            )
+            switch outcome.result {
+            case .found:
+                return outcome.requiredUserInteraction
+            case .authFailed:
+                return true
+            case .notFound, .error:
+                return false
+            }
+        }
+
+        let legacyProviders = AIProviderKind.allCases.filter {
+            backend.itemExists(service: serviceName, account: $0.rawValue)
+        }
+        for provider in legacyProviders {
+            let outcome = backend.readItem(
+                service: serviceName,
+                account: provider.rawValue,
+                allowUserInteraction: false
+            )
+            switch outcome.result {
+            case .found:
+                if outcome.requiredUserInteraction { return true }
+            case .authFailed:
+                return true
+            case .notFound, .error:
+                continue
+            }
+        }
+        return false
     }
 
     /// Reads the consolidated item directly from the backend, bypassing in-memory cache

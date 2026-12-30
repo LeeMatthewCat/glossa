@@ -76,8 +76,7 @@ private struct RootShellContentView: View {
             if appState.keychainSyncGuideState.isVisible {
                 KeychainSyncGuideOverlayView(
                     theme: appState.preferences.theme,
-                    palette: palette,
-                    sidebarVisibleWidth: (!appState.sidebarCollapsed && !isDistractionFreeMorphemeQuiz) ? s.pt(216) : 0
+                    palette: palette
                 )
                 .zIndex(998)
                 .transition(.opacity)

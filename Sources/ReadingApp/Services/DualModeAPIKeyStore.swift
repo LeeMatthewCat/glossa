@@ -117,7 +117,6 @@ public final class DualModeAPIKeyStore: APIKeyStoring, @unchecked Sendable {
 
     public var requiresDeferredInteractiveUnlock: Bool {
         currentMode == .keychain
-            && !isCurrentVersionKeychainAuthorized
             && !keychainStore.hasLoadedMemoryCache
             && keychainStore.hasAnyItemMetadata()
     }
@@ -143,6 +142,11 @@ public final class DualModeAPIKeyStore: APIKeyStoring, @unchecked Sendable {
         switch currentMode {
         case .keychain:
             try keychainStore.setAPIKey(key, for: provider)
+            if keychainStore.hasAnyItemMetadata() {
+                preferencesStore.authorizedKeychainAppVersion = currentAppVersion
+            } else {
+                preferencesStore.authorizedKeychainAppVersion = nil
+            }
         case .localEncryptedFile:
             try localFileStore.setAPIKey(key, for: provider)
         }
