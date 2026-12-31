@@ -450,7 +450,7 @@ private func onboardingDefaultUnfocusedOpacity(for unitId: Int, controller: Onbo
     if controller.phase == .focusTranslateDemo && controller.introBeat != .pullBackToFullPage {
         return unitId == 1 ? 0.28 : 0.24
     }
-    if controller.phase == .speechRateSelection && unitId > 1 {
+    if controller.phase == .voiceSelection && unitId > 1 {
         return 0.32
     }
     return RichFontMetrics.unfocusedOpacity(for: .paragraph)

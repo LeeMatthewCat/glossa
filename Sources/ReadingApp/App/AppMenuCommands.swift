@@ -1,4 +1,5 @@
 import AppKit
+import ReadingCore
 import SwiftUI
 
 /// Phase 7-3.2 (#168 / ADR-0016): macOS 頂部選單列命令的公開可測路由接縫。
@@ -78,16 +79,20 @@ public struct AppMenuCommandRouter {
 
     // MARK: - 顯示方式
 
+    private var activeInterfaceZoom: InterfaceZoom {
+        host.controller.phase == .enteredMainApp ? appState.interfaceZoom : host.controller.selectedInterfaceZoom
+    }
+
     public var canZoomInInterface: Bool {
-        appState.canZoomInInterface
+        activeInterfaceZoom.canZoomIn
     }
 
     public var canZoomOutInterface: Bool {
-        appState.canZoomOutInterface
+        activeInterfaceZoom.canZoomOut
     }
 
     public var canResetInterfaceZoom: Bool {
-        appState.canResetInterfaceZoom
+        !activeInterfaceZoom.isDefault
     }
 
     public static func isUnshiftedZoomInKeyEquivalent(
@@ -107,15 +112,26 @@ public struct AppMenuCommandRouter {
     }
 
     public func zoomInInterface() {
-        appState.zoomInInterface()
+        let target = activeInterfaceZoom.zoomedIn()
+        appState.setInterfaceZoom(target)
+        if host.controller.phase != .enteredMainApp {
+            host.controller.selectInterfaceZoom(target)
+        }
     }
 
     public func zoomOutInterface() {
-        appState.zoomOutInterface()
+        let target = activeInterfaceZoom.zoomedOut()
+        appState.setInterfaceZoom(target)
+        if host.controller.phase != .enteredMainApp {
+            host.controller.selectInterfaceZoom(target)
+        }
     }
 
     public func resetInterfaceZoom() {
-        appState.resetInterfaceZoom()
+        appState.setInterfaceZoom(.default)
+        if host.controller.phase != .enteredMainApp {
+            host.controller.selectInterfaceZoom(.default)
+        }
     }
 
     // MARK: - 輔助說明

@@ -6,7 +6,7 @@ import ReadingCore
 /// 複合朗讀服務：統一實作 `SpeechSynthesizing`，整合「系統朗讀」與「本機離線 TTS 朗讀」，
 /// 並管理 50 筆／25 MB 記憶體重播快取、3 分鐘閒置自動卸載、模型兩階段下載／編譯／刪除與聲線按需試聽清理。
 @MainActor @Observable
-public final class CompositeSpeechService: SpeechSynthesizing {
+public final class CompositeSpeechService: SpeechSynthesizing, OnboardingSystemVoiceProviding {
     public private(set) var isSpeaking: Bool = false
     public private(set) var currentText: String? = nil
     public var speechRate: SpeechRate = .standard {
@@ -183,6 +183,21 @@ public final class CompositeSpeechService: SpeechSynthesizing {
 
     public func availableSystemVoices() -> [SystemVoiceDescriptor] {
         systemSpeech.availableVoices()
+    }
+
+    public func availableOnboardingSystemVoices() -> [SystemVoiceDescriptor] {
+        availableSystemVoices()
+    }
+
+    public var selectedSystemVoiceId: String? {
+        get { systemVoiceId }
+        set { systemVoiceId = newValue }
+    }
+
+    public func speakWithSystemVoice(_ text: String, voiceIdentifier: String?) {
+        systemVoiceId = voiceIdentifier
+        systemSpeech.speechRate = speechRate
+        speakWithSystem(text: text.trimmingCharacters(in: .whitespacesAndNewlines), voiceOverride: voiceIdentifier, isVoicePreview: true)
     }
 
     public func resolvedSystemVoiceDescriptor() -> SystemVoiceDescriptor? {

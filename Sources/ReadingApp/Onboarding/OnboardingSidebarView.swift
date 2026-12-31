@@ -1,7 +1,8 @@
 import SwiftUI
 import ReadingCore
 
-/// 4-1 導覽左側設定欄（280pt，對齊主 App 左側導覽欄語彙，僅於步驟 ① ② ③ 動畫滑出）。
+// @elyx .scratch/phase7-6-onboarding-redesign/phase7-6-onboarding-flow.elyx#s02SettingsTheme
+/// 4-1 導覽左側設定欄（280pt，統一內距 20pt，對齊 Phase 7-6 四步驟：主題 → 縮放 → 字級 → 語音）。
 struct OnboardingSidebarView: View {
     @Environment(\.interfaceScale) private var uiScale
     @Bindable var controller: OnboardingController
@@ -19,16 +20,18 @@ struct OnboardingSidebarView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             stepProgressHeader
-                .padding(.bottom, s.pt(22))
+                .padding(.bottom, s.pt(16))
 
             Group {
                 switch controller.phase {
                 case .themeSelection:
                     themeSelectionPane.transition(paneTransition)
+                case .interfaceZoomSelection:
+                    interfaceZoomSelectionPane.transition(paneTransition)
                 case .fontSizeSelection:
                     fontSizeSelectionPane.transition(paneTransition)
-                case .speechRateSelection:
-                    speechRateSelectionPane.transition(paneTransition)
+                case .voiceSelection:
+                    voiceSelectionPane.transition(paneTransition)
                 default:
                     EmptyView()
                 }
@@ -37,8 +40,7 @@ struct OnboardingSidebarView: View {
             .animation(.easeOut(duration: 0.22), value: controller.phase)
         }
         .padding(.horizontal, s.pt(20))
-        .padding(.top, s.pt(24))
-        .padding(.bottom, s.pt(22))
+        .padding(.vertical, s.pt(22))
         .frame(width: s.pt(280))
         .frame(maxHeight: .infinity)
         .background(palette.bgSidebar)
@@ -49,69 +51,78 @@ struct OnboardingSidebarView: View {
         }
     }
 
-    // MARK: - Top 3-Step Progress Dots
+    // MARK: - Top 4-Step Centered Label & Equal Underline Progress Bar
+
+    private static let progressSteps: [(title: String, index: Int, target: OnboardingPhase)] = [
+        ("主題", 1, .themeSelection),
+        ("縮放", 2, .interfaceZoomSelection),
+        ("字級", 3, .fontSizeSelection),
+        ("語音", 4, .voiceSelection)
+    ]
 
     private var stepProgressHeader: some View {
         let currentIdx = controller.phase.settingsStepIndex ?? 1
-        return HStack(spacing: s.pt(4)) {
-            stepDotButton(title: "主題", stepIndex: 1, currentIndex: currentIdx, target: .themeSelection)
-            progressConnector
-            stepDotButton(title: "字級", stepIndex: 2, currentIndex: currentIdx, target: .fontSizeSelection)
-            progressConnector
-            stepDotButton(title: "語速", stepIndex: 3, currentIndex: currentIdx, target: .speechRateSelection)
+        return HStack(spacing: s.pt(8)) {
+            ForEach(Self.progressSteps, id: \.index) { step in
+                stepSegment(
+                    title: step.title,
+                    stepIndex: step.index,
+                    currentIndex: currentIdx,
+                    target: step.target
+                )
+            }
         }
+        .padding(.bottom, s.pt(4))
     }
 
-    private var progressConnector: some View {
-        Rectangle()
-            .fill(palette.borderHairline)
-            .frame(height: 1)
-            .frame(minWidth: s.pt(10), maxWidth: .infinity)
-    }
-
-    private func stepDotButton(
+    private func stepSegment(
         title: String,
         stepIndex: Int,
         currentIndex: Int,
         target: OnboardingPhase
     ) -> some View {
         let isCurrent = stepIndex == currentIndex
-        let isDone = stepIndex < currentIndex
+        let isCompleted = stepIndex < currentIndex
+        let barColor: Color = isCurrent
+            ? palette.accent
+            : (isCompleted ? palette.accent.opacity(0.42) : palette.borderStrong.opacity(0.55))
+        let labelColor: Color = isCurrent
+            ? palette.inkPrimary
+            : (isCompleted ? palette.inkSecondary : palette.inkMuted)
+
         return Button {
+            guard isCompleted else { return }
             withAnimation(.easeOut(duration: 0.24)) {
                 controller.jumpToSettingsStep(target)
             }
         } label: {
-            HStack(spacing: s.pt(5)) {
-                Circle()
-                    .fill(isCurrent ? palette.accent : (isDone ? palette.accent.opacity(0.55) : palette.borderStrong))
-                    .frame(width: s.pt(7), height: s.pt(7))
-                    .scaleEffect(isCurrent ? 1.2 : 1.0)
-
+            VStack(spacing: s.pt(7)) {
                 Text(title)
-                    .font(s.font(12, weight: isCurrent ? .semibold : .medium))
-                    .foregroundStyle(isCurrent ? palette.inkPrimary : palette.inkMuted)
+                    .font(s.font(isCurrent ? 12 : 11.5, weight: isCurrent ? .bold : .regular))
+                    .foregroundStyle(labelColor)
                     .lineLimit(1)
+
+                Capsule()
+                    .fill(barColor)
+                    .frame(height: s.pt(3))
             }
-            .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, s.pt(4))
-            .padding(.vertical, s.pt(4))
-            .background(Color.clear, in: RoundedRectangle(cornerRadius: s.pt(6)))
+            .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(!isCompleted)
     }
 
-    // MARK: - Step ① Appearance Theme (Mini Paper Specimen Cards)
+    // MARK: - Step ① Appearance Theme
 
     private static let themeOrder: [AppTheme] = [.paper, .light, .dark]
 
     private var themeSelectionPane: some View {
         VStack(alignment: .leading, spacing: 0) {
-            paneHeader(title: "挑選紙張底色")
+            paneHeader(title: "挑選紙張底色", subtitle: "決定你最舒適的閱讀氛圍。")
 
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: s.pt(11)) {
+                VStack(spacing: s.pt(12)) {
                     ForEach(Self.themeOrder, id: \.self) { theme in
                         themeSpecimenCard(theme: theme, subtitle: theme.onboardingSubtitle)
                     }
@@ -119,10 +130,8 @@ struct OnboardingSidebarView: View {
                 .padding(.vertical, s.pt(2))
             }
 
-            primaryButton(title: "下一步：調整字級", fullWidth: true) {
-                withAnimation(.easeOut(duration: 0.24)) {
-                    controller.goToNextSettingsStep()
-                }
+            footerRow(showBack: false, nextTitle: "下一步：調整介面縮放") {
+                controller.goToNextSettingsStep()
             }
             .padding(.top, s.pt(14))
         }
@@ -133,93 +142,215 @@ struct OnboardingSidebarView: View {
         let isSelected = controller.selectedTheme == theme
 
         return Button {
-            withAnimation(.easeOut(duration: 0.24)) {
+            withAnimation(.easeOut(duration: 0.22)) {
                 controller.selectTheme(theme)
             }
         } label: {
-            VStack(alignment: .leading, spacing: s.pt(10)) {
-                // 迷你書頁縮圖：呈現紙色、襯線 Aa、主題點綴條與紅／黃／藍虛線螢光筆縮影
-                VStack(alignment: .leading, spacing: s.pt(7)) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("Aa")
-                            .font(s.customFont("Georgia-Bold", size: 17))
-                            .foregroundStyle(specimenPalette.inkPrimary)
-                        Spacer()
-                        Capsule()
-                            .fill(specimenPalette.accent)
-                            .frame(width: s.pt(24), height: s.pt(4))
-                    }
+            VStack(alignment: .leading, spacing: s.pt(8)) {
+                VStack(alignment: .leading, spacing: s.pt(5)) {
+                    Text("Aa")
+                        .font(s.customFont("Georgia-Bold", size: 14))
+                        .foregroundStyle(specimenPalette.inkPrimary)
 
-                    Canvas { context, size in
-                        let w = size.width
-                        let spacing: CGFloat = s.pt(4)
-                        let barH: CGFloat = s.pt(4.5)
-                        let r = barH / 2
-                        let gray = specimenPalette.inkPrimary.opacity(0.22)
+                    RoundedRectangle(cornerRadius: s.pt(2))
+                        .fill(specimenPalette.inkPrimary.opacity(0.24))
+                        .frame(width: s.pt(130), height: s.pt(3))
 
-                        // 第 1 縮影行：灰線 + 黃螢光 + 灰線
-                        let x1a: CGFloat = 0
-                        let w1a = w * 0.42
-                        let x1b = x1a + w1a + spacing
-                        let w1b = w * 0.24
-                        let x1c = x1b + w1b + spacing
-                        let w1c = w * 0.26
-                        context.fill(Path(roundedRect: CGRect(x: x1a, y: 0, width: w1a, height: barH), cornerRadius: r), with: .color(gray))
-                        context.fill(Path(roundedRect: CGRect(x: x1b, y: 0, width: w1b, height: barH), cornerRadius: r), with: .color(specimenPalette.hlLearningDot.opacity(0.55)))
-                        context.fill(Path(roundedRect: CGRect(x: x1c, y: 0, width: w1c, height: barH), cornerRadius: r), with: .color(gray))
-
-                        // 第 2 縮影行：紅螢光 + 灰線 + 藍虛線底線
-                        let y2: CGFloat = s.pt(10)
-                        let x2a: CGFloat = 0
-                        let w2a = w * 0.24
-                        let x2b = x2a + w2a + spacing
-                        let w2b = w * 0.36
-                        let x2c = x2b + w2b + spacing
-                        let w2c = w * 0.26
-                        context.fill(Path(roundedRect: CGRect(x: x2a, y: y2, width: w2a, height: barH), cornerRadius: r), with: .color(specimenPalette.hlUnknownDot.opacity(0.52)))
-                        context.fill(Path(roundedRect: CGRect(x: x2b, y: y2, width: w2b, height: barH), cornerRadius: r), with: .color(gray))
-                        var dash = Path()
-                        dash.move(to: CGPoint(x: x2c, y: y2 + s.pt(4)))
-                        dash.addLine(to: CGPoint(x: x2c + w2c, y: y2 + s.pt(4)))
-                        context.stroke(dash, with: .color(specimenPalette.hlProperLine), style: StrokeStyle(lineWidth: max(1, 1.6 * uiScale), lineCap: .round, dash: [s.pt(3), s.pt(2.5)]))
-                    }
-                    .frame(height: s.pt(15))
+                    RoundedRectangle(cornerRadius: s.pt(2))
+                        .fill(specimenPalette.inkPrimary.opacity(0.14))
+                        .frame(width: s.pt(92), height: s.pt(3))
                 }
-                .padding(.horizontal, s.pt(12))
-                .padding(.vertical, s.pt(11))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, s.pt(10))
+                .padding(.vertical, s.pt(8))
                 .background(specimenPalette.bgCanvas, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                         .stroke(
-                            theme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.08),
+                            theme == .dark ? Color.white.opacity(0.12) : palette.borderHairline,
                             lineWidth: 1
                         )
                 )
 
-                HStack(alignment: .firstTextBaseline) {
-                    Text(theme.labelZh)
-                        .font(s.font(13.5, weight: .semibold))
-                        .foregroundStyle(palette.inkPrimary)
+                HStack(alignment: .center) {
+                    VStack(alignment: .leading, spacing: s.pt(1)) {
+                        Text(theme.labelZh)
+                            .font(s.font(13.5, weight: .bold))
+                            .foregroundStyle(isSelected ? palette.accent : palette.inkPrimary)
+                        Text(subtitle)
+                            .font(s.font(11))
+                            .foregroundStyle(palette.inkMuted)
+                    }
                     Spacer()
-                    Text(subtitle)
-                        .font(s.font(11.5))
-                        .foregroundStyle(palette.inkMuted)
+                    if isSelected {
+                        ZStack {
+                            Circle()
+                                .fill(palette.accent)
+                                .frame(width: s.pt(18), height: s.pt(18))
+                            Image(systemName: "checkmark")
+                                .font(s.icon(9.5, weight: .bold))
+                                .foregroundStyle(palette.accentInk)
+                        }
+                    }
                 }
             }
-            .padding(.horizontal, s.pt(13))
-            .padding(.vertical, s.pt(12))
-            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(11), style: .continuous))
+            .padding(s.pt(11))
+            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(12), style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: s.pt(11), style: .continuous)
-                    .stroke(isSelected ? palette.accent : palette.borderHairline, lineWidth: isSelected ? 1.8 : 1.2)
+                RoundedRectangle(cornerRadius: s.pt(12), style: .continuous)
+                    .stroke(isSelected ? palette.accent : palette.borderHairline, lineWidth: isSelected ? 1.4 : 1)
             )
-            .shadow(color: isSelected ? palette.cardShadow.opacity(1.5) : .clear, radius: s.pt(10), x: 0, y: s.pt(4))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointingHandHover()
     }
 
-    // MARK: - Step ② Font Size (4 Real-Scale Aa Typography Cards)
+    // MARK: - Step ② Interface Zoom (80%–130%, ADR-0016 10% steps)
+
+    private static let zoomPresets: [(zoom: InterfaceZoom, label: String)] = [
+        (.p80, "緊湊多視窗"),
+        (.p90, "筆電精巧"),
+        (.p100, "標準預設"),
+        (.p110, "清晰放大"),
+        (.p120, "寬裕清晰"),
+        (.p130, "大螢幕護眼")
+    ]
+
+    private var interfaceZoomSelectionPane: some View {
+        let zoom = controller.selectedInterfaceZoom
+        let progress = Double(zoom.percent - InterfaceZoom.minimum.percent)
+            / Double(InterfaceZoom.maximum.percent - InterfaceZoom.minimum.percent)
+
+        return VStack(alignment: .leading, spacing: 0) {
+            paneHeader(
+                title: "調整整體介面縮放",
+                subtitle: "先依照螢幕尺寸定好整體比例，下一步再微調文章字級。"
+            )
+
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: s.pt(12)) {
+                    // 縮放比例步進卡
+                    VStack(alignment: .leading, spacing: s.pt(10)) {
+                        HStack(alignment: .center) {
+                            Text("目前縮放比例")
+                                .font(s.font(12))
+                                .foregroundStyle(palette.inkSecondary)
+                            Spacer()
+                            Text(zoom.label)
+                                .font(s.font(20, weight: .bold))
+                                .monospacedDigit()
+                                .foregroundStyle(palette.accent)
+                        }
+
+                        HStack(spacing: s.pt(8)) {
+                            stepperButton(symbol: "minus", disabled: !zoom.canZoomOut) {
+                                withAnimation(.easeOut(duration: 0.16)) {
+                                    controller.zoomOutInterface()
+                                }
+                            }
+
+                            GeometryReader { geo in
+                                ZStack(alignment: .leading) {
+                                    Capsule()
+                                        .fill(palette.bgSurfaceSoft)
+                                        .frame(height: s.pt(6))
+                                    Capsule()
+                                        .fill(palette.accent)
+                                        .frame(width: max(s.pt(6), geo.size.width * CGFloat(progress)), height: s.pt(6))
+                                }
+                                .frame(maxHeight: .infinity)
+                            }
+                            .frame(height: s.pt(16))
+
+                            stepperButton(symbol: "plus", disabled: !zoom.canZoomIn) {
+                                withAnimation(.easeOut(duration: 0.16)) {
+                                    controller.zoomInInterface()
+                                }
+                            }
+                        }
+                    }
+                    .padding(s.pt(14))
+                    .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(12), style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: s.pt(12), style: .continuous)
+                            .stroke(palette.borderHairline, lineWidth: 1)
+                    )
+
+                    // 預設階梯清單（對齊 ADR-0016 的 10% 等距刻度）
+                    VStack(spacing: s.pt(7)) {
+                        ForEach(Self.zoomPresets, id: \.zoom) { preset in
+                            zoomPresetRow(zoom: preset.zoom, label: preset.label)
+                        }
+                    }
+
+                    Text("提示：平時也可隨時按 ⌘- / ⌘+ / ⌘0 快速縮放。")
+                        .font(s.font(11))
+                        .foregroundStyle(palette.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.vertical, s.pt(2))
+            }
+
+            footerRow(showBack: true, nextTitle: "下一步：調整文字大小") {
+                controller.goToNextSettingsStep()
+            }
+            .padding(.top, s.pt(14))
+        }
+    }
+
+    private func stepperButton(symbol: String, disabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(s.icon(12, weight: .bold))
+                .foregroundStyle(disabled ? palette.inkMuted : palette.inkPrimary)
+                .frame(width: s.pt(32), height: s.pt(30))
+                .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
+                        .stroke(palette.borderStrong, lineWidth: 1)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.45 : 1.0)
+    }
+
+    private func zoomPresetRow(zoom: InterfaceZoom, label: String) -> some View {
+        let isSelected = controller.selectedInterfaceZoom == zoom
+        return Button {
+            withAnimation(.easeOut(duration: 0.16)) {
+                controller.selectInterfaceZoom(zoom)
+            }
+        } label: {
+            HStack {
+                Text(label)
+                    .font(s.font(12.5, weight: .bold))
+                    .foregroundStyle(isSelected ? palette.accent : palette.inkPrimary)
+                Spacer()
+                Text(zoom.label)
+                    .font(s.font(12, weight: isSelected ? .bold : .regular))
+                    .monospacedDigit()
+                    .foregroundStyle(isSelected ? palette.accent : palette.inkMuted)
+            }
+            .padding(.horizontal, s.pt(12))
+            .padding(.vertical, s.pt(8.5))
+            .background(
+                isSelected ? palette.accentSoft : palette.bgSurface,
+                in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
+                    .stroke(isSelected ? palette.accent : palette.borderHairline, lineWidth: isSelected ? 1.3 : 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointingHandHover()
+    }
+
+    // MARK: - Step ③ Font Size (4 Real-Scale Aa Cards)
 
     private static let fontScaleCards: [(size: ReaderFontSize, feel: String)] = [
         (.small, "緊湊專注"),
@@ -230,10 +361,10 @@ struct OnboardingSidebarView: View {
 
     private var fontSizeSelectionPane: some View {
         VStack(alignment: .leading, spacing: 0) {
-            paneHeader(title: "調整文字大小")
+            paneHeader(title: "調整文字大小", subtitle: "找到最省力的文章字級，右側即時預覽。")
 
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: s.pt(9)) {
+                VStack(spacing: s.pt(11)) {
                     ForEach(Self.fontScaleCards, id: \.size) { item in
                         fontScaleCard(size: item.size, feel: item.feel)
                     }
@@ -241,17 +372,8 @@ struct OnboardingSidebarView: View {
                 .padding(.vertical, s.pt(2))
             }
 
-            HStack(spacing: s.pt(8)) {
-                ghostButton(title: "上一步") {
-                    withAnimation(.easeOut(duration: 0.24)) {
-                        controller.goToPreviousSettingsStep()
-                    }
-                }
-                primaryButton(title: "下一步：朗讀語速", fullWidth: true) {
-                    withAnimation(.easeOut(duration: 0.26)) {
-                        controller.goToNextSettingsStep()
-                    }
-                }
+            footerRow(showBack: true, nextTitle: "下一步：設定語音") {
+                controller.goToNextSettingsStep()
             }
             .padding(.top, s.pt(14))
         }
@@ -265,263 +387,304 @@ struct OnboardingSidebarView: View {
                 controller.selectFontSize(size)
             }
         } label: {
-            HStack(alignment: .center, spacing: s.pt(12)) {
+            HStack(alignment: .center, spacing: s.pt(10)) {
                 Text("Aa")
                     .font(s.customFont("Georgia-Bold", size: size.bodyFontSize))
-                    .foregroundStyle(palette.inkPrimary)
+                    .foregroundStyle(isSelected ? palette.accent : palette.inkPrimary)
                     .frame(width: s.pt(40), alignment: .leading)
 
-                VStack(alignment: .leading, spacing: s.pt(2)) {
+                VStack(alignment: .leading, spacing: s.pt(1)) {
                     Text(size.labelZh)
-                        .font(s.font(13.5, weight: .semibold))
-                        .foregroundStyle(palette.inkPrimary)
+                        .font(s.font(13.5, weight: .bold))
+                        .foregroundStyle(isSelected ? palette.accent : palette.inkPrimary)
                     Text(feel)
-                        .font(s.font(11.5))
-                        .foregroundStyle(palette.inkMuted)
+                        .font(s.font(11))
+                        .foregroundStyle(isSelected ? palette.inkSecondary : palette.inkMuted)
                 }
 
                 Spacer()
 
                 Text("\(Int(size.bodyFontSize)) pt")
-                    .font(s.font(12, weight: .medium))
+                    .font(s.font(11.5, weight: isSelected ? .bold : .regular))
                     .monospacedDigit()
-                    .foregroundStyle(palette.inkMuted)
+                    .foregroundStyle(isSelected ? palette.accent : palette.inkMuted)
             }
-            .padding(.horizontal, s.pt(14))
+            .padding(.horizontal, s.pt(13))
             .padding(.vertical, s.pt(11))
             .background(
-                isSelected ? palette.bgActive : palette.bgSurface,
-                in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
+                isSelected ? palette.accentSoft : palette.bgSurface,
+                in: RoundedRectangle(cornerRadius: s.pt(11), style: .continuous)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
-                    .stroke(isSelected ? palette.accent : palette.borderHairline, lineWidth: isSelected ? 1.8 : 1.2)
+                RoundedRectangle(cornerRadius: s.pt(11), style: .continuous)
+                    .stroke(isSelected ? palette.accent : palette.borderHairline, lineWidth: isSelected ? 1.3 : 1)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointingHandHover()
     }
 
-    // MARK: - Step ③ Speech Rate (Dynamic Acoustic Wave + 5-Step Tempo Meter)
+    // MARK: - Step ④ Voice Model, System Voice & Speech Rate (s05a)
 
-    private var speechRateSelectionPane: some View {
+    private var voiceSelectionPane: some View {
         VStack(alignment: .leading, spacing: 0) {
-            paneHeader(title: "設定朗讀語速")
+            paneHeader(
+                title: "語音模型與聲線",
+                subtitle: controller.supportsLocalNeuralTTS
+                    ? "免下載即可選系統聲線，或背景下載神經語音。"
+                    : "挑選最順耳的 macOS 系統英文聲線與語速。"
+            )
 
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 0) {
-                    OnboardingAcousticWaveCard(
-                        speechRate: controller.selectedSpeechRate,
-                        isSpeaking: controller.isSpeaking,
-                        palette: palette,
-                        onToggleAudition: {
-                            controller.toggleSpeechAudition()
-                        }
-                    )
-                    .padding(.bottom, s.pt(12))
-
-                    VStack(spacing: s.pt(6)) {
-                        ForEach(Array(SpeechRate.allCases.enumerated()), id: \.element) { index, rate in
-                            tempoRow(rate: rate, litBars: index + 1)
+                VStack(alignment: .leading, spacing: s.pt(12)) {
+                    // 雙引擎切換卡（Intel Mac 隱藏 Kokoro-82M 下載選項）
+                    VStack(spacing: s.pt(7)) {
+                        systemEngineCard
+                        if controller.supportsLocalNeuralTTS {
+                            kokoroEngineEntryCard
                         }
                     }
+
+                    // 系統聲線清單（路徑 A）
+                    VStack(alignment: .leading, spacing: s.pt(6)) {
+                        HStack {
+                            Text("挑選系統聲線")
+                                .font(s.font(12, weight: .bold))
+                                .foregroundStyle(palette.inkSecondary)
+                            Spacer()
+                            Text("點擊即試聽")
+                                .font(s.font(10.5))
+                                .foregroundStyle(palette.inkMuted)
+                        }
+
+                        ForEach(controller.onboardingSystemVoiceOptions) { option in
+                            systemVoiceRow(option: option)
+                        }
+                    }
+
+                    // 朗讀語速列
+                    speedSection
                 }
                 .padding(.vertical, s.pt(2))
             }
 
-            HStack(spacing: s.pt(8)) {
-                ghostButton(title: "上一步") {
-                    withAnimation(.easeOut(duration: 0.24)) {
-                        controller.goToPreviousSettingsStep()
-                    }
-                }
-                primaryButton(title: "完成設定", fullWidth: true) {
-                    withAnimation(.easeOut(duration: 0.28)) {
-                        controller.finish()
-                    }
-                }
+            footerRow(showBack: true, nextTitle: "完成設定") {
+                controller.finish()
             }
             .padding(.top, s.pt(14))
         }
     }
 
-    private func tempoRow(rate: SpeechRate, litBars: Int) -> some View {
-        let isSelected = controller.selectedSpeechRate == rate
+    private var systemEngineCard: some View {
+        VStack(alignment: .leading, spacing: s.pt(3)) {
+            HStack {
+                Text("macOS 系統朗讀")
+                    .font(s.font(12.5, weight: .bold))
+                    .foregroundStyle(palette.accent)
+                Spacer()
+                Text("使用中 ✓")
+                    .font(s.font(10.5, weight: .bold))
+                    .foregroundStyle(palette.accent)
+            }
+            Text("免下載、立即選聲線朗讀")
+                .font(s.font(11))
+                .foregroundStyle(palette.inkSecondary)
+        }
+        .padding(.horizontal, s.pt(11))
+        .padding(.vertical, s.pt(9))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
+                .stroke(palette.accent, lineWidth: 1.2)
+        )
+    }
+
+    private var kokoroEngineEntryCard: some View {
+        VStack(alignment: .leading, spacing: s.pt(3)) {
+            HStack(spacing: s.pt(6)) {
+                Text("Kokoro-82M 神經語音")
+                    .font(s.font(12.5, weight: .bold))
+                    .foregroundStyle(palette.inkPrimary)
+                    .lineLimit(1)
+                Spacer(minLength: s.pt(4))
+                Text("↓ 下載 425 MB")
+                    .font(s.font(10))
+                    .foregroundStyle(palette.inkPrimary)
+                    .lineLimit(1)
+                    .padding(.horizontal, s.pt(7))
+                    .padding(.vertical, s.pt(2))
+                    .background(palette.bgSurfaceSoft, in: Capsule())
+                    .overlay(Capsule().stroke(palette.borderStrong, lineWidth: 1))
+            }
+            Text("28 組美英真人感聲線，背景下載不擋操作")
+                .font(s.font(11))
+                .foregroundStyle(palette.inkMuted)
+        }
+        .padding(.horizontal, s.pt(11))
+        .padding(.vertical, s.pt(9))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
+                .stroke(palette.borderHairline, lineWidth: 1)
+        )
+    }
+
+    private func systemVoiceRow(option: OnboardingSystemVoiceOption) -> some View {
+        let isSelected = controller.resolvedOnboardingSystemVoiceId == option.id
         return Button {
             withAnimation(.easeOut(duration: 0.16)) {
-                controller.selectSpeechRateAndAudition(rate)
+                controller.selectSystemVoiceAndAudition(option.id)
             }
         } label: {
-            HStack {
-                HStack(alignment: .firstTextBaseline, spacing: s.pt(8)) {
-                    Text(rate.displayTitle)
-                        .font(s.font(13.5, weight: .semibold))
-                        .foregroundStyle(palette.inkPrimary)
-                    Text(rate.onboardingMultiplierLabel)
-                        .font(s.font(11.5))
-                        .monospacedDigit()
-                        .foregroundStyle(palette.inkMuted)
-                }
-
-                Spacer()
-
-                HStack(alignment: .bottom, spacing: s.pt(3)) {
-                    ForEach(1...5, id: \.self) { idx in
-                        RoundedRectangle(cornerRadius: s.pt(1.5))
-                            .fill(idx <= litBars ? palette.accent : palette.borderStrong)
-                            .frame(width: s.pt(3), height: s.pt(CGFloat(4) + CGFloat(idx - 1) * 2.5))
-                    }
-                }
-                .frame(height: s.pt(14), alignment: .bottom)
+            HStack(spacing: s.pt(6)) {
+                Text(option.displayName)
+                    .font(s.font(12.5, weight: .bold))
+                    .foregroundStyle(isSelected ? palette.accent : palette.inkPrimary)
+                Text(option.regionLabel)
+                    .font(s.font(10.5))
+                    .foregroundStyle(isSelected ? palette.inkSecondary : palette.inkMuted)
+                    .lineLimit(1)
+                Spacer(minLength: s.pt(4))
+                Text(isSelected ? "✓" : "試聽")
+                    .font(s.font(isSelected ? 12 : 10.5, weight: isSelected ? .bold : .regular))
+                    .foregroundStyle(isSelected ? palette.accent : palette.inkMuted)
             }
-            .padding(.horizontal, s.pt(12))
-            .padding(.vertical, s.pt(9))
+            .padding(.horizontal, s.pt(10))
+            .padding(.vertical, s.pt(7.5))
             .background(
-                isSelected ? palette.bgActive : palette.bgSurface,
+                isSelected ? palette.accentSoft : palette.bgSurface,
                 in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
-                    .stroke(isSelected ? palette.accent : palette.borderHairline, lineWidth: isSelected ? 1.8 : 1.2)
+                    .stroke(isSelected ? palette.accent : palette.borderHairline, lineWidth: isSelected ? 1.2 : 1)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointingHandHover()
+    }
+
+    private var speedSection: some View {
+        VStack(alignment: .leading, spacing: s.pt(7)) {
+            HStack {
+                Text("朗讀語速")
+                    .font(s.font(12, weight: .bold))
+                    .foregroundStyle(palette.inkSecondary)
+                Spacer()
+                Button {
+                    controller.toggleSpeechAudition()
+                } label: {
+                    HStack(spacing: s.pt(4)) {
+                        Image(systemName: controller.isSpeaking ? "stop.fill" : "speaker.wave.2")
+                            .font(s.icon(10.5, weight: .semibold))
+                        Text(controller.isSpeaking ? "停止" : "試聽")
+                            .font(s.font(11, weight: .bold))
+                    }
+                    .foregroundStyle(controller.isSpeaking ? palette.accentInk : palette.accent)
+                    .padding(.horizontal, s.pt(8))
+                    .padding(.vertical, s.pt(4))
+                    .background(
+                        controller.isSpeaking ? palette.accent : palette.accentSoft,
+                        in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
+                            .stroke(palette.accent, lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+                .pointingHandHover()
+            }
+
+            HStack(spacing: s.pt(4)) {
+                ForEach(SpeechRate.allCases, id: \.self) { rate in
+                    let isSelected = controller.selectedSpeechRate == rate
+                    Button {
+                        withAnimation(.easeOut(duration: 0.14)) {
+                            controller.selectSpeechRateAndAudition(rate)
+                        }
+                    } label: {
+                        Text(rate.onboardingMultiplierLabel)
+                            .font(s.font(10.5, weight: isSelected ? .bold : .regular))
+                            .monospacedDigit()
+                            .foregroundStyle(isSelected ? palette.accent : palette.inkSecondary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: s.pt(28))
+                            .background(
+                                isSelected ? palette.accentSoft : palette.bgSurface,
+                                in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
+                                    .stroke(isSelected ? palette.accent : palette.borderHairline, lineWidth: isSelected ? 1.2 : 1)
+                            )
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .pointingHandHover()
+                }
+            }
+        }
     }
 
     // MARK: - Shared Sidebar Helpers
 
-    private func paneHeader(title: String) -> some View {
-        Text(title)
-            .font(s.font(19, weight: .semibold))
-            .foregroundStyle(palette.inkPrimary)
-            .padding(.bottom, s.pt(16))
-    }
-
-    private func primaryButton(title: String, fullWidth: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func paneHeader(title: String, subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: s.pt(4)) {
             Text(title)
-                .font(s.font(13, weight: .semibold))
-                .foregroundStyle(palette.accentInk)
-                .frame(maxWidth: fullWidth ? .infinity : nil)
-                .padding(.horizontal, s.pt(14))
-                .padding(.vertical, s.pt(9))
-                .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
-                .contentShape(Rectangle())
+                .font(s.font(18, weight: .bold))
+                .foregroundStyle(palette.inkPrimary)
+            Text(subtitle)
+                .font(s.font(12))
+                .foregroundStyle(palette.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .buttonStyle(.plain)
+        .padding(.bottom, s.pt(14))
     }
 
-    private func ghostButton(title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(s.font(13, weight: .medium))
-                .foregroundStyle(palette.inkSecondary)
-                .padding(.horizontal, s.pt(12))
-                .padding(.vertical, s.pt(8.5))
-                .background(Color.clear, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
-                        .stroke(palette.borderStrong, lineWidth: 1)
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-/// 步驟 ③ 左側即時動態聲波視窗：波形流動速度真實對應所選語速倍率。
-private struct OnboardingAcousticWaveCard: View {
-    @Environment(\.interfaceScale) private var uiScale
-
-    let speechRate: SpeechRate
-    let isSpeaking: Bool
-    let palette: ThemePalette
-    let onToggleAudition: () -> Void
-
-    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
-
-    private static let barCount = 18
-    private static let baseHeights: [Double] = [
-        0.34, 0.56, 0.28, 0.42, 0.78, 0.36,
-        0.52, 0.64, 0.30, 0.82, 0.44, 0.62,
-        0.38, 0.54, 0.76, 0.34, 0.48, 0.30
-    ]
-
-    var body: some View {
-        VStack(spacing: s.pt(10)) {
-            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isSpeaking)) { timeline in
-                let elapsed = timeline.date.timeIntervalSinceReferenceDate
-                // 波形僅於朗讀播放中才波動，流速隨語速倍率成正比加快；未播放時維持靜止。
-                let phase = elapsed * speechRate.onboardingWaveFrequency
-
-                Canvas { context, size in
-                    let count = Self.barCount
-                    let spacing: CGFloat = s.pt(3)
-                    let barWidth = max(1, (size.width - spacing * CGFloat(count - 1)) / CGFloat(count))
-                    let cornerRadius = barWidth / 2
-                    let fillStyle: GraphicsContext.Shading = .color(palette.accent.opacity(isSpeaking ? 0.92 : 0.34))
-
-                    for idx in 0..<count {
-                        let base = Self.baseHeights[idx % Self.baseHeights.count]
-                        let normalized: Double
-                        if isSpeaking {
-                            let wave = sin(phase - Double(idx) * 0.52)
-                            let secondary = cos(phase * 0.63 + Double(idx) * 0.37)
-                            normalized = min(1.0, max(0.18, base * (0.62 + 0.38 * ((wave + 1.0) * 0.5)) + 0.16 * ((secondary + 1.0) * 0.5)))
-                        } else {
-                            normalized = max(0.18, base * 0.65)
-                        }
-                        let barHeight = CGFloat(normalized) * s.pt(38.0)
-                        let x = CGFloat(idx) * (barWidth + spacing)
-                        let y = (size.height - barHeight) * 0.5
-                        let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
-                        context.fill(Path(roundedRect: rect, cornerRadius: cornerRadius), with: fillStyle)
+    private func footerRow(showBack: Bool, nextTitle: String, onNext: @escaping () -> Void) -> some View {
+        HStack(spacing: s.pt(8)) {
+            if showBack {
+                Button {
+                    withAnimation(.easeOut(duration: 0.24)) {
+                        controller.goToPreviousSettingsStep()
                     }
-                }
-                .frame(height: s.pt(40))
-                .padding(.horizontal, s.pt(2))
-                .animation(.easeOut(duration: 0.22), value: isSpeaking)
-            }
-
-            Rectangle()
-                .fill(palette.borderHairline)
-                .frame(height: 1)
-
-            HStack {
-                Text("\(speechRate.displayTitle) · \(speechRate.onboardingMultiplierLabel)")
-                    .font(s.font(12.5, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(palette.inkSecondary)
-
-                Spacer()
-
-                Button(action: onToggleAudition) {
-                    HStack(spacing: s.pt(5)) {
-                        Image(systemName: isSpeaking ? "stop.fill" : "speaker.wave.2.fill")
-                            .font(s.icon(11, weight: .semibold))
-                        Text(isSpeaking ? "停止" : "試聽")
-                            .font(s.font(12, weight: .semibold))
-                    }
-                    .foregroundStyle(isSpeaking ? palette.accentInk : palette.accent)
-                    .padding(.horizontal, s.pt(10))
-                    .padding(.vertical, s.pt(5))
-                    .background(
-                        isSpeaking ? palette.accent : palette.accentSoft,
-                        in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
-                    )
-                    .contentShape(Rectangle())
+                } label: {
+                    Image(systemName: "arrow.left")
+                        .font(s.icon(13, weight: .bold))
+                        .foregroundStyle(palette.inkSecondary)
+                        .frame(width: s.pt(38), height: s.pt(36))
+                        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
+                                .stroke(palette.borderStrong, lineWidth: 1)
+                        )
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointingHandHover()
+                .accessibilityLabel("上一步")
             }
+
+            Button {
+                withAnimation(.easeOut(duration: 0.24)) {
+                    onNext()
+                }
+            } label: {
+                Text(nextTitle)
+                    .font(s.font(13, weight: .bold))
+                    .foregroundStyle(palette.accentInk)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: s.pt(36))
+                    .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .pointingHandHover()
         }
-        .padding(.horizontal, s.pt(14))
-        .padding(.top, s.pt(14))
-        .padding(.bottom, s.pt(12))
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(11), style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: s.pt(11), style: .continuous)
-                .stroke(palette.borderHairline, lineWidth: 1)
-        )
     }
 }

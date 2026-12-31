@@ -169,19 +169,25 @@ final class OnboardingPerfTests: XCTestCase {
             host.layoutSubtreeIfNeeded()
         }
 
-        // 2. 4-1 Settings: Theme switching + Font size switching + Step navigation
-        let settingsMs = measure("2. 4-1 Theme & Font switches (12)") {
+        // 2. 4-1 Settings: Theme + Zoom + Font size + Voice navigation
+        let settingsMs = measure("2. 4-1 Theme/Zoom/Font switches") {
             for theme: AppTheme in [.dark, .light, .paper, .dark, .paper] {
                 controller.selectTheme(theme)
                 host.layoutSubtreeIfNeeded()
             }
-            controller.goToNextSettingsStep()
+            controller.goToNextSettingsStep() // interfaceZoomSelection
+            host.layoutSubtreeIfNeeded()
+            for zoom: InterfaceZoom in [.p90, .p110, .p100] {
+                controller.selectInterfaceZoom(zoom)
+                host.layoutSubtreeIfNeeded()
+            }
+            controller.goToNextSettingsStep() // fontSizeSelection
             host.layoutSubtreeIfNeeded()
             for size: ReaderFontSize in [.small, .large, .xlarge, .standard] {
                 controller.selectFontSize(size)
                 host.layoutSubtreeIfNeeded()
             }
-            controller.goToNextSettingsStep() // speechRateSelection
+            controller.goToNextSettingsStep() // voiceSelection
             host.layoutSubtreeIfNeeded()
             controller.selectSpeechRateAndAudition(.fast)
             host.layoutSubtreeIfNeeded()

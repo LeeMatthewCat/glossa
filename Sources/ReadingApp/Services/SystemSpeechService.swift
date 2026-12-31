@@ -94,6 +94,15 @@ public protocol SpeechSynthesizing: AnyObject {
     func stop()
 }
 
+/// Phase 7-6 (#209): 導覽步驟 ④ 系統朗讀聲線列舉與指定聲線試聽接縫。
+/// 與既有 `SpeechSynthesizing` 分離，確保既有測試假物件零破壞相容。
+@MainActor
+public protocol OnboardingSystemVoiceProviding: AnyObject {
+    func availableOnboardingSystemVoices() -> [SystemVoiceDescriptor]
+    var selectedSystemVoiceId: String? { get set }
+    func speakWithSystemVoice(_ text: String, voiceIdentifier: String?)
+}
+
 /// 系統朗讀底層後端接縫，方便單元測試完全隔離真實音訊輸出。
 @MainActor
 public protocol SystemSpeechBackend: AnyObject {
@@ -206,7 +215,7 @@ public final class AVSpeechSystemBackend: SystemSpeechBackend {
 }
 
 @MainActor @Observable
-public final class SystemSpeechService: SpeechSynthesizing {
+public final class SystemSpeechService: SpeechSynthesizing, OnboardingSystemVoiceProviding {
     public private(set) var isSpeaking: Bool = false
     public private(set) var currentText: String? = nil
     public var speechRate: SpeechRate = .standard
@@ -227,6 +236,20 @@ public final class SystemSpeechService: SpeechSynthesizing {
 
     public func availableVoices() -> [SystemVoiceDescriptor] {
         backend.availableEnglishVoices()
+    }
+
+    public func availableOnboardingSystemVoices() -> [SystemVoiceDescriptor] {
+        availableVoices()
+    }
+
+    public var selectedSystemVoiceId: String? {
+        get { selectedVoiceIdentifier }
+        set { selectedVoiceIdentifier = newValue }
+    }
+
+    public func speakWithSystemVoice(_ text: String, voiceIdentifier: String?) {
+        selectedVoiceIdentifier = voiceIdentifier
+        speak(text, voiceOverride: voiceIdentifier)
     }
 
     /// 依使用者偏好或試聽覆寫解析實際可用的系統聲線 ID；若聲線已於本機移除則安全退回預設美式／英文聲線。

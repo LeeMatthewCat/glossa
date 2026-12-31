@@ -181,26 +181,52 @@ public enum OnboardingArticleFixture {
     public static let allUnits: [OnboardingUnit] = phase41Units + phase42Units + phase43Units
 }
 
-/// Phase 4-1 ＋ Phase 4-2 ＋ Phase 4-3 導覽狀態機階段。
+/// Phase 7-6 (#209): 導覽步驟 ④ 系統朗讀精選聲線選項。
+public struct OnboardingSystemVoiceOption: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let displayName: String
+    public let regionLabel: String
+    public let preferredNameMatch: String
+
+    public init(id: String, displayName: String, regionLabel: String, preferredNameMatch: String) {
+        self.id = id
+        self.displayName = displayName
+        self.regionLabel = regionLabel
+        self.preferredNameMatch = preferredNameMatch
+    }
+
+    public static let canonicalTemplates: [(displayName: String, regionLabel: String, match: String, fallbackId: String)] = [
+        ("Samantha", "美式 · en-US", "Samantha", "com.apple.voice.onboarding.samantha"),
+        ("Alex", "美式 · en-US", "Alex", "com.apple.voice.onboarding.alex"),
+        ("Daniel", "英式 · en-GB", "Daniel", "com.apple.voice.onboarding.daniel"),
+        ("Ava (進階)", "美式 · en-US", "Ava", "com.apple.voice.onboarding.ava")
+    ]
+}
+
+/// Phase 4-1 ＋ 4-2 ＋ 4-3 ＋ Phase 7-6 導覽狀態機階段。
 public enum OnboardingPhase: Int, CaseIterable, Comparable, Equatable, Sendable {
     case iconReveal = 1
     case morphToReader = 2
     case focusTranslateDemo = 3
     case themeSelection = 4
-    case fontSizeSelection = 5
-    case speechRateSelection = 6
-    case closingNoteDemo = 7
-    case phase41CompletedHold = 8
-    case interactiveTranslatePrompt = 9
-    case vocabLookupAndLibraryDemo = 10
-    case manualPhraseExpandDemo = 11
-    case aiTranslationPitchDemo = 12
-    case aiOutcomeShowcase = 13
-    case properNounDemo = 14
-    case coreferenceDemo = 15
-    case outroShowcase = 16
-    case transitioningToMainApp = 17
-    case enteredMainApp = 18
+    case interfaceZoomSelection = 5
+    case fontSizeSelection = 6
+    case voiceSelection = 7
+    case closingNoteDemo = 8
+    case phase41CompletedHold = 9
+    case interactiveTranslatePrompt = 10
+    case vocabLookupAndLibraryDemo = 11
+    case manualPhraseExpandDemo = 12
+    case aiTranslationPitchDemo = 13
+    case aiOutcomeShowcase = 14
+    case properNounDemo = 15
+    case coreferenceDemo = 16
+    case outroShowcase = 17
+    case transitioningToMainApp = 18
+    case enteredMainApp = 19
+
+    /// 向後相容舊測試／呼叫端名稱：步驟 ④「語音」取代原「語速」。
+    public static let speechRateSelection: OnboardingPhase = .voiceSelection
 
     public static func < (lhs: OnboardingPhase, rhs: OnboardingPhase) -> Bool {
         lhs.rawValue < rhs.rawValue
@@ -212,8 +238,9 @@ public enum OnboardingPhase: Int, CaseIterable, Comparable, Equatable, Sendable 
         case .iconReveal, .morphToReader, .focusTranslateDemo:
             return true
         case .themeSelection,
+             .interfaceZoomSelection,
              .fontSizeSelection,
-             .speechRateSelection,
+             .voiceSelection,
              .closingNoteDemo,
              .phase41CompletedHold,
              .interactiveTranslatePrompt,
@@ -243,8 +270,9 @@ public enum OnboardingPhase: Int, CaseIterable, Comparable, Equatable, Sendable 
              .morphToReader,
              .focusTranslateDemo,
              .themeSelection,
+             .interfaceZoomSelection,
              .fontSizeSelection,
-             .speechRateSelection,
+             .voiceSelection,
              .closingNoteDemo,
              .phase41CompletedHold,
              .properNounDemo,
@@ -266,10 +294,10 @@ public enum OnboardingPhase: Int, CaseIterable, Comparable, Equatable, Sendable 
         isIntroSequence || self == .closingNoteDemo || self == .outroShowcase
     }
 
-    /// 是否處於左側設定欄滑出引導的三個設定步驟。
+    /// 是否處於左側設定欄滑出引導的四個設定步驟（① 主題 → ② 縮放 → ③ 字級 → ④ 語音）。
     public var isSettingsStep: Bool {
         switch self {
-        case .themeSelection, .fontSizeSelection, .speechRateSelection:
+        case .themeSelection, .interfaceZoomSelection, .fontSizeSelection, .voiceSelection:
             return true
         case .iconReveal,
              .morphToReader,
@@ -290,12 +318,13 @@ public enum OnboardingPhase: Int, CaseIterable, Comparable, Equatable, Sendable 
         }
     }
 
-    /// 設定進度點序號（1 = 主題、2 = 字級、3 = 語速）。
+    /// 設定進度條序號（1 = 主題、2 = 縮放、3 = 字級、4 = 語音）。
     public var settingsStepIndex: Int? {
         switch self {
         case .themeSelection: return 1
-        case .fontSizeSelection: return 2
-        case .speechRateSelection: return 3
+        case .interfaceZoomSelection: return 2
+        case .fontSizeSelection: return 3
+        case .voiceSelection: return 4
         default: return nil
         }
     }
@@ -468,8 +497,15 @@ public final class OnboardingController {
     public private(set) var introBeat: OnboardingIntroBeat
     public private(set) var closingBeat: OnboardingClosingBeat { didSet { syncDerivedState() } }
     public private(set) var selectedTheme: AppTheme = .paper
+    public private(set) var selectedInterfaceZoom: InterfaceZoom = .default
     public private(set) var selectedFontSize: ReaderFontSize = .standard
     public private(set) var selectedSpeechRate: SpeechRate = .standard
+    public private(set) var selectedSpeechEngine: SpeechEngineKind = .system
+    public private(set) var selectedSystemVoiceId: String? = nil
+    public private(set) var selectedKokoroVoiceId: String = AppPreferences.defaultNeuralSpeechVoiceId
+    public private(set) var isReplayMode: Bool = false
+    public let platformCapabilities: SpeechPlatformCapabilities
+    public var supportsLocalNeuralTTS: Bool { platformCapabilities.supportsLocalNeuralTTS }
     public private(set) var isSpeaking: Bool = false
     public private(set) var didSkip: Bool = false
     public private(set) var isTitleTranslationVisible: Bool
@@ -541,10 +577,14 @@ public final class OnboardingController {
     public init(
         speechService: any SpeechSynthesizing = SystemSpeechService(),
         aiVerifier: any OnboardingAIVerifying = SimulatedOnboardingAIVerifier(),
-        initialPhase: OnboardingPhase = .iconReveal
+        initialPhase: OnboardingPhase = .iconReveal,
+        platformCapabilities: SpeechPlatformCapabilities = .current,
+        isReplayMode: Bool = false
     ) {
         self.speechService = speechService
         self.aiVerifier = aiVerifier
+        self.platformCapabilities = platformCapabilities
+        self.isReplayMode = isReplayMode
         self.phase = initialPhase
         self.introBeat = Self.defaultIntroBeat(for: initialPhase)
         self.closingBeat = initialPhase >= .phase41CompletedHold ? .translationExpanded : .idle
@@ -569,7 +609,48 @@ public final class OnboardingController {
         self.speechService.onSpeakingStateChanged = { [weak self] speaking in
             self?.isSpeaking = speaking
         }
+        if let voiceProvider = speechService as? any OnboardingSystemVoiceProviding {
+            self.selectedSystemVoiceId = voiceProvider.selectedSystemVoiceId
+        }
         self.syncDerivedState()
+    }
+
+    /// 步驟 ④ 顯示的 4 組系統英文聲線（優先配對本機已安裝同名最高品質聲線，找不到則回傳穩定預設 ID）。
+    public var onboardingSystemVoiceOptions: [OnboardingSystemVoiceOption] {
+        let installed = (speechService as? any OnboardingSystemVoiceProviding)?.availableOnboardingSystemVoices() ?? []
+        return OnboardingSystemVoiceOption.canonicalTemplates.map { template in
+            let matched = installed
+                .filter { $0.name.localizedCaseInsensitiveContains(template.match) }
+                .sorted { lhs, rhs in
+                    if lhs.qualityRank != rhs.qualityRank { return lhs.qualityRank > rhs.qualityRank }
+                    return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+                }
+                .first
+            return OnboardingSystemVoiceOption(
+                id: matched?.id ?? template.fallbackId,
+                displayName: template.displayName,
+                regionLabel: template.regionLabel,
+                preferredNameMatch: template.match
+            )
+        }
+    }
+
+    /// 目前實際選取的系統聲線 ID（若尚未指定則預設對齊第一項 Samantha）。
+    public var resolvedOnboardingSystemVoiceId: String {
+        let options = onboardingSystemVoiceOptions
+        if let selectedSystemVoiceId, !selectedSystemVoiceId.isEmpty {
+            return selectedSystemVoiceId
+        }
+        return options.first?.id ?? OnboardingSystemVoiceOption.canonicalTemplates[0].fallbackId
+    }
+
+    /// 目前選取的系統聲線顯示名稱（供步驟 ④ 下載中卡片顯示暫代聲線）。
+    public var resolvedOnboardingSystemVoiceDisplayName: String {
+        let resolvedId = resolvedOnboardingSystemVoiceId
+        if let option = onboardingSystemVoiceOptions.first(where: { $0.id == resolvedId }) {
+            return "\(option.displayName) (\(option.regionLabel.replacingOccurrences(of: "美式 · ", with: "").replacingOccurrences(of: "英式 · ", with: "")))"
+        }
+        return "Samantha (en-US)"
     }
 
     public var palette: ThemePalette {
@@ -596,8 +677,9 @@ public final class OnboardingController {
         case .coreferenceDemo:
             coreferenceDemoBeat < .coreferenceResolved && !isAIPitchSheetPresented
         case .themeSelection,
+             .interfaceZoomSelection,
              .fontSizeSelection,
-             .speechRateSelection,
+             .voiceSelection,
              .phase41CompletedHold,
              .interactiveTranslatePrompt,
              .aiOutcomeShowcase,
@@ -622,9 +704,9 @@ public final class OnboardingController {
         let nextFocused: Int? = switch phase {
         case .iconReveal:
             nil
-        case .morphToReader, .focusTranslateDemo, .themeSelection, .fontSizeSelection:
+        case .morphToReader, .focusTranslateDemo, .themeSelection, .interfaceZoomSelection, .fontSizeSelection:
             0
-        case .speechRateSelection:
+        case .voiceSelection:
             1
         case .closingNoteDemo:
             switch closingBeat {
@@ -681,8 +763,9 @@ public final class OnboardingController {
             introBeat = .pullBackToFullPage
             phase = .themeSelection
         case .themeSelection,
+             .interfaceZoomSelection,
              .fontSizeSelection,
-             .speechRateSelection,
+             .voiceSelection,
              .closingNoteDemo,
              .phase41CompletedHold,
              .interactiveTranslatePrompt,
@@ -716,10 +799,26 @@ public final class OnboardingController {
         }
     }
 
-    // MARK: - Settings Steps ① ② ③
+    // MARK: - Settings Steps ① ② ③ ④
 
     public func selectTheme(_ theme: AppTheme) {
         selectedTheme = theme
+    }
+
+    public func selectInterfaceZoom(_ zoom: InterfaceZoom) {
+        selectedInterfaceZoom = zoom
+    }
+
+    public func zoomInInterface() {
+        selectedInterfaceZoom = selectedInterfaceZoom.zoomedIn()
+    }
+
+    public func zoomOutInterface() {
+        selectedInterfaceZoom = selectedInterfaceZoom.zoomedOut()
+    }
+
+    public func resetInterfaceZoom() {
+        selectedInterfaceZoom = .default
     }
 
     public func selectFontSize(_ fontSize: ReaderFontSize) {
@@ -729,18 +828,27 @@ public final class OnboardingController {
     /// 靜默套用主程式既有偏好（不觸發朗讀），供正式 App 初始化與設定頁重播導覽同步初始值。
     public func applyInitialPreferences(_ prefs: AppPreferences) {
         selectedTheme = prefs.theme
+        selectedInterfaceZoom = prefs.interfaceZoom
         selectedFontSize = prefs.fontSize
         selectedSpeechRate = prefs.speechRate
+        selectedSpeechEngine = supportsLocalNeuralTTS ? prefs.speechEngine : .system
+        selectedSystemVoiceId = prefs.systemSpeechVoiceId
+        selectedKokoroVoiceId = prefs.neuralSpeechVoiceId
         speechService.speechRate = prefs.speechRate
+        if let voiceProvider = speechService as? any OnboardingSystemVoiceProviding {
+            voiceProvider.selectedSystemVoiceId = prefs.systemSpeechVoiceId
+        }
     }
 
     public func goToNextSettingsStep() {
         switch phase {
         case .themeSelection:
+            phase = .interfaceZoomSelection
+        case .interfaceZoomSelection:
             phase = .fontSizeSelection
         case .fontSizeSelection:
-            phase = .speechRateSelection
-        case .speechRateSelection:
+            phase = .voiceSelection
+        case .voiceSelection:
             finish()
         case .iconReveal,
              .morphToReader,
@@ -763,9 +871,11 @@ public final class OnboardingController {
 
     public func goToPreviousSettingsStep() {
         switch phase {
-        case .fontSizeSelection:
+        case .interfaceZoomSelection:
             phase = .themeSelection
-        case .speechRateSelection:
+        case .fontSizeSelection:
+            phase = .interfaceZoomSelection
+        case .voiceSelection:
             stopSpeech()
             phase = .fontSizeSelection
         case .iconReveal,
@@ -791,7 +901,7 @@ public final class OnboardingController {
     public func jumpToSettingsStep(_ target: OnboardingPhase) {
         guard target.isSettingsStep else { return }
         guard phase.isSettingsStep || phase == .phase41CompletedHold || phase == .enteredMainApp else { return }
-        if phase == .speechRateSelection && target != .speechRateSelection {
+        if phase == .voiceSelection && target != .voiceSelection {
             stopSpeech()
         }
         resetPhase42State(resetDrafts: false)
@@ -805,12 +915,22 @@ public final class OnboardingController {
 
     // MARK: - Speech Audition Lifecycle
 
+    /// 切換 macOS 系統英文聲線並立即以該聲線試聽正文第 1 句（先停再播）。
+    public func selectSystemVoiceAndAudition(_ voiceId: String) {
+        selectedSpeechEngine = .system
+        selectedSystemVoiceId = voiceId
+        speechService.stop()
+        speechService.speechRate = selectedSpeechRate
+        speakOnboardingSentenceWithSystemVoice(OnboardingArticleFixture.speechAuditionSentence)
+        isSpeaking = speechService.isSpeaking
+    }
+
     /// 切換語速檔位並立即以該倍率朗讀正文第 1 句（先停再播，確保切換俐落無殘音）。
     public func selectSpeechRateAndAudition(_ rate: SpeechRate) {
         selectedSpeechRate = rate
         speechService.stop()
         speechService.speechRate = rate
-        speechService.speak(OnboardingArticleFixture.speechAuditionSentence)
+        speakOnboardingSentenceWithSystemVoice(OnboardingArticleFixture.speechAuditionSentence)
         isSpeaking = speechService.isSpeaking
     }
 
@@ -819,8 +939,16 @@ public final class OnboardingController {
             stopSpeech()
         } else {
             speechService.speechRate = selectedSpeechRate
-            speechService.speak(OnboardingArticleFixture.speechAuditionSentence)
+            speakOnboardingSentenceWithSystemVoice(OnboardingArticleFixture.speechAuditionSentence)
             isSpeaking = speechService.isSpeaking
+        }
+    }
+
+    private func speakOnboardingSentenceWithSystemVoice(_ text: String) {
+        if let voiceProvider = speechService as? any OnboardingSystemVoiceProviding {
+            voiceProvider.speakWithSystemVoice(text, voiceIdentifier: selectedSystemVoiceId)
+        } else {
+            speechService.speak(text)
         }
     }
 
@@ -1335,6 +1463,7 @@ public final class OnboardingController {
 
     public func replayFromBeginning() {
         stopSpeech()
+        isReplayMode = true
         didSkip = false
         resetPhase42State(resetDrafts: true)
         isTitleTranslationVisible = false
@@ -1400,8 +1529,9 @@ public final class OnboardingController {
         case .morphToReader: return .morphingToReader
         case .focusTranslateDemo: return .zoomToTitle
         case .themeSelection,
+             .interfaceZoomSelection,
              .fontSizeSelection,
-             .speechRateSelection,
+             .voiceSelection,
              .closingNoteDemo,
              .phase41CompletedHold,
              .interactiveTranslatePrompt,

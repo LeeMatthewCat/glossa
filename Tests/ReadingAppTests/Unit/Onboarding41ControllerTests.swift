@@ -161,7 +161,7 @@ final class Onboarding41ControllerTests: XCTestCase {
         XCTAssertEqual(controller.phase, .iconReveal)
         XCTAssertFalse(controller.didSkip)
 
-        // 主題／字級／語速設定期間同樣不可略過
+        // 主題／縮放／字級／語音設定期間同樣不可略過
         let settingsController = OnboardingController(speechService: speech, initialPhase: .themeSelection)
         XCTAssertFalse(settingsController.isSkipAvailable)
         settingsController.skip()
@@ -169,8 +169,12 @@ final class Onboarding41ControllerTests: XCTestCase {
         XCTAssertFalse(settingsController.didSkip)
 
         // 進入收尾翻譯運鏡期間：隱藏鼠標、略過同步隱藏
+        settingsController.goToNextSettingsStep() // interfaceZoom
+        XCTAssertEqual(settingsController.phase, .interfaceZoomSelection)
         settingsController.goToNextSettingsStep() // fontSize
-        settingsController.goToNextSettingsStep() // speechRate
+        XCTAssertEqual(settingsController.phase, .fontSizeSelection)
+        settingsController.goToNextSettingsStep() // voice
+        XCTAssertEqual(settingsController.phase, .voiceSelection)
         settingsController.finish()
         XCTAssertEqual(settingsController.phase, .closingNoteDemo)
         XCTAssertTrue(settingsController.isCursorHidden)
@@ -224,24 +228,37 @@ final class Onboarding41ControllerTests: XCTestCase {
         XCTAssertEqual(controller.selectedTheme, .light)
         XCTAssertEqual(controller.palette.colorScheme, .light)
 
-        // 前進到步驟 ② 閱讀字級
+        // 前進到步驟 ② 整體介面縮放 → 步驟 ③ 閱讀字級
+        controller.goToNextSettingsStep()
+        XCTAssertEqual(controller.phase, .interfaceZoomSelection)
+        XCTAssertEqual(controller.phase.settingsStepIndex, 2)
+        XCTAssertTrue(controller.isLeftSidebarVisible)
+        controller.selectInterfaceZoom(.p120)
+        XCTAssertEqual(controller.selectedInterfaceZoom, .p120)
+
         controller.goToNextSettingsStep()
         XCTAssertEqual(controller.phase, .fontSizeSelection)
+        XCTAssertEqual(controller.phase.settingsStepIndex, 3)
         XCTAssertTrue(controller.isLeftSidebarVisible)
 
         controller.selectFontSize(.xlarge)
         XCTAssertEqual(controller.selectedFontSize, .xlarge)
         XCTAssertEqual(controller.selectedFontSize.bodyFontSize, 26)
 
-        // 回頭到步驟 ① 再透過進度點跳到步驟 ②，先前選擇必須保留
+        // 回頭到步驟 ② → 步驟 ① 再透過進度條跳到步驟 ③，先前選擇必須保留
+        controller.goToPreviousSettingsStep()
+        XCTAssertEqual(controller.phase, .interfaceZoomSelection)
+        XCTAssertEqual(controller.selectedInterfaceZoom, .p120)
         controller.goToPreviousSettingsStep()
         XCTAssertEqual(controller.phase, .themeSelection)
         XCTAssertEqual(controller.selectedTheme, .light)
+        XCTAssertEqual(controller.selectedInterfaceZoom, .p120)
         XCTAssertEqual(controller.selectedFontSize, .xlarge)
 
         controller.jumpToSettingsStep(.fontSizeSelection)
         XCTAssertEqual(controller.phase, .fontSizeSelection)
         XCTAssertEqual(controller.selectedTheme, .light)
+        XCTAssertEqual(controller.selectedInterfaceZoom, .p120)
         XCTAssertEqual(controller.selectedFontSize, .xlarge)
     }
 
@@ -420,6 +437,143 @@ final class Onboarding41ControllerTests: XCTestCase {
         XCTAssertTrue(previewScript.contains("local.glossa.onboarding-preview"))
         XCTAssertTrue(previewScript.contains("GLOSSA_ONBOARDING_PREVIEW"))
         XCTAssertTrue(previewScript.contains("OnboardingIcons"))
+    }
+
+    // MARK: - Phase 7-6 (#209) 四步驟縮放夾限、路徑 A 系統聲線、Intel 降級與回寫主程式
+
+    func testInterfaceZoomClampsWithin80To130AndSystemVoiceSelectionAuditions() {
+        @MainActor
+        final class FakeVoiceProviderSpeech: SpeechSynthesizing, OnboardingSystemVoiceProviding {
+            var isSpeaking: Bool = false
+            var currentText: String? = nil
+            var speechRate: SpeechRate = .standard
+            var onSpeakingStateChanged: (@MainActor (Bool) -> Void)? = nil
+            var selectedSystemVoiceId: String? = nil
+            private(set) var events: [String] = []
+            private(set) var spokenVoiceIds: [String?] = []
+
+            func availableOnboardingSystemVoices() -> [SystemVoiceDescriptor] {
+                [
+                    SystemVoiceDescriptor(id: "voice.samantha", name: "Samantha", language: "en-US", qualityRank: 2),
+                    SystemVoiceDescriptor(id: "voice.alex", name: "Alex", language: "en-US", qualityRank: 2),
+                    SystemVoiceDescriptor(id: "voice.daniel", name: "Daniel", language: "en-GB", qualityRank: 2),
+                    SystemVoiceDescriptor(id: "voice.ava", name: "Ava", language: "en-US", qualityRank: 3)
+                ]
+            }
+
+            func speakWithSystemVoice(_ text: String, voiceIdentifier: String?) {
+                if isSpeaking { events.append("stop") }
+                isSpeaking = true
+                currentText = text
+                selectedSystemVoiceId = voiceIdentifier
+                spokenVoiceIds.append(voiceIdentifier)
+                events.append("speak:\(voiceIdentifier ?? "nil"):\(speechRate.rawValue)")
+                onSpeakingStateChanged?(true)
+            }
+
+            func speak(_ text: String) {
+                speakWithSystemVoice(text, voiceIdentifier: selectedSystemVoiceId)
+            }
+
+            func toggleSpeak(_ text: String) {
+                if isSpeaking && currentText == text { stop() } else { speak(text) }
+            }
+
+            func stop() {
+                events.append("stop")
+                isSpeaking = false
+                currentText = nil
+                onSpeakingStateChanged?(false)
+            }
+        }
+
+        let speech = FakeVoiceProviderSpeech()
+        let controller = OnboardingController(
+            speechService: speech,
+            initialPhase: .interfaceZoomSelection,
+            platformCapabilities: SpeechPlatformCapabilities(supportsLocalNeuralTTS: true)
+        )
+
+        // 縮放邊界夾限：80%–130%
+        XCTAssertEqual(controller.selectedInterfaceZoom, .p100)
+        controller.selectInterfaceZoom(.p80)
+        controller.zoomOutInterface()
+        XCTAssertEqual(controller.selectedInterfaceZoom, .p80)
+        controller.selectInterfaceZoom(.p130)
+        controller.zoomInInterface()
+        XCTAssertEqual(controller.selectedInterfaceZoom, .p130)
+        controller.resetInterfaceZoom()
+        XCTAssertEqual(controller.selectedInterfaceZoom, .p100)
+
+        // 前進至步驟 ④ 語音，確認 4 組系統聲線與先停再播
+        controller.goToNextSettingsStep()
+        XCTAssertEqual(controller.phase, .fontSizeSelection)
+        controller.goToNextSettingsStep()
+        XCTAssertEqual(controller.phase, .voiceSelection)
+        XCTAssertEqual(controller.phase.settingsStepIndex, 4)
+
+        let options = controller.onboardingSystemVoiceOptions
+        XCTAssertEqual(options.map(\.displayName), ["Samantha", "Alex", "Daniel", "Ava (進階)"])
+        XCTAssertEqual(options[0].id, "voice.samantha")
+        XCTAssertEqual(options[2].id, "voice.daniel")
+        XCTAssertEqual(options[3].id, "voice.ava")
+
+        controller.selectSystemVoiceAndAudition("voice.daniel")
+        XCTAssertEqual(controller.selectedSystemVoiceId, "voice.daniel")
+        XCTAssertEqual(controller.selectedSpeechEngine, .system)
+        XCTAssertTrue(controller.isSpeaking)
+
+        controller.selectSystemVoiceAndAudition("voice.ava")
+        XCTAssertEqual(speech.events, ["stop", "speak:voice.daniel:standard", "stop", "speak:voice.ava:standard"])
+
+        controller.goToPreviousSettingsStep()
+        XCTAssertEqual(controller.phase, .fontSizeSelection)
+        XCTAssertFalse(controller.isSpeaking)
+    }
+
+    func testIntelFallbackHidesNeuralOptionAndSyncsPreferencesToSandboxHost() {
+        let speech = FakeOnboardingSpeechSynthesizer()
+        let host = OnboardingSandboxHost.makePreviewHost(
+            speechService: speech,
+            initialPhase: .themeSelection,
+            loadReferenceDictionary: false
+        )
+        let intelController = OnboardingController(
+            speechService: speech,
+            initialPhase: .voiceSelection,
+            platformCapabilities: SpeechPlatformCapabilities(supportsLocalNeuralTTS: false)
+        )
+        XCTAssertFalse(intelController.supportsLocalNeuralTTS)
+        intelController.applyInitialPreferences(
+            AppPreferences(
+                theme: .light,
+                interfaceZoom: .p120,
+                fontSize: .large,
+                speechRate: .fast,
+                speechEngine: .localNeural,
+                systemSpeechVoiceId: "voice.daniel"
+            )
+        )
+        XCTAssertEqual(intelController.selectedSpeechEngine, .system, "Intel 平台應強制降級使用系統朗讀")
+        XCTAssertEqual(intelController.selectedInterfaceZoom, .p120)
+        XCTAssertEqual(intelController.selectedSystemVoiceId, "voice.daniel")
+
+        // 驗證宿主同步寫入主題、整體介面縮放、閱讀字級、系統聲線與語速，且保持 0 篇文章 0 單字
+        host.controller.selectTheme(.dark)
+        host.controller.selectInterfaceZoom(.p110)
+        host.controller.selectFontSize(.xlarge)
+        host.controller.selectSystemVoiceAndAudition("com.apple.voice.onboarding.daniel")
+        host.controller.selectSpeechRateAndAudition(.slightlyFast)
+        host.syncOnboardingChoicesToSandboxIfNeeded()
+
+        XCTAssertEqual(host.sandboxAppState.preferences.theme, .dark)
+        XCTAssertEqual(host.sandboxAppState.preferences.interfaceZoom, .p110)
+        XCTAssertEqual(host.sandboxAppState.preferences.fontSize, .xlarge)
+        XCTAssertEqual(host.sandboxAppState.preferences.speechEngine, .system)
+        XCTAssertEqual(host.sandboxAppState.preferences.systemSpeechVoiceId, "com.apple.voice.onboarding.daniel")
+        XCTAssertEqual(host.sandboxAppState.preferences.speechRate, .slightlyFast)
+        XCTAssertEqual(host.sandboxAppState.articles.count, 0)
+        XCTAssertEqual(host.sandboxAppState.vocabCounts.all, 0)
     }
 
     func testGlossaDefaultPathsAndKeychainServiceMatchRename() {

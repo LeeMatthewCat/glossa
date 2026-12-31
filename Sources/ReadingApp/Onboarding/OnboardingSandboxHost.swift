@@ -135,8 +135,12 @@ public final class OnboardingSandboxHost {
 
         sandboxAppState.updatePreferences { prefs in
             prefs.theme = controller.selectedTheme
+            prefs.interfaceZoom = controller.selectedInterfaceZoom
             prefs.fontSize = controller.selectedFontSize
             prefs.speechRate = controller.selectedSpeechRate
+            prefs.speechEngine = controller.supportsLocalNeuralTTS ? controller.selectedSpeechEngine : .system
+            prefs.systemSpeechVoiceId = controller.selectedSystemVoiceId
+            prefs.neuralSpeechVoiceId = controller.selectedKokoroVoiceId
         }
 
         if case let .connected(outcome) = controller.aiChoiceResult {
@@ -214,7 +218,12 @@ public struct OnboardingPreviewHostView: View {
                 .zIndex(40)
             }
         }
-        .interfaceZoomEnvironment(host.sandboxAppState.interfaceZoom)
+        .interfaceZoomEnvironment(controller.phase == .enteredMainApp ? host.sandboxAppState.interfaceZoom : controller.selectedInterfaceZoom)
+        .onChange(of: host.sandboxAppState.interfaceZoom) { _, newZoom in
+            if controller.phase != .enteredMainApp {
+                controller.selectInterfaceZoom(newZoom)
+            }
+        }
         .onChange(of: controller.phase) { _, newPhase in
             if newPhase == .transitioningToMainApp || newPhase == .enteredMainApp {
                 host.syncOnboardingChoicesToSandboxIfNeeded()
@@ -248,6 +257,9 @@ public struct OnboardingPreviewHostView: View {
             }
             if host.sandboxAppState.canZoomInInterface {
                 host.sandboxAppState.zoomInInterface()
+                if controller.phase != .enteredMainApp {
+                    controller.selectInterfaceZoom(host.sandboxAppState.interfaceZoom)
+                }
             }
             return nil
         }
