@@ -162,30 +162,32 @@ extension AppState {
                 }
 
                 // Give macOS securityd a brief moment to commit the updated "Always Allow" ACL
-                // from Check 1 before Check 2 reads, preventing a spurious 2nd prompt.
+                // from Check 1 before Check 2 silently verifies permanent authorization.
                 if settleNanos > 0 {
                     try? await Task.sleep(nanoseconds: settleNanos)
                 }
 
-                // Check 2: verify whether Check 1 granted "Always Allow" (no interaction required).
-                // Strictly stop at 2 interactive reads max so macOS can never pop a 3rd dialog.
-                let check2 = keychainStore.readConsolidatedItemDirectly(allowUserInteraction: true)
+                // Check 2: non-interactive silent verification of whether Check 1 granted
+                // "Always Allow". Using `allowUserInteraction: false` prevents macOS Login
+                // Keychain from popping additional dialogs (2 per call on single "Allow")
+                // and deterministically verifies the committed ACL.
+                let check2 = keychainStore.readConsolidatedItemDirectly(allowUserInteraction: false)
                 switch check2.result {
-                case .authFailed(let status):
-                    keychainStore.invalidateCache()
-                    return .denied(.keychainAccessDenied(status: status))
-                case .error(let status):
-                    keychainStore.invalidateCache()
-                    return .denied(.keychainUnavailable(status: status, detail: "第二次驗證讀取失敗"))
-                case .notFound:
-                    keychainStore.invalidateCache()
-                    return .noKeys
                 case .found:
                     if !check2.requiredUserInteraction {
                         return .permanentSuccess
                     }
                     keychainStore.invalidateCache()
                     return .notPermanent
+                case .authFailed:
+                    keychainStore.invalidateCache()
+                    return .notPermanent
+                case .error(let status):
+                    keychainStore.invalidateCache()
+                    return .denied(.keychainUnavailable(status: status, detail: "第二次驗證讀取失敗"))
+                case .notFound:
+                    keychainStore.invalidateCache()
+                    return .noKeys
                 }
             }.value
 
