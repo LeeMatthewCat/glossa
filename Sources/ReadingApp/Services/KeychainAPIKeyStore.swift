@@ -45,6 +45,10 @@ public struct SystemKeychainBackend: KeychainBackend {
     /// Threshold above which a `SecItemCopyMatching` call is considered to have waited on a user dialog.
     public static let nonInteractiveThresholdSeconds: TimeInterval = 0.35
 
+    /// Serializes temporary process-global `SecKeychainSetUserInteractionAllowed(false)` toggles
+    /// used by non-interactive probes against the legacy file-based macOS Login Keychain.
+    private static let interactionLock = NSLock()
+
     public init() {}
 
     public func itemExists(service: String, account: String) -> Bool {
@@ -68,16 +72,32 @@ public struct SystemKeychainBackend: KeychainBackend {
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
 
+        let start = CFAbsoluteTimeGetCurrent()
+        var item: CFTypeRef?
+        let status: OSStatus
         if !allowUserInteraction {
+            // macOS legacy file-based Login Keychain ignores `kSecUseAuthenticationContext` and
+            // `kSecUseAuthenticationUIFail` on `SecItemCopyMatching`; toggling
+            // `SecKeychainSetUserInteractionAllowed(false)` reliably suppresses the OS password
+            // dialog so Phase 0 silent probes return `errSecInteractionNotAllowed` immediately.
             let context = LAContext()
             context.interactionNotAllowed = true
             query[kSecUseAuthenticationContext as String] = context
             query[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail
-        }
 
-        let start = CFAbsoluteTimeGetCurrent()
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
+            status = Self.interactionLock.withLock {
+                var previousAllowed: DarwinBoolean = true
+                _ = SecKeychainGetUserInteractionAllowed(&previousAllowed)
+                _ = SecKeychainSetUserInteractionAllowed(false)
+                defer { _ = SecKeychainSetUserInteractionAllowed(previousAllowed.boolValue) }
+                return SecItemCopyMatching(query as CFDictionary, &item)
+            }
+        } else {
+            Self.interactionLock.withLock {
+                _ = SecKeychainSetUserInteractionAllowed(true)
+            }
+            status = SecItemCopyMatching(query as CFDictionary, &item)
+        }
         let elapsed = CFAbsoluteTimeGetCurrent() - start
         let requiredInteraction = elapsed >= Self.nonInteractiveThresholdSeconds
 
