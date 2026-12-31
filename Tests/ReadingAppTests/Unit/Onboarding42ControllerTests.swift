@@ -612,6 +612,33 @@ final class Onboarding42ControllerTests: XCTestCase {
         XCTAssertFalse(controller.didSkip)
     }
 
+    func testUnit10StorageModeDefaultsToKeychainClearsErrorOnSwitchAndKeepsDeclineAvailable() async {
+        let speech = FakePhase42SpeechSynthesizer()
+        let verifier = FakeOnboardingAIVerifier()
+        verifier.nextResult = .failure(FakeOnboardingAIVerificationError.invalidAPIKey("金鑰驗證失敗"))
+
+        let controller = OnboardingController(
+            speechService: speech,
+            aiVerifier: verifier,
+            initialPhase: .aiTranslationPitchDemo
+        )
+
+        XCTAssertEqual(controller.selectedAPIKeyStorageMode, .keychain, "Unit 10 雙儲存模式預設須選中 macOS 鑰匙圈")
+        controller.applyAIPitchBeat(.presentingAISheet)
+        await controller.confirmAIConnection()
+        XCTAssertEqual(controller.aiVerificationError, "金鑰驗證失敗")
+
+        controller.selectAPIKeyStorageMode(.localEncryptedFile)
+        XCTAssertEqual(controller.selectedAPIKeyStorageMode, .localEncryptedFile)
+        XCTAssertNil(controller.aiVerificationError, "切換儲存方式時應清除舊錯誤提示")
+
+        // 驗證失敗後仍可不阻塞地略過並維持離線翻譯
+        controller.declineAIConnection()
+        XCTAssertEqual(controller.phase, .aiOutcomeShowcase)
+        XCTAssertEqual(controller.aiChoiceResult, .declinedOffline)
+        XCTAssertFalse(controller.isAIPitchSheetPresented)
+    }
+
     // MARK: - 4-2 鼠標隱藏與略過鈕同步規則、以及互動階段安全略過保證
 
     func testMidPhase42SkipIsDisabledAcrossAllPhase42Stages() {

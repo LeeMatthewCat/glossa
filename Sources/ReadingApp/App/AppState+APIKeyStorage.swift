@@ -589,6 +589,17 @@ extension AppState {
         aiRuntimeRevision += 1
     }
 
+    /// Applies the initial storage mode selected during first-launch onboarding
+    /// directly without triggering migration or interactive Keychain prompts.
+    public func applyInitialOnboardingAPIKeyStorageMode(_ mode: APIKeyStorageMode) {
+        if dualAPIKeyStore.currentMode != mode {
+            dualAPIKeyStore.setModeDirectlyForInitialOnboarding(mode)
+        }
+        apiKeyStorageMode = mode
+        service.aiOrchestrator.clearAPIKeyCache()
+        aiRuntimeRevision += 1
+    }
+
     // MARK: - Unified Denied Fallback Modal Actions (#201)
 
     /// Dismisses the unified fallback modal while keeping the existing 30-second

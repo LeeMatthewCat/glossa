@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Security
 import SwiftUI
 import XCTest
 @testable import ReadingApp
@@ -755,6 +756,261 @@ final class Onboarding43Tests: XCTestCase {
         legacyState.triggerReplayOnboarding()
         XCTAssertEqual(legacyHost.controller.phase, .iconReveal)
         XCTAssertEqual(legacyHost.controller.selectedTheme, .light)
+    }
+
+    // MARK: - Phase 7-6 (#213) Unit 10 雙金鑰儲存模式與重播略過表單
+
+    func testUnit10DualStorageModeWriteForLocalEncryptedFileAndKeychainWithoutInteractivePrompts() async throws {
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("onboarding-76-dual-storage-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        // A. 首次導覽選擇「本機加密檔」：僅寫入加密檔，對鑰匙圈 0 讀取、0 寫入、0 刪除
+        let fileCaseBackend = CountingKeychainBackend()
+        let fileCaseURL = tempRoot.appendingPathComponent("local-mode-keys.enc")
+        let fileCaseLocalStore = LocalEncryptedAPIKeyStore(
+            fileURL: fileCaseURL,
+            deviceIdentity: StaticTestDeviceIdentity()
+        )
+        let fileCasePrefs = InMemoryAPIKeyStoragePreferencesStore(storageMode: .keychain)
+        let fileCaseDualStore = DualModeAPIKeyStore(
+            keychainStore: KeychainAPIKeyStore(serviceName: "local.glossa.test-file", backend: fileCaseBackend),
+            localFileStore: fileCaseLocalStore,
+            preferencesStore: fileCasePrefs,
+            currentAppVersion: "1.0.0"
+        )
+        let fileCaseService = ReadingService(
+            userDB: try UserDatabase(path: ":memory:"),
+            referenceDictionary: nil,
+            systemDictionary: SystemDictionaryService(),
+            webFetcher: URLSessionWebFetcher(),
+            aiTransport: FakeMockAITransport { _ in AIHTTPResponse(statusCode: 200, data: Data("{}".utf8)) },
+            apiKeyStore: fileCaseDualStore,
+            imageCache: ArticleImageCache(rootDirectory: tempRoot.appendingPathComponent("img-a", isDirectory: true))
+        )
+        let fileCaseState = AppState(service: fileCaseService, apiKeyStorageStore: fileCaseDualStore)
+        let fileCaseHost = OnboardingSandboxHost.makeMainAppHost(
+            appState: fileCaseState,
+            aiVerifier: FakePhase43AIVerifier(),
+            speechService: FakePhase43SpeechSynthesizer(),
+            forceShowOnboarding: true
+        )
+
+        fileCaseHost.controller.jumpToPhase42Start()
+        fileCaseHost.controller.triggerInteractiveUnit7Translation()
+        fileCaseHost.controller.advanceFromInteractiveUnit7ToUnit8()
+        fileCaseHost.controller.applyVocabDemoBeat(.awaitingVocabNavClick)
+        fileCaseHost.controller.openVocabLibraryFromSidebar()
+        fileCaseHost.controller.applyVocabDemoBeat(.awaitingArticlesNavClick)
+        fileCaseHost.controller.returnToReaderFromVocabLibrary()
+        fileCaseHost.controller.advanceFromVocabDemoToPhraseDemo()
+        fileCaseHost.controller.applyPhraseDemoBeat(.awaitingUserExpandRight)
+        fileCaseHost.controller.triggerInteractivePhraseExpandRight()
+        fileCaseHost.controller.advanceFromPhraseDemoToAIPitch()
+        XCTAssertEqual(fileCaseHost.controller.phase, .aiTranslationPitchDemo)
+        fileCaseHost.controller.applyAIPitchBeat(.presentingAISheet)
+        XCTAssertEqual(fileCaseHost.controller.selectedAPIKeyStorageMode, .keychain)
+
+        fileCaseHost.controller.selectAPIKeyStorageMode(.localEncryptedFile)
+        fileCaseHost.controller.selectAIProvider(.google)
+        fileCaseHost.controller.updateAIKeyDraft("AIza-test-local-file-key")
+        await fileCaseHost.controller.confirmAIConnection()
+
+        fileCaseHost.controller.advanceFromPhase42ToPhase43()
+        fileCaseHost.controller.advanceFromProperNounDemoToCoreferenceDemo()
+        fileCaseHost.controller.beginTransitionToMainApp()
+        fileCaseHost.syncOnboardingChoicesToSandboxIfNeeded()
+
+        XCTAssertEqual(fileCaseState.apiKeyStorageMode, .localEncryptedFile)
+        XCTAssertEqual(fileCasePrefs.storageMode, .localEncryptedFile)
+        XCTAssertEqual(try fileCaseLocalStore.apiKey(for: .google), "AIza-test-local-file-key")
+        XCTAssertEqual(fileCaseBackend.readCallCount, 0, "選擇本機加密檔時不得讀取鑰匙圈")
+        XCTAssertEqual(fileCaseBackend.writeCallCount, 0, "選擇本機加密檔時不得寫入鑰匙圈")
+        XCTAssertEqual(fileCaseBackend.deleteCallCount, 0, "選擇本機加密檔時不得刪除鑰匙圈")
+
+        // B. 首次導覽維持預設「macOS 鑰匙圈」：僅寫入鑰匙圈（0 讀取、0 授權密碼窗），不建立加密檔
+        let keychainCaseBackend = CountingKeychainBackend()
+        let keychainCaseURL = tempRoot.appendingPathComponent("keychain-mode-keys.enc")
+        let keychainCaseLocalStore = LocalEncryptedAPIKeyStore(
+            fileURL: keychainCaseURL,
+            deviceIdentity: StaticTestDeviceIdentity()
+        )
+        let keychainCasePrefs = InMemoryAPIKeyStoragePreferencesStore(storageMode: .keychain)
+        let keychainCaseDualStore = DualModeAPIKeyStore(
+            keychainStore: KeychainAPIKeyStore(serviceName: "local.glossa.test-kc", backend: keychainCaseBackend),
+            localFileStore: keychainCaseLocalStore,
+            preferencesStore: keychainCasePrefs,
+            currentAppVersion: "1.0.0"
+        )
+        let keychainCaseService = ReadingService(
+            userDB: try UserDatabase(path: ":memory:"),
+            referenceDictionary: nil,
+            systemDictionary: SystemDictionaryService(),
+            webFetcher: URLSessionWebFetcher(),
+            aiTransport: FakeMockAITransport { _ in AIHTTPResponse(statusCode: 200, data: Data("{}".utf8)) },
+            apiKeyStore: keychainCaseDualStore,
+            imageCache: ArticleImageCache(rootDirectory: tempRoot.appendingPathComponent("img-b", isDirectory: true))
+        )
+        let keychainCaseState = AppState(service: keychainCaseService, apiKeyStorageStore: keychainCaseDualStore)
+        let keychainCaseHost = OnboardingSandboxHost.makeMainAppHost(
+            appState: keychainCaseState,
+            aiVerifier: FakePhase43AIVerifier(),
+            speechService: FakePhase43SpeechSynthesizer(),
+            forceShowOnboarding: true
+        )
+
+        keychainCaseHost.controller.jumpToPhase42Start()
+        keychainCaseHost.controller.triggerInteractiveUnit7Translation()
+        keychainCaseHost.controller.advanceFromInteractiveUnit7ToUnit8()
+        keychainCaseHost.controller.applyVocabDemoBeat(.awaitingVocabNavClick)
+        keychainCaseHost.controller.openVocabLibraryFromSidebar()
+        keychainCaseHost.controller.applyVocabDemoBeat(.awaitingArticlesNavClick)
+        keychainCaseHost.controller.returnToReaderFromVocabLibrary()
+        keychainCaseHost.controller.advanceFromVocabDemoToPhraseDemo()
+        keychainCaseHost.controller.applyPhraseDemoBeat(.awaitingUserExpandRight)
+        keychainCaseHost.controller.triggerInteractivePhraseExpandRight()
+        keychainCaseHost.controller.advanceFromPhraseDemoToAIPitch()
+        XCTAssertEqual(keychainCaseHost.controller.phase, .aiTranslationPitchDemo)
+        keychainCaseHost.controller.applyAIPitchBeat(.presentingAISheet)
+        keychainCaseHost.controller.updateAIKeyDraft("AIza-test-keychain-key")
+        await keychainCaseHost.controller.confirmAIConnection()
+
+        keychainCaseHost.controller.advanceFromPhase42ToPhase43()
+        keychainCaseHost.controller.advanceFromProperNounDemoToCoreferenceDemo()
+        keychainCaseHost.controller.beginTransitionToMainApp()
+        keychainCaseHost.syncOnboardingChoicesToSandboxIfNeeded()
+
+        XCTAssertEqual(keychainCaseState.apiKeyStorageMode, .keychain)
+        XCTAssertEqual(keychainCasePrefs.storageMode, .keychain)
+        XCTAssertEqual(keychainCaseBackend.readCallCount, 0, "全新開局寫入鑰匙圈時不應觸發讀取或授權彈窗")
+        XCTAssertEqual(keychainCaseBackend.writeCallCount, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: keychainCaseURL.path))
+    }
+
+    func testUnit10ReplayModeSkipsAISheetAndLeavesExistingKeyAndStorageModeUntouched() async throws {
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("onboarding-76-replay-skip-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let backend = CountingKeychainBackend()
+        let encURL = tempRoot.appendingPathComponent("existing-keys.enc")
+        let localStore = LocalEncryptedAPIKeyStore(fileURL: encURL, deviceIdentity: StaticTestDeviceIdentity())
+        try localStore.setAPIKey("existing-local-secret", for: .anthropic)
+        let prefs = InMemoryAPIKeyStoragePreferencesStore(storageMode: .localEncryptedFile)
+        let dualStore = DualModeAPIKeyStore(
+            keychainStore: KeychainAPIKeyStore(serviceName: "local.glossa.test-replay", backend: backend),
+            localFileStore: localStore,
+            preferencesStore: prefs,
+            currentAppVersion: "1.0.0"
+        )
+        let service = ReadingService(
+            userDB: try UserDatabase(path: ":memory:"),
+            referenceDictionary: nil,
+            systemDictionary: SystemDictionaryService(),
+            webFetcher: URLSessionWebFetcher(),
+            aiTransport: FakeMockAITransport { _ in AIHTTPResponse(statusCode: 200, data: Data("{}".utf8)) },
+            apiKeyStore: dualStore,
+            imageCache: ArticleImageCache(rootDirectory: tempRoot.appendingPathComponent("img-replay", isDirectory: true))
+        )
+        let appState = AppState(service: service, apiKeyStorageStore: dualStore)
+        var initialAI = appState.aiSettings
+        initialAI.queue = [AIModelConfig(provider: .anthropic, modelId: "claude-existing", inputTokenLimit: 200_000)]
+        appState.saveAISettings(initialAI)
+
+        let host = OnboardingSandboxHost.makeMainAppHost(
+            appState: appState,
+            aiVerifier: FakePhase43AIVerifier(),
+            speechService: FakePhase43SpeechSynthesizer(),
+            forceShowOnboarding: false
+        )
+        XCTAssertEqual(host.controller.phase, .enteredMainApp)
+
+        appState.triggerReplayOnboarding()
+        XCTAssertTrue(host.controller.isReplayMode)
+        XCTAssertEqual(host.controller.selectedAPIKeyStorageMode, .localEncryptedFile)
+
+        host.controller.jumpToPhase42Start()
+        host.controller.triggerInteractiveUnit7Translation()
+        host.controller.advanceFromInteractiveUnit7ToUnit8()
+        host.controller.applyVocabDemoBeat(.awaitingVocabNavClick)
+        host.controller.openVocabLibraryFromSidebar()
+        host.controller.applyVocabDemoBeat(.awaitingArticlesNavClick)
+        host.controller.returnToReaderFromVocabLibrary()
+        host.controller.advanceFromVocabDemoToPhraseDemo()
+        host.controller.applyPhraseDemoBeat(.awaitingUserExpandRight)
+        host.controller.triggerInteractivePhraseExpandRight()
+        host.controller.advanceFromPhraseDemoToAIPitch()
+        XCTAssertEqual(host.controller.phase, .aiTranslationPitchDemo)
+
+        // 重播模式下即便推進到 presentingAISheet 節拍也不得彈出表單
+        host.controller.applyAIPitchBeat(.offlineBlunderRevealed)
+        host.controller.applyAIPitchBeat(.presentingAISheet)
+        XCTAssertFalse(host.controller.isAIPitchSheetPresented, "重播導覽於 Unit 10 不得彈出 API Key 輸入表單")
+
+        host.controller.advanceUnit10ReplaySkipToProperNoun()
+        XCTAssertEqual(host.controller.phase, .properNounDemo)
+        XCTAssertEqual(host.controller.focusedUnitIndex, 11)
+        XCTAssertEqual(host.controller.aiChoiceResult, .none)
+
+        // 完成重播並同步偏好後，既有金鑰、儲存模式與 AI 佇列須完全不變
+        host.controller.advanceFromProperNounDemoToCoreferenceDemo()
+        host.controller.beginTransitionToMainApp()
+        host.syncOnboardingChoicesToSandboxIfNeeded()
+
+        XCTAssertEqual(appState.apiKeyStorageMode, .localEncryptedFile)
+        XCTAssertEqual(prefs.storageMode, .localEncryptedFile)
+        XCTAssertEqual(try localStore.apiKey(for: .anthropic), "existing-local-secret")
+        XCTAssertEqual(appState.aiSettings.queue.first?.modelId, "claude-existing")
+        XCTAssertEqual(backend.readCallCount, 0)
+        XCTAssertEqual(backend.writeCallCount, 0)
+        XCTAssertEqual(backend.deleteCallCount, 0)
+    }
+}
+
+private struct StaticTestDeviceIdentity: DeviceIdentityProviding {
+    func hardwareUUID() -> String { "test-device-uuid" }
+    func accountUsername() -> String { "test-user" }
+}
+
+private final class CountingKeychainBackend: KeychainBackend, @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [String: Data] = [:]
+    private(set) var readCallCount = 0
+    private(set) var writeCallCount = 0
+    private(set) var deleteCallCount = 0
+
+    private func key(service: String, account: String) -> String { "\(service)::\(account)" }
+
+    func itemExists(service: String, account: String) -> Bool {
+        lock.withLock { items[key(service: service, account: account)] != nil }
+    }
+
+    func readItem(service: String, account: String, allowUserInteraction: Bool) -> KeychainReadOutcome {
+        lock.withLock {
+            readCallCount += 1
+            guard let data = items[key(service: service, account: account)] else {
+                return KeychainReadOutcome(result: .notFound, requiredUserInteraction: false)
+            }
+            return KeychainReadOutcome(result: .found(data), requiredUserInteraction: false)
+        }
+    }
+
+    func writeItem(service: String, account: String, label: String, data: Data) -> OSStatus {
+        lock.withLock {
+            writeCallCount += 1
+            items[key(service: service, account: account)] = data
+            return errSecSuccess
+        }
+    }
+
+    func deleteItem(service: String, account: String) -> OSStatus {
+        lock.withLock {
+            deleteCallCount += 1
+            items.removeValue(forKey: key(service: service, account: account))
+            return errSecSuccess
+        }
     }
 }
 

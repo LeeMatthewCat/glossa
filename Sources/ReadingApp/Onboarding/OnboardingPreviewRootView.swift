@@ -242,6 +242,7 @@ public struct OnboardingPreviewRootView: View {
                         get: { controller.aiCustomBaseURLDraft },
                         set: { controller.updateAICustomBaseURLDraft($0) }
                     ),
+                    selectedStorageMode: controller.selectedAPIKeyStorageMode,
                     isVerifying: controller.isVerifyingAI,
                     errorMessage: controller.aiVerificationError,
                     clauses: OnboardingPhase42Fixtures.aiReassuranceClauses,
@@ -249,6 +250,9 @@ public struct OnboardingPreviewRootView: View {
                     availableSize: geo.size,
                     onSelectProvider: { provider in
                         controller.selectAIProvider(provider)
+                    },
+                    onSelectStorageMode: { mode in
+                        controller.selectAPIKeyStorageMode(mode)
                     },
                     onVerifyAndConnect: {
                         Task {
@@ -805,6 +809,25 @@ public struct OnboardingPreviewRootView: View {
     private func runUnit10AIPitchChoreography(generation: Int) async {
         // 先留白讓使用者讀清英文原句，更容易察覺後續直譯翻車
         guard await sleepWhile(phase: .aiTranslationPitchDemo, generation: generation, milliseconds: 1200) else { return }
+
+        if controller.isReplayMode {
+            let replayTimeline: [(OnboardingAIPitchBeat, Int)] = [
+                (.cursorApproachingTranslate, 720),
+                (.cursorClickingTranslate, 360),
+                (.offlineBlunderRevealed, 2400)
+            ]
+            for (beat, holdMs) in replayTimeline {
+                withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.32)) {
+                    controller.applyAIPitchBeat(beat)
+                }
+                guard await sleepWhile(phase: .aiTranslationPitchDemo, generation: generation, milliseconds: holdMs) else { return }
+            }
+            guard await sleepWhile(phase: .aiTranslationPitchDemo, generation: generation, milliseconds: 1000) else { return }
+            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.42)) {
+                controller.advanceUnit10ReplaySkipToProperNoun()
+            }
+            return
+        }
 
         let preSheetTimeline: [(OnboardingAIPitchBeat, Int)] = [
             (.cursorApproachingTranslate, 720),

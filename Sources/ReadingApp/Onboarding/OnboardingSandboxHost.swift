@@ -123,6 +123,7 @@ public final class OnboardingSandboxHost {
             initialPhase: shouldShow ? .iconReveal : .enteredMainApp
         )
         controller.applyInitialPreferences(appState.preferences)
+        controller.applyInitialAPIKeyStorageMode(appState.apiKeyStorageMode)
 
         return OnboardingSandboxHost(
             sandboxDirectory: FileManager.default.temporaryDirectory,
@@ -151,7 +152,8 @@ public final class OnboardingSandboxHost {
             prefs.neuralSpeechVoiceId = controller.selectedKokoroVoiceId
         }
 
-        if case let .connected(outcome) = controller.aiChoiceResult {
+        if !controller.isReplayMode, case let .connected(outcome) = controller.aiChoiceResult {
+            sandboxAppState.applyInitialOnboardingAPIKeyStorageMode(controller.selectedAPIKeyStorageMode)
             let creds = controller.verifiedAIConnectionRequest
             if let apiKey = creds?.apiKey, !apiKey.isEmpty {
                 sandboxAppState.saveAPIKey(apiKey, for: outcome.provider)
@@ -183,6 +185,7 @@ public final class OnboardingSandboxHost {
     public func replayOnboarding() {
         sandboxAppState.stopSpeaking()
         controller.applyInitialPreferences(sandboxAppState.preferences)
+        controller.applyInitialAPIKeyStorageMode(sandboxAppState.apiKeyStorageMode)
         didSyncToSandbox = false
         controller.replayFromBeginning()
     }

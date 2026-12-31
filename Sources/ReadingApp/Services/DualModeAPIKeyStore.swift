@@ -156,6 +156,16 @@ public final class DualModeAPIKeyStore: APIKeyStoring, @unchecked Sendable {
         keychainStore.invalidateCache()
     }
 
+    /// Sets the initial API key storage mode chosen during first-launch onboarding
+    /// without reading, migrating, or prompting macOS Keychain.
+    public func setModeDirectlyForInitialOnboarding(_ mode: APIKeyStorageMode) {
+        preferencesStore.storageMode = mode
+        if mode == .localEncryptedFile {
+            preferencesStore.authorizedKeychainAppVersion = nil
+        }
+        invalidateCaches()
+    }
+
     /// Creates a fully isolated in-memory/temp store for unit tests and previews so defaults never touch real Keychain or disk.
     public static func makeIsolatedFallback() -> DualModeAPIKeyStore {
         let tempFile = FileManager.default.temporaryDirectory

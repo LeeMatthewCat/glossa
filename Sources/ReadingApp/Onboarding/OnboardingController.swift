@@ -551,6 +551,7 @@ public final class OnboardingController {
     public private(set) var isPhraseExpandedToFigureOut: Bool = false
     public private(set) var isAIPitchSheetPresented: Bool = false { didSet { syncDerivedState() } }
     public private(set) var selectedAIProvider: AIProviderKind = .google
+    public private(set) var selectedAPIKeyStorageMode: APIKeyStorageMode = .keychain
     public var aiKeyDraft: String = ""
     public var aiCustomBaseURLDraft: String = ""
     public private(set) var isVerifyingAI: Bool = false
@@ -1333,12 +1334,38 @@ public final class OnboardingController {
             unit10DisplayedTranslation = nil
             isUnit10BlunderStyle = false
         }
-        isAIPitchSheetPresented = (beat == .presentingAISheet)
+        isAIPitchSheetPresented = !isReplayMode && (beat == .presentingAISheet)
     }
 
     public func selectAIProvider(_ provider: AIProviderKind) {
         selectedAIProvider = provider
         aiVerificationError = nil
+    }
+
+    public func selectAPIKeyStorageMode(_ mode: APIKeyStorageMode) {
+        selectedAPIKeyStorageMode = mode
+        aiVerificationError = nil
+    }
+
+    public func applyInitialAPIKeyStorageMode(_ mode: APIKeyStorageMode) {
+        selectedAPIKeyStorageMode = mode
+    }
+
+    /// 重播導覽時於 Unit 10 展示離線直譯對比後略過 AI 表單，直接前進至 Unit 11（專有名詞），不碰觸既有金鑰與儲存模式。
+    public func advanceUnit10ReplaySkipToProperNoun() {
+        guard phase == .aiTranslationPitchDemo, isReplayMode else { return }
+        isAIPitchSheetPresented = false
+        isVerifyingAI = false
+        aiVerificationError = nil
+        aiChoiceResult = .none
+        verifiedAIConnectionRequest = nil
+        skippedFromUnitIndex = nil
+        isMainNavSidebarVisible = false
+        workspaceMode = .reader
+        properNounDemoBeat = .focusArrived
+        isUnit11TranslationVisible = false
+        phase = .properNounDemo
+        phase42Generation += 1
     }
 
     public func updateAIKeyDraft(_ key: String) {

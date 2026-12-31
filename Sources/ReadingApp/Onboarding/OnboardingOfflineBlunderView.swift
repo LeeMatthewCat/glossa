@@ -44,11 +44,11 @@ struct OnboardingOfflineBlunderCard: View {
                     .font(s.icon(12, weight: .bold))
                     .foregroundStyle(alertInk)
 
-                Text("離線翻譯異常 · 語境解析失敗")
+                Text("離線詞典逐字直譯失敗")
                     .font(s.font(12, weight: .bold))
                     .foregroundStyle(alertInk)
 
-                Text("ERR")
+                Text("ERR_CTX")
                     .font(s.font(10, weight: .heavy, design: .monospaced))
                     .foregroundStyle(palette.accentInk)
                     .padding(.horizontal, s.pt(5))

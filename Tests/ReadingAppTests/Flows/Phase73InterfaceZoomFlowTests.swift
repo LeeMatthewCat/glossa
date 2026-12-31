@@ -260,7 +260,7 @@ final class Phase73InterfaceZoomFlowTests: XCTestCase {
             ("BatchImportSheetView", 540, 400, 530, 620),
             ("QuickPreviewSheetView", 560, 500, 500, 500),
             ("AIProviderConfigSheet", 550, 450, nil, 650),
-            ("OnboardingAIPitchSheetView", 640, nil, nil, 680)
+            ("OnboardingAIPitchSheetView", 520, nil, nil, 620)
         ]
 
         for (name, baseW, baseMinH, baseIdealH, baseMaxH) in specs {
@@ -408,7 +408,7 @@ final class Phase73InterfaceZoomFlowTests: XCTestCase {
                     onDismiss: {}
                 ))
             }),
-            ("OnboardingAIPitchSheetView", 640, {
+            ("OnboardingAIPitchSheetView", 520, {
                 AnyView(OnboardingAIPitchSheetView(
                     selectedProvider: .google,
                     apiKeyDraft: .constant(""),
