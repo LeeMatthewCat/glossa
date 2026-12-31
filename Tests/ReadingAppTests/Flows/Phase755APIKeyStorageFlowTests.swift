@@ -1127,4 +1127,197 @@ final class Phase755APIKeyStorageFlowTests: XCTestCase {
         XCTAssertEqual(collapsedMidX, 610, accuracy: 2.0, "Guide must be centered across the full 1220px window when sidebar is collapsed")
         XCTAssertEqual(expandedMidX, collapsedMidX, accuracy: 1.0, "Guide horizontal center must not shift when toggling sidebar")
     }
+
+    // MARK: - #207 Two-Check Settle Wait Cancellation Cleanup
+
+    private final class ControllableSleep: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<Void, any Error>?
+        private var resumed = false
+
+        func wait() async throws {
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, any Error>) in
+                    let shouldCancel: Bool = lock.withLock {
+                        if Task.isCancelled {
+                            return true
+                        }
+                        if resumed {
+                            cont.resume()
+                            return false
+                        }
+                        continuation = cont
+                        return false
+                    }
+                    if shouldCancel {
+                        cont.resume(throwing: CancellationError())
+                    }
+                }
+            } onCancel: {
+                let pending = lock.withLock { () -> CheckedContinuation<Void, any Error>? in
+                    let cont = continuation
+                    continuation = nil
+                    return cont
+                }
+                pending?.resume(throwing: CancellationError())
+            }
+        }
+
+        func resume() {
+            let pending = lock.withLock { () -> CheckedContinuation<Void, any Error>? in
+                resumed = true
+                let cont = continuation
+                continuation = nil
+                return cont
+            }
+            pending?.resume()
+        }
+    }
+
+    func testCancellingCallerTaskDuringNonZeroSettleWaitCleansUpGuideTaskCacheAndVersionMarker() async throws {
+        let f = try makeFixture(mode: .keychain, authorizedVersion: "1.9.0", currentVersion: "2.0.0")
+        defer { try? FileManager.default.removeItem(at: f.tempDir) }
+
+        let payload = try JSONEncoder().encode(["google": "AIza-test"])
+        f.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false),
+            KeychainReadOutcome(result: .found(payload), requiredUserInteraction: true),
+            KeychainReadOutcome(result: .found(payload), requiredUserInteraction: false)
+        ])
+
+        let (sleepEnteredStream, sleepEnteredContinuation) = AsyncStream<UInt64>.makeStream()
+        defer { sleepEnteredContinuation.finish() }
+        f.appState.postCheck1SettleNanoseconds = 5_000_000_000
+        f.appState.keychainAuthSleep = { nanos in
+            sleepEnteredContinuation.yield(nanos)
+            try await Task.sleep(nanoseconds: nanos)
+        }
+
+        let authTask = Task {
+            await f.appState.performPostUpdateKeychainAuthorization()
+        }
+
+        var iterator = sleepEnteredStream.makeAsyncIterator()
+        let sleptNanos = await iterator.next()
+        XCTAssertEqual(sleptNanos, 5_000_000_000)
+        XCTAssertEqual(f.appState.keychainSyncGuideState, .authorizing(attempt: 2))
+        XCTAssertNotNil(f.appState.activeKeychainAuthTask)
+
+        let cancelStart = CFAbsoluteTimeGetCurrent()
+        authTask.cancel()
+        let ok = await authTask.value
+        let cancelElapsed = CFAbsoluteTimeGetCurrent() - cancelStart
+
+        XCTAssertFalse(ok)
+        XCTAssertLessThan(cancelElapsed, 2.0, "Cancelling during settle wait must abort promptly instead of sleeping the full 5s")
+        XCTAssertEqual(f.appState.keychainSyncGuideState, .hidden)
+        XCTAssertNil(f.appState.activeKeychainAuthTask)
+        XCTAssertEqual(f.prefsStore.authorizedKeychainAppVersion, "1.9.0")
+        XCTAssertFalse(f.appState.dualAPIKeyStore.keychainStore.hasLoadedMemoryCache)
+        XCTAssertEqual(f.backend.readCallCount, 2, "Check 2 must not execute after cancellation during settle wait")
+        XCTAssertNil(f.appState.keychainDeniedFallbackContext)
+
+        // Subsequent authorization attempt must recover cleanly without stuck task or spurious cooldown.
+        f.appState.postCheck1SettleNanoseconds = 0
+        f.appState.keychainAuthSleep = { try await Task.sleep(nanoseconds: $0) }
+        f.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false),
+            KeychainReadOutcome(result: .found(payload), requiredUserInteraction: true),
+            KeychainReadOutcome(result: .found(payload), requiredUserInteraction: false)
+        ])
+        let recovered = await f.appState.performPostUpdateKeychainAuthorization()
+        XCTAssertTrue(recovered)
+        XCTAssertEqual(f.prefsStore.authorizedKeychainAppVersion, "2.0.0")
+        XCTAssertEqual(f.appState.keychainSyncGuideState, .hidden)
+        XCTAssertNil(f.appState.activeKeychainAuthTask)
+    }
+
+    func testCancellingActiveKeychainAuthTaskDirectlyDuringNonZeroSettleWaitCleansUpState() async throws {
+        let f = try makeFixture(mode: .keychain, authorizedVersion: "1.9.0", currentVersion: "2.0.0")
+        defer { try? FileManager.default.removeItem(at: f.tempDir) }
+
+        let payload = try JSONEncoder().encode(["google": "AIza-test"])
+        f.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false),
+            KeychainReadOutcome(result: .found(payload), requiredUserInteraction: true),
+            KeychainReadOutcome(result: .found(payload), requiredUserInteraction: false)
+        ])
+
+        let (sleepEnteredStream, sleepEnteredContinuation) = AsyncStream<UInt64>.makeStream()
+        defer { sleepEnteredContinuation.finish() }
+        f.appState.postCheck1SettleNanoseconds = 5_000_000_000
+        f.appState.keychainAuthSleep = { nanos in
+            sleepEnteredContinuation.yield(nanos)
+            try await Task.sleep(nanoseconds: nanos)
+        }
+
+        let authTask = Task {
+            await f.appState.performPostUpdateKeychainAuthorization()
+        }
+
+        var iterator = sleepEnteredStream.makeAsyncIterator()
+        let sleptNanos = await iterator.next()
+        XCTAssertEqual(sleptNanos, 5_000_000_000)
+        XCTAssertEqual(f.appState.keychainSyncGuideState, .authorizing(attempt: 2))
+        XCTAssertNotNil(f.appState.activeKeychainAuthTask)
+
+        let cancelStart = CFAbsoluteTimeGetCurrent()
+        f.appState.activeKeychainAuthTask?.cancel()
+        let ok = await authTask.value
+        let cancelElapsed = CFAbsoluteTimeGetCurrent() - cancelStart
+
+        XCTAssertFalse(ok)
+        XCTAssertLessThan(cancelElapsed, 2.0, "Directly cancelling activeKeychainAuthTask must abort settle wait promptly")
+        XCTAssertEqual(f.appState.keychainSyncGuideState, .hidden)
+        XCTAssertNil(f.appState.activeKeychainAuthTask)
+        XCTAssertEqual(f.prefsStore.authorizedKeychainAppVersion, "1.9.0")
+        XCTAssertFalse(f.appState.dualAPIKeyStore.keychainStore.hasLoadedMemoryCache)
+        XCTAssertEqual(f.backend.readCallCount, 2)
+        XCTAssertNil(f.appState.keychainDeniedFallbackContext)
+    }
+
+    func testCancellingOneCoalescedCallerDuringSettleWaitDoesNotAbortRemainingCaller() async throws {
+        let f = try makeFixture(mode: .keychain, authorizedVersion: "1.9.0", currentVersion: "2.0.0")
+        defer { try? FileManager.default.removeItem(at: f.tempDir) }
+
+        let payload = try JSONEncoder().encode(["google": "AIza-test"])
+        f.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false),
+            KeychainReadOutcome(result: .found(payload), requiredUserInteraction: true),
+            KeychainReadOutcome(result: .found(payload), requiredUserInteraction: false)
+        ])
+
+        let (sleepEnteredStream, sleepEnteredContinuation) = AsyncStream<UInt64>.makeStream()
+        defer { sleepEnteredContinuation.finish() }
+        let sleepControl = ControllableSleep()
+        f.appState.postCheck1SettleNanoseconds = 5_000_000_000
+        f.appState.keychainAuthSleep = { nanos in
+            sleepEnteredContinuation.yield(nanos)
+            try await sleepControl.wait()
+        }
+
+        let caller1 = Task {
+            await f.appState.performPostUpdateKeychainAuthorization()
+        }
+
+        var iterator = sleepEnteredStream.makeAsyncIterator()
+        let sleptNanos = await iterator.next()
+        XCTAssertEqual(sleptNanos, 5_000_000_000)
+
+        let caller2 = Task {
+            await f.appState.performPostUpdateKeychainAuthorization()
+        }
+        // Let caller2 enter performPostUpdateKeychainAuthorization() on MainActor and attach to the active task.
+        try await Task.sleep(nanoseconds: 20_000_000)
+
+        caller1.cancel()
+        sleepControl.resume()
+
+        let ok2 = await caller2.value
+        _ = await caller1.value
+        XCTAssertTrue(ok2)
+        XCTAssertEqual(f.appState.keychainSyncGuideState, .hidden)
+        XCTAssertNil(f.appState.activeKeychainAuthTask)
+        XCTAssertEqual(f.prefsStore.authorizedKeychainAppVersion, "2.0.0")
+    }
 }
