@@ -588,21 +588,66 @@ final class Phase755APIKeyStorageFlowTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: fB.tempDir) }
 
         fB.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false),
             KeychainReadOutcome(result: .authFailed(status: errSecUserCanceled), requiredUserInteraction: true)
         ])
         await fB.appState.switchAPIKeyStorageMode(to: .localEncryptedFile)
+        XCTAssertEqual(fB.appState.keychainSyncGuideState, .hidden)
         XCTAssertEqual(fB.appState.keychainDeniedFallbackContext, .switchToLocalFile)
         XCTAssertEqual(fB.appState.apiKeyStorageMode, .keychain)
         XCTAssertTrue(fB.service.aiOrchestrator.isKeyReadFailureCoolingDown(for: .google))
 
         fB.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false),
             KeychainReadOutcome(result: .found(payload), requiredUserInteraction: true)
         ])
         await fB.appState.retryKeychainAuthorizationFromFallbackModal()
+        XCTAssertEqual(fB.appState.keychainSyncGuideState, .hidden)
         XCTAssertNil(fB.appState.keychainDeniedFallbackContext)
         XCTAssertEqual(fB.appState.apiKeyStorageMode, .localEncryptedFile)
         XCTAssertTrue(fB.backend.allAccounts().isEmpty)
         XCTAssertEqual(try fB.service.apiKey(for: .google), "AIza-test")
+    }
+
+    func testSwitchKeychainToLocalFileShowsSyncGuideOnlyWhenInteractiveAuthIsRequired() async throws {
+        let payload = try JSONEncoder().encode(["google": "AIza-kc"])
+
+        // Case 1: Locked Keychain -> silent probe stays hidden, interactive read displays guide, then auto-hides.
+        let fLocked = try makeFixture(mode: .keychain, authorizedVersion: "1.9.0", currentVersion: "2.0.0")
+        defer { try? FileManager.default.removeItem(at: fLocked.tempDir) }
+
+        fLocked.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false),
+            KeychainReadOutcome(result: .found(payload), requiredUserInteraction: true)
+        ])
+        let lockedRecorder = ReadAttemptRecorder()
+        lockedRecorder.attach(to: fLocked.backend, observing: fLocked.appState)
+
+        await fLocked.appState.switchAPIKeyStorageMode(to: .localEncryptedFile)
+        let lockedObserved = lockedRecorder.snapshot()
+        XCTAssertEqual(lockedObserved.map(\.allowUI), [false, true])
+        XCTAssertEqual(lockedObserved[0].guideState, .hidden)
+        XCTAssertEqual(lockedObserved[1].guideState, .authorizing(attempt: 1))
+        XCTAssertEqual(fLocked.appState.keychainSyncGuideState, .hidden)
+        XCTAssertEqual(fLocked.appState.apiKeyStorageMode, .localEncryptedFile)
+        XCTAssertTrue(fLocked.backend.allAccounts().isEmpty)
+
+        // Case 2: Already permanently allowed Keychain -> silent probe loads directly without flashing guide.
+        let fAllowed = try makeFixture(mode: .keychain, authorizedVersion: "2.0.0", currentVersion: "2.0.0")
+        defer { try? FileManager.default.removeItem(at: fAllowed.tempDir) }
+
+        fAllowed.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .found(payload), requiredUserInteraction: false)
+        ])
+        let allowedRecorder = ReadAttemptRecorder()
+        allowedRecorder.attach(to: fAllowed.backend, observing: fAllowed.appState)
+
+        await fAllowed.appState.switchAPIKeyStorageMode(to: .localEncryptedFile)
+        let allowedObserved = allowedRecorder.snapshot()
+        XCTAssertEqual(allowedObserved.map(\.allowUI), [false])
+        XCTAssertEqual(allowedObserved.map(\.guideState), [.hidden])
+        XCTAssertEqual(fAllowed.appState.keychainSyncGuideState, .hidden)
+        XCTAssertEqual(fAllowed.appState.apiKeyStorageMode, .localEncryptedFile)
     }
 
     func testSkipMigrationSwitchesToEmptyLocalFileAndShowsRepasteToast() async throws {
@@ -610,9 +655,11 @@ final class Phase755APIKeyStorageFlowTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: f.tempDir) }
 
         f.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false),
             KeychainReadOutcome(result: .authFailed(status: errSecUserCanceled), requiredUserInteraction: true)
         ])
         await f.appState.switchAPIKeyStorageMode(to: .localEncryptedFile)
+        XCTAssertEqual(f.appState.keychainSyncGuideState, .hidden)
         XCTAssertEqual(f.appState.keychainDeniedFallbackContext, .switchToLocalFile)
 
         let readsBeforeSkip = f.backend.readCallCount

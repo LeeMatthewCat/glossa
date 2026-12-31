@@ -337,26 +337,20 @@ extension AppState {
                 return
             }
 
-            let readResult: Result<[AIProviderKind: String], any Error> = await Task.detached(priority: .userInitiated) {
-                do {
-                    let loaded = try keychainStore.loadAllKeysUncached(allowUserInteraction: true)
-                    return .success(loaded.keys)
-                } catch {
-                    return .failure(error)
-                }
+            // Phase 0: Silent non-interactive pre-check while guide remains hidden.
+            let silentOutcome = await Task.detached(priority: .userInitiated) {
+                keychainStore.probeSilentLoad()
             }.value
 
             let keys: [AIProviderKind: String]
-            switch readResult {
-            case .success(let loaded):
+            switch silentOutcome {
+            case .loadedSilently(let loaded):
                 keys = loaded
-            case .failure(let error):
-                if let storageError = error as? APIKeyStorageError,
-                   case .keychainAccessDenied = storageError {
-                    service.aiOrchestrator.recordKeyReadFailureCooldown(error: storageError)
-                    keychainDeniedFallbackContext = .switchToLocalFile
-                    return
-                }
+
+            case .noKeys:
+                keys = [:]
+
+            case .unavailable(let error):
                 showSidebarToast(
                     badge: .error,
                     title: "切換失敗",
@@ -364,6 +358,46 @@ extension AppState {
                     duration: .long
                 )
                 return
+
+            case .requiresInteractiveAuth:
+                // Phase 1: Show full-window dark scrim + bottom guide before opening the OS dialog.
+                keychainSyncGuideState = .authorizing(attempt: 1)
+                let yieldNanos = preKeychainPromptYieldNanoseconds
+                if yieldNanos > 0 {
+                    try? await Task.sleep(nanoseconds: yieldNanos)
+                } else {
+                    await Task.yield()
+                }
+
+                let readResult: Result<[AIProviderKind: String], any Error> = await Task.detached(priority: .userInitiated) {
+                    do {
+                        let loaded = try keychainStore.loadAllKeysUncached(allowUserInteraction: true)
+                        return .success(loaded.keys)
+                    } catch {
+                        return .failure(error)
+                    }
+                }.value
+
+                keychainSyncGuideState = .hidden
+
+                switch readResult {
+                case .success(let loaded):
+                    keys = loaded
+                case .failure(let error):
+                    if let storageError = error as? APIKeyStorageError,
+                       case .keychainAccessDenied = storageError {
+                        service.aiOrchestrator.recordKeyReadFailureCooldown(error: storageError)
+                        keychainDeniedFallbackContext = .switchToLocalFile
+                        return
+                    }
+                    showSidebarToast(
+                        badge: .error,
+                        title: "切換失敗",
+                        description: error.localizedDescription,
+                        duration: .long
+                    )
+                    return
+                }
             }
 
             let writeError: (any Error)? = await Task.detached(priority: .userInitiated) {
