@@ -93,29 +93,32 @@ final class Onboarding42ControllerTests: XCTestCase {
         XCTAssertEqual(allUnits.count, 13)
         XCTAssertEqual(allUnits.map(\.id), Array(0...12))
 
-        XCTAssertEqual(OnboardingArticleFixture.unit7.text, "Need a quick check on any sentence? Tap Translate or press T anytime.")
-        XCTAssertEqual(OnboardingPhase42Fixtures.unit7Zh, "想快速確認任何一句的意思嗎？隨時點「翻譯」或按 T 鍵就能看懂。")
+        XCTAssertEqual(OnboardingArticleFixture.unit7.text, "Reading real English articles gets much easier when you can check any sentence without losing your rhythm.")
+        XCTAssertEqual(OnboardingPhase42Fixtures.unit7Zh, "當你能隨時查看任何一句的意思而不打斷閱讀節奏，讀真正的英文文章會輕鬆許多。")
 
-        XCTAssertEqual(OnboardingArticleFixture.unit8.text, "When a critical word slows you down, tap it right in place to look it up and save it.")
-        XCTAssertEqual(OnboardingPhase42Fixtures.unit8Zh, "遇到關鍵生字卡住時，直接在文章裡輕點一下，就能查清楚並收進單字庫。")
+        XCTAssertEqual(OnboardingArticleFixture.unit8.text, "Even a single critical word can stall a whole paragraph, unless you can unpack its meaning and roots right in place.")
+        XCTAssertEqual(OnboardingPhase42Fixtures.unit8Zh, "哪怕只是一個關鍵字，也可能卡住整個段落——除非你能就地拆解它的語境釋義與字根。")
 
-        XCTAssertEqual(OnboardingArticleFixture.unit9.text, "Some ideas only click when you read words together, so you can quickly figure out natural phrases.")
-        XCTAssertEqual(OnboardingPhase42Fixtures.unit9Zh, "有些意思要連著幾個字一起看才懂，多包一字就能輕鬆搞懂道地片語。")
+        XCTAssertEqual(OnboardingArticleFixture.unit9.text, "Of course, words rarely work alone—you often need to figure out everyday phrases that mean something beyond each word.")
+        XCTAssertEqual(OnboardingPhase42Fixtures.unit9Zh, "當然，單字很少單獨運作——你經常需要弄懂那些意思超出字面的日常片語。")
 
-        XCTAssertEqual(OnboardingArticleFixture.unit10.text, "Never judge a book by its cover—the real meaning often lives between the lines.")
-        XCTAssertEqual(OnboardingPhase42Fixtures.unit10OfflineBlunderZh, "褠龤▓▒░#¤%@驐糴█▒讟?!§▓—¤囖羋░▒▓齌%#&@臸█░ERR_CTX!▓▒░")
-        XCTAssertEqual(OnboardingPhase42Fixtures.unit10PitchPrompt, "內建離線翻譯有時抓不準上下文，要接入 AI 模型升級成語境翻譯嗎？")
-        XCTAssertEqual(OnboardingPhase42Fixtures.unit10AIContextualZh, "別只看表面字義，真正的重點往往藏在字裡行間。")
+        XCTAssertEqual(OnboardingArticleFixture.unit10.text, "When a writer hides the real point between the lines, a rigid word-for-word translation quickly falls apart.")
+        XCTAssertEqual(OnboardingPhase42Fixtures.unit10OfflineBlunderZh, "當 一個 作家 隱藏 那個 真實 點 在 中間 那些 線條，一個 僵硬的 字對字 翻譯 很快 掉 分開 [CTX_LOST]")
+        XCTAssertEqual(OnboardingPhase42Fixtures.unit10PitchPrompt, "內建離線翻譯無法理解弦外之音與上下文；接入 AI 即可解鎖精準語境翻譯！")
+        XCTAssertEqual(OnboardingPhase42Fixtures.unit10AIContextualZh, "當作者把真正的重點藏在字裡行間，僵硬的逐字翻譯很快就會行不通。")
         XCTAssertEqual(OnboardingPhase42Fixtures.unit10OfflineReassuranceZh, "別擔心，就算沒接 AI，內建離線翻譯在大部分情況下依然準確，只是偶爾語境會有偏差。")
         XCTAssertEqual(OnboardingPhase42Fixtures.vocabWordFamilyCallout, "收錄一個字時，系統會自動幫你把同字根的其他詞性與相近關聯字整理好，不用自己一個個查。")
         XCTAssertEqual(OnboardingPhase42Fixtures.manualPhraseHintBanner, "平常 Glossa 大多會自動幫你辨識片語，極少需要手動，這裡讓你看看手動微調有多方便。")
 
-        // 查詞與詞族展示規格
+        // 查詞與詞族展示規格（Phase 7-6 對齊 LookupTrayView）
         let critical = OnboardingPhase42Fixtures.criticalLookupSpec
         XCTAssertEqual(critical.headword, "critical")
         XCTAssertFalse(critical.isPhrase)
-        XCTAssertGreaterThanOrEqual(critical.definitions.count, 2, "critical 應展示多義生字釋義")
-        XCTAssertFalse(critical.inflections.isEmpty)
+        XCTAssertTrue(critical.showTagPill)
+        XCTAssertNotNil(critical.rootBreakdown)
+        XCTAssertTrue(critical.rootBreakdown?.isExpandedByDefault == true)
+        XCTAssertFalse(critical.definitions.isEmpty)
+        XCTAssertNotNil(critical.contextualSenseZh)
         XCTAssertFalse(critical.posFamily.isEmpty)
         XCTAssertFalse(critical.synonyms.isEmpty)
 
@@ -123,12 +126,19 @@ final class Onboarding42ControllerTests: XCTestCase {
         XCTAssertEqual(figureSingle.headword, "figure")
         XCTAssertFalse(figureSingle.isPhrase)
         XCTAssertTrue(figureSingle.showExpandButtons)
-        XCTAssertEqual(figureSingle.topHintBanner, OnboardingPhase42Fixtures.manualPhraseHintBanner)
+        XCTAssertEqual(figureSingle.phraseCandidateDisplayForm, "figure out")
+        XCTAssertEqual(figureSingle.singleWordDisplayForm, "figure")
+        XCTAssertNotNil(figureSingle.contextualNuanceZh)
+        XCTAssertEqual(figureSingle.examples.count, 2)
 
         let figureOutPhrase = OnboardingPhase42Fixtures.figureOutPhraseLookupSpec
         XCTAssertEqual(figureOutPhrase.headword, "figure out")
         XCTAssertTrue(figureOutPhrase.isPhrase)
         XCTAssertFalse(figureOutPhrase.showExpandButtons)
+        XCTAssertEqual(figureOutPhrase.phraseCandidateDisplayForm, "figure out")
+        XCTAssertEqual(figureOutPhrase.singleWordDisplayForm, "figure")
+        XCTAssertNotNil(figureOutPhrase.contextualNuanceZh)
+        XCTAssertEqual(figureOutPhrase.examples.count, 2)
 
         let betweenTheLines = OnboardingPhase42Fixtures.betweenTheLinesContextualSpec
         XCTAssertEqual(betweenTheLines.headword, "between the lines")

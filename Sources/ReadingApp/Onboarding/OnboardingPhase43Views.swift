@@ -107,25 +107,26 @@ public struct OnboardingProperNounLookupTrayView: View, Equatable {
 
     private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
+    // @elyx .scratch/phase7-6-onboarding-redesign/phase7-6-onboarding-flow.elyx#s15Unit11Transformer
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Header row: Headword + IPA + speaker + blue 專有名詞 badge
+            // Header row: Headword + speaker + blue 專有名詞 badge + ⋯ + ×
             HStack(alignment: .center, spacing: s.pt(14)) {
                 HStack(alignment: .center, spacing: s.pt(8)) {
                     Text(spec.headword)
-                        .font(s.font(22, weight: .bold, design: .serif))
+                        .font(s.font(20, weight: .bold))
                         .foregroundStyle(palette.inkPrimary)
 
                     if !spec.ipa.isEmpty {
                         Text(spec.ipa)
-                            .font(s.font(13.5, design: .monospaced))
+                            .font(s.font(13, design: .monospaced))
                             .foregroundStyle(palette.inkMuted)
                     }
 
                     Image(systemName: "speaker.wave.2")
-                        .font(s.icon(13.5, weight: .medium))
+                        .font(s.icon(13, weight: .medium))
                         .foregroundStyle(palette.inkMuted)
-                        .frame(width: s.pt(28), height: s.pt(28))
+                        .frame(width: s.pt(26), height: s.pt(26))
                         .background(palette.bgHover, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
                 }
 
@@ -135,13 +136,13 @@ public struct OnboardingProperNounLookupTrayView: View, Equatable {
                     HStack(spacing: s.pt(5)) {
                         Circle()
                             .fill(palette.hlProperDot)
-                            .frame(width: s.pt(7), height: s.pt(7))
+                            .frame(width: s.pt(6), height: s.pt(6))
                         Text(spec.badgeLabel)
-                            .font(s.font(12.5, weight: .semibold))
+                            .font(s.font(11.5, weight: .bold))
                             .foregroundStyle(palette.hlProperDot)
                     }
                     .padding(.horizontal, s.pt(10))
-                    .padding(.vertical, s.pt(6))
+                    .padding(.vertical, s.pt(5))
                     .background(palette.hlProperSurface, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
@@ -149,56 +150,70 @@ public struct OnboardingProperNounLookupTrayView: View, Equatable {
                     )
 
                     Image(systemName: "ellipsis")
-                        .font(s.icon(14, weight: .semibold))
+                        .font(s.icon(13, weight: .semibold))
                         .foregroundStyle(palette.inkSecondary)
-                        .frame(width: s.pt(28), height: s.pt(28))
+                        .frame(width: s.pt(26), height: s.pt(26))
                         .background(palette.bgHover, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
 
                     Image(systemName: "xmark")
                         .font(s.icon(12, weight: .semibold))
                         .foregroundStyle(palette.inkMuted)
-                        .frame(width: s.pt(28), height: s.pt(28))
-                        .background(palette.bgHover, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
+                        .frame(width: s.pt(24), height: s.pt(24))
                 }
             }
 
+            HStack(spacing: s.pt(4)) {
+                Image(systemName: "plus")
+                    .font(s.icon(9.5, weight: .semibold))
+                Text("加上標籤")
+                    .font(s.font(10.5, weight: .medium))
+            }
+            .foregroundStyle(palette.inkMuted)
+            .padding(.horizontal, s.pt(10))
+            .padding(.vertical, s.pt(4))
+            .background(palette.bgSurfaceSoft, in: Capsule())
+            .overlay(Capsule().stroke(palette.borderStrong, lineWidth: 1))
+            .padding(.top, s.pt(10))
+
             Divider()
                 .overlay(palette.borderHairline)
-                .padding(.vertical, s.pt(14))
+                .padding(.vertical, s.pt(12))
 
-            // Domain-specific explanation + counterpart general entry below
-            VStack(alignment: .leading, spacing: s.pt(14)) {
-                VStack(alignment: .leading, spacing: s.pt(6)) {
-                    Text("專有解釋")
-                        .font(s.font(12.5, weight: .semibold))
-                        .foregroundStyle(palette.inkSecondary)
+            // 2-column split matching shipped LookupTrayView: left 釋義 / right counterpart white card
+            HStack(alignment: .top, spacing: s.pt(16)) {
+                VStack(alignment: .leading, spacing: s.pt(5)) {
+                    Text("釋義")
+                        .font(s.font(10.5, weight: .medium))
+                        .foregroundStyle(palette.inkMuted)
 
                     Text(spec.explanationZh)
-                        .font(s.font(14.5))
+                        .font(s.font(12))
                         .foregroundStyle(palette.inkPrimary)
-                        .lineSpacing(s.pt(3.5))
+                        .lineSpacing(s.pt(3))
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                HStack(spacing: s.pt(10)) {
-                    VStack(alignment: .leading, spacing: s.pt(2)) {
-                        Text("查看一般詞條（變壓器）")
-                            .font(s.font(13, weight: .semibold))
-                            .foregroundStyle(palette.inkPrimary)
-                        Text("\(spec.counterpartEnglish) · \(spec.counterpartZhBrief)")
-                            .font(s.font(12))
-                            .foregroundStyle(palette.inkMuted)
-                            .lineLimit(1)
-                    }
+                Rectangle()
+                    .fill(palette.borderHairline)
+                    .frame(width: 1)
 
-                    Spacer(minLength: s.pt(8))
+                HStack(spacing: s.pt(8)) {
+                    Text("查看一般詞條：\(spec.counterpartEnglish)")
+                        .font(s.font(11.5, weight: .bold))
+                        .foregroundStyle(palette.inkPrimary)
+                        .lineLimit(1)
 
-                    Text("雙向對照 →")
-                        .font(s.font(12, weight: .semibold))
+                    Spacer(minLength: s.pt(4))
+
+                    Text("前往 →")
+                        .font(s.font(11.5, weight: .bold))
                         .foregroundStyle(palette.accent)
+                        .lineLimit(1)
                 }
-                .padding(.horizontal, s.pt(12))
-                .padding(.vertical, s.pt(9))
+                .padding(.horizontal, s.pt(13))
+                .padding(.vertical, s.pt(11))
+                .frame(width: s.pt(262))
                 .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
@@ -206,11 +221,11 @@ public struct OnboardingProperNounLookupTrayView: View, Equatable {
                 )
             }
         }
-        .padding(.horizontal, s.pt(22))
-        .padding(.vertical, s.pt(18))
-        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(12), style: .continuous))
+        .padding(.horizontal, s.pt(16))
+        .padding(.vertical, s.pt(14))
+        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: s.pt(12), style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
     }
@@ -250,89 +265,120 @@ public struct OnboardingCoreferenceLookupTrayView: View, Equatable {
         return "指代釐清 · \(spec.defaultModelLabel)"
     }
 
+    // @elyx .scratch/phase7-6-onboarding-redesign/phase7-6-onboarding-flow.elyx#s16Unit12Coreference
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: s.pt(14)) {
                 HStack(alignment: .center, spacing: s.pt(8)) {
                     Text(spec.pronoun)
-                        .font(s.font(22, weight: .bold, design: .serif))
+                        .font(s.font(20, weight: .bold))
                         .foregroundStyle(palette.inkPrimary)
 
+                    if !spec.ipa.isEmpty {
+                        Text(spec.ipa)
+                            .font(s.font(12, design: .monospaced))
+                            .foregroundStyle(palette.inkMuted)
+                    }
+
                     Image(systemName: "speaker.wave.2")
-                        .font(s.icon(13.5, weight: .medium))
+                        .font(s.icon(13, weight: .medium))
                         .foregroundStyle(palette.inkMuted)
-                        .frame(width: s.pt(28), height: s.pt(28))
+                        .frame(width: s.pt(26), height: s.pt(26))
                         .background(palette.bgHover, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
                 }
 
                 Spacer(minLength: s.pt(8))
 
                 HStack(spacing: s.pt(8)) {
-                    HStack(spacing: s.pt(5)) {
-                        Image(systemName: "arrow.turn.up.left")
-                            .font(s.icon(11, weight: .semibold))
-                        Text("指代釐清")
-                            .font(s.font(12.5, weight: .semibold))
+                    HStack(spacing: s.pt(4)) {
+                        Image(systemName: "plus")
+                            .font(s.icon(11, weight: .bold))
+                        Text("加入單字庫")
+                            .font(s.font(11.5, weight: .bold))
                     }
-                    .foregroundStyle(palette.corefInk)
-                    .padding(.horizontal, s.pt(10))
-                    .padding(.vertical, s.pt(6))
-                    .background(palette.corefBg, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
-                            .stroke(palette.corefBorder, lineWidth: 1)
-                    )
+                    .foregroundStyle(palette.accentInk)
+                    .padding(.horizontal, s.pt(11))
+                    .padding(.vertical, s.pt(5))
+                    .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
+
+                    Image(systemName: "ellipsis")
+                        .font(s.icon(13, weight: .semibold))
+                        .foregroundStyle(palette.inkSecondary)
+                        .frame(width: s.pt(26), height: s.pt(26))
+                        .background(palette.bgHover, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
 
                     Image(systemName: "xmark")
                         .font(s.icon(12, weight: .semibold))
                         .foregroundStyle(palette.inkMuted)
-                        .frame(width: s.pt(28), height: s.pt(28))
-                        .background(palette.bgHover, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
+                        .frame(width: s.pt(24), height: s.pt(24))
                 }
             }
 
             Divider()
                 .overlay(palette.borderHairline)
-                .padding(.vertical, s.pt(14))
+                .padding(.vertical, s.pt(10))
 
-            VStack(alignment: .leading, spacing: s.pt(9)) {
+            VStack(alignment: .leading, spacing: s.pt(7)) {
                 Text(headerSubtitle)
-                    .font(s.font(11.5, weight: .semibold))
+                    .font(s.font(10.5, weight: .bold))
                     .foregroundStyle(palette.corefInk)
 
                 Text(spec.summaryZh)
-                    .font(s.font(14.5, weight: .medium))
+                    .font(s.font(12.5, weight: .bold))
                     .foregroundStyle(palette.inkPrimary)
-                    .lineSpacing(s.pt(3.5))
+                    .lineSpacing(s.pt(3))
                     .fixedSize(horizontal: false, vertical: true)
 
-                HStack(spacing: s.pt(5)) {
-                    Text("對應原文：「\(spec.targetDisplayText)」")
-                        .font(s.font(12.5, weight: .medium, design: .serif))
-                        .foregroundStyle(palette.corefInk)
-                }
-                .padding(.horizontal, s.pt(10))
-                .padding(.vertical, s.pt(5))
-                .background(palette.corefBg, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
-                        .stroke(palette.corefBorder, lineWidth: 1)
-                )
+                Text("對應原文：「\(spec.targetDisplayText)」")
+                    .font(s.font(11, weight: .bold))
+                    .foregroundStyle(palette.corefInk)
+                    .padding(.horizontal, s.pt(10))
+                    .padding(.vertical, s.pt(4))
+                    .background(palette.corefBg, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
+                            .stroke(palette.corefBorder, lineWidth: 1)
+                    )
             }
             .padding(.horizontal, s.pt(13))
             .padding(.vertical, s.pt(11))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(9), style: .continuous))
+            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: s.pt(9), style: .continuous)
-                    .stroke(palette.corefBorder.opacity(0.75), lineWidth: 1)
+                RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
+                    .stroke(palette.corefBorder, lineWidth: 1)
             )
+
+            if !spec.examples.isEmpty {
+                VStack(alignment: .leading, spacing: s.pt(5)) {
+                    ForEach(Array(spec.examples.enumerated()), id: \.offset) { _, ex in
+                        Text(
+                            onboardingHighlightedExample(
+                                ex.english,
+                                headword: ex.highlightTerm,
+                                inflections: [],
+                                isPhrase: false,
+                                fontSize: s.fontSize(11.5),
+                                isSerif: false,
+                                palette: palette
+                            )
+                        )
+                        .padding(.leading, s.pt(9))
+                        .overlay(alignment: .leading) {
+                            Rectangle()
+                                .fill(palette.borderStrong)
+                                .frame(width: s.pt(2))
+                        }
+                    }
+                }
+                .padding(.top, s.pt(10))
+            }
         }
-        .padding(.horizontal, s.pt(22))
-        .padding(.vertical, s.pt(18))
-        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(12), style: .continuous))
+        .padding(.horizontal, s.pt(16))
+        .padding(.vertical, s.pt(14))
+        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: s.pt(12), style: .continuous)
+            RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                 .stroke(palette.borderHairline, lineWidth: 1)
         )
     }

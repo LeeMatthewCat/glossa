@@ -428,13 +428,25 @@ struct OnboardingMeasuredSentence: @unchecked Sendable {
         }
         return found
     }
+
+    func unionRectOfWordTokens(_ targetIds: Set<Int>, maxWidth: CGFloat) -> CGRect? {
+        guard !targetIds.isEmpty else { return nil }
+        var unionRect: CGRect?
+        forEachPlacedPiece(maxWidth: maxWidth) { piece, rect in
+            if case .word(let tokenId) = piece.kind, targetIds.contains(tokenId) {
+                unionRect = unionRect.map { $0.union(rect) } ?? rect
+            }
+            return true
+        }
+        return unionRect
+    }
 }
 
 /// 1~3 子視圖（Canvas + 可選單字鼠標錨點 + 可選跨句連線座標錨點）的極速折行 Layout：寬度動畫期間僅執行純算術折行，零 SwiftUI 子視圖量測。
 private struct OnboardingSentenceCanvasLayout: Layout {
     let measured: OnboardingMeasuredSentence
     let cursorTokenId: Int?
-    let reportedTokenId: Int?
+    let reportedTokenIds: Set<Int>
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         measured.sizeThatFits(maxWidth: proposal.width ?? .infinity)
@@ -458,8 +470,8 @@ private struct OnboardingSentenceCanvasLayout: Layout {
             }
             nextIndex += 1
         }
-        if let reportedTokenId, nextIndex < subviews.count,
-           let rect = measured.rectOfWordToken(reportedTokenId, maxWidth: bounds.width) {
+        if !reportedTokenIds.isEmpty, nextIndex < subviews.count,
+           let rect = measured.unionRectOfWordTokens(reportedTokenIds, maxWidth: bounds.width) {
             subviews[nextIndex].place(
                 at: CGPoint(x: bounds.minX + rect.minX, y: bounds.minY + rect.minY),
                 anchor: .topLeading,
@@ -469,11 +481,24 @@ private struct OnboardingSentenceCanvasLayout: Layout {
     }
 }
 
-/// 句子內單字跨句幾何回報規格（集中單字詞面、錨點鍵與座標空間名稱，避免零散參數漏比對）。
+/// 句子內單字或片語跨句幾何回報規格（支援多字詞組聯集錨點）。
 struct OnboardingAnchorReportSpec: Equatable {
     let term: String
+    let sequence: [String]
     let key: OnboardingCorefGeomAnchor
     let coordinateSpaceName: String
+
+    init(
+        term: String,
+        sequence: [String] = [],
+        key: OnboardingCorefGeomAnchor,
+        coordinateSpaceName: String
+    ) {
+        self.term = term
+        self.sequence = sequence
+        self.key = key
+        self.coordinateSpaceName = coordinateSpaceName
+    }
 }
 
 /// 導覽專用極速句子繪製器：1:1 還原主 App `WordTokenView` + `WrappingFlowLayout` 的排版、柔和螢光筆、專有名詞虛線、選取外框與單字模擬鼠標定位，
@@ -490,6 +515,7 @@ struct OnboardingTokenizedSentenceView: View, Equatable {
     let selectedTerms: Set<String>
     let properSelectedTerms: Set<String>
     let corefHighlightedTerms: Set<String>
+    let corefHighlightedSequence: [String]
     let selectedPhraseSequence: [String]
     let accentPhraseSequence: [String]
     let cursorSpec: OnboardingWordCursorSpec?
@@ -506,6 +532,7 @@ struct OnboardingTokenizedSentenceView: View, Equatable {
         selectedTerms: Set<String> = [],
         properSelectedTerms: Set<String> = [],
         corefHighlightedTerms: Set<String> = [],
+        corefHighlightedSequence: [String] = [],
         selectedPhraseSequence: [String] = [],
         accentPhraseSequence: [String] = [],
         cursorSpec: OnboardingWordCursorSpec? = nil,
@@ -521,6 +548,7 @@ struct OnboardingTokenizedSentenceView: View, Equatable {
         self.selectedTerms = selectedTerms
         self.properSelectedTerms = properSelectedTerms
         self.corefHighlightedTerms = corefHighlightedTerms
+        self.corefHighlightedSequence = corefHighlightedSequence
         self.selectedPhraseSequence = selectedPhraseSequence
         self.accentPhraseSequence = accentPhraseSequence
         self.cursorSpec = cursorSpec
@@ -537,6 +565,7 @@ struct OnboardingTokenizedSentenceView: View, Equatable {
         lhs.selectedTerms == rhs.selectedTerms &&
         lhs.properSelectedTerms == rhs.properSelectedTerms &&
         lhs.corefHighlightedTerms == rhs.corefHighlightedTerms &&
+        lhs.corefHighlightedSequence == rhs.corefHighlightedSequence &&
         lhs.selectedPhraseSequence == rhs.selectedPhraseSequence &&
         lhs.accentPhraseSequence == rhs.accentPhraseSequence &&
         lhs.cursorSpec == rhs.cursorSpec &&
@@ -552,7 +581,7 @@ struct OnboardingTokenizedSentenceView: View, Equatable {
         let corefHighlightedIds: Set<Int>
         let mountedCursorSpec: OnboardingWordCursorSpec?
         let cursorTokenId: Int?
-        let reportedTokenId: Int?
+        let reportedTokenIds: Set<Int>
         let measured: OnboardingMeasuredSentence
     }
 
@@ -584,7 +613,7 @@ struct OnboardingTokenizedSentenceView: View, Equatable {
             }
         }
 
-        var corefHighlightedIds: Set<Int> = []
+        var corefHighlightedIds = precomputed.contiguousWordTokenIds(matching: corefHighlightedSequence)
         for term in corefHighlightedTerms {
             if let ids = precomputed.wordTokenIdsByLower[term.lowercased()] {
                 corefHighlightedIds.formUnion(ids)
@@ -594,7 +623,17 @@ struct OnboardingTokenizedSentenceView: View, Equatable {
         let accentIds = precomputed.contiguousWordTokenIds(matching: accentPhraseSequence)
         let mountedCursorSpec = (cursorSpec?.isMounted == true) ? cursorSpec : nil
         let cursorTokenId: Int? = mountedCursorSpec.flatMap { precomputed.wordTokenIdsByLower[$0.term.lowercased()]?.first }
-        let reportedTokenId: Int? = anchorReport.flatMap { precomputed.wordTokenIdsByLower[$0.term.lowercased()]?.first }
+        let reportedTokenIds: Set<Int> = {
+            guard let anchorReport else { return [] }
+            if !anchorReport.sequence.isEmpty {
+                let seqIds = precomputed.contiguousWordTokenIds(matching: anchorReport.sequence)
+                if !seqIds.isEmpty { return seqIds }
+            }
+            if let first = precomputed.wordTokenIdsByLower[anchorReport.term.lowercased()]?.first {
+                return [first]
+            }
+            return []
+        }()
 
         let measured = OnboardingMeasuredSentence.build(
             unitId: unit.id,
@@ -612,7 +651,7 @@ struct OnboardingTokenizedSentenceView: View, Equatable {
             corefHighlightedIds: corefHighlightedIds,
             mountedCursorSpec: mountedCursorSpec,
             cursorTokenId: cursorTokenId,
-            reportedTokenId: reportedTokenId,
+            reportedTokenIds: reportedTokenIds,
             measured: measured
         )
     }
@@ -625,13 +664,13 @@ struct OnboardingTokenizedSentenceView: View, Equatable {
         let corefHighlightedIds = state.corefHighlightedIds
         let mountedCursorSpec = state.mountedCursorSpec
         let cursorTokenId = state.cursorTokenId
-        let reportedTokenId = state.reportedTokenId
+        let reportedTokenIds = state.reportedTokenIds
         let measured = state.measured
 
         OnboardingSentenceCanvasLayout(
             measured: measured,
             cursorTokenId: cursorTokenId,
-            reportedTokenId: reportedTokenId
+            reportedTokenIds: reportedTokenIds
         ) {
             Canvas { context, size in
                 let inkCG = NSColor(palette.inkPrimary).cgColor
@@ -736,7 +775,7 @@ struct OnboardingTokenizedSentenceView: View, Equatable {
                 )
             }
 
-            if reportedTokenId != nil, let anchorReport {
+            if !reportedTokenIds.isEmpty, let anchorReport {
                 GeometryReader { geo in
                     Color.clear.preference(
                         key: OnboardingCorefGeomPreferenceKey.self,

@@ -82,7 +82,7 @@ final class Onboarding41ControllerTests: XCTestCase {
         XCTAssertEqual(units.count, 13, "完整導覽文章應為 4-1（7 句）+ 4-2（4 句）+ 4-3（2 句）共 13 句")
         XCTAssertTrue(units[0].isTitle)
         XCTAssertEqual(units[0].text, "Welcome to Glossa. Learn English naturally through reading.")
-        XCTAssertEqual(OnboardingArticleFixture.titleTranslationZh, "歡迎使用 Glossa，從閱讀中輕鬆學英文！")
+        XCTAssertEqual(OnboardingArticleFixture.titleTranslationZh, "歡迎使用 Glossa，從閱讀中自然學會英文！")
 
         XCTAssertFalse(units[1].isTitle)
         XCTAssertEqual(units[1].text, "Deep reading rewards patience, one clear sentence at a time.")

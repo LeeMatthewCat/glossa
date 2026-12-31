@@ -1,7 +1,7 @@
 import Foundation
 import ReadingCore
 
-// MARK: - Phase 4-2 In-Memory Lexicon & Lookup Card Models
+// MARK: - Phase 4-2 / 7-6 In-Memory Lexicon & Lookup Card Models
 
 public struct OnboardingLexiconDefinition: Equatable, Sendable {
     public let pos: String
@@ -38,6 +38,58 @@ public struct OnboardingLexiconRelatedWord: Identifiable, Equatable, Sendable {
     }
 }
 
+public struct OnboardingLexiconExample: Equatable, Sendable {
+    public let english: String
+    public let zh: String
+    public let highlightTerm: String
+
+    public init(english: String, zh: String = "", highlightTerm: String) {
+        self.english = english
+        self.zh = zh
+        self.highlightTerm = highlightTerm
+    }
+}
+
+public struct OnboardingLookupRootSpec: Equatable, Sendable {
+    public let sectionTitle: String
+    public let rootPillLabel: String
+    public let affixPillLabel: String
+    public let summaryGloss: String
+    public let isExpandedByDefault: Bool
+    public let highFreqWords: [(word: String, zh: String)]
+    public let cognateVariants: [(label: String, isActive: Bool)]
+
+    public static func == (lhs: OnboardingLookupRootSpec, rhs: OnboardingLookupRootSpec) -> Bool {
+        lhs.sectionTitle == rhs.sectionTitle &&
+        lhs.rootPillLabel == rhs.rootPillLabel &&
+        lhs.affixPillLabel == rhs.affixPillLabel &&
+        lhs.summaryGloss == rhs.summaryGloss &&
+        lhs.isExpandedByDefault == rhs.isExpandedByDefault &&
+        lhs.highFreqWords.count == rhs.highFreqWords.count &&
+        zip(lhs.highFreqWords, rhs.highFreqWords).allSatisfy { $0.word == $1.word && $0.zh == $1.zh } &&
+        lhs.cognateVariants.count == rhs.cognateVariants.count &&
+        zip(lhs.cognateVariants, rhs.cognateVariants).allSatisfy { $0.label == $1.label && $0.isActive == $1.isActive }
+    }
+
+    public init(
+        sectionTitle: String,
+        rootPillLabel: String,
+        affixPillLabel: String,
+        summaryGloss: String,
+        isExpandedByDefault: Bool,
+        highFreqWords: [(word: String, zh: String)] = [],
+        cognateVariants: [(label: String, isActive: Bool)] = []
+    ) {
+        self.sectionTitle = sectionTitle
+        self.rootPillLabel = rootPillLabel
+        self.affixPillLabel = affixPillLabel
+        self.summaryGloss = summaryGloss
+        self.isExpandedByDefault = isExpandedByDefault
+        self.highFreqWords = highFreqWords
+        self.cognateVariants = cognateVariants
+    }
+}
+
 public struct OnboardingLookupCardSpec: Equatable, Sendable {
     public let headword: String
     public let ipa: String
@@ -45,14 +97,20 @@ public struct OnboardingLookupCardSpec: Equatable, Sendable {
     public let definitions: [OnboardingLexiconDefinition]
     public let exampleEn: String
     public let exampleZh: String
+    public let examples: [OnboardingLexiconExample]
     public let inflections: [OnboardingLexiconInflection]
     public let posFamily: [OnboardingLexiconRelatedWord]
     public let synonyms: [OnboardingLexiconRelatedWord]
     public let contextualSenseModel: String?
     public let contextualSensePos: String?
     public let contextualSenseZh: String?
+    public let contextualNuanceZh: String?
     public let topHintBanner: String?
     public let showExpandButtons: Bool
+    public let phraseCandidateDisplayForm: String?
+    public let singleWordDisplayForm: String?
+    public let showTagPill: Bool
+    public let rootBreakdown: OnboardingLookupRootSpec?
 
     public init(
         headword: String,
@@ -61,14 +119,20 @@ public struct OnboardingLookupCardSpec: Equatable, Sendable {
         definitions: [OnboardingLexiconDefinition],
         exampleEn: String,
         exampleZh: String,
+        examples: [OnboardingLexiconExample] = [],
         inflections: [OnboardingLexiconInflection] = [],
         posFamily: [OnboardingLexiconRelatedWord] = [],
         synonyms: [OnboardingLexiconRelatedWord] = [],
         contextualSenseModel: String? = nil,
         contextualSensePos: String? = nil,
         contextualSenseZh: String? = nil,
+        contextualNuanceZh: String? = nil,
         topHintBanner: String? = nil,
-        showExpandButtons: Bool = false
+        showExpandButtons: Bool = false,
+        phraseCandidateDisplayForm: String? = nil,
+        singleWordDisplayForm: String? = nil,
+        showTagPill: Bool = false,
+        rootBreakdown: OnboardingLookupRootSpec? = nil
     ) {
         self.headword = headword
         self.ipa = ipa
@@ -76,14 +140,20 @@ public struct OnboardingLookupCardSpec: Equatable, Sendable {
         self.definitions = definitions
         self.exampleEn = exampleEn
         self.exampleZh = exampleZh
+        self.examples = examples
         self.inflections = inflections
         self.posFamily = posFamily
         self.synonyms = synonyms
         self.contextualSenseModel = contextualSenseModel
         self.contextualSensePos = contextualSensePos
         self.contextualSenseZh = contextualSenseZh
+        self.contextualNuanceZh = contextualNuanceZh
         self.topHintBanner = topHintBanner
         self.showExpandButtons = showExpandButtons
+        self.phraseCandidateDisplayForm = phraseCandidateDisplayForm
+        self.singleWordDisplayForm = singleWordDisplayForm
+        self.showTagPill = showTagPill
+        self.rootBreakdown = rootBreakdown
     }
 }
 
@@ -134,7 +204,7 @@ public struct OnboardingAIConnectionOutcome: Equatable, Sendable {
 
 /// 導覽期間 AI 金鑰驗證與模型清單探索接縫：
 /// 預覽階段預設注入零網路、零額度、零系統鑰匙圈寫入的 `SimulatedOnboardingAIVerifier`，
-/// 日後併回主應用程式時可無縫替換為真實模型清單驗證與系統鑰匙圈儲存實作。
+/// 正式 App 注入零生成消耗的 `ZeroQuotaOnboardingAIVerifier`。
 @MainActor
 public protocol OnboardingAIVerifying: AnyObject {
     func verifyAndConnect(_ request: OnboardingAIConnectionRequest) async throws -> OnboardingAIConnectionOutcome
@@ -168,60 +238,47 @@ public final class SimulatedOnboardingAIVerifier: OnboardingAIVerifying {
     }
 }
 
-// MARK: - Phase 4-2 Fixed Sentences, Lexicon Fixtures & Reassurance Clauses
+// MARK: - Phase 7-6 Continuous Sentences (Units 7 ~ 10) & Lexicon Fixtures
 
 public enum OnboardingPhase42Fixtures {
     // Unit 7: 第 1 句（親手試按：翻譯與切句）
-    public static let unit7English = "Need a quick check on any sentence? Tap Translate or press T anytime."
-    public static let unit7Zh = "想快速確認任何一句的意思嗎？隨時點「翻譯」或按 T 鍵就能看懂。"
+    public static let unit7English = "Reading real English articles gets much easier when you can check any sentence without losing your rhythm."
+    public static let unit7Zh = "當你能隨時查看任何一句的意思而不打斷閱讀節奏，讀真正的英文文章會輕鬆許多。"
 
-    // Unit 8: 第 2 句（點字查詳情 ＋ 三段熟悉度螢光筆 ＋ 單字庫與詞族）
-    public static let unit8English = "When a critical word slows you down, tap it right in place to look it up and save it."
-    public static let unit8Zh = "遇到關鍵生字卡住時，直接在文章裡輕點一下，就能查清楚並收進單字庫。"
+    // Unit 8: 第 2 句（點字查詳情 ＋ 三段熟悉度螢光筆 ＋ 字根拆解 ＋ 單字庫／詞素庫）
+    public static let unit8English = "Even a single critical word can stall a whole paragraph, unless you can unpack its meaning and roots right in place."
+    public static let unit8Zh = "哪怕只是一個關鍵字，也可能卡住整個段落——除非你能就地拆解它的語境釋義與字根。"
 
-    // Unit 9: 第 3 句（手動「多包一字」補選片語）
-    public static let unit9English = "Some ideas only click when you read words together, so you can quickly figure out natural phrases."
-    public static let unit9Zh = "有些意思要連著幾個字一起看才懂，多包一字就能輕鬆搞懂道地片語。"
+    // Unit 9: 第 3 句（雙模式片語切換列 ＋ 手動「多包一字」補選片語）
+    public static let unit9English = "Of course, words rarely work alone—you often need to figure out everyday phrases that mean something beyond each word."
+    public static let unit9Zh = "當然，單字很少單獨運作——你經常需要弄懂那些意思超出字面的日常片語。"
 
-    // Unit 10: 第 4 句（離線翻譯亂碼翻車 → 詢問接入 AI 與四條安心條款 → 雙分支結尾）
-    public static let unit10English = "Never judge a book by its cover—the real meaning often lives between the lines."
-    public static let unit10OfflineBlunderZh = "褠龤▓▒░#¤%@驐糴█▒讟?!§▓—¤囖羋░▒▓齌%#&@臸█░ERR_CTX!▓▒░"
-    public static let unit10PitchPrompt = "內建離線翻譯有時抓不準上下文，要接入 AI 模型升級成語境翻譯嗎？"
-    public static let unit10AIContextualZh = "別只看表面字義，真正的重點往往藏在字裡行間。"
+    // Unit 10: 第 4 句（離線詞典直譯失敗 → 彈出精簡 AI 接入表單與雙儲存模式）
+    public static let unit10English = "When a writer hides the real point between the lines, a rigid word-for-word translation quickly falls apart."
+    public static let unit10OfflineBlunderZh = "當 一個 作家 隱藏 那個 真實 點 在 中間 那些 線條，一個 僵硬的 字對字 翻譯 很快 掉 分開 [CTX_LOST]"
+    public static let unit10PitchPrompt = "內建離線翻譯無法理解弦外之音與上下文；接入 AI 即可解鎖精準語境翻譯！"
+    public static let unit10AIContextualZh = "當作者把真正的重點藏在字裡行間，僵硬的逐字翻譯很快就會行不通。"
     public static let unit10OfflineReassuranceZh = "別擔心，就算沒接 AI，內建離線翻譯在大部分情況下依然準確，只是偶爾語境會有偏差。"
 
     // 導覽提示橫幅文案
     public static let vocabWordFamilyCallout = "收錄一個字時，系統會自動幫你把同字根的其他詞性與相近關聯字整理好，不用自己一個個查。"
     public static let manualPhraseHintBanner = "平常 Glossa 大多會自動幫你辨識片語，極少需要手動，這裡讓你看看手動微調有多方便。"
 
-    // Unit 8 目標多義生字：critical
+    // Unit 8 目標多義生字：critical（含展開的字根拆解抽屜與 Phase 7-4 白框語境釋義）
     public static let criticalLookupSpec = OnboardingLookupCardSpec(
         headword: "critical",
-        ipa: "/ˈkrɪtɪkəl/",
+        ipa: "/ˈkrɪt.ɪ.kəl/",
         isPhrase: false,
         definitions: [
             OnboardingLexiconDefinition(
-                pos: "adj.",
-                zh: "關鍵的；決定性的",
-                en: "of decisive importance to the success or outcome of something"
-            ),
-            OnboardingLexiconDefinition(
-                pos: "adj.",
-                zh: "批判性的；審慎分析的",
+                pos: "形",
+                zh: "批判性的；批評的",
                 en: "involving careful analytical evaluation and judgment"
-            ),
-            OnboardingLexiconDefinition(
-                pos: "adj.",
-                zh: "危急的；嚴重的",
-                en: "at a point of crisis or grave danger"
             )
         ],
         exampleEn: "Timing is critical when making a major decision.",
-        exampleZh: "在做重大決定時，時機非常關鍵。",
-        inflections: [
-            OnboardingLexiconInflection(label: "比較級", form: "more critical"),
-            OnboardingLexiconInflection(label: "最高級", form: "most critical")
-        ],
+        exampleZh: "在做重大決定時，時機至關重要。",
+        inflections: [],
         posFamily: [
             OnboardingLexiconRelatedWord(english: "critic", zhBrief: "評論家；批評者", pos: "n."),
             OnboardingLexiconRelatedWord(english: "criticize", zhBrief: "批評；評論", pos: "v."),
@@ -229,82 +286,117 @@ public enum OnboardingPhase42Fixtures {
             OnboardingLexiconRelatedWord(english: "critically", zhBrief: "關鍵地；批判地", pos: "adv.")
         ],
         synonyms: [
-            OnboardingLexiconRelatedWord(english: "crucial", zhBrief: "至關重要的", pos: "adj."),
-            OnboardingLexiconRelatedWord(english: "essential", zhBrief: "必不可少的；核心的", pos: "adj."),
-            OnboardingLexiconRelatedWord(english: "vital", zhBrief: "極其重要的", pos: "adj.")
+            OnboardingLexiconRelatedWord(english: "vital", zhBrief: "極其重要的", pos: "形"),
+            OnboardingLexiconRelatedWord(english: "crucial", zhBrief: "至關重要的", pos: "形"),
+            OnboardingLexiconRelatedWord(english: "decisive", zhBrief: "決定性的", pos: "形")
         ],
         contextualSenseModel: nil,
-        contextualSensePos: nil,
-        contextualSenseZh: nil,
+        contextualSensePos: "形",
+        contextualSenseZh: "關鍵的；決定性的（在本句指能卡住段落的關鍵字）",
         topHintBanner: nil,
-        showExpandButtons: false
+        showExpandButtons: false,
+        showTagPill: true,
+        rootBreakdown: OnboardingLookupRootSpec(
+            sectionTitle: "字根拆解",
+            rootPillLabel: "crit- 判斷、區分",
+            affixPillLabel: "-ical 形容詞",
+            summaryGloss: "做出判斷的 → 批判性的、關鍵的",
+            isExpandedByDefault: true,
+            highFreqWords: [
+                ("crisis", "危機"),
+                ("critic", "批評家"),
+                ("criterion", "準則")
+            ],
+            cognateVariants: [
+                ("crit (critical)", true),
+                ("cern (concern / discern) →", false),
+                ("cert (certain / certify) →", false)
+            ]
+        )
     )
 
-    // Unit 9 起點單字（刻意呈現未自動框成片語）：figure
+    // Unit 9 單字模式（1:1 對齊 LookupTrayView Phase 7-4 雙模態膠囊＋折疊詞素拆解條）：figure
     public static let figureSingleWordLookupSpec = OnboardingLookupCardSpec(
         headword: "figure",
-        ipa: "/ˈfɪɡjər/",
+        ipa: "/ˈfɪɡɚ/",
         isPhrase: false,
         definitions: [
             OnboardingLexiconDefinition(
-                pos: "n.",
-                zh: "數字；圖表；人物輪廓",
+                pos: "名",
+                zh: "人物；數字；形體",
                 en: "a number, statistical diagram, or person's shape"
-            ),
-            OnboardingLexiconDefinition(
-                pos: "v.",
-                zh: "認為；推算；扮演角色",
-                en: "to think, calculate, or appear prominently"
             )
         ],
-        exampleEn: "Sales figures rose steadily over the quarter.",
-        exampleZh: "本季的銷售數字穩定成長。",
+        exampleEn: "a figure in bronze; a figure cut in marble.",
+        exampleZh: "",
+        examples: [
+            OnboardingLexiconExample(english: "a figure in bronze; a figure cut in marble.", highlightTerm: "figure"),
+            OnboardingLexiconExample(english: "I can't figure if he's telling the truth or lying.", highlightTerm: "figure")
+        ],
         inflections: [
+            OnboardingLexiconInflection(label: "複數", form: "figures"),
             OnboardingLexiconInflection(label: "過去式", form: "figured"),
-            OnboardingLexiconInflection(label: "進行式", form: "figuring"),
-            OnboardingLexiconInflection(label: "複數", form: "figures")
+            OnboardingLexiconInflection(label: "現在分詞", form: "figuring"),
+            OnboardingLexiconInflection(label: "三單", form: "figures")
         ],
         posFamily: [
-            OnboardingLexiconRelatedWord(english: "figurative", zhBrief: "比喻的；象徵的", pos: "adj.")
+            OnboardingLexiconRelatedWord(english: "figurative", zhBrief: "比喻的", pos: "形"),
+            OnboardingLexiconRelatedWord(english: "figurine", zhBrief: "", pos: "名")
         ],
         synonyms: [
-            OnboardingLexiconRelatedWord(english: "estimate", zhBrief: "估計；推算", pos: "v.")
+            OnboardingLexiconRelatedWord(english: "work out", zhBrief: "想出", pos: "動"),
+            OnboardingLexiconRelatedWord(english: "number", zhBrief: "數字", pos: "名")
         ],
         contextualSenseModel: nil,
-        contextualSensePos: nil,
-        contextualSenseZh: nil,
-        topHintBanner: manualPhraseHintBanner,
-        showExpandButtons: true
+        contextualSensePos: "動",
+        contextualSenseZh: "計算；推算",
+        contextualNuanceZh: "與 out 連用指「弄清楚、想出」",
+        topHintBanner: nil,
+        showExpandButtons: true,
+        phraseCandidateDisplayForm: "figure out",
+        singleWordDisplayForm: "figure",
+        rootBreakdown: OnboardingLookupRootSpec(
+            sectionTitle: "詞素拆解",
+            rootPillLabel: "fig- 塑造；形狀；虛構",
+            affixPillLabel: "-ure 動作、結果或狀態",
+            summaryGloss: "經過捏塑成形（fig）所呈現的樣子（-ure），引申為形體、數字與人物。",
+            isExpandedByDefault: false
+        )
     )
 
-    // Unit 9 向右多包一字後的完整片語：figure out
+    // Unit 9 切換至片語模式後的完整片語：figure out
     public static let figureOutPhraseLookupSpec = OnboardingLookupCardSpec(
         headword: "figure out",
-        ipa: "/ˈfɪɡjər aʊt/",
+        ipa: "",
         isPhrase: true,
         definitions: [
             OnboardingLexiconDefinition(
-                pos: "片語",
-                zh: "弄懂；想出；理解清楚",
+                pos: "動",
+                zh: "弄清楚；發現解答；推斷出",
                 en: "to understand or solve something by thinking carefully"
             )
         ],
-        exampleEn: "Give yourself a moment to figure out what the author really means.",
-        exampleZh: "給自己一點時間，弄懂作者真正想表達的意思。",
-        inflections: [
-            OnboardingLexiconInflection(label: "過去式", form: "figured out"),
-            OnboardingLexiconInflection(label: "進行式", form: "figuring out")
+        exampleEn: "As soon as I figure out what is wrong, I will fix it.",
+        exampleZh: "",
+        examples: [
+            OnboardingLexiconExample(english: "As soon as I figure out what is wrong, I will fix it.", highlightTerm: "figure out"),
+            OnboardingLexiconExample(english: "We'd already figured out the trip would cost $1,000.", highlightTerm: "figured out")
         ],
+        inflections: [],
         posFamily: [],
         synonyms: [
-            OnboardingLexiconRelatedWord(english: "work out", zhBrief: "想出；解決", pos: "片語"),
-            OnboardingLexiconRelatedWord(english: "make sense of", zhBrief: "理解；搞懂", pos: "片語")
+            OnboardingLexiconRelatedWord(english: "work out", zhBrief: "想出", pos: "動"),
+            OnboardingLexiconRelatedWord(english: "solve", zhBrief: "解決", pos: "動"),
+            OnboardingLexiconRelatedWord(english: "work", zhBrief: "運作", pos: "動")
         ],
         contextualSenseModel: nil,
-        contextualSensePos: nil,
-        contextualSenseZh: nil,
+        contextualSensePos: "動",
+        contextualSenseZh: "弄清楚；理解；想出辦法",
+        contextualNuanceZh: "讀懂字面背後的真正含義",
         topHintBanner: nil,
-        showExpandButtons: false
+        showExpandButtons: false,
+        phraseCandidateDisplayForm: "figure out",
+        singleWordDisplayForm: "figure"
     )
 
     // Unit 10 接入 AI 後的查詞區「當句語境」預覽：between the lines
@@ -353,12 +445,12 @@ public enum OnboardingPhase42Fixtures {
         )
     }
 
-    // Issue #100 四條隱私與限流安心條款
+    // 四條安心條款（保留公開常數供既有測試相容）
     public static let aiReassuranceClauses: [OnboardingAIReassuranceClause] = [
         OnboardingAIReassuranceClause(
             id: 1,
             title: "金鑰不外洩",
-            detail: "API 金鑰只存在這台 Mac 的系統鑰匙圈裡，直接從本機連線至所選服務商，不經任何第三方伺服器，也不會被打包進資料庫備份檔。"
+            detail: "API 金鑰只存在這台 Mac 的系統鑰匙圈或本機加密檔，直接從本機連線至所選服務商，不經任何第三方伺服器，也不會被打包進資料庫備份檔。"
         ),
         OnboardingAIReassuranceClause(
             id: 2,

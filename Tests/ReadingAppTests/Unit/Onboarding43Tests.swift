@@ -71,9 +71,11 @@ final class Onboarding43Tests: XCTestCase {
         XCTAssertEqual(OnboardingArticleFixture.allUnits.count, 13)
         XCTAssertEqual(OnboardingArticleFixture.allUnits.map(\.id), Array(0...12))
 
+        XCTAssertTrue(OnboardingReaderStageView.mountsContinuousReadmeFromStart, "開場起即應全程常駐完整導覽文章與 README 附錄")
+
         XCTAssertEqual(
             OnboardingArticleFixture.unit11.text,
-            "Modern Transformer architectures reshaped how language tools understand context."
+            "That is where the Transformer architecture shines: it weighs the whole passage together instead of guessing word by word."
         )
         XCTAssertEqual(
             OnboardingArticleFixture.unit11.highlights,
@@ -81,11 +83,12 @@ final class Onboarding43Tests: XCTestCase {
         )
         XCTAssertEqual(
             OnboardingArticleFixture.unit12.text,
-            "It lets readers follow whole passages instead of memorizing isolated words."
+            "It turns tangled long-form essays into clear, readable stories you can actually enjoy from start to finish."
         )
 
         let properSpec = OnboardingPhase43Fixtures.transformerProperNounSpec
         XCTAssertEqual(properSpec.headword, "Transformer")
+        XCTAssertEqual(properSpec.ipa, "")
         XCTAssertEqual(properSpec.badgeLabel, "專有名詞")
         XCTAssertEqual(properSpec.counterpartEnglish, "transformer")
         XCTAssertTrue(properSpec.counterpartZhBrief.contains("變壓器"))
@@ -94,8 +97,11 @@ final class Onboarding43Tests: XCTestCase {
 
         let corefSpec = OnboardingPhase43Fixtures.coreferenceSpec
         XCTAssertEqual(corefSpec.pronoun, "It")
-        XCTAssertEqual(corefSpec.targetTerm, "Transformer")
+        XCTAssertEqual(corefSpec.ipa, "/ɪt/")
+        XCTAssertEqual(corefSpec.targetTerm, "Transformer architecture")
+        XCTAssertEqual(corefSpec.targetSequence, ["Transformer", "architecture"])
         XCTAssertEqual(corefSpec.targetUnitId, 11)
+        XCTAssertEqual(corefSpec.examples.count, 3)
         XCTAssertFalse(corefSpec.summaryZh.isEmpty)
     }
 

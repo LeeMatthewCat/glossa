@@ -148,8 +148,10 @@ private struct CursorTipAnchorView: NSViewRepresentable {
 /// 右側真實 Glossa 閱讀舞台：
 /// 整合 Phase 4-1（Units 0~6）、Phase 4-2（Units 7~10）與 Phase 4-3（Units 11~12 專有名詞辨識與跨句指代釐清）。
 /// 各句卡片皆拆分為獨立子視圖，藉由 `@Observable` 欄位級追蹤，任一節拍或互動只更新目標單句，其餘句子零重算。
+// @elyx .scratch/phase7-6-onboarding-redesign/phase7-6-onboarding-flow.elyx#s06Unit7Translate
 struct OnboardingReaderStageView: View {
     static let contentCoordinateSpaceName = "onboardingReaderContent"
+    static let mountsContinuousReadmeFromStart = true
     static func readmeBlockScrollID(_ index: Int) -> String { "onboarding-readme-\(index)" }
 
     @Environment(\.interfaceScale) private var uiScale
@@ -282,17 +284,15 @@ struct OnboardingReaderStageView: View {
                     )
                     .id(12)
 
-                    if controller.phase >= .properNounDemo {
-                        OnboardingThematicBreakDivider(controller: controller)
+                    OnboardingThematicBreakDivider(controller: controller)
 
-                        OnboardingReadmeAppendixView(
-                            selectedTheme: controller.selectedTheme,
-                            baseBodySize: controller.selectedFontSize.bodyFontSize,
-                            isGliding: controller.phase == .outroShowcase,
-                            palette: controller.palette
-                        )
-                        .equatable()
-                    }
+                    OnboardingReadmeAppendixView(
+                        selectedTheme: controller.selectedTheme,
+                        baseBodySize: controller.selectedFontSize.bodyFontSize,
+                        isGliding: controller.phase == .outroShowcase,
+                        palette: controller.palette
+                    )
+                    .equatable()
                 }
                 .background {
                     if controller.phase == .coreferenceDemo {
@@ -514,7 +514,7 @@ private func onboardingNextSentencePillButton(
         HStack(spacing: s.pt(7)) {
             OnboardingKeycapBadge(label: "↓", isHighlighted: true, palette: palette)
                 .equatable()
-            Text("按 ↓ 或點下一句繼續")
+            Text("按 ↓ 換下一句，繼續體驗")
                 .font(s.font(12.5, weight: .semibold))
                 .foregroundStyle(palette.accent)
         }
@@ -992,7 +992,7 @@ private struct OnboardingUnit7Card: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 if isFocused {
-                    HStack(spacing: s.pt(6)) {
+                    HStack(spacing: s.pt(4)) {
                         OnboardingUnit7TranslateButton(
                             isTranslationVisible: controller.isUnit7TranslationVisible,
                             awaitingTranslate: awaitingTranslate,
@@ -1346,6 +1346,21 @@ private struct OnboardingUnit9Card: View {
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
+            if isFocused && isLookupVisible && !controller.isPhraseExpandedToFigureOut {
+                HStack {
+                    Spacer(minLength: 0)
+                    Text("點擊上方「片語：figure out」或按 → 展開完整片語釋義")
+                        .font(s.font(11.5, weight: .bold))
+                        .foregroundStyle(palette.accent)
+                        .padding(.horizontal, s.pt(12))
+                        .padding(.vertical, s.pt(6))
+                        .background(palette.accentSoft, in: Capsule())
+                        .overlay(Capsule().stroke(palette.accent, lineWidth: 1))
+                }
+                .padding(.top, s.pt(12))
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+
             if isFocused && controller.isPhraseExpandedToFigureOut {
                 HStack(spacing: s.pt(12)) {
                     HStack(spacing: s.pt(6)) {
@@ -1359,11 +1374,22 @@ private struct OnboardingUnit9Card: View {
 
                     Spacer(minLength: s.pt(8))
 
-                    onboardingNextSentencePillButton(palette: palette, s: s) {
+                    Button {
                         withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.36)) {
                             controller.advanceFromPhraseDemoToAIPitch()
                         }
+                    } label: {
+                        Text("按 ↓ 進入下一個挑戰")
+                            .font(s.font(11.5, weight: .bold))
+                            .foregroundStyle(palette.accent)
+                            .padding(.horizontal, s.pt(12))
+                            .padding(.vertical, s.pt(6))
+                            .background(palette.accentSoft, in: Capsule())
+                            .overlay(Capsule().stroke(palette.accent, lineWidth: 1))
+                            .contentShape(Capsule())
                     }
+                    .buttonStyle(.plain)
+                    .pointingHandHover()
                 }
                 .padding(.top, s.pt(12))
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
@@ -1601,12 +1627,11 @@ private struct OnboardingUnit11Card: View {
         let isProperPhase = controller.phase == .properNounDemo
         let beat = controller.properNounDemoBeat
         let isLookupVisible = isProperPhase && beat >= .properNounLookupOpened
-        let isCalloutVisible = isProperPhase && beat >= .calloutRevealed
 
         let isCorefAntecedentActive = controller.phase == .coreferenceDemo && controller.coreferenceDemoBeat >= .coreferenceResolved
         let shouldReportAntecedent = controller.phase == .coreferenceDemo
         let properSelectedTerms: Set<String> = (isProperPhase && beat >= .cursorClickingProperNoun) ? ["Transformer"] : []
-        let corefTerms: Set<String> = isCorefAntecedentActive ? ["Transformer"] : []
+        let corefSequence: [String] = isCorefAntecedentActive ? OnboardingPhase43Fixtures.coreferenceSpec.targetSequence : []
 
         let isWordCursorMounted = isProperPhase && beat >= .translationExpanded && beat <= .properNounLookupOpened
         let wordCursorSpec: OnboardingWordCursorSpec? = isWordCursorMounted
@@ -1631,19 +1656,20 @@ private struct OnboardingUnit11Card: View {
                     theme: controller.selectedTheme,
                     palette: palette,
                     properSelectedTerms: properSelectedTerms,
-                    corefHighlightedTerms: corefTerms,
+                    corefHighlightedSequence: corefSequence,
                     cursorSpec: wordCursorSpec,
                     cursorTracker: cursorTracker,
                     anchorReport: shouldReportAntecedent
                         ? OnboardingAnchorReportSpec(
                             term: "Transformer",
+                            sequence: OnboardingPhase43Fixtures.coreferenceSpec.targetSequence,
                             key: .antecedentWord,
                             coordinateSpaceName: OnboardingReaderStageView.contentCoordinateSpaceName
                         )
                         : nil
                 )
                 .equatable()
-                .opacity(isFocused ? 1.0 : (isCorefAntecedentActive ? 0.92 : onboardingDefaultUnfocusedOpacity(for: 11, controller: controller)))
+                .opacity(isFocused ? 1.0 : (isCorefAntecedentActive ? 1.0 : onboardingDefaultUnfocusedOpacity(for: 11, controller: controller)))
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 if isFocused {
@@ -1682,24 +1708,10 @@ private struct OnboardingUnit11Card: View {
                 .padding(.top, s.pt(14))
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
-
-            if isCalloutVisible {
-                OnboardingWarmCalloutCard(
-                    systemImage: "sparkles",
-                    title: OnboardingPhase43Fixtures.properNounCalloutTitle,
-                    detail: OnboardingPhase43Fixtures.properNounCalloutDetail,
-                    style: .stageFeature,
-                    palette: palette
-                )
-                .equatable()
-                .padding(.top, s.pt(12))
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
         }
         .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace, s: s)
         .animation(.easeOut(duration: 0.24), value: controller.isUnit11TranslationVisible)
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28), value: isLookupVisible)
-        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28), value: isCalloutVisible)
         .animation(.easeOut(duration: 0.24), value: isCorefAntecedentActive)
     }
 }
@@ -1730,7 +1742,6 @@ private struct OnboardingUnit12Card: View {
         let isCorefPhase = controller.phase == .coreferenceDemo
         let beat = controller.coreferenceDemoBeat
         let isCorefResolved = isCorefPhase && beat >= .coreferenceResolved
-        let isCalloutVisible = isCorefPhase && beat >= .calloutRevealed
 
         let corefTerms: Set<String> = (isCorefPhase && beat >= .cursorClickingPronoun) ? ["It"] : []
         let isWordCursorMounted = isCorefPhase && beat >= .translationExpanded && beat <= .coreferenceResolved
@@ -1807,24 +1818,10 @@ private struct OnboardingUnit12Card: View {
                 .padding(.top, s.pt(14))
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
-
-            if isCalloutVisible {
-                OnboardingWarmCalloutCard(
-                    systemImage: "arrow.turn.up.left",
-                    title: OnboardingPhase43Fixtures.coreferenceCalloutTitle,
-                    detail: OnboardingPhase43Fixtures.coreferenceCalloutDetail,
-                    style: .stageFeature,
-                    palette: palette
-                )
-                .equatable()
-                .padding(.top, s.pt(12))
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
         }
         .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace, s: s, topPadding: 8)
         .animation(.easeOut(duration: 0.24), value: controller.isUnit12TranslationVisible)
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28), value: isCorefResolved)
-        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28), value: isCalloutVisible)
     }
 }
 
@@ -1847,7 +1844,7 @@ private struct OnboardingReadmeAppendixView: View, Equatable {
     private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: s.pt(10)) {
+        LazyVStack(alignment: .leading, spacing: s.pt(10)) {
             ForEach(OnboardingPhase43Fixtures.readmeAppendixBlocks) { block in
                 blockView(block)
                     .id(OnboardingReaderStageView.readmeBlockScrollID(block.id))

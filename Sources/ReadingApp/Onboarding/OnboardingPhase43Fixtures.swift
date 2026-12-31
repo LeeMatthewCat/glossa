@@ -30,41 +30,50 @@ public struct OnboardingProperNounCardSpec: Equatable, Sendable {
 
 public struct OnboardingCoreferenceCardSpec: Equatable, Sendable {
     public let pronoun: String
+    public let ipa: String
     public let targetTerm: String
+    public let targetSequence: [String]
     public let targetUnitId: Int
     public let defaultModelLabel: String
     public let summaryZh: String
     public let targetDisplayText: String
+    public let examples: [OnboardingLexiconExample]
 
     public init(
         pronoun: String,
+        ipa: String = "",
         targetTerm: String,
+        targetSequence: [String] = [],
         targetUnitId: Int,
         defaultModelLabel: String,
         summaryZh: String,
-        targetDisplayText: String
+        targetDisplayText: String,
+        examples: [OnboardingLexiconExample] = []
     ) {
         self.pronoun = pronoun
+        self.ipa = ipa
         self.targetTerm = targetTerm
+        self.targetSequence = targetSequence.isEmpty ? targetTerm.split(separator: " ").map(String.init) : targetSequence
         self.targetUnitId = targetUnitId
         self.defaultModelLabel = defaultModelLabel
         self.summaryZh = summaryZh
         self.targetDisplayText = targetDisplayText
+        self.examples = examples
     }
 }
 
-// MARK: - Phase 4-3 Offline Fixtures (Zero Live Translation / Zero Quota)
+// MARK: - Phase 4-3 / 7-6 Offline Fixtures (Zero Live Translation / Zero Quota)
 
 public enum OnboardingPhase43Fixtures {
     // Unit 11: 第 5 句（專有名詞自動辨識與一般詞條雙向對照）
-    public static let unit11English = "Modern Transformer architectures reshaped how language tools understand context."
-    public static let unit11Zh = "現代 Transformer 架構徹底改變了語言工具理解上下文的方式。"
+    public static let unit11English = "That is where the Transformer architecture shines: it weighs the whole passage together instead of guessing word by word."
+    public static let unit11Zh = "這正是 Transformer 架構大放異彩的地方：它會把整段文章一起納入權衡，而不是逐字瞎猜。"
 
     public static let transformerProperNounSpec = OnboardingProperNounCardSpec(
         headword: "Transformer",
-        ipa: "/trænsˈfɔːrmər/",
+        ipa: "",
         badgeLabel: "專有名詞",
-        explanationZh: "Google 於 2017 年發表的深度學習神經網路架構，透過注意力機制掌握整段文字的前後文關聯，是現代大型語言模型的核心基礎。",
+        explanationZh: "Transformer：Google 於 2017 年發表的深度學習神經網路架構，透過自注意力機制同時權衡整段上下文，是現代大語言模型的技術基石。",
         counterpartEnglish: "transformer",
         counterpartZhBrief: "變壓器；轉換器"
     )
@@ -73,16 +82,23 @@ public enum OnboardingPhase43Fixtures {
     public static let properNounCalloutDetail = "遇到像 Transformer 這類領域專有詞時，Glossa 會自動標出並補上專有解釋，還能隨時對照「變壓器」等一般詞條，不讓不同語境互相打架。"
 
     // Unit 12: 第 6 句（跨句指代釐清視覺連線）
-    public static let unit12English = "It lets readers follow whole passages instead of memorizing isolated words."
-    public static let unit12Zh = "它讓讀者能順著整段文章掌握語意，而不必死背零散的單字。"
+    public static let unit12English = "It turns tangled long-form essays into clear, readable stories you can actually enjoy from start to finish."
+    public static let unit12Zh = "它能把錯綜複雜的長篇文章，轉化成從頭到尾都能真正享受的清晰故事。"
 
     public static let coreferenceSpec = OnboardingCoreferenceCardSpec(
         pronoun: "It",
-        targetTerm: "Transformer",
+        ipa: "/ɪt/",
+        targetTerm: "Transformer architecture",
+        targetSequence: ["Transformer", "architecture"],
         targetUnitId: 11,
         defaultModelLabel: "AI 範例",
-        summaryZh: "這裡的「It」指回上一句提到的「Modern Transformer architectures（現代 Transformer 架構）」，說明這項架構如何讓語言工具協助讀者看懂整段文章。",
-        targetDisplayText: "Transformer"
+        summaryZh: "此處的 It 指前文提到的「Transformer 架構（Transformer architecture）」。",
+        targetDisplayText: "Transformer architecture",
+        examples: [
+            OnboardingLexiconExample(english: "Take this book and put it on the shelf.", highlightTerm: "it"),
+            OnboardingLexiconExample(english: "Take each day as it comes.", highlightTerm: "it"),
+            OnboardingLexiconExample(english: "I found a poor little cat. It seems to be half starving.", highlightTerm: "It")
+        ]
     )
 
     public static let coreferenceCalloutTitle = "跨句指代釐清"

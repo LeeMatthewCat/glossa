@@ -61,7 +61,7 @@ public struct OnboardingUnit: Identifiable, Equatable, Sendable {
 /// - 4-3（Units 11~12）：專有名詞自動辨識（11）→ 跨句指代釐清（12）
 public enum OnboardingArticleFixture {
     public static let titleEnglish = "Welcome to Glossa. Learn English naturally through reading."
-    public static let titleTranslationZh = "歡迎使用 Glossa，從閱讀中輕鬆學英文！"
+    public static let titleTranslationZh = "歡迎使用 Glossa，從閱讀中自然學會英文！"
     public static let speechAuditionSentence = "Deep reading rewards patience, one clear sentence at a time."
     public static let closingSentenceEnglish = "Second thoughts? You can always change these in Settings later!"
     public static let closingSentenceTranslationZh = "後悔了嗎？之後還可以到設定裡改喔！"
