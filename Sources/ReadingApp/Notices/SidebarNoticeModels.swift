@@ -79,6 +79,8 @@ public enum SidebarNoticeTaskState: Equatable, Hashable, Sendable {
     case downloading(progress: Double, remainingText: String?, canPause: Bool)
     case paused(progress: Double, remainingText: String?)
     case completed(primaryActionTitle: String?, waveToken: Int)
+    /// Phase 7-6 (#211): 導覽中途下載完成時的靜態提示態（綠勾 100% + 提示文字，不顯示 CTA 與 `×`）。
+    case completedQuiet(hint: String, waveToken: Int)
     case failed(message: String, retryTitle: String, shakeToken: Int)
 }
 
@@ -154,7 +156,7 @@ public struct SidebarNoticeItem: Identifiable, Equatable, Hashable, Sendable {
             switch state {
             case .downloading, .paused:
                 return .download
-            case .completed:
+            case .completed, .completedQuiet:
                 return .success
             case .failed:
                 return .error
@@ -198,7 +200,7 @@ public struct SidebarNoticeItem: Identifiable, Equatable, Hashable, Sendable {
             return true
         case .task(_, let state):
             switch state {
-            case .completed:
+            case .completed, .completedQuiet:
                 return false
             case .downloading, .paused, .failed:
                 return true

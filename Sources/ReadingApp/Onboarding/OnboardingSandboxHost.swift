@@ -86,9 +86,11 @@ public final class OnboardingSandboxHost {
         )
         let appState = AppState(service: service)
         let resolvedVerifier: any OnboardingAIVerifying = aiVerifier ?? ZeroQuotaOnboardingAIVerifier(transport: aiTransport)
+        let mockDownloadController = MockSandboxOnboardingTTSDownloadController()
         let controller = OnboardingController(
             speechService: speechService,
             aiVerifier: resolvedVerifier,
+            ttsDownloadController: mockDownloadController,
             initialPhase: initialPhase
         )
 
@@ -111,9 +113,13 @@ public final class OnboardingSandboxHost {
     ) -> OnboardingSandboxHost {
         let shouldShow = forceShowOnboarding ?? appState.shouldShowOnboardingOnLaunch()
         let resolvedVerifier: any OnboardingAIVerifying = aiVerifier ?? ZeroQuotaOnboardingAIVerifier(transport: aiTransport)
+        let liveDownloadController: (any OnboardingTTSDownloadControlling)? = (speechService as? CompositeSpeechService).map {
+            LiveOnboardingTTSDownloadController(speechService: $0)
+        }
         let controller = OnboardingController(
             speechService: speechService,
             aiVerifier: resolvedVerifier,
+            ttsDownloadController: liveDownloadController,
             initialPhase: shouldShow ? .iconReveal : .enteredMainApp
         )
         controller.applyInitialPreferences(appState.preferences)
@@ -138,7 +144,9 @@ public final class OnboardingSandboxHost {
             prefs.interfaceZoom = controller.selectedInterfaceZoom
             prefs.fontSize = controller.selectedFontSize
             prefs.speechRate = controller.selectedSpeechRate
-            prefs.speechEngine = controller.supportsLocalNeuralTTS ? controller.selectedSpeechEngine : .system
+            prefs.speechEngine = (controller.supportsLocalNeuralTTS && controller.kokoroDownloadState.isReady)
+                ? controller.selectedSpeechEngine
+                : .system
             prefs.systemSpeechVoiceId = controller.selectedSystemVoiceId
             prefs.neuralSpeechVoiceId = controller.selectedKokoroVoiceId
         }

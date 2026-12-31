@@ -44,6 +44,7 @@ public struct OnboardingPreviewRootView: View {
     @State private var isAwaitingSidebarCursorHandoff: Bool = false
     @State private var isAttachedToWindow: Bool = false
     @State private var cursorTracker = SimulatedCursorPositionTracker()
+    @State private var modalPresenter = GlossaWindowModalPresenter()
 
     public init(controller: OnboardingController) {
         self.controller = controller
@@ -139,7 +140,28 @@ public struct OnboardingPreviewRootView: View {
                 }
             )
             .zIndex(30)
+
+            GlossaWindowModalHostView(presenter: modalPresenter)
+                .zIndex(999)
         }
+        .environment(\.glossaModalPresenter, modalPresenter)
+        .glossaConfirmModal(
+            isPresented: controller.isCancelKokoroConfirmPresented,
+            spec: GlossaConfirmModalSpec(
+                title: "確定要取消下載 Kokoro-82M？",
+                message: "取消後將中止背景下載並維持使用 macOS 系統朗讀；之後仍可隨時在「設定 → 朗讀與測驗」重新下載。",
+                confirmTitle: "確認取消下載",
+                cancelTitle: "繼續下載",
+                role: .destructive
+            ),
+            palette: palette,
+            onCancel: {
+                controller.dismissCancelKokoroConfirm()
+            },
+            onConfirm: {
+                controller.confirmCancelKokoroDownload()
+            }
+        )
         .contentShape(Rectangle())
         .onTapGesture {
             if controller.isCursorHidden {
@@ -477,7 +499,7 @@ public struct OnboardingPreviewRootView: View {
         if let firstResponder = NSApp.keyWindow?.firstResponder, firstResponder is NSTextView {
             return event
         }
-        if controller.isAIPitchSheetPresented {
+        if controller.isAIPitchSheetPresented || controller.isCancelKokoroConfirmPresented || GlossaWindowModalPresenter.isAnyModalPresenting {
             return event
         }
 
@@ -1093,6 +1115,146 @@ private struct OnboardingWorkspaceStageView: View {
         }
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.42), value: controller.isLeftSidebarVisible)
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.42), value: controller.isMainNavSidebarVisible)
+        .overlay(alignment: .bottomLeading) {
+            OnboardingKokoroNoticeOverlay(controller: controller)
+                .zIndex(45)
+        }
+    }
+}
+
+// @elyx .scratch/phase7-6-onboarding-redesign/phase7-6-onboarding-flow.elyx#s05bVoiceKokoroDownloading
+/// 單一常駐的 Kokoro-82M 導覽列小卡：跨設定側欄（高）、全寬閱讀區（低）與主側欄（高）平滑位移，不閃爍不重建。
+private struct OnboardingKokoroNoticeOverlay: View {
+    @Environment(\.interfaceScale) private var uiScale
+    @Bindable var controller: OnboardingController
+    @State private var noticeQueue = SidebarNoticeQueue()
+    @State private var waveToken: Int = 0
+    @State private var shakeToken: Int = 0
+
+    private static let noticeId = "onboarding.kokoro.download"
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
+    private var leadingPadding: CGFloat {
+        switch controller.kokoroNoticePlacement {
+        case .settingsSidebar: return s.pt(20)
+        case .floatingBottomLeft: return s.pt(16)
+        case .mainSidebar: return s.pt(12)
+        }
+    }
+
+    private var bottomPadding: CGFloat {
+        switch controller.kokoroNoticePlacement {
+        case .settingsSidebar: return s.pt(68)
+        case .floatingBottomLeft: return s.pt(16)
+        case .mainSidebar: return s.pt(71)
+        }
+    }
+
+    var body: some View {
+        Group {
+            if controller.isKokoroNoticeCardVisible {
+                SidebarNoticeStackContainerView(
+                    queue: noticeQueue,
+                    palette: controller.palette
+                )
+                .frame(width: s.pt(SidebarNoticeMotionTokens.cardWidth))
+                .padding(.leading, leadingPadding)
+                .padding(.bottom, bottomPadding)
+                .transition(.opacity.combined(with: .offset(y: s.pt(12))))
+            }
+        }
+        .animation(.spring(response: 0.42, dampingFraction: 0.86), value: controller.kokoroNoticePlacement)
+        .animation(.easeOut(duration: 0.22), value: controller.isKokoroNoticeCardVisible)
+        .onAppear { syncNoticeCard(from: controller.kokoroDownloadState) }
+        .onChange(of: controller.kokoroDownloadState) { _, next in
+            syncNoticeCard(from: next)
+        }
+    }
+
+    private func syncNoticeCard(from state: OnboardingKokoroDownloadState) {
+        let totalMB = Int(Double(NeuralTTSModelState.expectedDownloadBytes) / (1024.0 * 1024.0))
+        switch state {
+        case .downloading(let progress, let received, let total):
+            let denom = max(1, total)
+            let receivedMB = Int((Double(received) / Double(denom) * Double(totalMB)).rounded())
+            noticeQueue.upsert(
+                SidebarNoticeItem(
+                    id: Self.noticeId,
+                    payload: .task(
+                        title: "下載 Kokoro-82M",
+                        state: .downloading(
+                            progress: progress,
+                            remainingText: "\(receivedMB)/\(totalMB) MB",
+                            canPause: false
+                        )
+                    )
+                ),
+                handlers: SidebarNoticeActionHandlers(
+                    onCancel: { controller.requestCancelKokoroDownload() }
+                ),
+                atFront: true
+            )
+        case .compiling(let progress):
+            noticeQueue.upsert(
+                SidebarNoticeItem(
+                    id: Self.noticeId,
+                    payload: .task(
+                        title: "下載 Kokoro-82M",
+                        state: .downloading(
+                            progress: progress,
+                            remainingText: "最佳化編譯中…",
+                            canPause: false
+                        )
+                    )
+                ),
+                handlers: SidebarNoticeActionHandlers(
+                    onCancel: { controller.requestCancelKokoroDownload() }
+                ),
+                atFront: true
+            )
+        case .failed(let message):
+            shakeToken += 1
+            noticeQueue.upsert(
+                SidebarNoticeItem(
+                    id: Self.noticeId,
+                    payload: .task(
+                        title: "下載 Kokoro-82M 失敗",
+                        state: .failed(
+                            message: message,
+                            retryTitle: "重試",
+                            shakeToken: shakeToken
+                        )
+                    )
+                ),
+                handlers: SidebarNoticeActionHandlers(
+                    onCancel: { controller.confirmCancelKokoroDownload() },
+                    onRetry: { controller.retryKokoroDownload() }
+                ),
+                atFront: true
+            )
+        case .ready(let installedBeforeOnboarding):
+            if installedBeforeOnboarding {
+                noticeQueue.dismiss(id: Self.noticeId, notify: false)
+            } else {
+                waveToken += 1
+                noticeQueue.upsert(
+                    SidebarNoticeItem(
+                        id: Self.noticeId,
+                        payload: .task(
+                            title: "Kokoro-82M 已就緒",
+                            state: .completedQuiet(
+                                hint: "導覽結束後即可選擇聲線",
+                                waveToken: waveToken
+                            )
+                        )
+                    ),
+                    handlers: SidebarNoticeActionHandlers(),
+                    atFront: true
+                )
+            }
+        case .notInstalled:
+            noticeQueue.dismiss(id: Self.noticeId, notify: false)
+        }
     }
 }
 
@@ -1119,6 +1281,7 @@ private struct OnboardingActiveMainNavSidebarHost: View {
             isArticlesPromptActive: isArticlesPromptActive,
             isArticlesClickable: isArticlesClickable,
             isWindowAttached: isAttachedToWindow,
+            showsKokoroNoticeSlot: controller.isKokoroNoticeCardVisible,
             palette: controller.palette,
             onSelectVocab: {
                 withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.32)) {

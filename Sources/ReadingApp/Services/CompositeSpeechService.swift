@@ -31,7 +31,13 @@ public final class CompositeSpeechService: SpeechSynthesizing, OnboardingSystemV
     public var neuralVoiceId: String = NeuralVoiceCatalog.defaultVoiceId
 
     /// 本機 TTS 模型生命週期狀態機。
-    public private(set) var modelState: NeuralTTSModelState = .notDownloaded
+    public private(set) var modelState: NeuralTTSModelState = .notDownloaded {
+        didSet {
+            onModelStateChanged?(modelState)
+        }
+    }
+    /// 模型狀態變更回呼（供導覽背景下載橋接同步進度與完成狀態）。
+    public var onModelStateChanged: (@MainActor (NeuralTTSModelState) -> Void)? = nil
     /// 本機磁碟上已下載的 TTS 聲線 ID（含預設 `af_heart`）。
     public private(set) var downloadedNeuralVoices: Set<String> = []
     /// 目前正在按需下載試聽的 TTS 聲線 ID（無則 nil）。
@@ -345,6 +351,7 @@ public final class CompositeSpeechService: SpeechSynthesizing, OnboardingSystemV
     // MARK: - Model Lifecycle (#123: Download -> Compile -> Ready / Cancel / Retry / Delete)
 
     public func startModelDownload(
+        autoSwitchEngineOnReady: Bool = true,
         onReadyAutoSwitch: @escaping @MainActor () -> Void
     ) {
         guard platformCapabilities.supportsLocalNeuralTTS else { return }
@@ -379,7 +386,9 @@ public final class CompositeSpeechService: SpeechSynthesizing, OnboardingSystemV
                 self.downloadedNeuralVoices.insert(NeuralVoiceCatalog.defaultVoiceId)
                 self.isNeuralModelLoadedInMemory = true
                 self.activeModelDownloadTask = nil
-                self.preferredEngine = .localNeural
+                if autoSwitchEngineOnReady {
+                    self.preferredEngine = .localNeural
+                }
                 onReadyAutoSwitch()
                 self.scheduleIdleUnloadIfNeeded()
             } catch is CancellationError {

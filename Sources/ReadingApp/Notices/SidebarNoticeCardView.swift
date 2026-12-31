@@ -323,10 +323,13 @@ struct SidebarNoticeCardView: View {
     }
 
     private var waveToken: Int? {
-        if case .task(_, .completed(_, let token)) = item.payload {
+        switch item.payload {
+        case .task(_, .completed(_, let token)),
+             .task(_, .completedQuiet(_, let token)):
             return token
+        default:
+            return nil
         }
-        return nil
     }
 
     private var shakeToken: Int? {
@@ -566,6 +569,16 @@ struct SidebarNoticeCardView: View {
                     }
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
+            case .completedQuiet(let hint, _):
+                taskProgressSection(
+                    progress: 1.0,
+                    isCompleted: true,
+                    rightText: ""
+                )
+                Text(hint)
+                    .font(s.font(11))
+                    .foregroundStyle(palette.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
             case .failed(let message, let retryTitle, _):
                 Text(message)
                     .font(s.font(11))
@@ -630,7 +643,7 @@ struct SidebarNoticeCardView: View {
                 }
             }
             .transition(.opacity)
-        case .completed:
+        case .completed, .completedQuiet:
             EmptyView()
         case .failed:
             SidebarNoticeCircleButton(

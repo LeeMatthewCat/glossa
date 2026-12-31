@@ -428,71 +428,125 @@ struct OnboardingSidebarView: View {
     // MARK: - Step ④ Voice Model, System Voice & Speech Rate (s05a)
 
     private var voiceSelectionPane: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            paneHeader(
-                title: "語音模型與聲線",
-                subtitle: controller.supportsLocalNeuralTTS
-                    ? "免下載即可選系統聲線，或背景下載神經語音。"
-                    : "挑選最順耳的 macOS 系統英文聲線與語速。"
-            )
+        let dlState = controller.kokoroDownloadState
+        let isBusy = dlState.isBusy
+        let isReady = dlState.isReady
+        let subtitle: String = {
+            if !controller.supportsLocalNeuralTTS {
+                return "挑選最順耳的 macOS 系統英文聲線與語速。"
+            }
+            if isReady {
+                return "Kokoro-82M 已下載並編譯完成！"
+            }
+            if isBusy {
+                return "神經語音已轉入背景下載，完成前先以系統聲線朗讀。"
+            }
+            return "免下載即可選系統聲線，或背景下載神經語音。"
+        }()
+        let nextTitle = isBusy ? "完成設定（繼續背景下載）" : "完成設定"
+
+        return VStack(alignment: .leading, spacing: 0) {
+            paneHeader(title: "語音模型與聲線", subtitle: subtitle)
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: s.pt(12)) {
                     // 雙引擎切換卡（Intel Mac 隱藏 Kokoro-82M 下載選項）
                     VStack(spacing: s.pt(7)) {
-                        systemEngineCard
-                        if controller.supportsLocalNeuralTTS {
-                            kokoroEngineEntryCard
+                        if controller.supportsLocalNeuralTTS && isReady {
+                            kokoroReadyEngineCard
+                        } else {
+                            systemEngineCard(isFallback: isBusy)
+                            if controller.supportsLocalNeuralTTS {
+                                kokoroEngineEntryCard
+                            }
                         }
                     }
 
-                    // 系統聲線清單（路徑 A）
-                    VStack(alignment: .leading, spacing: s.pt(6)) {
-                        HStack {
-                            Text("挑選系統聲線")
-                                .font(s.font(12, weight: .bold))
-                                .foregroundStyle(palette.inkSecondary)
-                            Spacer()
-                            Text("點擊即試聽")
-                                .font(s.font(10.5))
-                                .foregroundStyle(palette.inkMuted)
-                        }
+                    // 系統聲線清單（路徑 A：尚未啟動 Kokoro 下載且未就緒時顯示）
+                    if !isBusy && !isReady {
+                        VStack(alignment: .leading, spacing: s.pt(6)) {
+                            HStack {
+                                Text("挑選系統聲線")
+                                    .font(s.font(12, weight: .bold))
+                                    .foregroundStyle(palette.inkSecondary)
+                                Spacer()
+                                Text("點擊即試聽")
+                                    .font(s.font(10.5))
+                                    .foregroundStyle(palette.inkMuted)
+                            }
 
-                        ForEach(controller.onboardingSystemVoiceOptions) { option in
-                            systemVoiceRow(option: option)
+                            ForEach(controller.onboardingSystemVoiceOptions) { option in
+                                systemVoiceRow(option: option)
+                            }
                         }
                     }
 
-                    // 朗讀語速列
+                    // 朗讀語速列（就緒與下載期間仍可隨時微調語速並試聽）
                     speedSection
                 }
                 .padding(.vertical, s.pt(2))
             }
 
-            footerRow(showBack: true, nextTitle: "完成設定") {
+            if controller.isKokoroNoticeCardVisible {
+                Color.clear
+                    .frame(height: s.pt(dlState.isFailed ? 132 : (dlState.isReady ? 110 : 96)))
+                    .allowsHitTesting(false)
+            }
+
+            footerRow(showBack: true, nextTitle: nextTitle) {
                 controller.finish()
             }
-            .padding(.top, s.pt(14))
+            .padding(.top, s.pt(10))
         }
     }
 
-    private var systemEngineCard: some View {
+    private func systemEngineCard(isFallback: Bool) -> some View {
         VStack(alignment: .leading, spacing: s.pt(3)) {
             HStack {
                 Text("macOS 系統朗讀")
                     .font(s.font(12.5, weight: .bold))
-                    .foregroundStyle(palette.accent)
+                    .foregroundStyle(isFallback ? palette.inkPrimary : palette.accent)
                 Spacer()
-                Text("使用中 ✓")
-                    .font(s.font(10.5, weight: .bold))
-                    .foregroundStyle(palette.accent)
+                Text(isFallback ? "暫代朗讀" : "使用中 ✓")
+                    .font(s.font(10.5, weight: isFallback ? .regular : .bold))
+                    .foregroundStyle(isFallback ? palette.inkMuted : palette.accent)
             }
-            Text("免下載、立即選聲線朗讀")
+            Text(isFallback ? "目前：\(controller.resolvedOnboardingSystemVoiceDisplayName)" : "免下載、立即選聲線朗讀")
                 .font(s.font(11))
-                .foregroundStyle(palette.inkSecondary)
+                .foregroundStyle(isFallback ? palette.inkMuted : palette.inkSecondary)
         }
         .padding(.horizontal, s.pt(11))
         .padding(.vertical, s.pt(9))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(isFallback ? palette.bgSurface : palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
+                .stroke(isFallback ? palette.borderHairline : palette.accent, lineWidth: isFallback ? 1 : 1.2)
+        )
+    }
+
+    private var kokoroReadyEngineCard: some View {
+        VStack(alignment: .leading, spacing: s.pt(4)) {
+            HStack {
+                Text("Kokoro-82M 神經語音")
+                    .font(s.font(12.5, weight: .bold))
+                    .foregroundStyle(palette.accent)
+                Spacer()
+                Text("已就緒 ✓")
+                    .font(s.font(10.5, weight: .bold))
+                    .foregroundStyle(palette.hlMasteredDot)
+            }
+            Text(
+                controller.kokoroDownloadState == .ready(installedBeforeOnboarding: true)
+                    ? "已偵測到本機模型，無須重複下載 425 MB。"
+                    : "導覽結束進入主畫面後即可選擇聲線。"
+            )
+            .font(s.font(11))
+            .foregroundStyle(palette.inkSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, s.pt(12))
+        .padding(.vertical, s.pt(10))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
         .overlay(
@@ -502,34 +556,80 @@ struct OnboardingSidebarView: View {
     }
 
     private var kokoroEngineEntryCard: some View {
-        VStack(alignment: .leading, spacing: s.pt(3)) {
-            HStack(spacing: s.pt(6)) {
-                Text("Kokoro-82M 神經語音")
-                    .font(s.font(12.5, weight: .bold))
-                    .foregroundStyle(palette.inkPrimary)
-                    .lineLimit(1)
-                Spacer(minLength: s.pt(4))
-                Text("↓ 下載 425 MB")
-                    .font(s.font(10))
-                    .foregroundStyle(palette.inkPrimary)
-                    .lineLimit(1)
-                    .padding(.horizontal, s.pt(7))
-                    .padding(.vertical, s.pt(2))
-                    .background(palette.bgSurfaceSoft, in: Capsule())
-                    .overlay(Capsule().stroke(palette.borderStrong, lineWidth: 1))
+        let dlState = controller.kokoroDownloadState
+        let isBusy = dlState.isBusy
+        let pct = Int((dlState.progressFraction * 100.0).rounded())
+        let badgeText: String = {
+            switch dlState {
+            case .downloading: return "背景下載中 \(pct)%"
+            case .compiling: return "最佳化編譯中…"
+            case .failed: return "↻ 重試下載"
+            case .notInstalled, .ready: return "↓ 下載 425 MB"
             }
-            Text("28 組美英真人感聲線，背景下載不擋操作")
-                .font(s.font(11))
-                .foregroundStyle(palette.inkMuted)
+        }()
+        let descText: String = {
+            switch dlState {
+            case .downloading, .compiling:
+                return "下載進度顯示於左下角小卡，完成後可隨時挑選聲線。"
+            case .failed:
+                return "前次下載失敗，點擊重試（期間自動退回系統朗讀）。"
+            case .notInstalled, .ready:
+                return "28 組美英真人感聲線，背景下載不擋操作"
+            }
+        }()
+
+        return Button {
+            guard !isBusy else { return }
+            withAnimation(.easeOut(duration: 0.22)) {
+                if dlState.isFailed {
+                    controller.retryKokoroDownload()
+                } else {
+                    controller.startKokoroDownload()
+                }
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: s.pt(3.5)) {
+                HStack(spacing: s.pt(6)) {
+                    Text("Kokoro-82M 神經語音")
+                        .font(s.font(12.5, weight: .bold))
+                        .foregroundStyle(isBusy ? palette.accent : palette.inkPrimary)
+                        .lineLimit(1)
+                    Spacer(minLength: s.pt(4))
+                    if isBusy {
+                        Text(badgeText)
+                            .font(s.font(10, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(palette.accent)
+                            .lineLimit(1)
+                    } else {
+                        Text(badgeText)
+                            .font(s.font(10))
+                            .foregroundStyle(palette.inkPrimary)
+                            .lineLimit(1)
+                            .padding(.horizontal, s.pt(7))
+                            .padding(.vertical, s.pt(2))
+                            .background(palette.bgSurfaceSoft, in: Capsule())
+                            .overlay(Capsule().stroke(palette.borderStrong, lineWidth: 1))
+                    }
+                }
+                Text(descText)
+                    .font(s.font(11))
+                    .foregroundStyle(isBusy ? palette.inkSecondary : palette.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, s.pt(11))
+            .padding(.vertical, s.pt(9))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(isBusy ? palette.accentSoft : palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
+                    .stroke(isBusy ? palette.accent : palette.borderHairline, lineWidth: isBusy ? 1.2 : 1)
+            )
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, s.pt(11))
-        .padding(.vertical, s.pt(9))
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
-                .stroke(palette.borderHairline, lineWidth: 1)
-        )
+        .buttonStyle(.plain)
+        .disabled(isBusy)
+        .pointingHandHover()
     }
 
     private func systemVoiceRow(option: OnboardingSystemVoiceOption) -> some View {

@@ -944,6 +944,7 @@ public struct OnboardingMainNavSidebarView: View, Equatable {
     public var isArticlesPromptActive: Bool
     public var isArticlesClickable: Bool
     public var isWindowAttached: Bool
+    public var showsKokoroNoticeSlot: Bool
     public let palette: ThemePalette
     public var onSelectVocab: () -> Void
     public var onSelectArticles: () -> Void
@@ -956,6 +957,7 @@ public struct OnboardingMainNavSidebarView: View, Equatable {
         lhs.isArticlesPromptActive == rhs.isArticlesPromptActive &&
         lhs.isArticlesClickable == rhs.isArticlesClickable &&
         lhs.isWindowAttached == rhs.isWindowAttached &&
+        lhs.showsKokoroNoticeSlot == rhs.showsKokoroNoticeSlot &&
         lhs.palette.windowTitlebarHex == rhs.palette.windowTitlebarHex
     }
 
@@ -967,6 +969,7 @@ public struct OnboardingMainNavSidebarView: View, Equatable {
         isArticlesPromptActive: Bool = false,
         isArticlesClickable: Bool = false,
         isWindowAttached: Bool = true,
+        showsKokoroNoticeSlot: Bool = false,
         palette: ThemePalette,
         onSelectVocab: @escaping () -> Void = {},
         onSelectArticles: @escaping () -> Void = {}
@@ -978,6 +981,7 @@ public struct OnboardingMainNavSidebarView: View, Equatable {
         self.isArticlesPromptActive = isArticlesPromptActive
         self.isArticlesClickable = isArticlesClickable
         self.isWindowAttached = isWindowAttached
+        self.showsKokoroNoticeSlot = showsKokoroNoticeSlot
         self.palette = palette
         self.onSelectVocab = onSelectVocab
         self.onSelectArticles = onSelectArticles
@@ -1064,6 +1068,12 @@ public struct OnboardingMainNavSidebarView: View, Equatable {
             }
 
             Spacer()
+
+            if showsKokoroNoticeSlot {
+                Color.clear
+                    .frame(height: s.pt(108))
+                    .allowsHitTesting(false)
+            }
 
             Divider()
                 .overlay(palette.borderHairline)
