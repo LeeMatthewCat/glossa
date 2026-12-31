@@ -362,36 +362,80 @@ final class Onboarding42ControllerTests: XCTestCase {
         XCTAssertEqual(controller.workspaceMode, .vocabLibrary)
         XCTAssertFalse(controller.isCursorHidden)
 
-        // 先點亮右側詞族，1 秒後再顯示左側「點文章庫返回」提示；使用者可不限時間仔細閱讀整頁單字庫
+        // 先點亮右側「其他詞性與關聯字」（步驟 ①），使用者再推進至「字根拆解」（步驟 ②）→「詞素庫主頁」（步驟 ③）→「字卡拆解」（步驟 ④）
         controller.applyVocabDemoBeat(.highlightingWordFamily)
         XCTAssertEqual(controller.workspaceMode, .vocabLibrary)
         XCTAssertEqual(controller.savedOnboardingVocabLemma, "critical")
         XCTAssertFalse(controller.isCursorHidden)
 
-        controller.applyVocabDemoBeat(.awaitingArticlesNavClick)
+        controller.advanceVocabShowcaseToRootDrawer()
+        XCTAssertEqual(controller.vocabDemoBeat, .focusingRootDrawer)
         XCTAssertEqual(controller.workspaceMode, .vocabLibrary)
-        XCTAssertEqual(controller.savedOnboardingVocabLemma, "critical")
         XCTAssertFalse(controller.isCursorHidden)
 
-        // 在單字庫期間尚未點擊「文章庫」前，不得提早跳往第 3 句
-        controller.advanceFromVocabDemoToPhraseDemo()
-        XCTAssertEqual(controller.phase, .vocabLookupAndLibraryDemo)
-        XCTAssertEqual(controller.workspaceMode, .vocabLibrary)
-
-        // 使用者親手點擊「文章庫」回到文章閱讀器
-        controller.returnToReaderFromVocabLibrary()
-        XCTAssertEqual(controller.vocabDemoBeat, .returnedToReader)
-        XCTAssertEqual(controller.workspaceMode, .reader)
+        controller.openMorphemeLibraryFromVocabRootDrawer()
+        XCTAssertEqual(controller.vocabDemoBeat, .enteredMorphemeLibraryHome)
+        XCTAssertEqual(controller.workspaceMode, .morphemeLibraryHome)
         XCTAssertFalse(controller.isCursorHidden)
 
-        // 4. 回到閱讀器後推進至第 3 句：收起左側選單，且保留 critical 的「不會」收錄標記
-        controller.advanceFromVocabDemoToPhraseDemo()
+        // 支援從詞素庫主頁返回單字庫，再重新進入
+        controller.returnToVocabFromMorphemeHome()
+        XCTAssertEqual(controller.vocabDemoBeat, .focusingRootDrawer)
+        XCTAssertEqual(controller.workspaceMode, .vocabLibrary)
+        controller.openMorphemeLibraryFromVocabRootDrawer()
+        XCTAssertEqual(controller.workspaceMode, .morphemeLibraryHome)
+
+        // 步驟 ③ → 步驟 ④：進入 #1 critical 互動詞素字卡拆解頁，支援切換 crit / -ical 方塊
+        controller.openMorphemeCardBrowseFromHome()
+        XCTAssertEqual(controller.vocabDemoBeat, .enteredMorphemeCardBrowse)
+        XCTAssertEqual(controller.workspaceMode, .morphemeCardBrowse)
+        XCTAssertEqual(controller.selectedMorphemeBrowseTile, .rootCrit)
+        controller.selectMorphemeBrowseTile(.affixIcal)
+        XCTAssertEqual(controller.selectedMorphemeBrowseTile, .affixIcal)
+
+        // 支援從字卡返回詞素庫主頁，再點進字卡並直接返回閱讀區繼續 Unit 9（絕不進入測驗）
+        controller.returnToMorphemeHomeFromCardBrowse()
+        XCTAssertEqual(controller.workspaceMode, .morphemeLibraryHome)
+        controller.openMorphemeCardBrowseFromHome()
+        XCTAssertEqual(controller.selectedMorphemeBrowseTile, .rootCrit)
+
+        controller.returnToReaderFromMorphemeTour()
         XCTAssertEqual(controller.phase, .manualPhraseExpandDemo)
+        XCTAssertEqual(controller.workspaceMode, .reader)
         XCTAssertEqual(controller.focusedUnitIndex, 9)
         XCTAssertFalse(controller.isMainNavSidebarVisible)
-        XCTAssertEqual(controller.workspaceMode, .reader)
         XCTAssertEqual(controller.criticalFamiliarity, .unknown)
         XCTAssertEqual(controller.savedOnboardingVocabLemma, "critical")
+
+        // 保留舊呼叫相容驗證：在單字庫／詞素庫直接點返回文章庫同樣回到 Unit 9
+        let compatController = OnboardingController(speechService: speech)
+        compatController.jumpToPhase42Start()
+        compatController.triggerInteractiveUnit7Translation()
+        compatController.advanceFromInteractiveUnit7ToUnit8()
+        compatController.applyVocabDemoBeat(.awaitingVocabNavClick)
+        compatController.openVocabLibraryFromSidebar()
+        compatController.applyVocabDemoBeat(.awaitingArticlesNavClick)
+        compatController.returnToReaderFromVocabLibrary()
+        XCTAssertEqual(compatController.vocabDemoBeat, .returnedToReader)
+        XCTAssertEqual(compatController.workspaceMode, .reader)
+        compatController.advanceFromVocabDemoToPhraseDemo()
+        XCTAssertEqual(compatController.phase, .manualPhraseExpandDemo)
+        XCTAssertEqual(compatController.focusedUnitIndex, 9)
+    }
+
+    func testOnboardingDirectoryStrictlyUsesMorphemeLibraryTerminology() throws {
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let onboardingDir = repoRoot.appendingPathComponent("Sources/ReadingApp/Onboarding", isDirectory: true)
+        let files = try FileManager.default.contentsOfDirectory(at: onboardingDir, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" }
+        for file in files {
+            let content = try String(contentsOf: file, encoding: .utf8)
+            XCTAssertFalse(content.contains("字根庫"), "\(file.lastPathComponent) 不得使用過時名詞「字根庫」，須統一為「詞素庫」")
+        }
     }
 
     // MARK: - #99 第 3 句由使用者親手「多包一字」補選完整片語

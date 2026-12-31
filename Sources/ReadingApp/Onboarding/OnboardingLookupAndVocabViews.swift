@@ -933,13 +933,18 @@ private struct OnboardingExpandRightButtonLabel: View {
     }
 }
 
-/// 導覽主選單側邊欄：1:1 對齊 `RootShellView` 左側 216pt 導覽列，支援引導使用者親手點擊「單字庫」與「文章庫」。
+/// 導覽主選單側邊欄：1:1 對齊 `RootShellView` 左側 216pt 導覽列（含文章庫／單字庫／詞素庫／測驗／設定）。
 public struct OnboardingMainNavSidebarView: View, Equatable {
     @Environment(\.interfaceScale) private var uiScale
 
     public var isVocabActive: Bool
+    public var isMorphemeActive: Bool
     public var vocabCount: Int
     public var articlesCount: Int
+    public var morphemeCountLabel: String
+    public var selectedTheme: AppTheme
+    public var sidebarGuideTitle: String?
+    public var sidebarGuideDetail: String?
     public var isVocabPromptActive: Bool
     public var isArticlesPromptActive: Bool
     public var isArticlesClickable: Bool
@@ -951,8 +956,13 @@ public struct OnboardingMainNavSidebarView: View, Equatable {
 
     public nonisolated static func == (lhs: OnboardingMainNavSidebarView, rhs: OnboardingMainNavSidebarView) -> Bool {
         lhs.isVocabActive == rhs.isVocabActive &&
+        lhs.isMorphemeActive == rhs.isMorphemeActive &&
         lhs.vocabCount == rhs.vocabCount &&
         lhs.articlesCount == rhs.articlesCount &&
+        lhs.morphemeCountLabel == rhs.morphemeCountLabel &&
+        lhs.selectedTheme == rhs.selectedTheme &&
+        lhs.sidebarGuideTitle == rhs.sidebarGuideTitle &&
+        lhs.sidebarGuideDetail == rhs.sidebarGuideDetail &&
         lhs.isVocabPromptActive == rhs.isVocabPromptActive &&
         lhs.isArticlesPromptActive == rhs.isArticlesPromptActive &&
         lhs.isArticlesClickable == rhs.isArticlesClickable &&
@@ -963,8 +973,13 @@ public struct OnboardingMainNavSidebarView: View, Equatable {
 
     public init(
         isVocabActive: Bool,
+        isMorphemeActive: Bool = false,
         vocabCount: Int = 1,
         articlesCount: Int = 1,
+        morphemeCountLabel: String = "2,995",
+        selectedTheme: AppTheme = .paper,
+        sidebarGuideTitle: String? = nil,
+        sidebarGuideDetail: String? = nil,
         isVocabPromptActive: Bool = false,
         isArticlesPromptActive: Bool = false,
         isArticlesClickable: Bool = false,
@@ -975,8 +990,13 @@ public struct OnboardingMainNavSidebarView: View, Equatable {
         onSelectArticles: @escaping () -> Void = {}
     ) {
         self.isVocabActive = isVocabActive
+        self.isMorphemeActive = isMorphemeActive
         self.vocabCount = vocabCount
         self.articlesCount = articlesCount
+        self.morphemeCountLabel = morphemeCountLabel
+        self.selectedTheme = selectedTheme
+        self.sidebarGuideTitle = sidebarGuideTitle
+        self.sidebarGuideDetail = sidebarGuideDetail
         self.isVocabPromptActive = isVocabPromptActive
         self.isArticlesPromptActive = isArticlesPromptActive
         self.isArticlesClickable = isArticlesClickable
@@ -996,11 +1016,7 @@ public struct OnboardingMainNavSidebarView: View, Equatable {
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: s.pt(9)) {
-                Text("G")
-                    .font(s.font(14, weight: .bold, design: .serif))
-                    .foregroundStyle(palette.accentInk)
-                    .frame(width: s.pt(24), height: s.pt(24))
-                    .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
+                OnboardingFlatIconView(theme: selectedTheme, size: s.pt(26), showSquircleTile: true)
 
                 Text("Glossa")
                     .font(s.font(15, weight: .semibold))
@@ -1013,7 +1029,7 @@ public struct OnboardingMainNavSidebarView: View, Equatable {
                     .foregroundStyle(palette.inkMuted)
                     .frame(width: s.pt(26), height: s.pt(26))
             }
-            .padding(.horizontal, s.pt(10))
+            .padding(.horizontal, s.pt(6))
             .padding(.top, s.pt(14))
             .padding(.bottom, s.pt(18))
 
@@ -1022,7 +1038,7 @@ public struct OnboardingMainNavSidebarView: View, Equatable {
                     title: "文章庫",
                     systemImage: "doc.text",
                     count: articlesCount,
-                    isActive: !isVocabActive,
+                    isActive: !isVocabActive && !isMorphemeActive,
                     isPromptPulsing: isArticlesPromptActive,
                     isClickable: isArticlesClickable || isArticlesPromptActive,
                     helpText: "點擊回到文章繼續導覽",
@@ -1043,6 +1059,14 @@ public struct OnboardingMainNavSidebarView: View, Equatable {
                 .zIndex(isVocabPromptActive ? 20 : 1)
 
                 navRowVisual(
+                    title: "詞素庫",
+                    systemImage: "character.book.closed",
+                    countText: morphemeCountLabel,
+                    isActive: isMorphemeActive,
+                    isPromptPulsing: false
+                )
+
+                navRowVisual(
                     title: "測驗",
                     systemImage: "rectangle.on.rectangle.angled",
                     count: nil,
@@ -1051,19 +1075,23 @@ public struct OnboardingMainNavSidebarView: View, Equatable {
                 )
             }
 
-            if isVocabPromptActive {
+            if let guideTitle = sidebarGuideTitle, let guideDetail = sidebarGuideDetail {
+                sidebarGuidanceCard(title: guideTitle, detail: guideDetail)
+                    .padding(.top, s.pt(16))
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            } else if isVocabPromptActive {
                 sidebarGuidanceCard(
-                    title: "點一下「單字庫」",
-                    detail: "critical 與自動帶入的詞族已收進單字庫，點擊上方「單字庫」看看整理好的詞條。"
+                    title: "已加入單字庫！",
+                    detail: "點上方「單字庫」，看看剛存下的 critical 與詞根拆解。"
                 )
-                .padding(.top, s.pt(14))
+                .padding(.top, s.pt(16))
                 .transition(.opacity.combined(with: .move(edge: .top)))
             } else if isArticlesPromptActive {
                 sidebarGuidanceCard(
                     title: "看完後點「文章庫」返回",
                     detail: "可以慢慢瀏覽整個單字庫頁面；準備好後，點擊上方「文章庫」回到文章繼續導覽。"
                 )
-                .padding(.top, s.pt(14))
+                .padding(.top, s.pt(16))
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
@@ -1099,6 +1127,7 @@ public struct OnboardingMainNavSidebarView: View, Equatable {
         }
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28), value: isVocabPromptActive)
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28), value: isArticlesPromptActive)
+        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.24), value: sidebarGuideTitle)
     }
 
     @ViewBuilder
@@ -1140,14 +1169,15 @@ public struct OnboardingMainNavSidebarView: View, Equatable {
     private func navRowVisual(
         title: String,
         systemImage: String,
-        count: Int?,
+        count: Int? = nil,
+        countText: String? = nil,
         isActive: Bool,
         isPromptPulsing: Bool
     ) -> some View {
         OnboardingPulsingNavRowVisual(
             title: title,
             systemImage: systemImage,
-            count: count,
+            countText: countText ?? count.map { "\($0)" },
             isActive: isActive,
             isPromptPulsing: isPromptPulsing,
             shouldPulse: isWindowAttached && isPromptPulsing,
@@ -1174,7 +1204,7 @@ private struct OnboardingPulsingNavRowVisual: View {
 
     let title: String
     let systemImage: String
-    let count: Int?
+    let countText: String?
     let isActive: Bool
     let isPromptPulsing: Bool
     let shouldPulse: Bool
@@ -1191,8 +1221,8 @@ private struct OnboardingPulsingNavRowVisual: View {
             Text(title)
                 .font(s.font(14, weight: (isActive || isPromptPulsing) ? .semibold : .medium))
             Spacer()
-            if let count {
-                Text("\(count)")
+            if let countText {
+                Text(countText)
                     .font(s.font(12.5, weight: (isActive || isPromptPulsing) ? .semibold : .medium))
                     .monospacedDigit()
                     .foregroundStyle((isActive || isPromptPulsing) ? palette.accent : palette.inkMuted)
@@ -1238,7 +1268,8 @@ private struct OnboardingPulsingNavRowVisual: View {
     }
 }
 
-/// 導覽單字庫詞族展示頁：1:1 對齊 `VocabLibraryView` 左側清單（含自動收錄之其他詞性與關聯字）＋右側詞條詳情（含「出現於」加入原句卡片），並在聚焦時點亮「其他詞性與關聯字」卡片與說明提示。
+// @elyx .scratch/phase7-6-onboarding-redesign/phase7-6-onboarding-flow.elyx#s08VocabFocus1
+/// 導覽單字庫詞族展示頁：支援階段三 步驟 ①（點亮「其他詞性與關聯字」）與步驟 ②（點亮全寬「字根拆解」並跳轉詞素庫）。
 public struct OnboardingVocabLibraryShowcaseView: View, Equatable {
     @Environment(\.interfaceScale) private var uiScale
 
@@ -1246,8 +1277,11 @@ public struct OnboardingVocabLibraryShowcaseView: View, Equatable {
     public let sourceArticleTitle: String
     public let sourceSentenceText: String
     public let highlightWordFamily: Bool
+    public let focusRootDrawer: Bool
     public let calloutText: String
     public let palette: ThemePalette
+    public var onNextToRootDrawer: (() -> Void)?
+    public var onOpenMorphemeLibrary: (() -> Void)?
     public var onReturnToSourceSentence: (() -> Void)?
 
     public nonisolated static func == (lhs: OnboardingVocabLibraryShowcaseView, rhs: OnboardingVocabLibraryShowcaseView) -> Bool {
@@ -1255,6 +1289,7 @@ public struct OnboardingVocabLibraryShowcaseView: View, Equatable {
         lhs.sourceArticleTitle == rhs.sourceArticleTitle &&
         lhs.sourceSentenceText == rhs.sourceSentenceText &&
         lhs.highlightWordFamily == rhs.highlightWordFamily &&
+        lhs.focusRootDrawer == rhs.focusRootDrawer &&
         lhs.calloutText == rhs.calloutText &&
         lhs.palette.windowTitlebarHex == rhs.palette.windowTitlebarHex
     }
@@ -1264,26 +1299,34 @@ public struct OnboardingVocabLibraryShowcaseView: View, Equatable {
         sourceArticleTitle: String = OnboardingArticleFixture.titleEnglish,
         sourceSentenceText: String = OnboardingPhase42Fixtures.unit8English,
         highlightWordFamily: Bool,
+        focusRootDrawer: Bool = false,
         calloutText: String,
         palette: ThemePalette,
+        onNextToRootDrawer: (() -> Void)? = nil,
+        onOpenMorphemeLibrary: (() -> Void)? = nil,
         onReturnToSourceSentence: (() -> Void)? = nil
     ) {
         self.spec = spec
         self.sourceArticleTitle = sourceArticleTitle
         self.sourceSentenceText = sourceSentenceText
         self.highlightWordFamily = highlightWordFamily
+        self.focusRootDrawer = focusRootDrawer
         self.calloutText = calloutText
         self.palette = palette
+        self.onNextToRootDrawer = onNextToRootDrawer
+        self.onOpenMorphemeLibrary = onOpenMorphemeLibrary
         self.onReturnToSourceSentence = onReturnToSourceSentence
     }
 
     private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     public var body: some View {
+        let spotlightFamily = highlightWordFamily && !focusRootDrawer
         HStack(spacing: 0) {
             OnboardingVocabMasterListPaneView(spec: spec, palette: palette)
-                .frame(width: s.pt(256))
+                .frame(width: s.pt(264))
                 .background(palette.bgCanvas)
+                .opacity(focusRootDrawer ? 0.52 : 1.0)
                 .overlay(alignment: .trailing) {
                     Rectangle()
                         .fill(palette.borderHairline)
@@ -1291,15 +1334,19 @@ public struct OnboardingVocabLibraryShowcaseView: View, Equatable {
                 }
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: s.pt(14)) {
                     OnboardingVocabDetailHeaderView(
                         spec: spec,
                         sourceArticleTitle: sourceArticleTitle,
                         palette: palette
                     )
                     .equatable()
+                    .opacity(focusRootDrawer ? 0.55 : 1.0)
 
-                    HStack(alignment: .top, spacing: s.pt(28)) {
+                    // 階段三 步驟 ②：全寬字根拆解抽屜（s08 弱化、s09 點亮並緊貼暖底引導卡）
+                    vocabRootDrawerSection(isSpotlighted: focusRootDrawer)
+
+                    HStack(alignment: .top, spacing: s.pt(24)) {
                         OnboardingVocabLeftDetailColumnView(
                             spec: spec,
                             sourceArticleTitle: sourceArticleTitle,
@@ -1309,38 +1356,184 @@ public struct OnboardingVocabLibraryShowcaseView: View, Equatable {
                         )
                         .equatable()
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .opacity(focusRootDrawer ? 0.55 : 1.0)
 
-                        rightWordFamilyColumn
-                            .frame(width: s.pt(296), alignment: .leading)
+                        rightWordFamilyColumn(isSpotlighted: spotlightFamily)
+                            .frame(width: s.pt(320), alignment: .leading)
+                            .opacity(focusRootDrawer ? 0.52 : 1.0)
                     }
-                    .padding(.top, s.pt(22))
+                    .padding(.top, s.pt(4))
                 }
-                .frame(maxWidth: s.pt(1040), alignment: .leading)
-                .padding(.horizontal, s.pt(28))
-                .padding(.top, s.pt(26))
-                .padding(.bottom, s.pt(56))
+                .frame(maxWidth: s.pt(960), alignment: .leading)
+                .padding(.horizontal, s.pt(30))
+                .padding(.top, s.pt(22))
+                .padding(.bottom, s.pt(48))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(palette.bgCanvas)
         }
+        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.30), value: focusRootDrawer)
     }
 
-    // MARK: - Right Detail Word Family Column (Only Part That Animates on highlightWordFamily)
+    // MARK: - Full-Width Word Root Drawer (s08 Dimmed -> s09 Spotlighted)
 
-    private var rightWordFamilyColumn: some View {
-        VStack(alignment: .leading, spacing: s.pt(12)) {
-            VStack(alignment: .leading, spacing: s.pt(14)) {
-                HStack(spacing: s.pt(6)) {
-                    Text("其他詞性與關聯字")
-                        .font(s.font(14, weight: .semibold))
-                        .foregroundStyle(highlightWordFamily ? palette.accent : palette.inkSecondary)
+    private func vocabRootDrawerSection(isSpotlighted: Bool) -> some View {
+        VStack(alignment: .leading, spacing: s.pt(9)) {
+            VStack(alignment: .leading, spacing: s.pt(8)) {
+                HStack(spacing: s.pt(8)) {
+                    Text("字根拆解")
+                        .font(s.font(13, weight: .bold))
+                        .foregroundStyle(isSpotlighted ? palette.accent : palette.inkPrimary)
 
-                    if highlightWordFamily {
+                    if isSpotlighted {
                         HStack(spacing: s.pt(3)) {
                             Image(systemName: "sparkles")
-                                .font(s.icon(10, weight: .bold))
+                                .font(s.icon(9.5, weight: .bold))
+                            Text("詞族串聯")
+                                .font(s.font(10.5, weight: .bold))
+                        }
+                        .foregroundStyle(palette.accent)
+                        .padding(.horizontal, s.pt(8))
+                        .padding(.vertical, s.pt(2.5))
+                        .background(palette.accentSoft, in: Capsule())
+                    }
+
+                    Text("crit- 判斷、區分")
+                        .font(s.font(11, weight: .bold))
+                        .foregroundStyle(palette.rootActiveInk)
+                        .padding(.horizontal, s.pt(8))
+                        .padding(.vertical, s.pt(3))
+                        .background(palette.rootActiveBg, in: RoundedRectangle(cornerRadius: s.pt(5), style: .continuous))
+
+                    Text("+")
+                        .font(s.font(11.5, weight: .bold))
+                        .foregroundStyle(palette.inkMuted)
+
+                    Text("-ical 形容詞")
+                        .font(s.font(11, weight: .medium))
+                        .foregroundStyle(palette.affixInk)
+                        .padding(.horizontal, s.pt(8))
+                        .padding(.vertical, s.pt(3))
+                        .background(palette.affixBg, in: RoundedRectangle(cornerRadius: s.pt(5), style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: s.pt(5), style: .continuous)
+                                .stroke(palette.affixBorder, lineWidth: 1)
+                        )
+
+                    Spacer(minLength: s.pt(4))
+
+                    Button {
+                        onOpenMorphemeLibrary?()
+                    } label: {
+                        Text("在詞素庫查看 crit →")
+                            .font(s.font(11, weight: .bold))
+                            .foregroundStyle(palette.accentInk)
+                            .padding(.horizontal, s.pt(10))
+                            .frame(height: s.pt(25))
+                            .background(palette.accent, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .pointingHandHover()
+
+                    Text("收合")
+                        .font(s.font(11))
+                        .foregroundStyle(palette.inkMuted)
+                        .padding(.horizontal, s.pt(8))
+                        .frame(height: s.pt(25))
+                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
+                                .stroke(palette.borderHairline, lineWidth: 1)
+                        )
+                }
+
+                Text("同字根詞 · crit（判斷、區分 · 希臘語）→ 做出判斷的、關鍵的")
+                    .font(s.font(11.5, weight: .bold))
+                    .foregroundStyle(palette.accent)
+
+                HStack(spacing: s.pt(7)) {
+                    Text("同族常用詞：")
+                        .font(s.font(11))
+                        .foregroundStyle(palette.inkMuted)
+                    ForEach(["● critical", "crisis 危機 +", "critic 批評家 +", "criterion 準則 +"], id: \.self) { label in
+                        Text(label)
+                            .font(s.font(11))
+                            .foregroundStyle(palette.inkPrimary)
+                            .padding(.horizontal, s.pt(8))
+                            .padding(.vertical, s.pt(3.5))
+                            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
+                                    .stroke(palette.borderHairline, lineWidth: 1)
+                            )
+                    }
+                    Spacer()
+                }
+
+                HStack(spacing: s.pt(7)) {
+                    Text("同源變體：")
+                        .font(s.font(11))
+                        .foregroundStyle(palette.inkMuted)
+                    Text("crit (critical)")
+                        .font(s.font(11, weight: .bold))
+                        .foregroundStyle(palette.variantActiveInk)
+                        .padding(.horizontal, s.pt(8))
+                        .padding(.vertical, s.pt(3.5))
+                        .background(palette.variantActiveBg, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
+                    ForEach(["cern (concern / discern) →", "cert (certain / certify) →"], id: \.self) { label in
+                        Text(label)
+                            .font(s.font(11))
+                            .foregroundStyle(palette.variantInk)
+                            .padding(.horizontal, s.pt(8))
+                            .padding(.vertical, s.pt(3.5))
+                            .background(palette.variantBg, in: RoundedRectangle(cornerRadius: s.pt(6), style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: s.pt(6), style: .continuous)
+                                    .stroke(palette.variantBorder, lineWidth: 1)
+                            )
+                    }
+                    Spacer()
+                }
+            }
+            .padding(.horizontal, s.pt(15))
+            .padding(.vertical, s.pt(12))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(12), style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: s.pt(12), style: .continuous)
+                    .stroke(isSpotlighted ? palette.accent : palette.borderHairline, lineWidth: isSpotlighted ? 1.5 : 1)
+            )
+            .opacity(isSpotlighted ? 1.0 : 0.52)
+
+            if isSpotlighted {
+                OnboardingInlineSpotlightCalloutCard(
+                    bodyText: "點開字根就能看見同源詞族與變體拼法（crit / cern / cert）；點擊右上角「在詞素庫查看 crit →」，帶你進入詞素庫深入探索整個詞族。",
+                    ctaTitle: "進入詞素庫 crit ›",
+                    palette: palette,
+                    onAction: { onOpenMorphemeLibrary?() }
+                )
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+    }
+
+    // MARK: - Right Detail Word Family Column
+
+    private func rightWordFamilyColumn(isSpotlighted: Bool) -> some View {
+        VStack(alignment: .leading, spacing: s.pt(10)) {
+            VStack(alignment: .leading, spacing: s.pt(12)) {
+                HStack(spacing: s.pt(6)) {
+                    Text("其他詞性與關聯字")
+                        .font(s.font(13.5, weight: .bold))
+                        .foregroundStyle(isSpotlighted ? palette.accent : palette.inkSecondary)
+
+                    if isSpotlighted {
+                        HStack(spacing: s.pt(3)) {
+                            Image(systemName: "sparkles")
+                                .font(s.icon(9.5, weight: .bold))
                             Text("自動整理")
-                                .font(s.font(11, weight: .semibold))
+                                .font(s.font(10.5, weight: .bold))
                         }
                         .foregroundStyle(palette.accent)
                         .padding(.horizontal, s.pt(7))
@@ -1355,48 +1548,28 @@ public struct OnboardingVocabLibraryShowcaseView: View, Equatable {
                 OnboardingVocabRelatedGroupsView(spec: spec, palette: palette)
                     .equatable()
             }
-            .padding(s.pt(16))
+            .padding(s.pt(15))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(11), style: .continuous))
+            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(12), style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: s.pt(11), style: .continuous)
+                RoundedRectangle(cornerRadius: s.pt(12), style: .continuous)
                     .stroke(
-                        highlightWordFamily ? palette.accent : palette.borderHairline,
-                        lineWidth: highlightWordFamily ? 1.8 : 1
+                        isSpotlighted ? palette.accent : palette.borderHairline,
+                        lineWidth: isSpotlighted ? 1.5 : 1
                     )
             )
-            .shadow(
-                color: highlightWordFamily ? palette.accent.opacity(0.20) : Color.clear,
-                radius: highlightWordFamily ? s.pt(16) : 0,
-                x: 0,
-                y: highlightWordFamily ? s.pt(6) : 0
-            )
-            .scaleEffect(highlightWordFamily ? 1.015 : 1.0)
 
-            if highlightWordFamily && !calloutText.isEmpty {
-                HStack(alignment: .top, spacing: s.pt(9)) {
-                    Image(systemName: "sparkles")
-                        .font(s.icon(13, weight: .semibold))
-                        .foregroundStyle(palette.accent)
-                        .padding(.top, s.pt(2))
-
-                    Text(calloutText)
-                        .font(s.font(13, weight: .medium))
-                        .foregroundStyle(palette.inkPrimary)
-                        .lineSpacing(s.pt(3))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(s.pt(12))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: s.pt(10), style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
-                        .stroke(palette.accent.opacity(0.35), lineWidth: 1)
+            if isSpotlighted && !calloutText.isEmpty {
+                OnboardingInlineSpotlightCalloutCard(
+                    bodyText: calloutText,
+                    ctaTitle: "下一步：看字根拆解 →",
+                    palette: palette,
+                    onAction: { onNextToRootDrawer?() }
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.36), value: highlightWordFamily)
+        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.32), value: isSpotlighted)
     }
 }
 

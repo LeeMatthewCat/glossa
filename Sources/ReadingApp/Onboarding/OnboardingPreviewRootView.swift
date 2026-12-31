@@ -754,17 +754,10 @@ public struct OnboardingPreviewRootView: View {
     private func runUnit8PostInteractionBeatIfNeeded(beat: OnboardingVocabDemoBeat, generation: Int) async {
         switch beat {
         case .showingVocabLibrary:
-            guard await sleepWhile(phase: .vocabLookupAndLibraryDemo, generation: generation, milliseconds: 750) else { return }
+            guard await sleepWhile(phase: .vocabLookupAndLibraryDemo, generation: generation, milliseconds: 520) else { return }
             guard controller.vocabDemoBeat == .showingVocabLibrary else { return }
-            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.36)) {
+            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.34)) {
                 controller.applyVocabDemoBeat(.highlightingWordFamily)
-            }
-
-        case .highlightingWordFamily:
-            guard await sleepWhile(phase: .vocabLookupAndLibraryDemo, generation: generation, milliseconds: 1000) else { return }
-            guard controller.vocabDemoBeat == .highlightingWordFamily else { return }
-            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.32)) {
-                controller.applyVocabDemoBeat(.awaitingArticlesNavClick)
             }
 
         case .returnedToReader:
@@ -1080,7 +1073,8 @@ private struct OnboardingWorkspaceStageView: View {
     let isAttachedToWindow: Bool
 
     var body: some View {
-        let isVocabMode = controller.workspaceMode == .vocabLibrary
+        let mode = controller.workspaceMode
+        let isCoveringReader = mode != .reader
 
         HStack(spacing: 0) {
             if controller.isLeftSidebarVisible {
@@ -1102,12 +1096,49 @@ private struct OnboardingWorkspaceStageView: View {
                     keepTitleCursorForSidebarHandoff: keepTitleCursorForSidebarHandoff,
                     isWindowAttached: isAttachedToWindow
                 )
-                .opacity(isVocabMode ? 0.0 : 1.0)
-                .allowsHitTesting(!isVocabMode)
+                .opacity(isCoveringReader ? 0.0 : 1.0)
+                .allowsHitTesting(!isCoveringReader)
 
-                if isVocabMode {
+                switch mode {
+                case .vocabLibrary:
                     OnboardingVocabShowcaseHost(controller: controller)
                         .transition(.opacity)
+                case .morphemeLibraryHome:
+                    OnboardingMorphemeLibraryHomeView(
+                        palette: controller.palette,
+                        onBackToVocab: {
+                            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28)) {
+                                controller.returnToVocabFromMorphemeHome()
+                            }
+                        },
+                        onOpenCardBrowse: {
+                            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28)) {
+                                controller.openMorphemeCardBrowseFromHome()
+                            }
+                        }
+                    )
+                    .transition(.opacity)
+                case .morphemeCardBrowse:
+                    OnboardingMorphemeCardBrowseView(
+                        selectedTile: controller.selectedMorphemeBrowseTile,
+                        palette: controller.palette,
+                        onSelectTile: { tile in
+                            controller.selectMorphemeBrowseTile(tile)
+                        },
+                        onBackToMorphemeHome: {
+                            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28)) {
+                                controller.returnToMorphemeHomeFromCardBrowse()
+                            }
+                        },
+                        onReturnToReaderUnit9: {
+                            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.34)) {
+                                controller.returnToReaderFromMorphemeTour()
+                            }
+                        }
+                    )
+                    .transition(.opacity)
+                case .reader:
+                    EmptyView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1268,15 +1299,41 @@ private struct OnboardingActiveMainNavSidebarHost: View {
         let isVocabPromptActive = isVocabPhase && vocabBeat == .awaitingVocabNavClick
         let isArticlesPromptActive = isVocabPhase && vocabBeat == .awaitingArticlesNavClick
         let isArticlesClickable = isVocabPhase
-            && (vocabBeat == .showingVocabLibrary || vocabBeat == .highlightingWordFamily || vocabBeat == .awaitingArticlesNavClick)
+            && (vocabBeat == .showingVocabLibrary
+                || vocabBeat == .highlightingWordFamily
+                || vocabBeat == .focusingRootDrawer
+                || vocabBeat == .enteredMorphemeLibraryHome
+                || vocabBeat == .enteredMorphemeCardBrowse
+                || vocabBeat == .awaitingArticlesNavClick)
         let savedCount = controller.savedOnboardingVocabLemma == nil
             ? 0
             : (1 + OnboardingPhase42Fixtures.criticalLookupSpec.posFamily.count + OnboardingPhase42Fixtures.criticalLookupSpec.synonyms.count)
+        let guideCopy: (String, String)? = {
+            guard isVocabPhase else { return nil }
+            switch vocabBeat {
+            case .awaitingVocabNavClick:
+                return ("已加入單字庫！", "點上方「單字庫」，看看剛存下的 critical 與詞根拆解。")
+            case .showingVocabLibrary, .highlightingWordFamily:
+                return ("步驟 ①：自動整理詞族", "先看右側高亮相近詞與衍生詞性，左側清單也會一併收錄。")
+            case .focusingRootDrawer:
+                return ("步驟 ②：跳轉詞素庫", "點擊字根抽屜的「在詞素庫查看 crit →」，縱向串聯整個同源詞族。")
+            case .enteredMorphemeLibraryHome:
+                return ("詞素庫導覽 ①：詞族總覽", "看完同源變體與常用字清單後，點 #1 critical 深入字卡拆解。")
+            case .enteredMorphemeCardBrowse:
+                return ("詞素庫導覽 ②：字卡拆解", "可點擊不同詞素方塊；看完後點下方返回閱讀區繼續導覽。")
+            default:
+                return nil
+            }
+        }()
 
         OnboardingMainNavSidebarView(
             isVocabActive: controller.workspaceMode == .vocabLibrary,
+            isMorphemeActive: controller.workspaceMode == .morphemeLibraryHome || controller.workspaceMode == .morphemeCardBrowse,
             vocabCount: savedCount,
-            articlesCount: 1,
+            articlesCount: controller.savedOnboardingVocabLemma == nil ? 1 : 0,
+            selectedTheme: controller.selectedTheme,
+            sidebarGuideTitle: guideCopy?.0,
+            sidebarGuideDetail: guideCopy?.1,
             isVocabPromptActive: isVocabPromptActive,
             isArticlesPromptActive: isArticlesPromptActive,
             isArticlesClickable: isArticlesClickable,
@@ -1307,8 +1364,19 @@ private struct OnboardingVocabShowcaseHost: View {
             sourceArticleTitle: OnboardingArticleFixture.titleEnglish,
             sourceSentenceText: OnboardingPhase42Fixtures.unit8English,
             highlightWordFamily: controller.vocabDemoBeat >= .highlightingWordFamily,
+            focusRootDrawer: controller.vocabDemoBeat == .focusingRootDrawer,
             calloutText: OnboardingPhase42Fixtures.vocabWordFamilyCallout,
             palette: controller.palette,
+            onNextToRootDrawer: {
+                withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.30)) {
+                    controller.advanceVocabShowcaseToRootDrawer()
+                }
+            },
+            onOpenMorphemeLibrary: {
+                withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.30)) {
+                    controller.openMorphemeLibraryFromVocabRootDrawer()
+                }
+            },
             onReturnToSourceSentence: {
                 withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.32)) {
                     controller.returnToReaderFromVocabLibrary()

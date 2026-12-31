@@ -358,13 +358,21 @@ public enum OnboardingClosingBeat: Int, Equatable, Sendable {
 
 // MARK: - Phase 4-2 Sub-States & Timeline Beats
 
-/// 導覽舞台右側主內容區模式（閱讀器 vs. 單字庫詞族展示）。
+/// 導覽舞台右側主內容區模式（閱讀器 vs. 單字庫 vs. 詞素庫主頁 vs. 詞素庫字卡拆解）。
 public enum OnboardingWorkspaceMode: Equatable, Sendable {
     case reader
     case vocabLibrary
+    case morphemeLibraryHome
+    case morphemeCardBrowse
 }
 
-/// Phase 4-2 第 2 句（Unit 8）：點字查詳情、點擊「加入單字庫」、1/2/3 三段熟悉度與單字庫詞族互動節拍。
+/// 階段三步驟 ④（`#1 critical`）目前選取的互動詞素方塊。
+public enum OnboardingMorphemeBrowseTile: Equatable, Sendable {
+    case rootCrit
+    case affixIcal
+}
+
+/// Phase 4-2 ＋ 7-6 階段三：點字查詳情、1/2/3 熟悉度，與四步「單字庫 → 詞素庫」深入導覽節拍。
 public enum OnboardingVocabDemoBeat: Int, CaseIterable, Comparable, Equatable, Sendable {
     case focusArrived = 0
     case cursorApproachingTranslate = 1
@@ -383,8 +391,11 @@ public enum OnboardingVocabDemoBeat: Int, CaseIterable, Comparable, Equatable, S
     case awaitingVocabNavClick = 14
     case showingVocabLibrary = 15
     case highlightingWordFamily = 16
-    case awaitingArticlesNavClick = 17
-    case returnedToReader = 18
+    case focusingRootDrawer = 17
+    case enteredMorphemeLibraryHome = 18
+    case enteredMorphemeCardBrowse = 19
+    case awaitingArticlesNavClick = 20
+    case returnedToReader = 21
 
     public static func < (lhs: OnboardingVocabDemoBeat, rhs: OnboardingVocabDemoBeat) -> Bool {
         lhs.rawValue < rhs.rawValue
@@ -525,6 +536,7 @@ public final class OnboardingController {
 
     // Phase 4-2 狀態屬性
     public private(set) var workspaceMode: OnboardingWorkspaceMode = .reader
+    public private(set) var selectedMorphemeBrowseTile: OnboardingMorphemeBrowseTile = .rootCrit
     public private(set) var isMainNavSidebarVisible: Bool = false
     public private(set) var vocabDemoBeat: OnboardingVocabDemoBeat = .focusArrived { didSet { syncDerivedState() } }
     public private(set) var phraseDemoBeat: OnboardingPhraseDemoBeat = .focusArrived { didSet { syncDerivedState() } }
@@ -1180,6 +1192,9 @@ public final class OnboardingController {
              .awaitingVocabNavClick,
              .showingVocabLibrary,
              .highlightingWordFamily,
+             .focusingRootDrawer,
+             .enteredMorphemeLibraryHome,
+             .enteredMorphemeCardBrowse,
              .awaitingArticlesNavClick,
              .returnedToReader:
             criticalFamiliarity = .unknown
@@ -1187,11 +1202,62 @@ public final class OnboardingController {
         }
 
         isMainNavSidebarVisible = beat >= .mainSidebarSlidingOut
-        if beat >= .showingVocabLibrary && beat < .returnedToReader {
+        switch beat {
+        case .showingVocabLibrary, .highlightingWordFamily, .focusingRootDrawer, .awaitingArticlesNavClick:
             workspaceMode = .vocabLibrary
-        } else {
+        case .enteredMorphemeLibraryHome:
+            workspaceMode = .morphemeLibraryHome
+        case .enteredMorphemeCardBrowse:
+            workspaceMode = .morphemeCardBrowse
+        default:
             workspaceMode = .reader
         }
+    }
+
+    /// 階段三 步驟 ① → 步驟 ②：從「其他詞性與關聯字」推進至全寬「字根拆解」。
+    public func advanceVocabShowcaseToRootDrawer() {
+        guard phase == .vocabLookupAndLibraryDemo,
+              vocabDemoBeat == .showingVocabLibrary || vocabDemoBeat == .highlightingWordFamily else {
+            return
+        }
+        applyVocabDemoBeat(.focusingRootDrawer)
+    }
+
+    /// 階段三 步驟 ② → 步驟 ③：從單字庫字根抽屜進入詞素庫 `crit` 主頁。
+    public func openMorphemeLibraryFromVocabRootDrawer() {
+        guard phase == .vocabLookupAndLibraryDemo, vocabDemoBeat == .focusingRootDrawer else { return }
+        applyVocabDemoBeat(.enteredMorphemeLibraryHome)
+    }
+
+    /// 階段三 步驟 ③ 返回列：返回單字庫 `critical` 字根拆解步驟。
+    public func returnToVocabFromMorphemeHome() {
+        guard phase == .vocabLookupAndLibraryDemo, vocabDemoBeat == .enteredMorphemeLibraryHome else { return }
+        applyVocabDemoBeat(.focusingRootDrawer)
+    }
+
+    /// 階段三 步驟 ③ → 步驟 ④：點進 `#1 critical` 互動詞素字卡拆解瀏覽頁。
+    public func openMorphemeCardBrowseFromHome() {
+        guard phase == .vocabLookupAndLibraryDemo, vocabDemoBeat == .enteredMorphemeLibraryHome else { return }
+        selectedMorphemeBrowseTile = .rootCrit
+        applyVocabDemoBeat(.enteredMorphemeCardBrowse)
+    }
+
+    /// 階段三 步驟 ④ 返回列：返回詞素庫 `crit` 主頁。
+    public func returnToMorphemeHomeFromCardBrowse() {
+        guard phase == .vocabLookupAndLibraryDemo, vocabDemoBeat == .enteredMorphemeCardBrowse else { return }
+        applyVocabDemoBeat(.enteredMorphemeLibraryHome)
+    }
+
+    /// 階段三 步驟 ④ 互動：切換展開 `crit` 字根詳情或 `-ical` 詞綴詳情。
+    public func selectMorphemeBrowseTile(_ tile: OnboardingMorphemeBrowseTile) {
+        selectedMorphemeBrowseTile = tile
+    }
+
+    /// 階段三 步驟 ④ 完成：直接返回閱讀區並銜接 Unit 9（不進入任何測驗階段）。
+    public func returnToReaderFromMorphemeTour() {
+        guard phase == .vocabLookupAndLibraryDemo else { return }
+        applyVocabDemoBeat(.returnedToReader)
+        advanceFromVocabDemoToPhraseDemo()
     }
 
     /// Unit 8（使用者親手操作）：點擊左側主導覽列「單字庫」進入單字庫頁面。
@@ -1200,11 +1266,14 @@ public final class OnboardingController {
         applyVocabDemoBeat(.showingVocabLibrary)
     }
 
-    /// Unit 8（使用者親手操作）：看完單字庫後，點擊左側主導覽列「文章庫」回到文章閱讀頁。
+    /// Unit 8（使用者親手操作）：看完單字庫／詞素庫後，點擊左側主導覽列「文章庫」回到文章閱讀頁。
     public func returnToReaderFromVocabLibrary() {
         guard phase == .vocabLookupAndLibraryDemo,
               vocabDemoBeat == .showingVocabLibrary
                 || vocabDemoBeat == .highlightingWordFamily
+                || vocabDemoBeat == .focusingRootDrawer
+                || vocabDemoBeat == .enteredMorphemeLibraryHome
+                || vocabDemoBeat == .enteredMorphemeCardBrowse
                 || vocabDemoBeat == .awaitingArticlesNavClick else {
             return
         }
@@ -1592,6 +1661,7 @@ public final class OnboardingController {
 
     private func resetPhase42State(resetDrafts: Bool) {
         workspaceMode = .reader
+        selectedMorphemeBrowseTile = .rootCrit
         isMainNavSidebarVisible = false
         vocabDemoBeat = .focusArrived
         phraseDemoBeat = .focusArrived
