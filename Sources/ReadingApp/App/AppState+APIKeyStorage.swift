@@ -97,6 +97,7 @@ extension AppState {
 
         let keychainStore = dualAPIKeyStore.keychainStore
         let yieldNanos = preKeychainPromptYieldNanoseconds
+        let settleNanos = postCheck1SettleNanoseconds
 
         let task = Task<Bool, Never> { @MainActor [weak self] in
             guard let self else { return false }
@@ -160,7 +161,14 @@ extension AppState {
                     self?.keychainSyncGuideState = .authorizing(attempt: 2)
                 }
 
+                // Give macOS securityd a brief moment to commit the updated "Always Allow" ACL
+                // from Check 1 before Check 2 reads, preventing a spurious 2nd prompt.
+                if settleNanos > 0 {
+                    try? await Task.sleep(nanoseconds: settleNanos)
+                }
+
                 // Check 2: verify whether Check 1 granted "Always Allow" (no interaction required).
+                // Strictly stop at 2 interactive reads max so macOS can never pop a 3rd dialog.
                 let check2 = keychainStore.readConsolidatedItemDirectly(allowUserInteraction: true)
                 switch check2.result {
                 case .authFailed(let status):
@@ -173,10 +181,7 @@ extension AppState {
                     keychainStore.invalidateCache()
                     return .noKeys
                 case .found:
-                    // Always confirm permanent authorization via a silent non-interactive probe so a fast
-                    // Touch ID / Enter (< 350ms) on Check 2 can never falsely record "Always Allow".
-                    let silentProbe = keychainStore.readConsolidatedItemDirectly(allowUserInteraction: false)
-                    if case .found = silentProbe.result, !silentProbe.requiredUserInteraction {
+                    if !check2.requiredUserInteraction {
                         return .permanentSuccess
                     }
                     keychainStore.invalidateCache()

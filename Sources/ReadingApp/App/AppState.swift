@@ -108,6 +108,7 @@ public final class AppState {
     @ObservationIgnored var activeKeychainAuthTask: Task<Bool, Never>? = nil
     @ObservationIgnored var lastKeychainAuthError: APIKeyStorageError? = nil
     @ObservationIgnored var preKeychainPromptYieldNanoseconds: UInt64 = 30_000_000
+    @ObservationIgnored var postCheck1SettleNanoseconds: UInt64 = 250_000_000
     public var preferences: AppPreferences
     public var aiSettings: AISettingsConfig = AISettingsConfig()
     public var aiRuntimeRevision: Int = 0
