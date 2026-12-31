@@ -96,7 +96,6 @@ extension AppState {
         }
 
         let keychainStore = dualAPIKeyStore.keychainStore
-        let yieldNanos = preKeychainPromptYieldNanoseconds
         let settleNanos = postCheck1SettleNanoseconds
 
         let task = Task<Bool, Never> { @MainActor [weak self] in
@@ -132,16 +131,7 @@ extension AppState {
             }
 
             // Phase 1: Show full-window dark scrim + bottom guide before opening the OS dialog.
-            self.keychainSyncGuideState = .authorizing(attempt: 1)
-
-            // Give SwiftUI one short tick to paint the dark scrim + bottom guide before the OS modal opens.
-            if yieldNanos > 0 {
-                try? await Task.sleep(nanoseconds: yieldNanos)
-            } else {
-                await Task.yield()
-            }
-
-            let outcome: TwoCheckOutcome = await Task.detached(priority: .userInitiated) { [weak self] in
+            let outcome: TwoCheckOutcome = await self.runWithKeychainSyncGuide { [weak self] in
                 // Check 1: loads consolidated item or auto-migrates legacy per-provider items.
                 do {
                     let loaded = try keychainStore.loadAllKeysUncached(allowUserInteraction: true)
@@ -189,9 +179,8 @@ extension AppState {
                     keychainStore.invalidateCache()
                     return .noKeys
                 }
-            }.value
+            }
 
-            self.keychainSyncGuideState = .hidden
             self.activeKeychainAuthTask = nil
 
             switch outcome {
@@ -218,6 +207,35 @@ extension AppState {
 
         activeKeychainAuthTask = task
         return await task.value
+    }
+
+    /// Displays the full-window Keychain sync guide, gives SwiftUI a brief redraw tick before
+    /// macOS opens its password dialog, executes `operation` off the main thread, and always
+    /// hides the guide on exit.
+    private func runWithKeychainSyncGuide<ResultValue: Sendable>(
+        initialAttempt: Int = 1,
+        operation: @escaping @Sendable () async -> ResultValue
+    ) async -> ResultValue {
+        keychainSyncGuideState = .authorizing(attempt: initialAttempt)
+        defer {
+            keychainSyncGuideState = .hidden
+        }
+
+        let yieldNanos = preKeychainPromptYieldNanoseconds
+        if yieldNanos > 0 {
+            try? await Task.sleep(nanoseconds: yieldNanos)
+        } else {
+            await Task.yield()
+        }
+
+        let detached = Task.detached(priority: .userInitiated) {
+            await operation()
+        }
+        return await withTaskCancellationHandler {
+            await detached.value
+        } onCancel: {
+            detached.cancel()
+        }
     }
 
     private func clearKeychainCachesAndRecordAuthFailure(error: APIKeyStorageError) {
@@ -368,24 +386,14 @@ extension AppState {
 
             case .requiresInteractiveAuth:
                 // Phase 1: Show full-window dark scrim + bottom guide before opening the OS dialog.
-                keychainSyncGuideState = .authorizing(attempt: 1)
-                let yieldNanos = preKeychainPromptYieldNanoseconds
-                if yieldNanos > 0 {
-                    try? await Task.sleep(nanoseconds: yieldNanos)
-                } else {
-                    await Task.yield()
-                }
-
-                let readResult: Result<[AIProviderKind: String], any Error> = await Task.detached(priority: .userInitiated) {
+                let readResult: Result<[AIProviderKind: String], any Error> = await runWithKeychainSyncGuide {
                     do {
                         let loaded = try keychainStore.loadAllKeysUncached(allowUserInteraction: true)
                         return .success(loaded.keys)
                     } catch {
                         return .failure(error)
                     }
-                }.value
-
-                keychainSyncGuideState = .hidden
+                }
 
                 switch readResult {
                 case .success(let loaded):
