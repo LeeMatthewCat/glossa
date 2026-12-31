@@ -45,11 +45,108 @@ public struct SystemKeychainBackend: KeychainBackend {
     /// Threshold above which a `SecItemCopyMatching` call is considered to have waited on a user dialog.
     public static let nonInteractiveThresholdSeconds: TimeInterval = 0.35
 
-    /// Serializes temporary process-global `SecKeychainSetUserInteractionAllowed(false)` toggles
-    /// used by non-interactive probes against the legacy file-based macOS Login Keychain.
-    private static let interactionLock = NSLock()
+    internal struct SecurityOps: Sendable {
+        let getUserInteractionAllowed: @Sendable () -> Bool
+        let setUserInteractionAllowed: @Sendable (Bool) -> Void
+        let copyMatching: @Sendable (_ service: String, _ account: String, _ allowUserInteraction: Bool) -> (status: OSStatus, data: Data?)
 
-    public init() {}
+        static let live = SecurityOps(
+            getUserInteractionAllowed: {
+                var allowed: DarwinBoolean = true
+                _ = SecKeychainGetUserInteractionAllowed(&allowed)
+                return allowed.boolValue
+            },
+            setUserInteractionAllowed: { allowed in
+                _ = SecKeychainSetUserInteractionAllowed(allowed)
+            },
+            copyMatching: { service, account, allowUserInteraction in
+                var query: [String: Any] = [
+                    kSecClass as String: kSecClassGenericPassword,
+                    kSecAttrService as String: service,
+                    kSecAttrAccount as String: account,
+                    kSecReturnData as String: true,
+                    kSecMatchLimit as String: kSecMatchLimitOne
+                ]
+                if !allowUserInteraction {
+                    // macOS legacy file-based Login Keychain ignores `kSecUseAuthenticationContext` and
+                    // `kSecUseAuthenticationUIFail` on `SecItemCopyMatching`; toggling
+                    // `SecKeychainSetUserInteractionAllowed(false)` reliably suppresses the OS password
+                    // dialog so Phase 0 silent probes return `errSecInteractionNotAllowed` immediately.
+                    let context = LAContext()
+                    context.interactionNotAllowed = true
+                    query[kSecUseAuthenticationContext as String] = context
+                    query[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail
+                }
+                var item: CFTypeRef?
+                let status = SecItemCopyMatching(query as CFDictionary, &item)
+                return (status, item as? Data)
+            }
+        )
+    }
+
+    internal final class UserInteractionCoordinator: @unchecked Sendable {
+        private let condition = NSCondition()
+        private var activeInteractiveReads = 0
+        private var activeSilentProbes = 0
+
+        func withInteractiveRead<T>(setAllowed: (Bool) -> Void, _ body: () -> T) -> T {
+            condition.lock()
+            // Register intent before waiting so newly arriving silent probes cannot starve this read.
+            activeInteractiveReads += 1
+            while activeSilentProbes > 0 {
+                condition.wait()
+            }
+            setAllowed(true)
+            condition.unlock()
+            defer {
+                condition.lock()
+                activeInteractiveReads -= 1
+                condition.broadcast()
+                condition.unlock()
+            }
+            return body()
+        }
+
+        func withSilentProbeIfAllowed<T>(getAllowed: () -> Bool, setAllowed: (Bool) -> Void, _ body: () -> T) -> T? {
+            condition.lock()
+            while activeSilentProbes > 0 && activeInteractiveReads == 0 {
+                condition.wait()
+            }
+            guard activeInteractiveReads == 0 else {
+                condition.unlock()
+                return nil
+            }
+            activeSilentProbes += 1
+            let previousAllowed = getAllowed()
+            setAllowed(false)
+            condition.unlock()
+            defer {
+                condition.lock()
+                setAllowed(activeInteractiveReads > 0 ? true : previousAllowed)
+                activeSilentProbes -= 1
+                condition.broadcast()
+                condition.unlock()
+            }
+            return body()
+        }
+    }
+
+    private static let sharedCoordinator = UserInteractionCoordinator()
+    private let coordinator: UserInteractionCoordinator
+    private let securityOps: SecurityOps
+
+    public init() {
+        self.coordinator = Self.sharedCoordinator
+        self.securityOps = .live
+    }
+
+    internal init(
+        coordinator: UserInteractionCoordinator = UserInteractionCoordinator(),
+        securityOps: SecurityOps
+    ) {
+        self.coordinator = coordinator
+        self.securityOps = securityOps
+    }
 
     public func itemExists(service: String, account: String) -> Bool {
         let query: [String: Any] = [
@@ -64,56 +161,48 @@ public struct SystemKeychainBackend: KeychainBackend {
     }
 
     public func readItem(service: String, account: String, allowUserInteraction: Bool) -> KeychainReadOutcome {
-        var query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
-
-        let start = CFAbsoluteTimeGetCurrent()
-        var item: CFTypeRef?
-        let status: OSStatus
+        let outcome: (status: OSStatus, data: Data?, elapsed: TimeInterval)?
         if !allowUserInteraction {
-            // macOS legacy file-based Login Keychain ignores `kSecUseAuthenticationContext` and
-            // `kSecUseAuthenticationUIFail` on `SecItemCopyMatching`; toggling
-            // `SecKeychainSetUserInteractionAllowed(false)` reliably suppresses the OS password
-            // dialog so Phase 0 silent probes return `errSecInteractionNotAllowed` immediately.
-            let context = LAContext()
-            context.interactionNotAllowed = true
-            query[kSecUseAuthenticationContext as String] = context
-            query[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail
-
-            status = Self.interactionLock.withLock {
-                var previousAllowed: DarwinBoolean = true
-                _ = SecKeychainGetUserInteractionAllowed(&previousAllowed)
-                _ = SecKeychainSetUserInteractionAllowed(false)
-                defer { _ = SecKeychainSetUserInteractionAllowed(previousAllowed.boolValue) }
-                return SecItemCopyMatching(query as CFDictionary, &item)
+            outcome = coordinator.withSilentProbeIfAllowed(
+                getAllowed: securityOps.getUserInteractionAllowed,
+                setAllowed: securityOps.setUserInteractionAllowed
+            ) {
+                let start = CFAbsoluteTimeGetCurrent()
+                let result = securityOps.copyMatching(service, account, false)
+                return (result.status, result.data, CFAbsoluteTimeGetCurrent() - start)
             }
         } else {
-            Self.interactionLock.withLock {
-                _ = SecKeychainSetUserInteractionAllowed(true)
+            outcome = coordinator.withInteractiveRead(
+                setAllowed: securityOps.setUserInteractionAllowed
+            ) {
+                let start = CFAbsoluteTimeGetCurrent()
+                let result = securityOps.copyMatching(service, account, true)
+                return (result.status, result.data, CFAbsoluteTimeGetCurrent() - start)
             }
-            status = SecItemCopyMatching(query as CFDictionary, &item)
         }
-        let elapsed = CFAbsoluteTimeGetCurrent() - start
-        let requiredInteraction = elapsed >= Self.nonInteractiveThresholdSeconds
 
-        if status == errSecSuccess {
-            guard let data = item as? Data else {
+        guard let outcome else {
+            return KeychainReadOutcome(
+                result: .authFailed(status: errSecInteractionNotAllowed),
+                requiredUserInteraction: false
+            )
+        }
+
+        let requiredInteraction = outcome.elapsed >= Self.nonInteractiveThresholdSeconds
+
+        if outcome.status == errSecSuccess {
+            guard let data = outcome.data else {
                 return KeychainReadOutcome(result: .error(status: errSecDecode), requiredUserInteraction: requiredInteraction)
             }
             return KeychainReadOutcome(result: .found(data), requiredUserInteraction: requiredInteraction)
         }
-        if status == errSecItemNotFound {
+        if outcome.status == errSecItemNotFound {
             return KeychainReadOutcome(result: .notFound, requiredUserInteraction: false)
         }
-        if KeychainAPIKeyStore.isAuthStatus(status) {
-            return KeychainReadOutcome(result: .authFailed(status: status), requiredUserInteraction: requiredInteraction)
+        if KeychainAPIKeyStore.isAuthStatus(outcome.status) {
+            return KeychainReadOutcome(result: .authFailed(status: outcome.status), requiredUserInteraction: requiredInteraction)
         }
-        return KeychainReadOutcome(result: .error(status: status), requiredUserInteraction: requiredInteraction)
+        return KeychainReadOutcome(result: .error(status: outcome.status), requiredUserInteraction: requiredInteraction)
     }
 
     public func writeItem(service: String, account: String, label: String, data: Data) -> OSStatus {
