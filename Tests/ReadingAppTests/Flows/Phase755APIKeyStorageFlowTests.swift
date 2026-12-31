@@ -643,6 +643,124 @@ final class Phase755APIKeyStorageFlowTests: XCTestCase {
         XCTAssertEqual(fAllowed.appState.apiKeyStorageMode, .localEncryptedFile)
     }
 
+    // MARK: - #205 Keychain -> Local File Abnormal Read Paths
+
+    func testSwitchKeychainToLocalFileShowsErrorToastWhenSilentProbeReportsUnavailable() async throws {
+        let f = try makeFixture(
+            mode: .keychain,
+            authorizedVersion: "1.9.0",
+            currentVersion: "2.0.0",
+            seedKeychain: [.google: "AIza-kc"]
+        )
+        defer { try? FileManager.default.removeItem(at: f.tempDir) }
+
+        f.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .error(status: errSecInternalComponent), requiredUserInteraction: false)
+        ])
+        let recorder = ReadAttemptRecorder()
+        recorder.attach(to: f.backend, observing: f.appState)
+
+        await f.appState.switchAPIKeyStorageMode(to: .localEncryptedFile)
+
+        let observed = recorder.snapshot()
+        XCTAssertEqual(observed.map(\.allowUI), [false])
+        XCTAssertEqual(observed.map(\.guideState), [.hidden])
+        XCTAssertEqual(f.appState.keychainSyncGuideState, .hidden)
+        XCTAssertFalse(f.appState.isSwitchingAPIKeyStorageMode)
+        XCTAssertEqual(f.appState.apiKeyStorageMode, .keychain)
+        XCTAssertEqual(f.prefsStore.storageMode, .keychain)
+        XCTAssertNil(f.appState.keychainDeniedFallbackContext)
+        XCTAssertFalse(f.localStore.fileExists)
+        XCTAssertEqual(f.backend.allAccounts(), [KeychainAPIKeyStore.consolidatedAccount])
+        if case .toast(let badge, let title, let description, _, _) = f.appState.sidebarNotices.items.first?.payload {
+            XCTAssertEqual(badge, .error)
+            XCTAssertEqual(title, "切換失敗")
+            XCTAssertFalse(description.isEmpty)
+        } else {
+            XCTFail("Expected failure toast when silent probe reports unavailable")
+        }
+    }
+
+    func testSwitchKeychainToLocalFileCompletesCleanlyWithoutGuideWhenSilentProbeReportsNoKeys() async throws {
+        let f = try makeFixture(
+            mode: .keychain,
+            authorizedVersion: "1.9.0",
+            currentVersion: "2.0.0",
+            seedKeychain: nil
+        )
+        defer { try? FileManager.default.removeItem(at: f.tempDir) }
+
+        // Legacy metadata exists without a consolidated item so probeSilentLoad() runs and
+        // returns `.noKeys` once both consolidated and legacy reads report `.notFound`.
+        f.backend.seedLegacy(provider: .google, value: "AIza-legacy")
+        XCTAssertTrue(f.appState.dualAPIKeyStore.keychainStore.hasAnyItemMetadata())
+        f.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .notFound, requiredUserInteraction: false),
+            KeychainReadOutcome(result: .notFound, requiredUserInteraction: false)
+        ])
+        let recorder = ReadAttemptRecorder()
+        recorder.attach(to: f.backend, observing: f.appState)
+
+        await f.appState.switchAPIKeyStorageMode(to: .localEncryptedFile)
+
+        let observed = recorder.snapshot()
+        XCTAssertEqual(observed.map(\.allowUI), [false, false])
+        XCTAssertTrue(observed.allSatisfy { $0.guideState == .hidden })
+        XCTAssertEqual(f.appState.keychainSyncGuideState, .hidden)
+        XCTAssertFalse(f.appState.isSwitchingAPIKeyStorageMode)
+        XCTAssertEqual(f.appState.apiKeyStorageMode, .localEncryptedFile)
+        XCTAssertEqual(f.prefsStore.storageMode, .localEncryptedFile)
+        XCTAssertNil(f.prefsStore.authorizedKeychainAppVersion)
+        XCTAssertNil(f.appState.keychainDeniedFallbackContext)
+        XCTAssertFalse(f.localStore.fileExists)
+        XCTAssertTrue(f.backend.allAccounts().isEmpty)
+        if case .toast(let badge, let title, _, _, _) = f.appState.sidebarNotices.items.first?.payload {
+            XCTAssertEqual(badge, .success)
+            XCTAssertEqual(title, "API 已切換至加密檔")
+        } else {
+            XCTFail("Expected success toast when silent probe reports no keys")
+        }
+    }
+
+    func testSwitchKeychainToLocalFileShowsErrorToastAndHidesGuideOnInteractiveSystemError() async throws {
+        let f = try makeFixture(
+            mode: .keychain,
+            authorizedVersion: "1.9.0",
+            currentVersion: "2.0.0",
+            seedKeychain: [.google: "AIza-kc"]
+        )
+        defer { try? FileManager.default.removeItem(at: f.tempDir) }
+
+        f.backend.enqueueReadOutcomes([
+            KeychainReadOutcome(result: .authFailed(status: errSecInteractionNotAllowed), requiredUserInteraction: false),
+            KeychainReadOutcome(result: .error(status: errSecInternalComponent), requiredUserInteraction: true)
+        ])
+        let recorder = ReadAttemptRecorder()
+        recorder.attach(to: f.backend, observing: f.appState)
+
+        await f.appState.switchAPIKeyStorageMode(to: .localEncryptedFile)
+
+        let observed = recorder.snapshot()
+        XCTAssertEqual(observed.map(\.allowUI), [false, true])
+        XCTAssertEqual(observed[0].guideState, .hidden)
+        XCTAssertEqual(observed[1].guideState, .authorizing(attempt: 1))
+        XCTAssertEqual(f.appState.keychainSyncGuideState, .hidden)
+        XCTAssertFalse(f.appState.isSwitchingAPIKeyStorageMode)
+        XCTAssertEqual(f.appState.apiKeyStorageMode, .keychain)
+        XCTAssertEqual(f.prefsStore.storageMode, .keychain)
+        XCTAssertNil(f.appState.keychainDeniedFallbackContext)
+        XCTAssertFalse(f.service.aiOrchestrator.isKeyReadFailureCoolingDown(for: .google))
+        XCTAssertFalse(f.localStore.fileExists)
+        XCTAssertEqual(f.backend.allAccounts(), [KeychainAPIKeyStore.consolidatedAccount])
+        if case .toast(let badge, let title, let description, _, _) = f.appState.sidebarNotices.items.first?.payload {
+            XCTAssertEqual(badge, .error)
+            XCTAssertEqual(title, "切換失敗")
+            XCTAssertFalse(description.isEmpty)
+        } else {
+            XCTFail("Expected failure toast on interactive non-denial system error")
+        }
+    }
+
     func testSkipMigrationSwitchesToEmptyLocalFileAndShowsRepasteToast() async throws {
         let f = try makeFixture(mode: .keychain, authorizedVersion: "1.9.0", currentVersion: "2.0.0")
         defer { try? FileManager.default.removeItem(at: f.tempDir) }
