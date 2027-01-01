@@ -5,6 +5,19 @@
     <link>https://github.com/LeeMatthewCat/glossa</link>
     <description>Glossa macOS 自動更新清單（EdDSA 簽章驗證）</description>
     <language>zh-Hant</language>
-    <!-- 每次發版由 Sparkle generate_appcast 產生簽章項目並推送至此檔案 -->
+    <!-- 每次發版由 Sparkle sign_update / generate_appcast 產生簽章項目並推送至此檔案 -->
+    <item>
+      <title>Glossa v0.1.0 (Public Preview)</title>
+      <pubDate>Fri, 01 Jan 2027 22:45:00 +0800</pubDate>
+      <sparkle:version>0.1.0</sparkle:version>
+      <sparkle:shortVersionString>0.1.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <sparkle:releaseNotesLink>https://github.com/LeeMatthewCat/glossa/releases/tag/v0.1.0</sparkle:releaseNotesLink>
+      <enclosure
+        url="https://github.com/LeeMatthewCat/glossa/releases/download/v0.1.0/Glossa-0.1.0.dmg"
+        sparkle:edSignature="v/69mciSOySlBDuAa5XAEJx+zBdTXtZYo52gu+n5Cs04jyKuIfttl7U8k/DxdWTThxX4w8zmvYvRAt6y8HX0BQ=="
+        length="51208399"
+        type="application/octet-stream" />
+    </item>
   </channel>
 </rss>

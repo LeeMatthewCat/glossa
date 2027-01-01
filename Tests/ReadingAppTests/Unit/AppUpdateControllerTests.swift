@@ -225,6 +225,30 @@ final class AppUpdateControllerTests: XCTestCase {
         XCTAssertTrue(appcast.contains("http://www.andymatuschak.org/xml-namespaces/sparkle"))
     }
 
+    func testSparklePublicEDKeyResourceIsValidEd25519PublicKey() throws {
+        let keyURL = repoRoot.appendingPathComponent("Resources/SparklePublicEDKey.txt")
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: keyURL.path),
+            "Resources/SparklePublicEDKey.txt 必須存在以提供正式版 Sparkle 2 驗票公鑰"
+        )
+
+        let trimmed = try String(contentsOf: keyURL, encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        XCTAssertFalse(trimmed.isEmpty, "Sparkle 公鑰不可為空")
+        XCTAssertFalse(trimmed.contains("\n"), "Sparkle 公鑰必須為單行純字串")
+        XCTAssertFalse(trimmed.localizedCaseInsensitiveContains("PRIVATE"), "專案內不可包含私鑰文字")
+        XCTAssertFalse(trimmed.contains("BEGIN"), "專案內不可包含 PEM 私鑰或標頭")
+        XCTAssertFalse(trimmed.contains("<"), "Resources/SparklePublicEDKey.txt 不可包含 XML 標籤")
+
+        let decoded = Data(base64Encoded: trimmed)
+        XCTAssertNotNil(decoded, "Sparkle 公鑰必須為合法 Base64 字串")
+        XCTAssertEqual(decoded?.count, 32, "Ed25519 公鑰解碼後長度應為 32 bytes")
+
+        let packageScript = try String(contentsOf: repoRoot.appendingPathComponent("scripts/package-mac-app.sh"), encoding: .utf8)
+        XCTAssertTrue(packageScript.contains("GLOSSA_SPARKLE_PUBLIC_ED_KEY"))
+        XCTAssertTrue(packageScript.contains("Resources/SparklePublicEDKey.txt"))
+    }
+
     func testAppUpdateStatePresentationCoversAllStatesConsistently() {
         let release = sampleRelease()
         let progress = AppUpdateDownloadProgress(

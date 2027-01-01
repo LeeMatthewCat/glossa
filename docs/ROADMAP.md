@@ -4,15 +4,10 @@
 
 ---
 
-## 發版前必辦提醒（v0.0.0 上線檢核）
+## 發版約定與 v0.1.0 上線檢核（Phase 7-7 已完成前置設定）
 
-- **補上 Sparkle 2 防竄改「驗票公鑰」（EdDSA `ed25519`）**：
-  - 目前 `Resources/` 內尚未放入 `SparklePublicEDKey.txt`，若未設定環境變數 `GLOSSA_SPARKLE_PUBLIC_ED_KEY` 就打包正式版，`Info.plist` 的 `SUPublicEDKey` 會是空字串；在 ad-hoc 簽章下 Sparkle 2 會拒絕啟動，導致正式版按「檢查更新」直接報錯。
-  - **發版前步驟**：執行 Sparkle 2 內附的 `generate_keys` 產生免費 `ed25519` 金鑰對 → 私鑰**僅保留於作者本機 Keychain（絕不提交至 Git）** → 將公鑰字串寫入 `Resources/SparklePublicEDKey.txt`（或於打包時透過 `GLOSSA_SPARKLE_PUBLIC_ED_KEY` 帶入）→ 重新執行 `bash scripts/package-mac-app.sh` 驗證正式版「檢查更新」可正常連線讀取 `appcast.xml`。
-- **正式發版改採日期版本號（CalVer `YY.MMDD.R`）**：
-  - Glossa 為直接面向使用者、迭代頻繁的 macOS 應用（非 SDK），且內部快取／資料結構版本（如 `AICacheVersion`）已獨立管理；改用 `YY.MMDD.R`（例如 `26.1226.1`，UI 顯示 `v26.1226.1`）可避免糾結 Minor/Patch，並在使用者回報問題時一眼對應發版日期。
-  - **相容性確認**：`Sources/ReadingCore/AppVersion.swift` 與 `scripts/read-version.sh` 的正則 `^[0-9]+\.[0-9]+\.[0-9]+` 已相容 `YY.MMDD.R`，且 Sparkle 2 逐段按數值比較（`26.1226.1 < 26.1226.2 < 27.0105.1`）。惟 1–9 月 `MMDD` 會帶前導零（如 `0105`），若未來接入要求嚴格 SemVer 的外部工具需留意。
-  - **發版前步驟**：將根目錄 `VERSION`（維持無 `v` 前綴）更新為當日首版 `YY.MMDD.1` → 放寬 `Tests/ReadingAppTests/GuardsAndPerf/AppVersionSyncTests.swift` 中寫死斷言為 `"0.0.0"` 的測試（改為驗證格式合法性）→ 視需要將 `AppVersion.swift` 與 `scripts/read-version.sh` 的錯誤提示改為 `MAJOR.MINOR.PATCH 或 YY.MMDD.R` → 打 Git tag `vYY.MMDD.R` 並在 Release 標題／README 標明目前穩定狀態（如公開預覽／穩定版）與更新日誌。
+- [x] **Sparkle 2 防竄改驗票公鑰（EdDSA `ed25519`）已完成設定（Phase 7-7 / #218）**：公鑰已寫入 `Resources/SparklePublicEDKey.txt`（打包時亦可由 `GLOSSA_SPARKLE_PUBLIC_ED_KEY` 覆蓋），私鑰**僅保留於作者本機 macOS Keychain（絕不提交至 Git）**。正式發布新版本時，以本機私鑰透過 Sparkle 2 `sign_update`／`generate_appcast` 簽出對應 `appcast.xml` 條目。
+- [x] **正式發版三段式語意化版本號（SemVer `MAJOR.MINOR.PATCH`，首版 `0.1.0`）已完成切換（Phase 7-7 / #217）**：根目錄 `VERSION` 已更新為 `0.1.0`（UI 顯示 `v0.1.0`）並放寬 `Tests/ReadingAppTests/GuardsAndPerf/AppVersionSyncTests.swift` 寫死斷言。對外版本號不與內部 Phase 編號硬綁，依改動份量遞增——修 Bug／小幅調整升 Patch（`0.1.0` → `0.1.1`）、完成新功能階段升 Minor（`0.1.0` → `0.2.0`）、達穩定正式版或重大跨代更新升 Major（`1.0.0`）；發布日期由 GitHub Release 與 Sparkle `appcast.xml` 自動記錄。正式對外發版時再打 Git tag `v0.1.0` 並於 Release 標題／README 標明公開預覽版與更新日誌。
 
 ---
 
@@ -51,4 +46,12 @@
 - **核心概念**：
   - 持續記錄每篇**文章**上次實際精讀到達的**聚焦句**位置。
   - 當使用者捲動離開上次閱讀位置時，在閱讀介面提供一個輕量定位按鈕，點擊即可平滑捲動並重新定位回上次閱讀到達的句子。
+
+## 5. AI 翻譯思考過程即時顯示（串流呈現模型推理文字）
+
+- **狀態**：未來想實作的功能（規劃中）
+- **解決的問題**：在執行**聚焦句**翻譯時，若**文字模型**（特別是具備推理能力的模型）需要較長思考時間，介面僅顯示轉圈圈的載入動畫，容易讓使用者產生乾等感，無法感知模型正在處理中。
+- **核心概念**：
+  - 當**文字模型**於翻譯過程中輸出推理／思考文字時，透過串流即時將思考內容顯示在介面中，讓使用者感受到模型正在分析語境與組織譯文，而不是單純看著載入轉圈。
+  - 譯文產生完成後，思考區塊可自動收合或切換為最終結果，維持閱讀區清爽；若所使用的模型不回傳推理文字，則自然退回既有載入指示。
 
