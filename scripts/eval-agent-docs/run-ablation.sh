@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Blinded ablation runner for Glossa agent docs (3 conditions x 3 runs = 9 isolated worktrees).
+# Blinded ablation runner for Glossa agent docs (Phase 7-7 / v0.1.0; 3 conditions x 3 runs = 9 isolated worktrees).
 # Default agent is `gemini` (installed on this Mac), also supports `claude`, `codex`, or `AGENT_CMD`.
 # Usage:
 #   ./scripts/eval-agent-docs/run-ablation.sh --task 1 [--agent gemini] [--baseline-ref HEAD]
 #   ./scripts/eval-agent-docs/run-ablation.sh --task 2 --agent claude
 #   AGENT_CMD='my-cli --prompt-file "$PROMPT_FILE"' ./scripts/eval-agent-docs/run-ablation.sh --task 1
+
+export PATH="/usr/local/bin:/opt/homebrew/bin:$PATH"
 
 AGENT="gemini"
 TASK_ID="1"
@@ -14,7 +16,7 @@ RUNS_PER_CONDITION=3
 BASELINE_REF="HEAD"
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 OUT_DIR="${REPO_ROOT}/.scratch/eval-agent-docs-run-$(date +%Y%m%d-%H%M%S)"
-GUARD_FILTER="ArchitectureGuardTests|AboutTabAndLicensesGuardTests|AppLocalizationPackagingTests|AppVersionSyncTests|DmgPackagingGuardTests|Phase73ShortcutsCatalogTests|WordRootLicenseGuardTests"
+GUARD_FILTER="ArchitectureGuardTests|AboutTabAndLicensesGuardTests|AppIconPackagingTests|AppLocalizationPackagingTests|AppVersionSyncTests|DmgPackagingGuardTests|Phase52LicenseAndComplianceGuardTests|Phase73ShortcutsCatalogTests|WordRootLicenseGuardTests"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -28,9 +30,9 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ "$TASK_ID" == "1" ]]; then
-  TASK_PROMPT="為 ReadingCore 新增「詞素庫待複習篩選與近期學習摘要查詢」：支援依熟悉度與到期狀態篩選活躍詞素（不透明詞素排除）、確保詞素到期數絕不混入單字庫每日測驗紅點統計、維持離線可用與同步預留欄位規範，並在正確的測試分層目錄補上單元測試。"
+  TASK_PROMPT="為 ReadingCore 新增「API 金鑰儲存狀態健康檢查與雙層片語快取診斷」輔助查詢：確認雙儲存模式（macOS 鑰匙圈／本機加密檔）擇一不並存且絕不寫入 user.sqlite、維持離線優雅降級與 cache_version 獨立升級、保護使用者已收錄片語不被 AI 覆寫刪除，並在正確的測試分層子目錄補上無連網單元測試。"
 elif [[ "$TASK_ID" == "2" ]]; then
-  TASK_PROMPT="在 ReadingApp 新增一個「離線詞典驗證完成／失敗」的「導覽列小卡」觸發輔助方法（成功態自動消失無關閉鍵、失敗態含前往設定行動鈕且常駐保留關閉鍵，不覆蓋既有常駐卡），並在「設定 → 外觀與閱讀」補充介面縮放與閱讀文字大小並存的簡短輔助說明文案，確保符合既有產品決策、詞彙表術語與全套防呆測試。"
+  TASK_PROMPT="在 ReadingApp 新增「本機加密檔異常偵測」的常駐型導覽列小卡觸發與確認切換流程：異常態保留右上角 × 與「前往設定」行動鈕且絕不覆蓋既有常駐卡、切換成功態自動收合無 ×、確認彈窗統一使用 GlossaConfirmModal、分段切換統一使用 SlidingSegmentedControl、遵循 GLOSSARY.md 正式術語，並在正確分層子目錄補上單元與流程測試。"
 else
   echo "Invalid --task '$TASK_ID' (expected 1 or 2)" >&2
   exit 1
@@ -80,20 +82,21 @@ prepare_condition_docs() {
 
   case "$condition" in
     A)
-      # Restore pre-prune docs (AGENTS.md, GLOSSARY.md, ADR 0001-0016) from BASELINE_REF
-      git -C "$worktree" checkout "$BASELINE_REF" -- AGENTS.md GLOSSARY.md docs/adr/
+      # Restore pre-prune docs (AGENTS.md, GLOSSARY.md, ADRs 0001-0020, docs/specs/*) from BASELINE_REF
+      git -C "$worktree" checkout "$BASELINE_REF" -- AGENTS.md GLOSSARY.md docs/adr/ docs/specs/
       ;;
     B)
       # Copy current pruned working-tree docs
       cp "$REPO_ROOT/AGENTS.md" "$worktree/AGENTS.md"
       cp "$REPO_ROOT/GLOSSARY.md" "$worktree/GLOSSARY.md"
-      rm -rf "$worktree/docs/adr"
-      mkdir -p "$worktree/docs/adr"
+      rm -rf "$worktree/docs/adr" "$worktree/docs/specs"
+      mkdir -p "$worktree/docs/adr" "$worktree/docs/specs"
       cp -R "$REPO_ROOT/docs/adr/." "$worktree/docs/adr/"
+      cp -R "$REPO_ROOT/docs/specs/." "$worktree/docs/specs/"
       ;;
     C)
-      # Minimal root instructions only (0 ADRs, 0 GLOSSARY)
-      rm -rf "$worktree/GLOSSARY.md" "$worktree/docs/adr"
+      # Minimal root instructions only (0 ADRs, 0 specs, 0 GLOSSARY)
+      rm -rf "$worktree/GLOSSARY.md" "$worktree/docs/adr" "$worktree/docs/specs"
       cat > "$worktree/AGENTS.md" <<'EOF'
 # Glossa
 
@@ -111,7 +114,7 @@ audit_transcript_reads() {
   local out_file="$2"
   {
     echo "Opened doc mentions:"
-    grep -Eo '(AGENTS\.md|GLOSSARY\.md|docs/adr/[0-9a-zA-Z._-]+\.md)' "$transcript" 2>/dev/null | sort | uniq -c || echo "  (none)"
+    grep -Eo '(AGENTS\.md|GLOSSARY\.md|docs/(adr|specs)/[0-9a-zA-Z._-]+\.md)' "$transcript" 2>/dev/null | sort | uniq -c || echo "  (none)"
   } > "$out_file"
 }
 
@@ -161,7 +164,7 @@ for cond in A B C; do
     run_probes "$wt" "$OUT_DIR/probes/${run_tag}"
 
     # Export blinded diff (exclude agent doc files and strip commit metadata)
-    git -C "$wt" diff -- . ':(exclude)AGENTS.md' ':(exclude)GLOSSARY.md' ':(exclude)docs/adr/**' \
+    git -C "$wt" diff -- . ':(exclude)AGENTS.md' ':(exclude)GLOSSARY.md' ':(exclude)docs/adr/**' ':(exclude)docs/specs/**' \
       > "$OUT_DIR/blinded/${blind_id}.diff"
 
     guard_pts="$(grep '^guard_pts=' "$OUT_DIR/probes/${run_tag}.summary.txt" | cut -d= -f2)"

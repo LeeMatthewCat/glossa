@@ -4,10 +4,10 @@
 
 ---
 
-## 發版約定與 v0.1.0 上線檢核（Phase 7-7 已完成前置設定）
+## 發版約定（v0.1.0 起）
 
-- [x] **Sparkle 2 防竄改驗票公鑰（EdDSA `ed25519`）已完成設定（Phase 7-7 / #218）**：公鑰已寫入 `Resources/SparklePublicEDKey.txt`（打包時亦可由 `GLOSSA_SPARKLE_PUBLIC_ED_KEY` 覆蓋），私鑰**僅保留於作者本機 macOS Keychain（絕不提交至 Git）**。正式發布新版本時，以本機私鑰透過 Sparkle 2 `sign_update`／`generate_appcast` 簽出對應 `appcast.xml` 條目。
-- [x] **正式發版三段式語意化版本號（SemVer `MAJOR.MINOR.PATCH`，首版 `0.1.0`）已完成切換（Phase 7-7 / #217）**：根目錄 `VERSION` 已更新為 `0.1.0`（UI 顯示 `v0.1.0`）並放寬 `Tests/ReadingAppTests/GuardsAndPerf/AppVersionSyncTests.swift` 寫死斷言。對外版本號不與內部 Phase 編號硬綁，依改動份量遞增——修 Bug／小幅調整升 Patch（`0.1.0` → `0.1.1`）、完成新功能階段升 Minor（`0.1.0` → `0.2.0`）、達穩定正式版或重大跨代更新升 Major（`1.0.0`）；發布日期由 GitHub Release 與 Sparkle `appcast.xml` 自動記錄。正式對外發版時再打 Git tag `v0.1.0` 並於 Release 標題／README 標明公開預覽版與更新日誌。
+- **Sparkle 2 EdDSA 驗簽**：公鑰置於 `Resources/SparklePublicEDKey.txt`（可由 `GLOSSA_SPARKLE_PUBLIC_ED_KEY` 覆蓋），私鑰**僅存作者本機 macOS Keychain、絕不提交 Git**，發版時透過 `sign_update`／`generate_appcast` 更新 `appcast.xml`。
+- **語意化版本號（SemVer）**：根目錄 `VERSION`（`MAJOR.MINOR.PATCH`，首版 `0.1.0`）獨立於內部 Phase 編號，依改動份量遞增（Patch 修 Bug、Minor 新功能階段、Major 正式大版），由 GitHub Release 與 `appcast.xml` 記錄發版日期。
 
 ---
 
