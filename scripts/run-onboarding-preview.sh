@@ -10,6 +10,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+source "$ROOT_DIR/scripts/app-bundle-common.sh"
 APP_NAME="Glossa 導覽預覽"
 APP_BUNDLE="$ROOT_DIR/.build/OnboardingPreview/$APP_NAME.app"
 BIN_PATH="$ROOT_DIR/.build/debug/ReadingApp"
@@ -32,12 +33,22 @@ pkill -f "$APP_NAME.app/Contents/MacOS" 2>/dev/null || true
 
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources/OnboardingIcons"
+write_zh_hant_lproj "$APP_BUNDLE" "$APP_NAME"
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/ReadingApp"
 chmod +x "$APP_BUNDLE/Contents/MacOS/ReadingApp"
+
+bash "$ROOT_DIR/scripts/embed-sparkle.sh" "$APP_BUNDLE"
 
 # 打包平面分層向量圖標來源（開場動畫 1~4 拍原生渲染用）
 if [[ -d "$ROOT_DIR/Resources/AppIconSource" ]]; then
   cp "$ROOT_DIR/Resources/AppIconSource/"*.svg "$APP_BUNDLE/Contents/Resources/OnboardingIcons/"
+fi
+
+# 打包離線參考辭典（供 7-6 導覽查詞與詞素庫預覽使用）
+if [[ -f "$ROOT_DIR/data/reference.sqlite" ]]; then
+  cp "$ROOT_DIR/data/reference.sqlite" "$APP_BUNDLE/Contents/Resources/reference.sqlite"
+elif [[ -f "$ROOT_DIR/data/sample_reference.sqlite" ]]; then
+  cp "$ROOT_DIR/data/sample_reference.sqlite" "$APP_BUNDLE/Contents/Resources/sample_reference.sqlite"
 fi
 
 # 打包 Finder / Dock 圖標（macOS 15 平面 icns + macOS 26+ Assets.car）
@@ -48,6 +59,14 @@ if [[ -f "$ROOT_DIR/Resources/Assets.car" ]]; then
   cp "$ROOT_DIR/Resources/Assets.car" "$APP_BUNDLE/Contents/Resources/Assets.car"
   ICON_NAME_PLIST_ENTRY="  <key>CFBundleIconName</key><string>AppIcon</string>"
 fi
+
+if [[ -d "$ROOT_DIR/.build/debug/ReadingApp_ReadingApp.bundle" ]]; then
+  cp -R "$ROOT_DIR/.build/debug/ReadingApp_ReadingApp.bundle" "$APP_BUNDLE/Contents/Resources/ReadingApp_ReadingApp.bundle"
+elif [[ -d "$ROOT_DIR/Sources/ReadingApp/Resources/WebRenderer" ]]; then
+  cp -R "$ROOT_DIR/Sources/ReadingApp/Resources/WebRenderer" "$APP_BUNDLE/Contents/Resources/WebRenderer"
+fi
+
+ZH_HANT_PLIST_FRAGMENT="$(zh_hant_info_plist_fragment)"
 
 cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -60,8 +79,9 @@ ${ICON_NAME_PLIST_ENTRY}
   <key>CFBundleIdentifier</key><string>local.glossa.onboarding-preview</string>
   <key>CFBundleName</key><string>$APP_NAME</string>
   <key>CFBundleDisplayName</key><string>$APP_NAME</string>
+${ZH_HANT_PLIST_FRAGMENT}
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0.0-onboarding-4-3</string>
+  <key>CFBundleShortVersionString</key><string>1.0.0-onboarding-7-6</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSEnvironment</key>
@@ -72,7 +92,9 @@ ${ICON_NAME_PLIST_ENTRY}
 </plist>
 PLIST
 
-codesign --force --sign - "$APP_BUNDLE" >/dev/null 2>&1 || true
+# install_name_tool 修改 rpath 後須重簽主執行檔與 App Bundle，避免 Apple Silicon 啟動 SIGKILL
+codesign --force --sign - "$APP_BUNDLE/Contents/MacOS/ReadingApp"
+codesign --force --sign - "$APP_BUNDLE"
 
 echo "已打包：$APP_BUNDLE"
 if [[ $DO_OPEN -eq 1 ]]; then
