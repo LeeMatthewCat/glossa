@@ -108,6 +108,11 @@ public enum OnboardingPhase43Fixtures {
     public static let unconnectedAIReminderText = "未接入 AI 時此功能無法使用"
     public static let unconnectedAIConnectActionLabel = "接入 AI"
 
+    // Unit 11 & Unit 12 動畫結束後的暖色說明卡停留時間（#215 砍半，維持節奏俐落）
+    public static let unit11CalloutHoldMs: Int = 2600
+    public static let unit12CalloutHoldMs: Int = 2750
+    public static let lateAIResumeCalloutBufferMs: Int = 1100
+
     // 結尾品牌卡字標
     public static let outroFarewellWordmark = "導覽結束！"
 

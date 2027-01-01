@@ -438,6 +438,49 @@ final class Onboarding42ControllerTests: XCTestCase {
         }
     }
 
+    func testOnboardingUserFacingStringsDoNotLeakInternalUnitNumbers() throws {
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let onboardingDir = repoRoot.appendingPathComponent("Sources/ReadingApp/Onboarding", isDirectory: true)
+        let files = try FileManager.default.contentsOfDirectory(at: onboardingDir, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" }
+        let blockCommentRegex = try NSRegularExpression(pattern: #"/\*[\s\S]*?\*/"#)
+        let lineCommentRegex = try NSRegularExpression(pattern: #"//.*"#)
+        let stringLiteralRegex = try NSRegularExpression(pattern: #""(?:\\.|[^"\\])*""#)
+        let unitNumberRegex = try NSRegularExpression(pattern: #"Unit\s+\d+"#, options: [.caseInsensitive])
+
+        for file in files {
+            let raw = try String(contentsOf: file, encoding: .utf8)
+            let noBlock = blockCommentRegex.stringByReplacingMatches(
+                in: raw,
+                range: NSRange(raw.startIndex..., in: raw),
+                withTemplate: ""
+            )
+            let codeOnly = lineCommentRegex.stringByReplacingMatches(
+                in: noBlock,
+                range: NSRange(noBlock.startIndex..., in: noBlock),
+                withTemplate: ""
+            )
+            let matches = stringLiteralRegex.matches(
+                in: codeOnly,
+                range: NSRange(codeOnly.startIndex..., in: codeOnly)
+            )
+            for match in matches {
+                if let range = Range(match.range, in: codeOnly) {
+                    let literal = String(codeOnly[range])
+                    let hasUnitNumber = unitNumberRegex.firstMatch(
+                        in: literal,
+                        range: NSRange(literal.startIndex..., in: literal)
+                    ) != nil
+                    XCTAssertFalse(hasUnitNumber, "\(file.lastPathComponent) 的介面字串不得包含內部編號：\(literal)")
+                }
+            }
+        }
+    }
+
     // MARK: - #99 第 3 句由使用者親手「多包一字」補選完整片語
 
     func testUnit9PhraseDemoExpandsFigureToFigureOutAndAdvancesToAIPitch() {

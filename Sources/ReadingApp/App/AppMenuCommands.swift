@@ -79,20 +79,25 @@ public struct AppMenuCommandRouter {
 
     // MARK: - 顯示方式
 
+    public var isInterfaceZoomShortcutEnabled: Bool {
+        host.controller.phase == .enteredMainApp
+            || host.controller.phase == .interfaceZoomSelection
+    }
+
     private var activeInterfaceZoom: InterfaceZoom {
         host.controller.phase == .enteredMainApp ? appState.interfaceZoom : host.controller.selectedInterfaceZoom
     }
 
     public var canZoomInInterface: Bool {
-        activeInterfaceZoom.canZoomIn
+        isInterfaceZoomShortcutEnabled && activeInterfaceZoom.canZoomIn
     }
 
     public var canZoomOutInterface: Bool {
-        activeInterfaceZoom.canZoomOut
+        isInterfaceZoomShortcutEnabled && activeInterfaceZoom.canZoomOut
     }
 
     public var canResetInterfaceZoom: Bool {
-        !activeInterfaceZoom.isDefault
+        isInterfaceZoomShortcutEnabled && !activeInterfaceZoom.isDefault
     }
 
     public static func isUnshiftedZoomInKeyEquivalent(
@@ -104,6 +109,23 @@ public struct AppMenuCommandRouter {
             && charactersIgnoringModifiers == "="
     }
 
+    @discardableResult
+    public func handleUnshiftedZoomInKeyEvent(
+        charactersIgnoringModifiers: String?,
+        modifiers: NSEvent.ModifierFlags
+    ) -> Bool {
+        guard Self.isUnshiftedZoomInKeyEquivalent(
+            charactersIgnoringModifiers: charactersIgnoringModifiers,
+            modifiers: modifiers
+        ) else {
+            return false
+        }
+        if canZoomInInterface {
+            zoomInInterface()
+        }
+        return true
+    }
+
     public func toggleSidebar() {
         guard isSidebarToggleEnabled else { return }
         withAnimation(.easeOut(duration: 0.2)) {
@@ -112,25 +134,29 @@ public struct AppMenuCommandRouter {
     }
 
     public func zoomInInterface() {
-        let target = activeInterfaceZoom.zoomedIn()
-        appState.setInterfaceZoom(target)
-        if host.controller.phase != .enteredMainApp {
-            host.controller.selectInterfaceZoom(target)
+        guard isInterfaceZoomShortcutEnabled else { return }
+        if host.controller.phase == .enteredMainApp {
+            appState.zoomInInterface()
+        } else {
+            host.controller.zoomInInterface()
         }
     }
 
     public func zoomOutInterface() {
-        let target = activeInterfaceZoom.zoomedOut()
-        appState.setInterfaceZoom(target)
-        if host.controller.phase != .enteredMainApp {
-            host.controller.selectInterfaceZoom(target)
+        guard isInterfaceZoomShortcutEnabled else { return }
+        if host.controller.phase == .enteredMainApp {
+            appState.zoomOutInterface()
+        } else {
+            host.controller.zoomOutInterface()
         }
     }
 
     public func resetInterfaceZoom() {
-        appState.setInterfaceZoom(.default)
-        if host.controller.phase != .enteredMainApp {
-            host.controller.selectInterfaceZoom(.default)
+        guard isInterfaceZoomShortcutEnabled else { return }
+        if host.controller.phase == .enteredMainApp {
+            appState.resetInterfaceZoom()
+        } else {
+            host.controller.resetInterfaceZoom()
         }
     }
 

@@ -619,7 +619,7 @@ struct OnboardingMorphemeCardBrowseView: View {
 
                     OnboardingInlineSpotlightCalloutCard(
                         bodyText: "點擊上方任一字根或詞綴方塊，就能就地展開詞源與同族詞，不必跳離字卡；搭配左右箭頭把整個詞族一次讀懂。準備好後即可返回閱讀區繼續導覽！",
-                        ctaTitle: "返回閱讀區繼續 Unit 9 ›",
+                        ctaTitle: "返回閱讀區繼續體驗 ›",
                         palette: palette,
                         onAction: onReturnToReaderUnit9
                     )

@@ -314,45 +314,105 @@ final class Phase73InterfaceZoomFlowTests: XCTestCase {
     }
 
     func testZoomMenuCommandsWorkDuringOnboardingWhileNavigationRemainsDisabled() throws {
-        let (host, appState, router) = try makeHost(dbPath: ":memory:", onboardingPhase: .iconReveal)
+        // 1. 導覽期間除步驟 ②（.interfaceZoomSelection）外，所有階段皆鎖住縮放快捷鍵且不改動偏好
+        let lockedPhases: [OnboardingPhase] = [
+            .iconReveal,
+            .morphToReader,
+            .focusTranslateDemo,
+            .themeSelection,
+            .fontSizeSelection,
+            .voiceSelection,
+            .closingNoteDemo,
+            .phase41CompletedHold,
+            .interactiveTranslatePrompt,
+            .vocabLookupAndLibraryDemo,
+            .manualPhraseExpandDemo,
+            .aiTranslationPitchDemo,
+            .aiOutcomeShowcase,
+            .properNounDemo,
+            .coreferenceDemo,
+            .outroShowcase,
+            .transitioningToMainApp
+        ]
+        for phase in lockedPhases {
+            let (lockedHost, lockedState, lockedRouter) = try makeHost(dbPath: ":memory:", onboardingPhase: phase)
+            lockedHost.controller.selectInterfaceZoom(.p110)
+            XCTAssertFalse(lockedRouter.isInterfaceZoomShortcutEnabled, "\(phase) 應鎖定縮放快捷鍵")
+            XCTAssertFalse(lockedRouter.canZoomInInterface, "\(phase) canZoomInInterface 應為 false")
+            XCTAssertFalse(lockedRouter.canZoomOutInterface, "\(phase) canZoomOutInterface 應為 false")
+            XCTAssertFalse(lockedRouter.canResetInterfaceZoom, "\(phase) canResetInterfaceZoom 應為 false")
 
-        // 首次導覽期間開放縮放介面（⌘+／⌘-／⌘0）
-        XCTAssertTrue(router.canZoomInInterface)
-        XCTAssertTrue(router.canZoomOutInterface)
-        XCTAssertFalse(router.canResetInterfaceZoom)
+            lockedRouter.zoomInInterface()
+            lockedRouter.zoomOutInterface()
+            lockedRouter.resetInterfaceZoom()
+            XCTAssertTrue(
+                lockedRouter.handleUnshiftedZoomInKeyEvent(charactersIgnoringModifiers: "=", modifiers: .command),
+                "\(phase) 應攔截未按 Shift 的 ⌘= 不往下傳遞"
+            )
+            XCTAssertEqual(lockedHost.controller.selectedInterfaceZoom, .p110, "\(phase) 不應改動導覽縮放")
+            XCTAssertEqual(lockedState.interfaceZoom, .p100, "\(phase) 不應寫入主程式偏好")
+        }
 
-        router.zoomInInterface()
-        XCTAssertEqual(appState.interfaceZoom, .p110)
-        XCTAssertTrue(router.canResetInterfaceZoom)
+        // 2. 僅步驟 ② 開放縮放快捷鍵，依導覽當前縮放值計算且不提早寫回主程式偏好／SQLite
+        let (step2Host, step2State, step2Router) = try makeHost(dbPath: ":memory:", onboardingPhase: .interfaceZoomSelection)
+        XCTAssertTrue(step2Router.isInterfaceZoomShortcutEnabled)
+        XCTAssertTrue(step2Router.canZoomInInterface)
+        XCTAssertTrue(step2Router.canZoomOutInterface)
+        XCTAssertFalse(step2Router.canResetInterfaceZoom)
 
-        router.zoomOutInterface()
-        router.zoomOutInterface()
-        XCTAssertEqual(appState.interfaceZoom, .p90)
+        step2Router.zoomInInterface()
+        XCTAssertEqual(step2Host.controller.selectedInterfaceZoom, .p110)
+        XCTAssertEqual(step2State.interfaceZoom, .p100, "步驟 ② 快捷鍵不可提前寫入主程式偏好")
+        XCTAssertTrue(step2Router.canResetInterfaceZoom)
 
-        router.resetInterfaceZoom()
-        XCTAssertEqual(appState.interfaceZoom, .p100)
-        XCTAssertFalse(router.canResetInterfaceZoom)
+        step2Router.zoomOutInterface()
+        step2Router.zoomOutInterface()
+        XCTAssertEqual(step2Host.controller.selectedInterfaceZoom, .p90)
+        XCTAssertEqual(step2State.interfaceZoom, .p100)
+
+        // 先用 UI 選到 120% 再按未按 Shift 的 ⌘=，必須從 120% 升至 130%，而非被主程式 100% 拉回 110%
+        step2Host.controller.selectInterfaceZoom(.p120)
+        XCTAssertTrue(step2Router.handleUnshiftedZoomInKeyEvent(charactersIgnoringModifiers: "=", modifiers: .command))
+        XCTAssertEqual(step2Host.controller.selectedInterfaceZoom, .p130)
+        XCTAssertEqual(step2State.interfaceZoom, .p100)
+
+        step2Router.resetInterfaceZoom()
+        XCTAssertEqual(step2Host.controller.selectedInterfaceZoom, .p100)
+        XCTAssertEqual(step2State.interfaceZoom, .p100)
+        XCTAssertFalse(step2Router.canResetInterfaceZoom)
 
         // 同時維持導覽期間停用「匯入文章」與「前往四大主頁」防誤觸保護
-        XCTAssertFalse(router.isMainNavigationEnabled)
-        router.importArticle()
-        router.goToVocab()
-        router.goToMorphemeLibrary()
-        router.goToQuiz()
-        XCTAssertFalse(appState.isShowingImportArticleSheet)
-        XCTAssertEqual(appState.destination, .articles)
+        XCTAssertFalse(step2Router.isMainNavigationEnabled)
+        step2Router.importArticle()
+        step2Router.goToVocab()
+        step2Router.goToMorphemeLibrary()
+        step2Router.goToQuiz()
+        XCTAssertFalse(step2State.isShowingImportArticleSheet)
+        XCTAssertEqual(step2State.destination, .articles)
 
         // 驗證導覽主畫面在 80% / 100% / 130% 縮放層級下皆能正常排版渲染
         let container = CGSize(width: 1140, height: 740)
         for zoom in [InterfaceZoom.p80, .p100, .p130] {
-            appState.setInterfaceZoom(zoom)
-            let hosting = NSHostingView(rootView: OnboardingPreviewHostView(host: host))
+            step2Host.controller.selectInterfaceZoom(zoom)
+            let hosting = NSHostingView(rootView: OnboardingPreviewHostView(host: step2Host))
             hosting.frame = NSRect(origin: .zero, size: container)
             hosting.layoutSubtreeIfNeeded()
             hosting.displayIfNeeded()
             XCTAssertGreaterThan(hosting.bounds.width, 0)
             XCTAssertGreaterThan(hosting.bounds.height, 0)
         }
+
+        // 3. 進入正式主畫面後恢復全 App 自由縮放與偏好持久化
+        let (_, mainState, mainRouter) = try makeHost(dbPath: ":memory:", onboardingPhase: .enteredMainApp)
+        XCTAssertTrue(mainRouter.isInterfaceZoomShortcutEnabled)
+        mainRouter.zoomInInterface()
+        XCTAssertEqual(mainState.interfaceZoom, .p110)
+        XCTAssertTrue(mainRouter.handleUnshiftedZoomInKeyEvent(charactersIgnoringModifiers: "=", modifiers: .command))
+        XCTAssertEqual(mainState.interfaceZoom, .p120)
+        mainRouter.zoomOutInterface()
+        XCTAssertEqual(mainState.interfaceZoom, .p110)
+        mainRouter.resetInterfaceZoom()
+        XCTAssertEqual(mainState.interfaceZoom, .p100)
     }
 
     func testAllSheetsScaleLayoutSizeAcrossInterfaceZoomLevels() throws {
@@ -415,7 +475,6 @@ final class Phase73InterfaceZoomFlowTests: XCTestCase {
                     customBaseURLDraft: .constant(""),
                     isVerifying: false,
                     errorMessage: nil,
-                    clauses: OnboardingPhase42Fixtures.aiReassuranceClauses,
                     palette: appState.palette,
                     availableSize: short13Window,
                     onSelectProvider: { _ in },
@@ -456,6 +515,49 @@ final class Phase73InterfaceZoomFlowTests: XCTestCase {
                 XCTAssertGreaterThan(size130.height, size100.height, "\(name) 130% 高度應大於 100%")
             }
         }
+    }
+
+    func testOnboardingAIPitchSheetHugsContentHeightAndCapsOnShortWindow() throws {
+        let (_, appState, _) = try makeHost(dbPath: ":memory:")
+        let tallWindow = CGSize(width: 1140, height: 740)
+        let shortWindow = CGSize(width: 920, height: 620)
+
+        let tallHosting = NSHostingView(
+            rootView: OnboardingAIPitchSheetView(
+                selectedProvider: .google,
+                apiKeyDraft: .constant(""),
+                customBaseURLDraft: .constant(""),
+                isVerifying: false,
+                errorMessage: nil,
+                palette: appState.palette,
+                availableSize: tallWindow,
+                onSelectProvider: { _ in },
+                onVerifyAndConnect: {},
+                onDeclineOffline: {}
+            )
+            .interfaceZoomEnvironment(.p100)
+        )
+        tallHosting.layoutSubtreeIfNeeded()
+        XCTAssertLessThan(tallHosting.fittingSize.height, 520, "100% 縮放寬敞視窗下 AI 表單應緊貼內容，不應撐滿 620pt 留出上下大塊空白")
+        XCTAssertGreaterThan(tallHosting.fittingSize.height, 260)
+
+        let short130Hosting = NSHostingView(
+            rootView: OnboardingAIPitchSheetView(
+                selectedProvider: .openaiCompatible,
+                apiKeyDraft: .constant(""),
+                customBaseURLDraft: .constant("http://localhost:11434/v1"),
+                isVerifying: false,
+                errorMessage: nil,
+                palette: appState.palette,
+                availableSize: shortWindow,
+                onSelectProvider: { _ in },
+                onVerifyAndConnect: {},
+                onDeclineOffline: {}
+            )
+            .interfaceZoomEnvironment(.p130)
+        )
+        short130Hosting.layoutSubtreeIfNeeded()
+        XCTAssertLessThanOrEqual(short130Hosting.fittingSize.height, shortWindow.height - 84 + 1)
     }
 
     func testOnboardingEquatableViewsFollowEnvironmentScaleAndSupportLocal100Lock() throws {

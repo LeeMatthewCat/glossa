@@ -103,7 +103,7 @@ public struct OnboardingPreviewRootView: View {
                 .zIndex(25)
             }
 
-            // Phase 4-2 第 4 句 ／ Phase 4-3 右下角補接：AI 模型接入與四條安心條款詢問彈窗
+            // Phase 4-2 第 4 句 ／ Phase 4-3 右下角補接：AI 語境翻譯精簡接入表單彈窗
             if controller.isAIPitchSheetPresented {
                 aiPitchModalOverlay
                     .zIndex(20)
@@ -147,13 +147,7 @@ public struct OnboardingPreviewRootView: View {
         .environment(\.glossaModalPresenter, modalPresenter)
         .glossaConfirmModal(
             isPresented: controller.isCancelKokoroConfirmPresented,
-            spec: GlossaConfirmModalSpec(
-                title: "確定要取消下載 Kokoro-82M？",
-                message: "取消後將中止背景下載並維持使用 macOS 系統朗讀；之後仍可隨時在「設定 → 朗讀與測驗」重新下載。",
-                confirmTitle: "確認取消下載",
-                cancelTitle: "繼續下載",
-                role: .destructive
-            ),
+            spec: OnboardingKokoroNoticeMapper.cancelConfirmSpec,
             palette: palette,
             onCancel: {
                 controller.dismissCancelKokoroConfirm()
@@ -245,7 +239,6 @@ public struct OnboardingPreviewRootView: View {
                     selectedStorageMode: controller.selectedAPIKeyStorageMode,
                     isVerifying: controller.isVerifyingAI,
                     errorMessage: controller.aiVerificationError,
-                    clauses: OnboardingPhase42Fixtures.aiReassuranceClauses,
                     palette: palette,
                     availableSize: geo.size,
                     onSelectProvider: { provider in
@@ -574,8 +567,11 @@ public struct OnboardingPreviewRootView: View {
 
     @MainActor
     private func sleepWhile(phase expected: OnboardingPhase, generation: Int, milliseconds: Int) async -> Bool {
-        try? await Task.sleep(for: .milliseconds(milliseconds))
-        return !Task.isCancelled && controller.phase == expected && controller.phase42Generation == generation
+        await controller.sleepWhileChoreographyActive(
+            phase: expected,
+            generation: generation,
+            milliseconds: milliseconds
+        )
     }
 
     @MainActor
@@ -804,7 +800,7 @@ public struct OnboardingPreviewRootView: View {
         }
     }
 
-    /// Phase 4-2 第 4 句（Unit 10）：放緩節奏點擊翻譯 → 留足時間看清離線翻車譯文 → 顯示說明提示 → 原位交棒真實鼠標並彈出 AI 接入與四條安心條款畫面。
+    /// Phase 4-2 第 4 句（Unit 10）：放緩節奏點擊翻譯 → 留足時間看清離線翻車譯文 → 顯示說明提示 → 原位交棒真實鼠標並彈出 AI 語境翻譯接入表單。
     @MainActor
     private func runUnit10AIPitchChoreography(generation: Int) async {
         // 先留白讓使用者讀清英文原句，更容易察覺後續直譯翻車
@@ -864,6 +860,7 @@ public struct OnboardingPreviewRootView: View {
     @MainActor
     private func runUnit11ProperNounChoreography(generation: Int) async {
         guard !controller.isPausedForLateAIConnect else { return }
+        let enteredAtCallout = (controller.properNounDemoBeat == .calloutRevealed)
 
         if controller.properNounDemoBeat == .focusArrived {
             guard await sleepWhile(phase: .properNounDemo, generation: generation, milliseconds: 560) else { return }
@@ -876,7 +873,7 @@ public struct OnboardingPreviewRootView: View {
             (.cursorApproachingProperNoun, 620),
             (.cursorClickingProperNoun, 340),
             (.properNounLookupOpened, 780),
-            (.calloutRevealed, 4200)
+            (.calloutRevealed, OnboardingPhase43Fixtures.unit11CalloutHoldMs)
         ]
 
         for (beat, holdMs) in timeline {
@@ -892,8 +889,12 @@ public struct OnboardingPreviewRootView: View {
         }
 
         // 若是補接視窗關閉後從 calloutRevealed 恢復續播，給予短暫緩衝讓使用者看清右下角狀態變化再推進下一句
-        if controller.properNounDemoBeat == .calloutRevealed {
-            guard await sleepWhile(phase: .properNounDemo, generation: generation, milliseconds: 1100) else { return }
+        if enteredAtCallout && controller.properNounDemoBeat == .calloutRevealed {
+            guard await sleepWhile(
+                phase: .properNounDemo,
+                generation: generation,
+                milliseconds: OnboardingPhase43Fixtures.lateAIResumeCalloutBufferMs
+            ) else { return }
         }
 
         withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.42)) {
@@ -905,6 +906,7 @@ public struct OnboardingPreviewRootView: View {
     @MainActor
     private func runUnit12CoreferenceChoreography(generation: Int) async {
         guard !controller.isPausedForLateAIConnect else { return }
+        let enteredAtCallout = (controller.coreferenceDemoBeat == .calloutRevealed)
 
         if controller.coreferenceDemoBeat == .focusArrived {
             guard await sleepWhile(phase: .coreferenceDemo, generation: generation, milliseconds: 560) else { return }
@@ -917,7 +919,7 @@ public struct OnboardingPreviewRootView: View {
             (.cursorApproachingPronoun, 600),
             (.cursorClickingPronoun, 340),
             (.coreferenceResolved, 920),
-            (.calloutRevealed, 4400)
+            (.calloutRevealed, OnboardingPhase43Fixtures.unit12CalloutHoldMs)
         ]
 
         for (beat, holdMs) in timeline {
@@ -932,8 +934,12 @@ public struct OnboardingPreviewRootView: View {
             }
         }
 
-        if controller.coreferenceDemoBeat == .calloutRevealed {
-            guard await sleepWhile(phase: .coreferenceDemo, generation: generation, milliseconds: 1100) else { return }
+        if enteredAtCallout && controller.coreferenceDemoBeat == .calloutRevealed {
+            guard await sleepWhile(
+                phase: .coreferenceDemo,
+                generation: generation,
+                milliseconds: OnboardingPhase43Fixtures.lateAIResumeCalloutBufferMs
+            ) else { return }
         }
 
         withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.40)) {
@@ -1184,24 +1190,21 @@ private struct OnboardingKokoroNoticeOverlay: View {
     @State private var noticeQueue = SidebarNoticeQueue()
     @State private var waveToken: Int = 0
     @State private var shakeToken: Int = 0
+    @State private var lastSyncedState: OnboardingKokoroDownloadState? = nil
 
     private static let noticeId = "onboarding.kokoro.download"
     private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
     private var leadingPadding: CGFloat {
-        switch controller.kokoroNoticePlacement {
-        case .settingsSidebar: return s.pt(20)
-        case .floatingBottomLeft: return s.pt(16)
-        case .mainSidebar: return s.pt(12)
-        }
+        s.pt(controller.kokoroNoticePlacement.leadingPadding)
     }
 
     private var bottomPadding: CGFloat {
-        switch controller.kokoroNoticePlacement {
-        case .settingsSidebar: return s.pt(68)
-        case .floatingBottomLeft: return s.pt(16)
-        case .mainSidebar: return s.pt(71)
-        }
+        s.pt(controller.kokoroNoticePlacement.bottomPadding)
+    }
+
+    private var cardWidth: CGFloat {
+        s.pt(controller.kokoroNoticePlacement.cardBaseWidth)
     }
 
     var body: some View {
@@ -1211,7 +1214,7 @@ private struct OnboardingKokoroNoticeOverlay: View {
                     queue: noticeQueue,
                     palette: controller.palette
                 )
-                .frame(width: s.pt(SidebarNoticeMotionTokens.cardWidth))
+                .frame(width: cardWidth)
                 .padding(.leading, leadingPadding)
                 .padding(.bottom, bottomPadding)
                 .transition(.opacity.combined(with: .offset(y: s.pt(12))))
@@ -1226,89 +1229,29 @@ private struct OnboardingKokoroNoticeOverlay: View {
     }
 
     private func syncNoticeCard(from state: OnboardingKokoroDownloadState) {
-        let totalMB = Int(Double(NeuralTTSModelState.expectedDownloadBytes) / (1024.0 * 1024.0))
-        switch state {
-        case .downloading(let progress, let received, let total):
-            let denom = max(1, total)
-            let receivedMB = Int((Double(received) / Double(denom) * Double(totalMB)).rounded())
-            noticeQueue.upsert(
-                SidebarNoticeItem(
-                    id: Self.noticeId,
-                    payload: .task(
-                        title: "下載 Kokoro-82M",
-                        state: .downloading(
-                            progress: progress,
-                            remainingText: "\(receivedMB)/\(totalMB) MB",
-                            canPause: false
-                        )
-                    )
-                ),
-                handlers: SidebarNoticeActionHandlers(
-                    onCancel: { controller.requestCancelKokoroDownload() }
-                ),
-                atFront: true
-            )
-        case .compiling(let progress):
-            noticeQueue.upsert(
-                SidebarNoticeItem(
-                    id: Self.noticeId,
-                    payload: .task(
-                        title: "下載 Kokoro-82M",
-                        state: .downloading(
-                            progress: progress,
-                            remainingText: "最佳化編譯中…",
-                            canPause: false
-                        )
-                    )
-                ),
-                handlers: SidebarNoticeActionHandlers(
-                    onCancel: { controller.requestCancelKokoroDownload() }
-                ),
-                atFront: true
-            )
-        case .failed(let message):
-            shakeToken += 1
-            noticeQueue.upsert(
-                SidebarNoticeItem(
-                    id: Self.noticeId,
-                    payload: .task(
-                        title: "下載 Kokoro-82M 失敗",
-                        state: .failed(
-                            message: message,
-                            retryTitle: "重試",
-                            shakeToken: shakeToken
-                        )
-                    )
-                ),
-                handlers: SidebarNoticeActionHandlers(
-                    onCancel: { controller.confirmCancelKokoroDownload() },
-                    onRetry: { controller.retryKokoroDownload() }
-                ),
-                atFront: true
-            )
-        case .ready(let installedBeforeOnboarding):
-            if installedBeforeOnboarding {
-                noticeQueue.dismiss(id: Self.noticeId, notify: false)
-            } else {
+        let previous = lastSyncedState
+        lastSyncedState = state
+        if case .ready(installedBeforeOnboarding: false) = state {
+            if previous != state {
                 waveToken += 1
-                noticeQueue.upsert(
-                    SidebarNoticeItem(
-                        id: Self.noticeId,
-                        payload: .task(
-                            title: "Kokoro-82M 已就緒",
-                            state: .completedQuiet(
-                                hint: "導覽結束後即可選擇聲線",
-                                waveToken: waveToken
-                            )
-                        )
-                    ),
-                    handlers: SidebarNoticeActionHandlers(),
-                    atFront: true
-                )
             }
-        case .notInstalled:
-            noticeQueue.dismiss(id: Self.noticeId, notify: false)
+        } else if case .failed = state {
+            if previous?.isFailed != true {
+                shakeToken += 1
+            }
         }
+
+        OnboardingKokoroNoticeMapper.sync(
+            state: state,
+            into: noticeQueue,
+            noticeId: Self.noticeId,
+            readyMode: .onboardingQuiet(),
+            waveToken: waveToken,
+            shakeToken: shakeToken,
+            onCancelDownloading: { controller.requestCancelKokoroDownload() },
+            onCancelFailed: { controller.confirmCancelKokoroDownload() },
+            onRetry: { controller.retryKokoroDownload() }
+        )
     }
 }
 

@@ -131,6 +131,31 @@ public enum InterfaceScaleLayout {
     }
 }
 
+private struct MaxHeightClampingLayout: Layout {
+    let maxHeight: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        let cappedHeight = proposal.height.map { min($0, maxHeight) } ?? maxHeight
+        let childSize = subview.sizeThatFits(
+            ProposedViewSize(width: proposal.width, height: cappedHeight)
+        )
+        return CGSize(
+            width: childSize.width,
+            height: min(childSize.height, cappedHeight)
+        )
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let subview = subviews.first else { return }
+        subview.place(
+            at: bounds.origin,
+            anchor: .topLeading,
+            proposal: ProposedViewSize(width: bounds.width, height: bounds.height)
+        )
+    }
+}
+
 private struct InterfaceScaledSheetModifier: ViewModifier {
     @Environment(\.interfaceScale) private var uiScale
 
@@ -140,6 +165,7 @@ private struct InterfaceScaledSheetModifier: ViewModifier {
     let baseMaxHeight: CGFloat?
     let availableSize: CGSize?
     let alignment: Alignment
+    let fitContentHeight: Bool
 
     @State private var liveAvailableSize: CGSize? = nil
 
@@ -156,22 +182,30 @@ private struct InterfaceScaledSheetModifier: ViewModifier {
             scale: uiScale,
             availableSize: effectiveAvailableSize
         )
-        content
-            .frame(width: bounds.width, alignment: alignment)
-            .frame(
-                minHeight: bounds.minHeight,
-                idealHeight: bounds.idealHeight,
-                maxHeight: bounds.maxHeight
-            )
-            .background {
-                if availableSize == nil {
-                    InterfaceSheetHostWindowObserver { newSize in
-                        if liveAvailableSize != newSize {
-                            liveAvailableSize = newSize
-                        }
+        Group {
+            if fitContentHeight {
+                MaxHeightClampingLayout(maxHeight: bounds.maxHeight) {
+                    content.frame(width: bounds.width, alignment: alignment)
+                }
+            } else {
+                content
+                    .frame(width: bounds.width, alignment: alignment)
+                    .frame(
+                        minHeight: bounds.minHeight,
+                        idealHeight: bounds.idealHeight,
+                        maxHeight: bounds.maxHeight
+                    )
+            }
+        }
+        .background {
+            if availableSize == nil {
+                InterfaceSheetHostWindowObserver { newSize in
+                    if liveAvailableSize != newSize {
+                        liveAvailableSize = newSize
                     }
                 }
             }
+        }
     }
 }
 
@@ -291,7 +325,8 @@ extension View {
         baseIdealHeight: CGFloat? = nil,
         baseMaxHeight: CGFloat? = nil,
         availableSize: CGSize? = nil,
-        alignment: Alignment = .center
+        alignment: Alignment = .center,
+        fitContentHeight: Bool = false
     ) -> some View {
         modifier(
             InterfaceScaledSheetModifier(
@@ -300,7 +335,8 @@ extension View {
                 baseIdealHeight: baseIdealHeight,
                 baseMaxHeight: baseMaxHeight,
                 availableSize: availableSize,
-                alignment: alignment
+                alignment: alignment,
+                fitContentHeight: fitContentHeight
             )
         )
     }

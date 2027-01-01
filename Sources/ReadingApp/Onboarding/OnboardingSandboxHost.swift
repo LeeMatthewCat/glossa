@@ -258,11 +258,6 @@ public struct OnboardingPreviewHostView: View {
             }
         }
         .interfaceZoomEnvironment(controller.phase == .enteredMainApp ? host.sandboxAppState.interfaceZoom : controller.selectedInterfaceZoom)
-        .onChange(of: host.sandboxAppState.interfaceZoom) { _, newZoom in
-            if controller.phase != .enteredMainApp {
-                controller.selectInterfaceZoom(newZoom)
-            }
-        }
         .onChange(of: controller.phase) { _, newPhase in
             if newPhase == .transitioningToMainApp || newPhase == .enteredMainApp {
                 host.syncOnboardingChoicesToSandboxIfNeeded()
@@ -288,19 +283,11 @@ public struct OnboardingPreviewHostView: View {
     private func installZoomKeyMonitorIfNeeded() {
         guard zoomKeyMonitor == nil else { return }
         zoomKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard AppMenuCommandRouter.isUnshiftedZoomInKeyEquivalent(
+            let handled = AppMenuCommandRouter(host: host).handleUnshiftedZoomInKeyEvent(
                 charactersIgnoringModifiers: event.charactersIgnoringModifiers,
                 modifiers: event.modifierFlags
-            ) else {
-                return event
-            }
-            if host.sandboxAppState.canZoomInInterface {
-                host.sandboxAppState.zoomInInterface()
-                if controller.phase != .enteredMainApp {
-                    controller.selectInterfaceZoom(host.sandboxAppState.interfaceZoom)
-                }
-            }
-            return nil
+            )
+            return handled ? nil : event
         }
     }
 

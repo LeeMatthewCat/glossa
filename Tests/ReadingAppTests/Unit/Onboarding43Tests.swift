@@ -967,6 +967,13 @@ final class Onboarding43Tests: XCTestCase {
         XCTAssertEqual(backend.writeCallCount, 0)
         XCTAssertEqual(backend.deleteCallCount, 0)
     }
+
+    func testUnit11AndUnit12PostAnimationHoldDurationsAreHalved() {
+        // 原本有效停留為 Unit 11 = 4200 + 1100 = 5300ms、Unit 12 = 4400 + 1100 = 5500ms，#215 砍半至 2.5~3.0 秒
+        XCTAssertTrue((2500...3000).contains(OnboardingPhase43Fixtures.unit11CalloutHoldMs))
+        XCTAssertTrue((2500...3000).contains(OnboardingPhase43Fixtures.unit12CalloutHoldMs))
+        XCTAssertEqual(OnboardingPhase43Fixtures.lateAIResumeCalloutBufferMs, 1100)
+    }
 }
 
 private struct StaticTestDeviceIdentity: DeviceIdentityProviding {

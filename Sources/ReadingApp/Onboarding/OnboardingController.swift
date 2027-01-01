@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Observation
 import ReadingCore
@@ -501,11 +502,36 @@ public enum OnboardingTransitionBeat: Int, CaseIterable, Comparable, Equatable, 
     }
 }
 
-/// Phase 7-6 (#211): Kokoro-82M 導覽列小卡跨畫面停靠位置（高處 ↔ 低處平滑位移）。
+/// Phase 7-6 (#211 / #215): Kokoro-82M 導覽列小卡跨畫面停靠位置與自適應寬度（高處 ↔ 低處平滑位移）。
 public enum OnboardingKokoroNoticePlacement: Equatable, Sendable {
     case settingsSidebar
     case floatingBottomLeft
     case mainSidebar
+
+    public var cardBaseWidth: CGFloat {
+        switch self {
+        case .settingsSidebar:
+            return 240
+        case .floatingBottomLeft, .mainSidebar:
+            return SidebarNoticeMotionTokens.cardWidth
+        }
+    }
+
+    public var leadingPadding: CGFloat {
+        switch self {
+        case .settingsSidebar: return 20
+        case .floatingBottomLeft: return 16
+        case .mainSidebar: return 12
+        }
+    }
+
+    public var bottomPadding: CGFloat {
+        switch self {
+        case .settingsSidebar: return 68
+        case .floatingBottomLeft: return 16
+        case .mainSidebar: return 71
+        }
+    }
 }
 
 /// Phase 4-1 ＋ Phase 4-2 ＋ Phase 4-3 導覽狀態控制器（透過 `SpeechSynthesizing`、`OnboardingAIVerifying` 與 `OnboardingTTSDownloadControlling` 接縫支援離線測試）。
@@ -590,6 +616,7 @@ public final class OnboardingController {
     public private(set) var isLateAIConnectButtonVisible: Bool = false
 
     private var skippedFromUnitIndex: Int? = nil { didSet { syncDerivedState() } }
+    private var kokoroPauseResumeContinuations: [UUID: CheckedContinuation<Void, Never>] = [:]
     private let speechService: any SpeechSynthesizing
     private let aiVerifier: any OnboardingAIVerifying
     private let ttsDownloadController: any OnboardingTTSDownloadControlling
@@ -660,27 +687,13 @@ public final class OnboardingController {
         guard supportsLocalNeuralTTS, phase >= .voiceSelection, phase < .outroShowcase else {
             return false
         }
-        switch kokoroDownloadState {
-        case .downloading, .compiling, .failed:
-            return true
-        case .ready(let installedBeforeOnboarding):
-            return !installedBeforeOnboarding
-        case .notInstalled:
-            return false
-        }
+        return kokoroDownloadState.shouldDisplayInNoticeCard
     }
 
     /// 導覽結束進入主畫面時是否需要無縫接手 Kokoro-82M 下載進度或就緒小卡。
     public var shouldHandOffKokoroDownloadToMainApp: Bool {
         guard supportsLocalNeuralTTS else { return false }
-        switch kokoroDownloadState {
-        case .downloading, .compiling, .failed:
-            return true
-        case .ready(let installedBeforeOnboarding):
-            return !installedBeforeOnboarding
-        case .notInstalled:
-            return false
-        }
+        return kokoroDownloadState.shouldDisplayInNoticeCard
     }
 
     private func handleKokoroDownloadStateChanged(_ newState: OnboardingKokoroDownloadState) {
@@ -688,6 +701,11 @@ public final class OnboardingController {
         if case .failed = newState {
             // 失敗時自動降級回 macOS 系統朗讀
             selectedSpeechEngine = .system
+        }
+        if !newState.isBusy && (isCancelKokoroConfirmPresented || isPausedForKokoroCancelConfirm) {
+            isCancelKokoroConfirmPresented = false
+            isPausedForKokoroCancelConfirm = false
+            resumeKokoroPauseWaiters()
         }
         // 注意：導覽中途完成時刻意不切換朗讀引擎、不開啟聲線浮層，待進入主畫面才啟用。
     }
@@ -710,33 +728,96 @@ public final class OnboardingController {
         ttsDownloadController.retryDownload()
     }
 
-    /// 點擊下載小卡右上角 `×`：暫停導覽時間軸並彈出 `GlossaConfirmModal` 二次確認。
+    /// 點擊下載小卡右上角 `×`：真正暫停導覽時間軸並彈出 `GlossaConfirmModal` 二次確認，不重設當前階段。
     public func requestCancelKokoroDownload() {
         guard kokoroDownloadState.isBusy, !isCancelKokoroConfirmPresented else { return }
         isCancelKokoroConfirmPresented = true
         isPausedForKokoroCancelConfirm = true
-        phase42Generation += 1
     }
 
-    /// 確認取消下載：中止背景下載、退回系統朗讀並恢復導覽節奏。
+    /// 確認取消下載：中止背景下載、退回系統朗讀並從原進度／原節拍續播導覽。
     public func confirmCancelKokoroDownload() {
-        let wasPaused = isPausedForKokoroCancelConfirm
         ttsDownloadController.cancelDownload()
         kokoroDownloadState = .notInstalled
         selectedSpeechEngine = .system
         isCancelKokoroConfirmPresented = false
         isPausedForKokoroCancelConfirm = false
-        if wasPaused {
-            phase42Generation += 1
-        }
+        resumeKokoroPauseWaiters()
     }
 
-    /// 關閉取消確認視窗並保留背景下載，恢復導覽節奏。
+    /// 關閉取消確認視窗並保留背景下載，從原進度／原節拍續播導覽。
     public func dismissCancelKokoroConfirm() {
         guard isCancelKokoroConfirmPresented || isPausedForKokoroCancelConfirm else { return }
         isCancelKokoroConfirmPresented = false
         isPausedForKokoroCancelConfirm = false
-        phase42Generation += 1
+        resumeKokoroPauseWaiters()
+    }
+
+    /// 暫停中掛起等待取消確認視窗關閉；若任務取消則安全退出不洩漏 continuation。
+    public func waitWhilePausedForKokoroCancelConfirm() async {
+        while isPausedForKokoroCancelConfirm && !Task.isCancelled {
+            let waiterId = UUID()
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    guard isPausedForKokoroCancelConfirm, !Task.isCancelled else {
+                        continuation.resume()
+                        return
+                    }
+                    kokoroPauseResumeContinuations[waiterId] = continuation
+                }
+            } onCancel: {
+                Task { @MainActor [weak self] in
+                    self?.cancelKokoroPauseWaiter(id: waiterId)
+                }
+            }
+        }
+    }
+
+    /// 可暫停／續播的導覽等待輔助函式：分段睡滿剩餘毫秒，取消確認開啟時於原節拍與剩餘秒數原地凍結。
+    public func sleepWhileChoreographyActive(
+        phase expected: OnboardingPhase,
+        generation: Int,
+        milliseconds: Int,
+        sliceMilliseconds: Int = 50,
+        sleep: @escaping @Sendable (Int) async throws -> Void = { ms in
+            try await Task.sleep(for: .milliseconds(ms))
+        }
+    ) async -> Bool {
+        var remaining = max(0, milliseconds)
+        let chunk = max(1, sliceMilliseconds)
+        while true {
+            if isPausedForKokoroCancelConfirm {
+                await waitWhilePausedForKokoroCancelConfirm()
+            }
+            guard !Task.isCancelled, phase == expected, phase42Generation == generation else {
+                return false
+            }
+            if remaining <= 0 {
+                return true
+            }
+            let step = min(remaining, chunk)
+            do {
+                try await sleep(step)
+            } catch {
+                return false
+            }
+            remaining -= step
+        }
+    }
+
+    private func resumeKokoroPauseWaiters() {
+        guard !kokoroPauseResumeContinuations.isEmpty else { return }
+        let waiters = Array(kokoroPauseResumeContinuations.values)
+        kokoroPauseResumeContinuations.removeAll()
+        for waiter in waiters {
+            waiter.resume()
+        }
+    }
+
+    private func cancelKokoroPauseWaiter(id: UUID) {
+        if let waiter = kokoroPauseResumeContinuations.removeValue(forKey: id) {
+            waiter.resume()
+        }
     }
 
     /// 步驟 ④ 顯示的 4 組系統英文聲線（優先配對本機已安裝同名最高品質聲線，找不到則回傳穩定預設 ID）。
@@ -744,7 +825,7 @@ public final class OnboardingController {
         let installed = (speechService as? any OnboardingSystemVoiceProviding)?.availableOnboardingSystemVoices() ?? []
         return OnboardingSystemVoiceOption.canonicalTemplates.map { template in
             let matched = installed
-                .filter { $0.name.localizedCaseInsensitiveContains(template.match) }
+                .filter { !SystemSpeechService.isNoveltyVoice($0) && $0.name.localizedCaseInsensitiveContains(template.match) }
                 .sorted { lhs, rhs in
                     if lhs.qualityRank != rhs.qualityRank { return lhs.qualityRank > rhs.qualityRank }
                     return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
@@ -1073,7 +1154,7 @@ public final class OnboardingController {
 
     private func speakOnboardingSentenceWithSystemVoice(_ text: String) {
         if let voiceProvider = speechService as? any OnboardingSystemVoiceProviding {
-            voiceProvider.speakWithSystemVoice(text, voiceIdentifier: selectedSystemVoiceId)
+            voiceProvider.speakWithSystemVoice(text, voiceIdentifier: resolvedOnboardingSystemVoiceId)
         } else {
             speechService.speak(text)
         }
@@ -1669,6 +1750,9 @@ public final class OnboardingController {
 
     public func handleWindowCloseOrDisappear() {
         stopSpeech()
+        isCancelKokoroConfirmPresented = false
+        isPausedForKokoroCancelConfirm = false
+        resumeKokoroPauseWaiters()
     }
 
     public func replayFromBeginning() {
@@ -1676,6 +1760,7 @@ public final class OnboardingController {
         isReplayMode = true
         isCancelKokoroConfirmPresented = false
         isPausedForKokoroCancelConfirm = false
+        resumeKokoroPauseWaiters()
         ttsDownloadController.onDownloadStateChanged = { [weak self] newState in
             self?.handleKokoroDownloadStateChanged(newState)
         }

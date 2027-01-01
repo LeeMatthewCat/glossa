@@ -27,6 +27,17 @@ public enum OnboardingKokoroDownloadState: Equatable, Sendable {
         return false
     }
 
+    public var shouldDisplayInNoticeCard: Bool {
+        switch self {
+        case .downloading, .compiling, .failed:
+            return true
+        case .ready(let installedBeforeOnboarding):
+            return !installedBeforeOnboarding
+        case .notInstalled:
+            return false
+        }
+    }
+
     public var progressFraction: Double {
         switch self {
         case .notInstalled: return 0

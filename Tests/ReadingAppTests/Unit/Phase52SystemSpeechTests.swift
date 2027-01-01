@@ -126,4 +126,50 @@ final class Phase52SystemSpeechTests: XCTestCase {
         XCTAssertFalse(SpeechPlatformCapabilities.current.supportsLocalNeuralTTS)
         #endif
     }
+
+    func testFallbackExcludesNoveltyVoicesAndPrefersSamanthaOnEqualQualityPool() {
+        let stockVoices: [SystemVoiceDescriptor] = [
+            SystemVoiceDescriptor(id: "v.albert", name: "Albert", language: "en-US", qualityRank: 1),
+            SystemVoiceDescriptor(id: "v.badnews", name: "Bad News", language: "en-US", qualityRank: 1),
+            SystemVoiceDescriptor(id: "v.bahh", name: "Bahh", language: "en-US", qualityRank: 1),
+            SystemVoiceDescriptor(id: "v.bells", name: "Bells", language: "en-US", qualityRank: 1),
+            SystemVoiceDescriptor(id: "v.boing", name: "Boing", language: "en-US", qualityRank: 1),
+            SystemVoiceDescriptor(id: "v.bubbles", name: "Bubbles", language: "en-US", qualityRank: 1),
+            SystemVoiceDescriptor(id: "v.cellos", name: "Cellos", language: "en-US", qualityRank: 1),
+            SystemVoiceDescriptor(id: "v.eddy", name: "Eddy", language: "en-US", qualityRank: 1),
+            SystemVoiceDescriptor(id: "v.fred", name: "Fred", language: "en-US", qualityRank: 1),
+            SystemVoiceDescriptor(id: "v.goodnews", name: "Good News", language: "en-US", qualityRank: 1),
+            SystemVoiceDescriptor(id: "v.jester", name: "Jester", language: "en-US", qualityRank: 1),
+            SystemVoiceDescriptor(id: "v.organ", name: "Organ", language: "en-US", qualityRank: 1),
+            SystemVoiceDescriptor(id: "v.superstar", name: "Superstar", language: "en-US", qualityRank: 1),
+            SystemVoiceDescriptor(id: "v.trinoids", name: "Trinoids", language: "en-US", qualityRank: 1),
+            SystemVoiceDescriptor(id: "v.whisper", name: "Whisper", language: "en-US", qualityRank: 1),
+            SystemVoiceDescriptor(id: "v.wobble", name: "Wobble", language: "en-US", qualityRank: 1),
+            SystemVoiceDescriptor(id: "v.zarvox", name: "Zarvox", language: "en-US", qualityRank: 1),
+            SystemVoiceDescriptor(id: "v.samantha", name: "Samantha", language: "en-US", qualityRank: 1)
+        ]
+
+        let backend = FakeSystemSpeechBackend(installedVoices: stockVoices)
+        let service = SystemSpeechService(backend: backend)
+
+        XCTAssertEqual(service.resolvedVoiceIdentifier(preferred: nil), "v.samantha")
+        XCTAssertEqual(service.resolvedVoiceIdentifier(preferred: "com.apple.voice.missing"), "v.samantha")
+
+        // 高品質等級的特效聲線與標記 isNovelty 的未知聲線仍必須被排除
+        backend.installedVoices = [
+            SystemVoiceDescriptor(id: "v.albert.hi", name: "Albert (Enhanced)", language: "en-US", qualityRank: 3),
+            SystemVoiceDescriptor(id: "v.custom.novelty", name: "ZanyVoice", language: "en-US", qualityRank: 3, isNovelty: true),
+            SystemVoiceDescriptor(id: "v.alex", name: "Alex", language: "en-US", qualityRank: 1),
+            SystemVoiceDescriptor(id: "v.daniel", name: "Daniel", language: "en-GB", qualityRank: 2)
+        ]
+        XCTAssertEqual(service.resolvedVoiceIdentifier(preferred: nil), "v.alex")
+
+        // 若所有美式英文聲線皆為特效聲線，應跨口音退回自然的英式人聲而非特效聲線
+        backend.installedVoices = [
+            SystemVoiceDescriptor(id: "v.albert", name: "Albert", language: "en-US", qualityRank: 1),
+            SystemVoiceDescriptor(id: "v.zarvox", name: "Zarvox", language: "en-US", qualityRank: 1),
+            SystemVoiceDescriptor(id: "v.daniel", name: "Daniel", language: "en-GB", qualityRank: 1)
+        ]
+        XCTAssertEqual(service.resolvedVoiceIdentifier(preferred: nil), "v.daniel")
+    }
 }

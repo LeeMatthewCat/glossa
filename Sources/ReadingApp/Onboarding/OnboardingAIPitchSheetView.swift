@@ -16,7 +16,6 @@ public struct OnboardingAIPitchSheetView: View {
     public let selectedStorageMode: APIKeyStorageMode
     public let isVerifying: Bool
     public let errorMessage: String?
-    public let clauses: [OnboardingAIReassuranceClause]
     public let palette: ThemePalette
     public let availableSize: CGSize?
     public let onSelectProvider: (AIProviderKind) -> Void
@@ -25,7 +24,6 @@ public struct OnboardingAIPitchSheetView: View {
     public let onDeclineOffline: () -> Void
 
     @State private var isKeyRevealed: Bool = false
-    @State private var middleContentHeight: CGFloat? = nil
 
     private var s: InterfaceScaler { InterfaceScaler(uiScale) }
 
@@ -36,7 +34,6 @@ public struct OnboardingAIPitchSheetView: View {
         selectedStorageMode: APIKeyStorageMode = .keychain,
         isVerifying: Bool,
         errorMessage: String?,
-        clauses: [OnboardingAIReassuranceClause] = OnboardingPhase42Fixtures.aiReassuranceClauses,
         palette: ThemePalette,
         availableSize: CGSize? = nil,
         onSelectProvider: @escaping (AIProviderKind) -> Void,
@@ -50,7 +47,6 @@ public struct OnboardingAIPitchSheetView: View {
         self.selectedStorageMode = selectedStorageMode
         self.isVerifying = isVerifying
         self.errorMessage = errorMessage
-        self.clauses = clauses
         self.palette = palette
         self.availableSize = availableSize
         self.onSelectProvider = onSelectProvider
@@ -60,6 +56,32 @@ public struct OnboardingAIPitchSheetView: View {
     }
 
     public var body: some View {
+        ViewThatFits(in: .vertical) {
+            sheetContent(scrollable: false)
+                .fixedSize(horizontal: false, vertical: true)
+            sheetContent(scrollable: true)
+        }
+        .interfaceScaledSheet(
+            baseWidth: 520,
+            baseMaxHeight: 620,
+            availableSize: availableSize,
+            alignment: .leading,
+            fitContentHeight: true
+        )
+        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(16), style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: s.pt(16), style: .continuous)
+                .strokeBorder(palette.borderStrong, lineWidth: 1)
+        )
+        .shadow(
+            color: Color.black.opacity(palette.colorScheme == .dark ? 0.44 : 0.18),
+            radius: s.pt(26),
+            x: 0,
+            y: s.pt(12)
+        )
+    }
+
+    private func sheetContent(scrollable: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             headerSection
                 .padding(.horizontal, s.pt(24))
@@ -67,30 +89,13 @@ public struct OnboardingAIPitchSheetView: View {
                 .padding(.bottom, s.pt(14))
                 .fixedSize(horizontal: false, vertical: true)
 
-            ScrollView(.vertical, showsIndicators: true) {
-                VStack(alignment: .leading, spacing: s.pt(14)) {
-                    providerDropdownSection
-
-                    credentialsInputSection
-
-                    if let errorMessage, !errorMessage.isEmpty {
-                        errorBanner(errorMessage)
-                    }
-
-                    storageModeSection
+            if scrollable {
+                ScrollView(.vertical, showsIndicators: true) {
+                    middleFormFields
                 }
-                .padding(.horizontal, s.pt(24))
-                .padding(.top, s.pt(2))
-                .padding(.bottom, s.pt(16))
-                .onGeometryChange(for: CGFloat.self) { proxy in
-                    proxy.size.height
-                } action: { newHeight in
-                    if newHeight > 1, abs((middleContentHeight ?? 0) - newHeight) > 0.5 {
-                        middleContentHeight = newHeight
-                    }
-                }
+            } else {
+                middleFormFields
             }
-            .frame(maxHeight: middleContentHeight)
 
             Divider()
                 .overlay(palette.borderHairline)
@@ -102,23 +107,23 @@ public struct OnboardingAIPitchSheetView: View {
                 .padding(.bottom, s.pt(20))
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .interfaceScaledSheet(
-            baseWidth: 520,
-            baseMaxHeight: 620,
-            availableSize: availableSize,
-            alignment: .leading
-        )
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(16), style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: s.pt(16), style: .continuous)
-                .stroke(palette.borderStrong, lineWidth: 1)
-        )
-        .shadow(
-            color: Color.black.opacity(palette.colorScheme == .dark ? 0.44 : 0.18),
-            radius: s.pt(26),
-            x: 0,
-            y: s.pt(12)
-        )
+    }
+
+    private var middleFormFields: some View {
+        VStack(alignment: .leading, spacing: s.pt(14)) {
+            providerDropdownSection
+
+            credentialsInputSection
+
+            if let errorMessage, !errorMessage.isEmpty {
+                errorBanner(errorMessage)
+            }
+
+            storageModeSection
+        }
+        .padding(.horizontal, s.pt(24))
+        .padding(.top, s.pt(2))
+        .padding(.bottom, s.pt(16))
     }
 
     // MARK: - Header
@@ -145,44 +150,46 @@ public struct OnboardingAIPitchSheetView: View {
                 .font(s.font(12, weight: .semibold))
                 .foregroundStyle(palette.inkSecondary)
 
-            Menu {
-                ForEach(AIProviderKind.allCases) { provider in
-                    Button {
-                        onSelectProvider(provider)
-                    } label: {
-                        if provider == selectedProvider {
-                            Label(onboardingLabel(for: provider), systemImage: "checkmark")
-                        } else {
-                            Text(onboardingLabel(for: provider))
-                        }
+            GlossaPopoverMenuButton(
+                palette: palette,
+                alignment: .leading,
+                minWidth: 260,
+                entries: {
+                    AIProviderKind.allCases.map { provider in
+                        .item(
+                            GlossaMenuItem(
+                                id: provider.rawValue,
+                                title: onboardingLabel(for: provider),
+                                isSelected: provider == selectedProvider,
+                                action: { onSelectProvider(provider) }
+                            )
+                        )
                     }
                 }
-            } label: {
+            ) { isOpen in
                 HStack(spacing: s.pt(8)) {
                     Text(onboardingLabel(for: selectedProvider))
                         .font(s.font(13, weight: .medium))
                         .foregroundStyle(palette.inkPrimary)
+                        .lineLimit(1)
                     Spacer(minLength: s.pt(8))
                     Image(systemName: "chevron.up.chevron.down")
                         .font(s.icon(11, weight: .semibold))
-                        .foregroundStyle(palette.inkMuted)
+                        .foregroundStyle(isOpen ? palette.accent : palette.inkMuted)
                 }
                 .padding(.horizontal, s.pt(11))
-                .padding(.vertical, s.pt(7.5))
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: s.pt(34))
                 .background(
                     palette.bgSurfaceSoft,
                     in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
-                        .stroke(palette.borderStrong, lineWidth: 1)
+                        .strokeBorder(isOpen ? palette.accent : palette.borderStrong, lineWidth: 1)
                 )
                 .contentShape(Rectangle())
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .pointingHandHover()
             .disabled(isVerifying)
             .accessibilityIdentifier("onboardingAIProviderMenu")
         }
@@ -213,14 +220,14 @@ public struct OnboardingAIPitchSheetView: View {
                         .font(s.font(13))
                         .foregroundStyle(palette.inkPrimary)
                         .padding(.horizontal, s.pt(11))
-                        .padding(.vertical, s.pt(7.5))
+                        .frame(height: s.pt(34))
                         .background(
                             palette.bgSurfaceSoft,
                             in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
-                                .stroke(palette.borderStrong, lineWidth: 1)
+                                .strokeBorder(palette.borderStrong, lineWidth: 1)
                         )
                 }
             }
@@ -270,14 +277,14 @@ public struct OnboardingAIPitchSheetView: View {
                     .pointingHandHover()
                 }
                 .padding(.horizontal, s.pt(11))
-                .padding(.vertical, s.pt(6))
+                .frame(height: s.pt(34))
                 .background(
                     palette.bgSurfaceSoft,
                     in: RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: s.pt(8), style: .continuous)
-                        .stroke(
+                        .strokeBorder(
                             (errorMessage?.isEmpty == false) ? palette.hlUnknownDot : palette.borderStrong,
                             lineWidth: 1
                         )

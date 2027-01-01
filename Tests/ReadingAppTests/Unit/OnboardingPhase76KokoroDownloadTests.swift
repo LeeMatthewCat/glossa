@@ -156,23 +156,23 @@ final class OnboardingPhase76KokoroDownloadTests: XCTestCase {
         controller.advanceFromInteractiveUnit7ToUnit8()
         XCTAssertTrue(controller.isCursorHidden)
 
-        // 點右上角 ×：暫停導覽、顯示滑鼠與確認彈窗
+        // 點右上角 ×：原地暫停導覽、顯示滑鼠與確認彈窗，且不得累加 phase42Generation 重跑當前階段
         let genBefore = controller.phase42Generation
         controller.requestCancelKokoroDownload()
         XCTAssertTrue(controller.isCancelKokoroConfirmPresented)
         XCTAssertTrue(controller.isPausedForKokoroCancelConfirm)
         XCTAssertFalse(controller.isCursorHidden)
-        XCTAssertEqual(controller.phase42Generation, genBefore + 1)
+        XCTAssertEqual(controller.phase42Generation, genBefore)
 
-        // 選擇「繼續下載」：保留下載並恢復導覽節奏
+        // 選擇「繼續下載」：保留下載並從原進度續播，generation 仍維持不變
         controller.dismissCancelKokoroConfirm()
         XCTAssertFalse(controller.isCancelKokoroConfirmPresented)
         XCTAssertFalse(controller.isPausedForKokoroCancelConfirm)
         XCTAssertTrue(controller.kokoroDownloadState.isBusy)
         XCTAssertEqual(downloader.cancelCount, 0)
-        XCTAssertEqual(controller.phase42Generation, genBefore + 2)
+        XCTAssertEqual(controller.phase42Generation, genBefore)
 
-        // 再次點 × 並選擇「確認取消下載」：中止下載並維持系統朗讀
+        // 再次點 × 並選擇「確認取消下載」：中止下載並維持系統朗讀，generation 仍維持不變
         controller.requestCancelKokoroDownload()
         controller.confirmCancelKokoroDownload()
         XCTAssertEqual(downloader.cancelCount, 1)
@@ -180,6 +180,179 @@ final class OnboardingPhase76KokoroDownloadTests: XCTestCase {
         XCTAssertEqual(controller.selectedSpeechEngine, .system)
         XCTAssertFalse(controller.isKokoroNoticeCardVisible)
         XCTAssertFalse(controller.isCancelKokoroConfirmPresented)
+        XCTAssertEqual(controller.phase42Generation, genBefore)
+    }
+
+    func testCancelConfirmFreezesAndResumesExactRemainingHoldWithoutReplay() async {
+        let speech = SpySystemVoiceSpeech()
+        let downloader = FakeOnboardingTTSDownloadController()
+        let controller = OnboardingController(
+            speechService: speech,
+            ttsDownloadController: downloader,
+            initialPhase: .voiceSelection,
+            platformCapabilities: SpeechPlatformCapabilities(supportsLocalNeuralTTS: true)
+        )
+
+        controller.startKokoroDownload()
+        controller.finish()
+        controller.completeClosingDemo()
+        controller.advanceFromPhase41HoldToPhase42()
+        controller.triggerInteractiveUnit7Translation()
+        controller.advanceFromInteractiveUnit7ToUnit8()
+        let genBefore = controller.phase42Generation
+
+        // 1. 模擬睡到一半打開取消確認（「繼續下載」後從剩餘毫秒續跑，不重跑）
+        final class AtomicCounter: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value = 0
+            func increment() -> Int {
+                lock.withLock {
+                    value += 1
+                    return value
+                }
+            }
+            var current: Int { lock.withLock { value } }
+        }
+
+        let dismissCounter = AtomicCounter()
+        var didAdvanceAfterWait = false
+        let dismissTask = Task { @MainActor in
+            let ok = await controller.sleepWhileChoreographyActive(
+                phase: .vocabLookupAndLibraryDemo,
+                generation: genBefore,
+                milliseconds: 200,
+                sliceMilliseconds: 50,
+                sleep: { _ in
+                    if dismissCounter.increment() == 2 {
+                        await MainActor.run {
+                            controller.requestCancelKokoroDownload()
+                        }
+                    }
+                    await Task.yield()
+                }
+            )
+            if ok {
+                didAdvanceAfterWait = true
+            }
+        }
+
+        for _ in 0..<20 where !controller.isPausedForKokoroCancelConfirm {
+            await Task.yield()
+        }
+        XCTAssertTrue(controller.isPausedForKokoroCancelConfirm)
+        XCTAssertEqual(dismissCounter.current, 2)
+        XCTAssertFalse(didAdvanceAfterWait)
+        XCTAssertEqual(controller.phase42Generation, genBefore)
+
+        controller.dismissCancelKokoroConfirm()
+        await dismissTask.value
+        XCTAssertTrue(didAdvanceAfterWait)
+        XCTAssertEqual(dismissCounter.current, 4, "繼續下載應只補完剩餘 2 個 slice，不從頭重跑")
+        XCTAssertEqual(controller.phase42Generation, genBefore)
+
+        // 2. 模擬暫停後選擇「確認取消下載」：立即取消下載並恢復執行
+        var confirmAdvanced = false
+        let confirmCounter = AtomicCounter()
+        let confirmTask = Task { @MainActor in
+            let ok = await controller.sleepWhileChoreographyActive(
+                phase: .vocabLookupAndLibraryDemo,
+                generation: genBefore,
+                milliseconds: 150,
+                sliceMilliseconds: 50,
+                sleep: { _ in
+                    if confirmCounter.increment() == 1 {
+                        await MainActor.run {
+                            controller.requestCancelKokoroDownload()
+                        }
+                    }
+                    await Task.yield()
+                }
+            )
+            confirmAdvanced = ok
+        }
+        for _ in 0..<20 where !controller.isPausedForKokoroCancelConfirm {
+            await Task.yield()
+        }
+        XCTAssertTrue(controller.isPausedForKokoroCancelConfirm)
+        controller.confirmCancelKokoroDownload()
+        await confirmTask.value
+        XCTAssertTrue(confirmAdvanced)
+        XCTAssertEqual(confirmCounter.current, 3)
+        XCTAssertEqual(downloader.cancelCount, 1)
+        XCTAssertEqual(controller.phase42Generation, genBefore)
+
+        // 3. 模擬暫停期間下載已完成或失敗：自動關閉彈窗並解除凍結
+        controller.startKokoroDownload()
+        controller.requestCancelKokoroDownload()
+        let autoUnblockTask = Task { @MainActor in
+            await controller.sleepWhileChoreographyActive(
+                phase: .vocabLookupAndLibraryDemo,
+                generation: genBefore,
+                milliseconds: 0,
+                sliceMilliseconds: 50,
+                sleep: { _ in }
+            )
+        }
+        await Task.yield()
+        downloader.emit(.ready(installedBeforeOnboarding: false))
+        let unblocked = await autoUnblockTask.value
+        XCTAssertTrue(unblocked)
+        XCTAssertFalse(controller.isCancelKokoroConfirmPresented)
+        XCTAssertFalse(controller.isPausedForKokoroCancelConfirm)
+
+        // 4. 模擬暫停期間外部取消 Task：立即返回 false 不卡住
+        downloader.emit(.downloading(progress: 0.4, bytesReceived: 100, bytesTotal: 250))
+        controller.requestCancelKokoroDownload()
+        let cancelTask = Task { @MainActor in
+            await controller.sleepWhileChoreographyActive(
+                phase: .vocabLookupAndLibraryDemo,
+                generation: genBefore,
+                milliseconds: 100,
+                sliceMilliseconds: 50,
+                sleep: { _ in }
+            )
+        }
+        await Task.yield()
+        cancelTask.cancel()
+        let cancelledResult = await cancelTask.value
+        XCTAssertFalse(cancelledResult)
+        controller.dismissCancelKokoroConfirm()
+    }
+
+    func testKokoroNoticePlacementAdaptiveWidthsAndCardRenderSmoke() {
+        XCTAssertEqual(OnboardingKokoroNoticePlacement.settingsSidebar.cardBaseWidth, 240)
+        XCTAssertEqual(OnboardingKokoroNoticePlacement.floatingBottomLeft.cardBaseWidth, SidebarNoticeMotionTokens.cardWidth)
+        XCTAssertEqual(OnboardingKokoroNoticePlacement.mainSidebar.cardBaseWidth, SidebarNoticeMotionTokens.cardWidth)
+        XCTAssertEqual(OnboardingKokoroNoticePlacement.settingsSidebar.leadingPadding, 20)
+        XCTAssertEqual(OnboardingKokoroNoticePlacement.floatingBottomLeft.leadingPadding, 16)
+        XCTAssertEqual(OnboardingKokoroNoticePlacement.mainSidebar.leadingPadding, 12)
+
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let queue = SidebarNoticeQueue()
+        OnboardingKokoroNoticeMapper.sync(
+            state: .downloading(
+                progress: 0.42,
+                bytesReceived: 178 * 1024 * 1024,
+                bytesTotal: NeuralTTSModelState.expectedDownloadBytes
+            ),
+            into: queue,
+            noticeId: "onboarding.kokoro.width-smoke",
+            readyMode: .onboardingQuiet(),
+            waveToken: 0,
+            shakeToken: 0,
+            onCancelDownloading: {},
+            onCancelFailed: {},
+            onRetry: {}
+        )
+        let palette = ThemePalette.forTheme(.paper)
+        for width in [CGFloat(240), CGFloat(192)] {
+            let hosting = NSHostingView(
+                rootView: SidebarNoticeStackContainerView(queue: queue, palette: palette)
+                    .frame(width: width)
+            )
+            hosting.layoutSubtreeIfNeeded()
+            XCTAssertEqual(hosting.fittingSize.width, width, accuracy: 2.0)
+        }
     }
 
     func testFailureFallsBackToSystemAndRetryRestartsDownload() {
@@ -315,5 +488,138 @@ final class OnboardingPhase76KokoroDownloadTests: XCTestCase {
             host.layoutSubtreeIfNeeded()
         }
         XCTAssertEqual(host.frame.width, 1140)
+    }
+
+    func testSharedKokoroNoticeMapperCoversAllStatesAndModes() {
+        let totalBytes = NeuralTTSModelState.expectedDownloadBytes
+        let totalMB = Int(Double(totalBytes) / (1024.0 * 1024.0))
+        let queue = SidebarNoticeQueue()
+        var cancelDownloadingCount = 0
+        var cancelFailedCount = 0
+        var retryCount = 0
+        var primaryCount = 0
+
+        // 1. downloading: MB rounding + canPause == false + cancelDownloading handler
+        let downloading = OnboardingKokoroDownloadState.downloading(
+            progress: 0.5,
+            bytesReceived: totalBytes / 2,
+            bytesTotal: totalBytes
+        )
+        XCTAssertTrue(downloading.shouldDisplayInNoticeCard)
+        OnboardingKokoroNoticeMapper.sync(
+            state: downloading,
+            into: queue,
+            noticeId: "test.kokoro",
+            readyMode: .onboardingQuiet(),
+            waveToken: 1,
+            shakeToken: 2,
+            onCancelDownloading: { cancelDownloadingCount += 1 },
+            onCancelFailed: { cancelFailedCount += 1 },
+            onRetry: { retryCount += 1 }
+        )
+        let expectedHalfMB = Int((0.5 * Double(totalMB)).rounded())
+        XCTAssertEqual(
+            queue.items.first?.payload,
+            .task(
+                title: "下載 Kokoro-82M",
+                state: .downloading(progress: 0.5, remainingText: "\(expectedHalfMB)/\(totalMB) MB", canPause: false)
+            )
+        )
+        queue.handleCancel(id: "test.kokoro")
+        XCTAssertEqual(cancelDownloadingCount, 1)
+
+        // 2. compiling: remaining text "最佳化編譯中…"
+        let compiling = OnboardingKokoroDownloadState.compiling(progress: 0.92)
+        XCTAssertTrue(compiling.shouldDisplayInNoticeCard)
+        let compilingEntry = OnboardingKokoroNoticeMapper.makeEntry(
+            state: compiling,
+            noticeId: "test.kokoro",
+            readyMode: .onboardingQuiet(),
+            waveToken: 1,
+            shakeToken: 2,
+            onCancelDownloading: { cancelDownloadingCount += 1 },
+            onCancelFailed: { cancelFailedCount += 1 },
+            onRetry: { retryCount += 1 }
+        )
+        XCTAssertEqual(
+            compilingEntry?.item.payload,
+            .task(title: "下載 Kokoro-82M", state: .downloading(progress: 0.92, remainingText: "最佳化編譯中…", canPause: false))
+        )
+
+        // 3. failed: retry + cancelFailed handlers
+        let failed = OnboardingKokoroDownloadState.failed(message: "連線逾時")
+        XCTAssertTrue(failed.shouldDisplayInNoticeCard)
+        OnboardingKokoroNoticeMapper.sync(
+            state: failed,
+            into: queue,
+            noticeId: "test.kokoro",
+            readyMode: .onboardingQuiet(),
+            waveToken: 1,
+            shakeToken: 3,
+            onCancelDownloading: { cancelDownloadingCount += 1 },
+            onCancelFailed: { cancelFailedCount += 1 },
+            onRetry: { retryCount += 1 }
+        )
+        XCTAssertEqual(
+            queue.items.first?.payload,
+            .task(title: "下載 Kokoro-82M 失敗", state: .failed(message: "連線逾時", retryTitle: "重試", shakeToken: 3))
+        )
+        queue.handleRetry(id: "test.kokoro")
+        queue.handleCancel(id: "test.kokoro")
+        XCTAssertEqual(retryCount, 1)
+        XCTAssertEqual(cancelFailedCount, 1)
+
+        // 4. ready(false): quiet in onboarding vs interactive CTA in main app
+        let readyFresh = OnboardingKokoroDownloadState.ready(installedBeforeOnboarding: false)
+        XCTAssertTrue(readyFresh.shouldDisplayInNoticeCard)
+        let quietEntry = OnboardingKokoroNoticeMapper.makeEntry(
+            state: readyFresh,
+            noticeId: "test.kokoro",
+            readyMode: .onboardingQuiet(),
+            waveToken: 4,
+            shakeToken: 0,
+            onCancelDownloading: {},
+            onCancelFailed: {},
+            onRetry: {}
+        )
+        XCTAssertEqual(
+            quietEntry?.item.payload,
+            .task(title: "Kokoro-82M 已就緒", state: .completedQuiet(hint: "導覽結束後即可選擇聲線", waveToken: 4))
+        )
+
+        OnboardingKokoroNoticeMapper.sync(
+            state: readyFresh,
+            into: queue,
+            noticeId: "test.kokoro",
+            readyMode: .mainAppInteractive(onPrimaryAction: { primaryCount += 1 }),
+            waveToken: 5,
+            shakeToken: 0,
+            onCancelDownloading: {},
+            onCancelFailed: {},
+            onRetry: {}
+        )
+        XCTAssertEqual(
+            queue.items.first?.payload,
+            .task(title: "Kokoro-82M 已就緒", state: .completed(primaryActionTitle: "選擇朗讀聲線 ›", waveToken: 5))
+        )
+        queue.handlePrimaryAction(id: "test.kokoro")
+        XCTAssertEqual(primaryCount, 1)
+
+        // 5. ready(true) & notInstalled: nil entry and dismisses queue
+        XCTAssertFalse(OnboardingKokoroDownloadState.ready(installedBeforeOnboarding: true).shouldDisplayInNoticeCard)
+        XCTAssertFalse(OnboardingKokoroDownloadState.notInstalled.shouldDisplayInNoticeCard)
+        OnboardingKokoroNoticeMapper.sync(
+            state: .ready(installedBeforeOnboarding: true),
+            into: queue,
+            noticeId: "test.kokoro",
+            readyMode: .onboardingQuiet(),
+            waveToken: 5,
+            shakeToken: 0,
+            onCancelDownloading: {},
+            onCancelFailed: {},
+            onRetry: {}
+        )
+        XCTAssertTrue(queue.items.isEmpty)
+        XCTAssertEqual(AppState.cancelKokoroDownloadConfirmSpec.title, OnboardingKokoroNoticeMapper.cancelConfirmSpec.title)
     }
 }

@@ -529,6 +529,28 @@ final class Onboarding41ControllerTests: XCTestCase {
         controller.goToPreviousSettingsStep()
         XCTAssertEqual(controller.phase, .fontSizeSelection)
         XCTAssertFalse(controller.isSpeaking)
+
+        // 全新導覽控制器（尚未手動點過聲線）呼叫語速試聽、試聽鈕與 Unit 7 R 鍵皆應明確帶入預設 Samantha ID
+        let freshSpeech = FakeVoiceProviderSpeech()
+        let freshController = OnboardingController(
+            speechService: freshSpeech,
+            initialPhase: .voiceSelection,
+            platformCapabilities: SpeechPlatformCapabilities(supportsLocalNeuralTTS: true)
+        )
+        XCTAssertNil(freshController.selectedSystemVoiceId)
+        let expectedDefaultId = freshController.resolvedOnboardingSystemVoiceId
+        XCTAssertEqual(expectedDefaultId, "voice.samantha")
+
+        freshController.selectSpeechRateAndAudition(.fast)
+        freshController.stopSpeech()
+        freshController.toggleSpeechAudition()
+        freshController.finish()
+        freshController.completeClosingDemo()
+        freshController.advanceFromPhase41HoldToPhase42()
+        freshController.toggleInteractiveUnit7Speech()
+
+        XCTAssertEqual(freshSpeech.spokenVoiceIds, ["voice.samantha", "voice.samantha", "voice.samantha"])
+        XCTAssertFalse(freshSpeech.spokenVoiceIds.contains(nil))
     }
 
     func testIntelFallbackHidesNeuralOptionAndSyncsPreferencesToSandboxHost() {

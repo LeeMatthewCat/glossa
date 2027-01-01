@@ -274,7 +274,7 @@ struct OnboardingSidebarView: View {
                     .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(12), style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: s.pt(12), style: .continuous)
-                            .stroke(palette.borderHairline, lineWidth: 1)
+                            .strokeBorder(palette.borderHairline, lineWidth: 1)
                     )
 
                     // 預設階梯清單（對齊 ADR-0016 的 10% 等距刻度）
@@ -342,7 +342,7 @@ struct OnboardingSidebarView: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
-                    .stroke(isSelected ? palette.accent : palette.borderHairline, lineWidth: isSelected ? 1.3 : 1)
+                    .strokeBorder(isSelected ? palette.accent : palette.borderHairline, lineWidth: isSelected ? 1.3 : 1)
             )
             .contentShape(Rectangle())
         }

@@ -54,12 +54,20 @@ public struct SystemVoiceDescriptor: Identifiable, Hashable, Sendable {
     public let name: String
     public let language: String
     public let qualityRank: Int
+    public let isNovelty: Bool
 
-    public init(id: String, name: String, language: String, qualityRank: Int = 1) {
+    public init(
+        id: String,
+        name: String,
+        language: String,
+        qualityRank: Int = 1,
+        isNovelty: Bool = false
+    ) {
         self.id = id
         self.name = name
         self.language = language
         self.qualityRank = qualityRank
+        self.isNovelty = isNovelty
     }
 
     public var accentGroup: SystemVoiceAccentGroup {
@@ -159,7 +167,8 @@ public final class AVSpeechSystemBackend: SystemSpeechBackend {
                 id: trimmedId,
                 name: trimmedName,
                 language: lang,
-                qualityRank: rank
+                qualityRank: rank,
+                isNovelty: voice.voiceTraits.contains(.isNoveltyVoice)
             )
         }
         let sorted = voices.sorted { lhs, rhs in
@@ -252,26 +261,58 @@ public final class SystemSpeechService: SpeechSynthesizing, OnboardingSystemVoic
         speak(text, voiceOverride: voiceIdentifier)
     }
 
-    /// 依使用者偏好或試聽覆寫解析實際可用的系統聲線 ID；若聲線已於本機移除則安全退回預設美式／英文聲線。
+    /// macOS 搞笑／特效聲線基底名稱清單（保底自動挑選時一律排除，避免選到沙啞或機器音效聲線）。
+    public static let noveltyVoiceBaseNames: Set<String> = [
+        "albert", "bad news", "bahh", "bells", "boing", "bubbles", "cellos",
+        "deranged", "fred", "good news", "hysterical", "jester", "organ",
+        "pipe organ", "superstar", "trinoids", "whisper", "wobble", "zarvox"
+    ]
+
+    /// 保底自動挑選時的自然人聲優先序（同品質等級下優先 Samantha、Alex、Ava 等正常自然聲線）。
+    public static let preferredNaturalVoiceBaseNames: [String] = [
+        "samantha", "alex", "ava", "zoe", "allison", "tom", "nicky", "aaron",
+        "daniel", "serena", "kate", "karen", "moira", "tessa"
+    ]
+
+    public static func normalizedVoiceBaseName(_ rawName: String) -> String {
+        var name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let parenRange = name.range(of: " (") {
+            name = String(name[..<parenRange.lowerBound])
+        }
+        return name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    public static func isNoveltyVoice(_ voice: SystemVoiceDescriptor) -> Bool {
+        voice.isNovelty || noveltyVoiceBaseNames.contains(normalizedVoiceBaseName(voice.name))
+    }
+
+    /// 依使用者偏好或試聽覆寫解析實際可用的系統聲線 ID；若聲線未指定或已移除，排除特效聲線並優先退回自然美式／英文人聲。
     public func resolvedVoiceIdentifier(preferred: String?) -> String? {
         let installed = backend.availableEnglishVoices()
         guard !installed.isEmpty else { return nil }
         if let preferred, !preferred.isEmpty, installed.contains(where: { $0.id == preferred }) {
             return preferred
         }
-        if let bestAmerican = installed
+        let naturalPool = installed.filter { !Self.isNoveltyVoice($0) }
+        let candidates = naturalPool.isEmpty ? installed : naturalPool
+        if let bestAmerican = candidates
             .filter({ $0.accentGroup == .american })
             .sorted(by: Self.preferredFallbackOrder)
             .first
         {
             return bestAmerican.id
         }
-        return installed.sorted(by: Self.preferredFallbackOrder).first?.id
+        return candidates.sorted(by: Self.preferredFallbackOrder).first?.id
     }
 
     private static func preferredFallbackOrder(_ lhs: SystemVoiceDescriptor, _ rhs: SystemVoiceDescriptor) -> Bool {
         if lhs.qualityRank != rhs.qualityRank {
             return lhs.qualityRank > rhs.qualityRank
+        }
+        let lhsRank = preferredNaturalVoiceBaseNames.firstIndex(of: normalizedVoiceBaseName(lhs.name)) ?? Int.max
+        let rhsRank = preferredNaturalVoiceBaseNames.firstIndex(of: normalizedVoiceBaseName(rhs.name)) ?? Int.max
+        if lhsRank != rhsRank {
+            return lhsRank < rhsRank
         }
         return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
     }
