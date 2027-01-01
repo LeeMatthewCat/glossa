@@ -70,6 +70,36 @@ private struct RootShellContentView: View {
                 KeychainDeniedFallbackModalView(appState: appState, palette: palette)
                     .environment(\.interfaceScale, uiScale)
             }
+            .glossaConfirmModal(
+                isPresented: appState.isCancelKokoroDownloadConfirmPresented,
+                spec: AppState.cancelKokoroDownloadConfirmSpec,
+                palette: palette,
+                onCancel: {
+                    appState.dismissCancelKokoroDownloadConfirmFromMainApp()
+                },
+                onConfirm: {
+                    appState.confirmCancelKokoroDownloadFromMainApp()
+                }
+            )
+
+            // Phase 7-6 (#214): Delta-only Kokoro voice picker popover anchored beside sidebar notice card
+            if appState.isKokoroVoicePickerPresented && !appState.sidebarCollapsed && !isDistractionFreeMorphemeQuiz {
+                ZStack(alignment: .bottomLeading) {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            appState.dismissKokoroVoicePicker()
+                        }
+
+                    KokoroVoicePickerPopoverView(appState: appState, palette: palette)
+                        .padding(.leading, s.pt(228))
+                        .padding(.bottom, s.pt(54))
+                        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomLeading)))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .zIndex(900)
+            }
 
             GlossaWindowModalHostView(presenter: modalPresenter)
 
@@ -83,6 +113,17 @@ private struct RootShellContentView: View {
             }
         }
         .environment(\.glossaModalPresenter, modalPresenter)
+        .onChange(of: appState.sidebarCollapsed) { _, collapsed in
+            if collapsed {
+                appState.dismissKokoroVoicePicker()
+            }
+        }
+        .onChange(of: isDistractionFreeMorphemeQuiz) { _, hidden in
+            if hidden {
+                appState.dismissKokoroVoicePicker()
+            }
+        }
+        .animation(.easeOut(duration: 0.16), value: appState.isKokoroVoicePickerPresented)
         .animation(.easeOut(duration: 0.18), value: appState.keychainSyncGuideState.isVisible)
     }
 

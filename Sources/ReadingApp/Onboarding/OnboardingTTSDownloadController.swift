@@ -243,3 +243,126 @@ public final class MockSandboxOnboardingTTSDownloadController: OnboardingTTSDown
         onDownloadStateChanged?(next)
     }
 }
+
+/// Phase 7-6 (#214): 獨立「Glossa 導覽預覽」沙盒專用純記憶體假神經語音後端，
+/// 支援模擬聲線小檔按需下載與非阻塞試聽結束，絕不連網、不寫硬碟也不觸碰 CoreML。
+@MainActor
+public final class MockSandboxNeuralTTSBackend: NeuralTTSBackend {
+    private var downloadedVoices: Set<String> = [NeuralVoiceCatalog.defaultVoiceId]
+    private var simulatedModelState: NeuralTTSModelState = .notDownloaded
+    private let sleepNanoseconds: @Sendable (UInt64) async throws -> Void
+    private var activePlaybackTask: Task<Void, Never>? = nil
+
+    public init(
+        sleepNanoseconds: @escaping @Sendable (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) }
+    ) {
+        self.sleepNanoseconds = sleepNanoseconds
+    }
+
+    public func inspectInitialModelState() -> NeuralTTSModelState {
+        simulatedModelState
+    }
+
+    public func downloadedVoiceIds() -> Set<String> {
+        downloadedVoices
+    }
+
+    public func downloadAndCompileBaseModel(
+        onStateChange: @escaping @MainActor (NeuralTTSModelState) -> Void
+    ) async throws -> Int64 {
+        let total = NeuralTTSModelState.expectedDownloadBytes
+        simulatedModelState = .ready(diskSizeBytes: total)
+        downloadedVoices.insert(NeuralVoiceCatalog.defaultVoiceId)
+        onStateChange(simulatedModelState)
+        return total
+    }
+
+    public func deleteAllModelFiles() async throws {
+        simulatedModelState = .notDownloaded
+        downloadedVoices = [NeuralVoiceCatalog.defaultVoiceId]
+    }
+
+    public func ensureVoiceDownloaded(
+        _ voiceId: String,
+        onProgress: @escaping @MainActor (Double) -> Void
+    ) async throws {
+        if downloadedVoices.contains(voiceId) {
+            onProgress(1.0)
+            return
+        }
+        let steps = 5
+        for step in 1...steps {
+            try Task.checkCancellation()
+            try await sleepNanoseconds(80_000_000)
+            try Task.checkCancellation()
+            onProgress(Double(step) / Double(steps))
+        }
+        downloadedVoices.insert(voiceId)
+    }
+
+    public func cleanupUnusedVoices(keeping keptVoiceIds: Set<String>) {
+        var protected = keptVoiceIds
+        protected.insert(NeuralVoiceCatalog.defaultVoiceId)
+        downloadedVoices = downloadedVoices.intersection(protected)
+    }
+
+    public func synthesizeWAV(text: String, voiceId: String, speed: Float) async throws -> Data {
+        try Task.checkCancellation()
+        return Self.makeSilentWAVData()
+    }
+
+    public func cleanupLoadedModels() async {}
+
+    public func playWAV(_ data: Data, onFinish: @escaping @Sendable () -> Void) throws {
+        activePlaybackTask?.cancel()
+        activePlaybackTask = Task { @MainActor [weak self] in
+            do {
+                try await self?.sleepNanoseconds(250_000_000)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            self?.activePlaybackTask = nil
+            onFinish()
+        }
+    }
+
+    public func stopAudioPlayback() {
+        activePlaybackTask?.cancel()
+        activePlaybackTask = nil
+    }
+
+    private static func makeSilentWAVData() -> Data {
+        let sampleRate: UInt32 = 16_000
+        let channels: UInt16 = 1
+        let bitsPerSample: UInt16 = 16
+        let sampleCount: UInt32 = 160
+        let dataSize: UInt32 = sampleCount * UInt32(channels) * UInt32(bitsPerSample / 8)
+        let byteRate: UInt32 = sampleRate * UInt32(channels) * UInt32(bitsPerSample / 8)
+        let blockAlign: UInt16 = channels * (bitsPerSample / 8)
+        var data = Data()
+        data.append(contentsOf: Array("RIFF".utf8))
+        var chunkSize = (36 + dataSize).littleEndian
+        withUnsafeBytes(of: &chunkSize) { data.append(contentsOf: $0) }
+        data.append(contentsOf: Array("WAVEfmt ".utf8))
+        var subchunk1Size = UInt32(16).littleEndian
+        withUnsafeBytes(of: &subchunk1Size) { data.append(contentsOf: $0) }
+        var audioFormat = UInt16(1).littleEndian
+        withUnsafeBytes(of: &audioFormat) { data.append(contentsOf: $0) }
+        var numChannels = channels.littleEndian
+        withUnsafeBytes(of: &numChannels) { data.append(contentsOf: $0) }
+        var sr = sampleRate.littleEndian
+        withUnsafeBytes(of: &sr) { data.append(contentsOf: $0) }
+        var br = byteRate.littleEndian
+        withUnsafeBytes(of: &br) { data.append(contentsOf: $0) }
+        var ba = blockAlign.littleEndian
+        withUnsafeBytes(of: &ba) { data.append(contentsOf: $0) }
+        var bps = bitsPerSample.littleEndian
+        withUnsafeBytes(of: &bps) { data.append(contentsOf: $0) }
+        data.append(contentsOf: Array("data".utf8))
+        var ds = dataSize.littleEndian
+        withUnsafeBytes(of: &ds) { data.append(contentsOf: $0) }
+        data.append(Data(count: Int(dataSize)))
+        return data
+    }
+}

@@ -16,19 +16,22 @@ public final class OnboardingSandboxHost {
 
     private let shouldCleanupOnDeinit: Bool
     private let persistOnboardingCompletion: Bool
+    private let isPreviewSandbox: Bool
 
     public init(
         sandboxDirectory: URL,
         controller: OnboardingController,
         sandboxAppState: AppState,
         cleanupDirectoryOnDeinit: Bool = true,
-        persistOnboardingCompletion: Bool = false
+        persistOnboardingCompletion: Bool = false,
+        isPreviewSandbox: Bool = false
     ) {
         self.sandboxDirectory = sandboxDirectory
         self.controller = controller
         self.sandboxAppState = sandboxAppState
         self.shouldCleanupOnDeinit = cleanupDirectoryOnDeinit
         self.persistOnboardingCompletion = persistOnboardingCompletion
+        self.isPreviewSandbox = isPreviewSandbox
         self.didSyncToSandbox = (controller.phase == .enteredMainApp)
 
         self.sandboxAppState.onReplayOnboarding = { [weak self] in
@@ -84,7 +87,12 @@ public final class OnboardingSandboxHost {
             apiKeyStore: InMemoryAPIKeyStore(),
             imageCache: ArticleImageCache(rootDirectory: sandboxDir.appendingPathComponent("article-images", isDirectory: true))
         )
-        let appState = AppState(service: service)
+        let sandboxCompositeSpeech = CompositeSpeechService(
+            systemSpeech: SystemSpeechService(),
+            neuralBackend: MockSandboxNeuralTTSBackend(),
+            platformCapabilities: SpeechPlatformCapabilities(supportsLocalNeuralTTS: true)
+        )
+        let appState = AppState(service: service, speechService: sandboxCompositeSpeech)
         let resolvedVerifier: any OnboardingAIVerifying = aiVerifier ?? ZeroQuotaOnboardingAIVerifier(transport: aiTransport)
         let mockDownloadController = MockSandboxOnboardingTTSDownloadController()
         let controller = OnboardingController(
@@ -99,7 +107,8 @@ public final class OnboardingSandboxHost {
             controller: controller,
             sandboxAppState: appState,
             cleanupDirectoryOnDeinit: cleanupDirectoryOnDeinit,
-            persistOnboardingCompletion: false
+            persistOnboardingCompletion: false,
+            isPreviewSandbox: true
         )
     }
 
@@ -179,11 +188,30 @@ public final class OnboardingSandboxHost {
         if persistOnboardingCompletion {
             sandboxAppState.markOnboardingCompleted()
         }
+
+        if controller.shouldHandOffKokoroDownloadToMainApp {
+            let appState = sandboxAppState
+            let sandboxReadyHook: (@MainActor () -> Void)?
+            if isPreviewSandbox {
+                sandboxReadyHook = { @MainActor [weak appState] in
+                    appState?.compositeSpeechService?.applySimulatedModelReadyForSandbox()
+                }
+            } else {
+                sandboxReadyHook = nil
+            }
+            sandboxAppState.beginOnboardingKokoroHandoff(
+                downloadController: controller.downloadControllerForHandoff,
+                onReadyForSandbox: sandboxReadyHook
+            )
+        } else {
+            sandboxAppState.endOnboardingKokoroHandoff()
+        }
     }
 
     /// 由主程式或沙盒「設定」頁的「重播導覽」按鈕觸發，從頭重播完整導覽流程。
     public func replayOnboarding() {
         sandboxAppState.stopSpeaking()
+        sandboxAppState.endOnboardingKokoroHandoff()
         controller.applyInitialPreferences(sandboxAppState.preferences)
         controller.applyInitialAPIKeyStorageMode(sandboxAppState.apiKeyStorageMode)
         didSyncToSandbox = false

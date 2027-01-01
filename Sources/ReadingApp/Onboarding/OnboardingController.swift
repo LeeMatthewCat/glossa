@@ -593,6 +593,7 @@ public final class OnboardingController {
     private let speechService: any SpeechSynthesizing
     private let aiVerifier: any OnboardingAIVerifying
     private let ttsDownloadController: any OnboardingTTSDownloadControlling
+    var downloadControllerForHandoff: any OnboardingTTSDownloadControlling { ttsDownloadController }
 
     public var hasConnectedAI: Bool {
         if case .connected = aiChoiceResult { return true }
@@ -659,6 +660,19 @@ public final class OnboardingController {
         guard supportsLocalNeuralTTS, phase >= .voiceSelection, phase < .outroShowcase else {
             return false
         }
+        switch kokoroDownloadState {
+        case .downloading, .compiling, .failed:
+            return true
+        case .ready(let installedBeforeOnboarding):
+            return !installedBeforeOnboarding
+        case .notInstalled:
+            return false
+        }
+    }
+
+    /// 導覽結束進入主畫面時是否需要無縫接手 Kokoro-82M 下載進度或就緒小卡。
+    public var shouldHandOffKokoroDownloadToMainApp: Bool {
+        guard supportsLocalNeuralTTS else { return false }
         switch kokoroDownloadState {
         case .downloading, .compiling, .failed:
             return true
@@ -1662,6 +1676,9 @@ public final class OnboardingController {
         isReplayMode = true
         isCancelKokoroConfirmPresented = false
         isPausedForKokoroCancelConfirm = false
+        ttsDownloadController.onDownloadStateChanged = { [weak self] newState in
+            self?.handleKokoroDownloadStateChanged(newState)
+        }
         ttsDownloadController.refreshInstalledState()
         kokoroDownloadState = ttsDownloadController.downloadState
         didSkip = false

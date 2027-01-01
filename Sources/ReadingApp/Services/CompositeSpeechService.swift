@@ -46,6 +46,8 @@ public final class CompositeSpeechService: SpeechSynthesizing, OnboardingSystemV
     public private(set) var voiceDownloadProgress: Double = 0
     /// 聲線按需下載錯誤訊息（若有）。
     public private(set) var voiceDownloadError: String? = nil
+    /// 最近一次按需下載失敗的聲線 ID（供浮層於該選項正下方顯示錯誤提示）。
+    public private(set) var failedVoiceDownloadId: String? = nil
     /// 神經模型目前是否常駐於記憶體（閒置 3 分鐘自動卸載後為 false）。
     public private(set) var isNeuralModelLoadedInMemory: Bool = false
     /// 目前進行中的試聽聲線 ID（供設定頁顯示播放中狀態）。
@@ -64,6 +66,7 @@ public final class CompositeSpeechService: SpeechSynthesizing, OnboardingSystemV
     private var activeModelDownloadTask: Task<Void, Never>? = nil
     private var activeModelCleanupTask: Task<Void, Never>? = nil
     private var activeVoiceDownloadTask: Task<Void, Never>? = nil
+    private var pendingPreviewTextAfterVoiceDownload: String? = nil
     private var idleUnloadTimer: (any SpeechCancellable)? = nil
     private var activeSynthesisCount: Int = 0
     @ObservationIgnored private nonisolated(unsafe) var didHideObserver: (any NSObjectProtocol)? = nil
@@ -285,6 +288,7 @@ public final class CompositeSpeechService: SpeechSynthesizing, OnboardingSystemV
         // 立即切斷任何既有聲音與舊聲線下載（嚴格單聲道中斷）
         let session = beginNewPlaybackSession()
         voiceDownloadError = nil
+        failedVoiceDownloadId = nil
 
         let needsDownload = voiceId != NeuralVoiceCatalog.defaultVoiceId && !downloadedNeuralVoices.contains(voiceId)
         if !needsDownload {
@@ -329,6 +333,129 @@ public final class CompositeSpeechService: SpeechSynthesizing, OnboardingSystemV
                 self.voiceDownloadProgress = 0
                 self.activeVoiceDownloadTask = nil
                 self.previewingVoiceId = nil
+                self.failedVoiceDownloadId = voiceId
+                self.voiceDownloadError = "無法下載聲線：\(Self.friendlyErrorMessage(for: error))"
+                self.finishSpeakingState()
+            }
+        }
+    }
+
+    /// 清除先前按需下載聲線的錯誤訊息與失敗目標。
+    public func clearVoiceDownloadError() {
+        voiceDownloadError = nil
+        failedVoiceDownloadId = nil
+    }
+
+    /// 僅供獨立「Glossa 導覽預覽」沙盒使用：於模擬劇本完成後同步模型就緒態，不碰真實磁碟或網路。
+    public func applySimulatedModelReadyForSandbox(
+        diskSizeBytes: Int64 = NeuralTTSModelState.expectedDownloadBytes
+    ) {
+        modelState = .ready(diskSizeBytes: diskSizeBytes)
+        downloadedNeuralVoices = neuralBackend.downloadedVoiceIds().union([NeuralVoiceCatalog.defaultVoiceId])
+    }
+
+    /// 靜音選取聲線：若尚未下載則於背景抓取聲線小檔並回報進度，絕不自動發聲也不修改 `neuralVoiceId`。
+    public func downloadNeuralVoiceSilently(_ voiceId: String) {
+        guard platformCapabilities.supportsLocalNeuralTTS, modelState.isReady else { return }
+        voiceDownloadError = nil
+        failedVoiceDownloadId = nil
+
+        if voiceId == NeuralVoiceCatalog.defaultVoiceId || downloadedNeuralVoices.contains(voiceId) {
+            if downloadingVoiceId != nil && downloadingVoiceId != voiceId {
+                cancelActiveVoiceDownload()
+            }
+            return
+        }
+
+        if downloadingVoiceId == voiceId && activeVoiceDownloadTask != nil {
+            return
+        }
+
+        let session = beginNewPlaybackSession()
+        previewingVoiceId = nil
+        finishSpeakingState()
+        downloadingVoiceId = voiceId
+        voiceDownloadProgress = 0.05
+        pendingPreviewTextAfterVoiceDownload = nil
+        launchNeuralVoiceDownloadTask(voiceId: voiceId, session: session)
+    }
+
+    /// 獨立試聽指定聲線：不修改 `neuralVoiceId`；若該聲線正在靜音下載則原地升級為完成後播音，不重新下載。
+    public func previewNeuralVoice(_ voiceId: String, sampleText: String) {
+        guard platformCapabilities.supportsLocalNeuralTTS, modelState.isReady else { return }
+        let trimmed = sampleText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        if isSpeaking && previewingVoiceId == voiceId && downloadingVoiceId == nil {
+            stop()
+            return
+        }
+
+        if downloadingVoiceId == voiceId && activeVoiceDownloadTask != nil {
+            voiceDownloadError = nil
+            failedVoiceDownloadId = nil
+            pendingPreviewTextAfterVoiceDownload = trimmed
+            previewingVoiceId = voiceId
+            return
+        }
+
+        let session = beginNewPlaybackSession()
+        voiceDownloadError = nil
+        failedVoiceDownloadId = nil
+        pendingPreviewTextAfterVoiceDownload = nil
+
+        let needsDownload = voiceId != NeuralVoiceCatalog.defaultVoiceId && !downloadedNeuralVoices.contains(voiceId)
+        if !needsDownload {
+            speakWithNeural(text: trimmed, voiceId: voiceId, isVoicePreview: true, reuseSession: session)
+            return
+        }
+
+        downloadingVoiceId = voiceId
+        voiceDownloadProgress = 0.05
+        previewingVoiceId = voiceId
+        pendingPreviewTextAfterVoiceDownload = trimmed
+        currentText = trimmed
+        isSpeaking = true
+        onSpeakingStateChanged?(true)
+        launchNeuralVoiceDownloadTask(voiceId: voiceId, session: session)
+    }
+
+    private func launchNeuralVoiceDownloadTask(voiceId: String, session: UInt64) {
+        activeVoiceDownloadTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                try await self.neuralBackend.ensureVoiceDownloaded(voiceId) { [weak self] progress in
+                    guard let self, self.playbackSessionId == session else { return }
+                    self.voiceDownloadProgress = min(1.0, max(0.0, progress))
+                }
+                guard !Task.isCancelled, self.playbackSessionId == session else { return }
+                self.downloadedNeuralVoices.insert(voiceId)
+                let pendingPreview = self.pendingPreviewTextAfterVoiceDownload
+                self.downloadingVoiceId = nil
+                self.voiceDownloadProgress = 0
+                self.activeVoiceDownloadTask = nil
+                self.pendingPreviewTextAfterVoiceDownload = nil
+                if let sampleText = pendingPreview {
+                    self.speakWithNeural(text: sampleText, voiceId: voiceId, isVoicePreview: true, reuseSession: session)
+                } else {
+                    self.scheduleIdleUnloadIfNeeded()
+                }
+            } catch is CancellationError {
+                guard self.playbackSessionId == session else { return }
+                self.downloadingVoiceId = nil
+                self.voiceDownloadProgress = 0
+                self.activeVoiceDownloadTask = nil
+                self.pendingPreviewTextAfterVoiceDownload = nil
+                self.previewingVoiceId = nil
+                self.finishSpeakingState()
+            } catch {
+                guard self.playbackSessionId == session else { return }
+                self.downloadingVoiceId = nil
+                self.voiceDownloadProgress = 0
+                self.activeVoiceDownloadTask = nil
+                self.pendingPreviewTextAfterVoiceDownload = nil
+                self.previewingVoiceId = nil
+                self.failedVoiceDownloadId = voiceId
                 self.voiceDownloadError = "無法下載聲線：\(Self.friendlyErrorMessage(for: error))"
                 self.finishSpeakingState()
             }
@@ -337,6 +464,7 @@ public final class CompositeSpeechService: SpeechSynthesizing, OnboardingSystemV
 
     /// 收合聲線抽屜、切換設定分頁或離開設定頁時，自動清理未選用的暫存 TTS 聲線並停止進行中的試聽。
     public func cleanupTemporaryNeuralVoices(stopActivePreview: Bool = true) {
+        failedVoiceDownloadId = nil
         if stopActivePreview && (previewingVoiceId != nil || activeVoiceDownloadTask != nil) {
             stop()
         } else {
@@ -358,6 +486,7 @@ public final class CompositeSpeechService: SpeechSynthesizing, OnboardingSystemV
         guard !modelState.isBusy else { return }
 
         voiceDownloadError = nil
+        failedVoiceDownloadId = nil
         modelOperationId &+= 1
         let opId = modelOperationId
         activeModelDownloadTask?.cancel()
@@ -414,6 +543,7 @@ public final class CompositeSpeechService: SpeechSynthesizing, OnboardingSystemV
         previousDownload?.cancel()
         modelState = .notDownloaded
         downloadedNeuralVoices = []
+        failedVoiceDownloadId = nil
         isNeuralModelLoadedInMemory = false
         let priorCleanup = activeModelCleanupTask
         activeModelCleanupTask = Task { @MainActor [weak self] in
@@ -436,6 +566,7 @@ public final class CompositeSpeechService: SpeechSynthesizing, OnboardingSystemV
         audioCache.clear()
         isNeuralModelLoadedInMemory = false
         downloadedNeuralVoices = []
+        failedVoiceDownloadId = nil
         modelState = .notDownloaded
         preferredEngine = .system
         onDeletedFallbackToSystem()
@@ -554,6 +685,7 @@ public final class CompositeSpeechService: SpeechSynthesizing, OnboardingSystemV
     private func cancelActiveVoiceDownload() {
         activeVoiceDownloadTask?.cancel()
         activeVoiceDownloadTask = nil
+        pendingPreviewTextAfterVoiceDownload = nil
         if downloadingVoiceId != nil {
             downloadingVoiceId = nil
         }

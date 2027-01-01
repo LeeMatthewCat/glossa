@@ -100,6 +100,16 @@ public final class AppState {
     public let sidebarNotices = SidebarNoticeQueue()
     public let updateController: AppUpdateController
     public internal(set) var dismissedUpdatePromoVersion: String? = nil
+    public internal(set) var isTrackingOnboardingKokoroHandoff: Bool = false
+    public internal(set) var kokoroHandoffDownloadState: OnboardingKokoroDownloadState = .notInstalled
+    public var isKokoroVoicePickerPresented: Bool = false
+    public var kokoroVoicePickerFilter: KokoroVoiceAccentFilter = .all
+    public var kokoroVoicePickerSelectedVoiceId: String = NeuralVoiceCatalog.defaultVoiceId
+    public var isCancelKokoroDownloadConfirmPresented: Bool = false
+    @ObservationIgnored var kokoroHandoffDownloadController: (any OnboardingTTSDownloadControlling)? = nil
+    @ObservationIgnored var onKokoroHandoffReadyForSandbox: (@MainActor () -> Void)? = nil
+    @ObservationIgnored var kokoroNoticeWaveToken: Int = 0
+    @ObservationIgnored var kokoroNoticeShakeToken: Int = 0
     public let dualAPIKeyStore: DualModeAPIKeyStore
     public var apiKeyStorageMode: APIKeyStorageMode = .keychain
     public var keychainSyncGuideState: KeychainSyncGuideState = .hidden
