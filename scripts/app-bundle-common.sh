@@ -22,6 +22,20 @@ zh_hant_info_plist_fragment() {
 PLIST
 }
 
+build_reading_app_if_needed() {
+  local bin_path="$1"
+  if [[ "${SKIP_SWIFT_BUILD:-0}" != "1" ]]; then
+    swift build --product ReadingApp
+    return 0
+  fi
+
+  echo "⚠️  [警告] 已啟用 SKIP_SWIFT_BUILD=1：跳過 swift build，本次將直接沿用既有編譯產物（${bin_path}），請確認未誤包舊版程式！" >&2
+  if [[ ! -x "$bin_path" ]]; then
+    echo "錯誤：已啟用 SKIP_SWIFT_BUILD=1，但找不到既有可執行檔：${bin_path}" >&2
+    return 1
+  fi
+}
+
 stop_running_app_bundle() {
   local process_pattern="$1"
   APP_WAS_RUNNING=false

@@ -8,9 +8,7 @@ APP_BUNDLE="$ROOT_DIR/.build/Glossa.app"
 BIN_PATH="$ROOT_DIR/.build/debug/ReadingApp"
 
 cd "$ROOT_DIR"
-if [[ "${SKIP_SWIFT_BUILD:-0}" != "1" ]]; then
-  swift build --product ReadingApp
-fi
+build_reading_app_if_needed "$BIN_PATH"
 
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources/OnboardingIcons"

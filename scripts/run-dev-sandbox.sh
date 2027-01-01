@@ -44,9 +44,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 cd "$ROOT_DIR"
-if [[ "${SKIP_SWIFT_BUILD:-0}" != "1" ]]; then
-  swift build --product ReadingApp
-fi
+build_reading_app_if_needed "$BIN_PATH"
 
 # 記錄並關掉舊的開發沙盒實例（只動沙盒，不影響正式 App）
 stop_running_app_bundle "$APP_NAME.app/Contents/MacOS"

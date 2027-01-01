@@ -7,6 +7,14 @@ import Security
 /// 全程在記憶體運作、絕不讀寫 macOS 真正的鑰匙圈；需要互動授權時會跳出原生系統風格視窗，
 /// 讓開發者親手點選「永遠允許」、「允許」或「拒絕」，完整體驗同步引導畫面與退路視窗。
 final class MockSandboxKeychainBackend: KeychainBackend, @unchecked Sendable {
+    enum PromptChoice: Equatable, Sendable {
+        case alwaysAllow
+        case allowOnce
+        case deny
+    }
+
+    typealias PromptHandler = @Sendable (_ attemptNumber: Int) -> PromptChoice
+
     private struct ItemKey: Hashable {
         let service: String
         let account: String
@@ -16,13 +24,16 @@ final class MockSandboxKeychainBackend: KeychainBackend, @unchecked Sendable {
     private var storage: [ItemKey: Data] = [:]
     private var permanentlyAllowed: Bool
     private var promptCount: Int = 0
+    private let promptHandler: PromptHandler
 
     init(
         initialKeys: [AIProviderKind: String] = [.google: "SANDBOX-FAKE-KEY"],
         serviceName: String = KeychainAPIKeyStore.defaultServiceName,
-        initiallyPermanentlyAllowed: Bool = false
+        initiallyPermanentlyAllowed: Bool = false,
+        promptHandler: @escaping PromptHandler = MockSandboxKeychainBackend.defaultPromptHandler
     ) {
         self.permanentlyAllowed = initiallyPermanentlyAllowed
+        self.promptHandler = promptHandler
         if !initialKeys.isEmpty {
             let raw = Dictionary(uniqueKeysWithValues: initialKeys.map { ($0.key.rawValue, $0.value) })
             if let data = try? JSONEncoder().encode(raw) {
@@ -57,7 +68,7 @@ final class MockSandboxKeychainBackend: KeychainBackend, @unchecked Sendable {
             return promptCount
         }
 
-        let choice = presentMockKeychainAlert(attemptNumber: attemptNumber)
+        let choice = promptHandler(attemptNumber)
         switch choice {
         case .alwaysAllow:
             lock.withLock { permanentlyAllowed = true }
@@ -89,30 +100,90 @@ final class MockSandboxKeychainBackend: KeychainBackend, @unchecked Sendable {
 
     // MARK: - Interactive Mock OS Dialog
 
-    private enum PromptChoice {
-        case alwaysAllow
-        case allowOnce
-        case deny
+    static func defaultPromptHandler(attemptNumber: Int) -> PromptChoice {
+        defaultPromptHandler(attemptNumber: attemptNumber, timeoutSeconds: 120)
     }
 
-    private func presentMockKeychainAlert(attemptNumber: Int) -> PromptChoice {
+    static func defaultPromptHandler(attemptNumber: Int, timeoutSeconds: TimeInterval) -> PromptChoice {
+        // 測試環境硬保護：絕不觸碰 NSApp 或彈出系統對話窗
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            return .deny
+        }
         if Thread.isMainThread {
             return MainActor.assumeIsolated {
                 Self.runAlertOnMainActor(attemptNumber: attemptNumber)
             }
         }
+        if Task.isCancelled {
+            return .deny
+        }
+
         let box = ChoiceBox()
         let semaphore = DispatchSemaphore(value: 0)
         DispatchQueue.main.async {
-            box.choice = Self.runAlertOnMainActor(attemptNumber: attemptNumber)
+            if box.isAborted {
+                semaphore.signal()
+                return
+            }
+            guard NSApp != nil && NSApp.isRunning else {
+                box.finish(choice: .deny)
+                semaphore.signal()
+                return
+            }
+            box.markPresenting()
+            let choice = Self.runAlertOnMainActor(attemptNumber: attemptNumber)
+            box.finish(choice: choice)
             semaphore.signal()
         }
-        semaphore.wait()
-        return box.choice
+
+        let deadline = Date().addingTimeInterval(max(0, timeoutSeconds))
+        while true {
+            if semaphore.wait(timeout: .now() + .milliseconds(100)) == .success {
+                return box.currentChoice
+            }
+            if Task.isCancelled || Date() >= deadline {
+                let shouldAbortModal = box.markAborted()
+                if shouldAbortModal {
+                    DispatchQueue.main.async {
+                        NSApp.abortModal()
+                    }
+                }
+                return .deny
+            }
+        }
     }
 
     private final class ChoiceBox: @unchecked Sendable {
-        var choice: PromptChoice = .deny
+        private let lock = NSLock()
+        private var choice: PromptChoice = .deny
+        private var aborted = false
+        private var isPresentingModal = false
+
+        var isAborted: Bool {
+            lock.withLock { aborted }
+        }
+
+        var currentChoice: PromptChoice {
+            lock.withLock { choice }
+        }
+
+        func markPresenting() {
+            lock.withLock { isPresentingModal = true }
+        }
+
+        func finish(choice: PromptChoice) {
+            lock.withLock {
+                self.choice = choice
+                self.isPresentingModal = false
+            }
+        }
+
+        func markAborted() -> Bool {
+            lock.withLock {
+                aborted = true
+                return isPresentingModal
+            }
+        }
     }
 
     @MainActor

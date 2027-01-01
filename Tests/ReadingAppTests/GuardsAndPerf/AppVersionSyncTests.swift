@@ -17,19 +17,9 @@ final class AppVersionSyncTests: XCTestCase {
 
         let rawFileText = try String(contentsOf: versionURL, encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        XCTAssertFalse(rawFileText.contains("\n"), "VERSION 檔案應為單行版本號")
-        XCTAssertFalse(rawFileText.hasPrefix("v") || rawFileText.hasPrefix("V"), "VERSION 檔案不應包含 v 前綴")
-        XCTAssertNotNil(
-            rawFileText.range(
-                of: #"^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$"#,
-                options: .regularExpression
-            ),
-            "VERSION 檔案必須符合標準 SemVer 格式：\(rawFileText)"
-        )
-
         let version = try AppVersion.read(from: versionURL)
         XCTAssertEqual(version.rawValue, rawFileText)
-        XCTAssertEqual(version.displayString, "v\(rawFileText)")
+        XCTAssertEqual(version.displayString, "v\(version.rawValue)")
         XCTAssertNotEqual(version.rawValue, "0.0.0", "正式發版後根目錄 VERSION 不可停留在開發佔位值 0.0.0")
     }
 

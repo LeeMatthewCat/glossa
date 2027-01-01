@@ -17,42 +17,120 @@ enum DevSandbox {
     static let mockKeychainArgumentFlag = "--mock-keychain"
     static let mockKeychainCorruptEnvironmentKey = "READING_SANDBOX_MOCK_KEYCHAIN_CORRUPT"
     static let mockKeychainCorruptArgumentFlag = "--mock-keychain-corrupt"
+    static let sandboxKeychainServiceName = "local.glossa.sandbox.apikeys"
+    static let sandboxEncryptedKeyFileName = "sandbox-api-keys.enc"
     static let bundleIdentifier = "local.glossa.sandbox"
     static let appDisplayName = "Glossa 開發沙盒"
     static let windowTitle = "Glossa ・ 開發沙盒"
 
+    enum MockKeychainMode: Equatable, Sendable {
+        case interactivePrompt
+        case corruptedLocalFile
+    }
+
     static var isRequested: Bool {
         ProcessInfo.processInfo.environment[environmentKey] == environmentValue
+    }
+
+    private static func isFeatureFlagRequested(
+        environmentKey: String,
+        argumentFlag: String,
+        environment: [String: String],
+        arguments: [String]
+    ) -> Bool {
+        environment[environmentKey] == "1" || arguments.contains(argumentFlag)
     }
 
     static func isMockUpdateRequested(
         environment: [String: String] = ProcessInfo.processInfo.environment,
         arguments: [String] = ProcessInfo.processInfo.arguments
     ) -> Bool {
-        if environment[mockUpdateEnvironmentKey] == "1" {
-            return true
-        }
-        return arguments.contains(mockUpdateArgumentFlag)
+        isFeatureFlagRequested(
+            environmentKey: mockUpdateEnvironmentKey,
+            argumentFlag: mockUpdateArgumentFlag,
+            environment: environment,
+            arguments: arguments
+        )
     }
 
     static func isMockKeychainRequested(
         environment: [String: String] = ProcessInfo.processInfo.environment,
         arguments: [String] = ProcessInfo.processInfo.arguments
     ) -> Bool {
-        if environment[mockKeychainEnvironmentKey] == "1" {
-            return true
-        }
-        return arguments.contains(mockKeychainArgumentFlag)
+        isFeatureFlagRequested(
+            environmentKey: mockKeychainEnvironmentKey,
+            argumentFlag: mockKeychainArgumentFlag,
+            environment: environment,
+            arguments: arguments
+        )
     }
 
     static func isMockKeychainCorruptRequested(
         environment: [String: String] = ProcessInfo.processInfo.environment,
         arguments: [String] = ProcessInfo.processInfo.arguments
     ) -> Bool {
-        if environment[mockKeychainCorruptEnvironmentKey] == "1" {
-            return true
+        isFeatureFlagRequested(
+            environmentKey: mockKeychainCorruptEnvironmentKey,
+            argumentFlag: mockKeychainCorruptArgumentFlag,
+            environment: environment,
+            arguments: arguments
+        )
+    }
+
+    static func resolvedMockKeychainMode(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        arguments: [String] = ProcessInfo.processInfo.arguments
+    ) -> MockKeychainMode? {
+        if isMockKeychainCorruptRequested(environment: environment, arguments: arguments) {
+            return .corruptedLocalFile
         }
-        return arguments.contains(mockKeychainCorruptArgumentFlag)
+        if isMockKeychainRequested(environment: environment, arguments: arguments) {
+            return .interactivePrompt
+        }
+        return nil
+    }
+
+    static func makeMockDualKeyStore(
+        mode: MockKeychainMode,
+        directory: URL,
+        currentAppVersion: String = AppVersion.resolveCurrent().rawValue,
+        fileManager: FileManager = .default,
+        promptHandler: @escaping MockSandboxKeychainBackend.PromptHandler = MockSandboxKeychainBackend.defaultPromptHandler
+    ) -> DualModeAPIKeyStore {
+        let encFileURL = directory.appendingPathComponent(sandboxEncryptedKeyFileName)
+        let localFileStore = LocalEncryptedAPIKeyStore(fileURL: encFileURL)
+
+        let initialKeys: [AIProviderKind: String]
+        let storageMode: APIKeyStorageMode
+        switch mode {
+        case .corruptedLocalFile:
+            try? Data("corrupted-sandbox-encrypted-file".utf8).write(to: encFileURL, options: .atomic)
+            initialKeys = [:]
+            storageMode = .localEncryptedFile
+        case .interactivePrompt:
+            try? fileManager.removeItem(at: encFileURL)
+            initialKeys = [.google: "SANDBOX-FAKE-KEY"]
+            storageMode = .keychain
+        }
+
+        let mockBackend = MockSandboxKeychainBackend(
+            initialKeys: initialKeys,
+            serviceName: sandboxKeychainServiceName,
+            initiallyPermanentlyAllowed: false,
+            promptHandler: promptHandler
+        )
+        return DualModeAPIKeyStore(
+            keychainStore: KeychainAPIKeyStore(
+                serviceName: sandboxKeychainServiceName,
+                backend: mockBackend
+            ),
+            localFileStore: localFileStore,
+            preferencesStore: InMemoryAPIKeyStoragePreferencesStore(
+                storageMode: storageMode,
+                authorizedKeychainAppVersion: nil
+            ),
+            currentAppVersion: currentAppVersion
+        )
     }
 
     static var directory: URL {
@@ -91,8 +169,7 @@ enum DevSandbox {
 
         let latencyMs = environment["READING_SANDBOX_LATENCY_MS"].flatMap(Int.init) ?? 350
         let mockUpdateEnabled = isMockUpdateRequested(environment: environment, arguments: arguments)
-        let mockKeychainEnabled = isMockKeychainRequested(environment: environment, arguments: arguments)
-        let mockKeychainCorruptEnabled = isMockKeychainCorruptRequested(environment: environment, arguments: arguments)
+        let mockKeychainMode = resolvedMockKeychainMode(environment: environment, arguments: arguments)
 
         do {
             let userDB = try UserDatabase(path: dir.appendingPathComponent("user.sqlite").path)
@@ -102,47 +179,8 @@ enum DevSandbox {
             } else {
                 refDict = nil
             }
-            let sandboxDualKeyStore: DualModeAPIKeyStore?
-            if mockKeychainEnabled || mockKeychainCorruptEnabled {
-                let encFileURL = dir.appendingPathComponent("sandbox-api-keys.enc")
-                let localFileStore = LocalEncryptedAPIKeyStore(fileURL: encFileURL)
-                if mockKeychainCorruptEnabled {
-                    try? Data("corrupted-sandbox-encrypted-file".utf8).write(to: encFileURL, options: .atomic)
-                    let mockBackend = MockSandboxKeychainBackend(initialKeys: [:])
-                    sandboxDualKeyStore = DualModeAPIKeyStore(
-                        keychainStore: KeychainAPIKeyStore(
-                            serviceName: "local.glossa.sandbox.apikeys",
-                            backend: mockBackend
-                        ),
-                        localFileStore: localFileStore,
-                        preferencesStore: InMemoryAPIKeyStoragePreferencesStore(
-                            storageMode: .localEncryptedFile,
-                            authorizedKeychainAppVersion: nil
-                        ),
-                        currentAppVersion: AppVersion.resolveCurrent().rawValue
-                    )
-                } else {
-                    try? fm.removeItem(at: encFileURL)
-                    let mockBackend = MockSandboxKeychainBackend(
-                        initialKeys: [.google: "SANDBOX-FAKE-KEY"],
-                        serviceName: "local.glossa.sandbox.apikeys",
-                        initiallyPermanentlyAllowed: false
-                    )
-                    sandboxDualKeyStore = DualModeAPIKeyStore(
-                        keychainStore: KeychainAPIKeyStore(
-                            serviceName: "local.glossa.sandbox.apikeys",
-                            backend: mockBackend
-                        ),
-                        localFileStore: localFileStore,
-                        preferencesStore: InMemoryAPIKeyStoragePreferencesStore(
-                            storageMode: .keychain,
-                            authorizedKeychainAppVersion: nil
-                        ),
-                        currentAppVersion: AppVersion.resolveCurrent().rawValue
-                    )
-                }
-            } else {
-                sandboxDualKeyStore = nil
+            let sandboxDualKeyStore = mockKeychainMode.map {
+                makeMockDualKeyStore(mode: $0, directory: dir, fileManager: fm)
             }
 
             let service = ReadingService(
@@ -172,7 +210,7 @@ enum DevSandbox {
                 updateController: updateController,
                 apiKeyStorageStore: sandboxDualKeyStore
             )
-            if mockKeychainEnabled {
+            if mockKeychainMode == .interactivePrompt {
                 state.preKeychainPromptYieldNanoseconds = 350_000_000
             }
             mockDriver?.onMockRelaunch = { [weak state] release in
