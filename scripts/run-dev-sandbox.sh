@@ -10,6 +10,8 @@
 #   scripts/run-dev-sandbox.sh --latency 0  # 假 AI 不延遲（預設 350 毫秒）
 #   scripts/run-dev-sandbox.sh --verbose      # 把每次假 AI 請求記到 /tmp/dev-sandbox.log
 #   scripts/run-dev-sandbox.sh --mock-update  # 啟用離線模擬更新模式（完整演練更新小卡與關於頁）
+#   scripts/run-dev-sandbox.sh --mock-keychain # 啟用離線模擬鑰匙圈授權模式（體驗更新後引導畫面與退路視窗）
+#   scripts/run-dev-sandbox.sh --mock-keychain-corrupt # 模擬本機加密檔換機解不開（體驗「請重設 API」小卡）
 #   scripts/run-dev-sandbox.sh --no-open      # 只打包，不開啟（雙擊 .app 同樣以開發沙盒模式啟動）
 set -euo pipefail
 
@@ -31,16 +33,20 @@ while [[ $# -gt 0 ]]; do
     --latency) OPEN_ARGS+=(--env "READING_SANDBOX_LATENCY_MS=${2:?--latency 需要毫秒數}"); shift ;;
     --verbose) OPEN_ARGS+=(--env READING_SANDBOX_VERBOSE=1 --stderr "$LOG_PATH"); : > "$LOG_PATH" ;;
     --mock-update) OPEN_ARGS+=(--env READING_SANDBOX_MOCK_UPDATE=1) ;;
+    --mock-keychain) OPEN_ARGS+=(--env READING_SANDBOX_MOCK_KEYCHAIN=1) ;;
+    --mock-keychain-corrupt) OPEN_ARGS+=(--env READING_SANDBOX_MOCK_KEYCHAIN_CORRUPT=1) ;;
     --no-open) DO_OPEN=0 ;;
     --install) SHOULD_INSTALL=true ;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     *) echo "未知參數：$1" >&2; exit 2 ;;
   esac
   shift
 done
 
 cd "$ROOT_DIR"
-swift build --product ReadingApp
+if [[ "${SKIP_SWIFT_BUILD:-0}" != "1" ]]; then
+  swift build --product ReadingApp
+fi
 
 # 記錄並關掉舊的開發沙盒實例（只動沙盒，不影響正式 App）
 stop_running_app_bundle "$APP_NAME.app/Contents/MacOS"
