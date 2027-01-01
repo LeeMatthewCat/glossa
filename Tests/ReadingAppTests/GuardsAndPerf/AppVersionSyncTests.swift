@@ -15,9 +15,22 @@ final class AppVersionSyncTests: XCTestCase {
         let versionURL = repoRoot.appendingPathComponent("VERSION")
         XCTAssertTrue(FileManager.default.fileExists(atPath: versionURL.path), "專案根目錄必須存在 VERSION 檔案")
 
+        let rawFileText = try String(contentsOf: versionURL, encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        XCTAssertFalse(rawFileText.contains("\n"), "VERSION 檔案應為單行版本號")
+        XCTAssertFalse(rawFileText.hasPrefix("v") || rawFileText.hasPrefix("V"), "VERSION 檔案不應包含 v 前綴")
+        XCTAssertNotNil(
+            rawFileText.range(
+                of: #"^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$"#,
+                options: .regularExpression
+            ),
+            "VERSION 檔案必須符合標準 SemVer 格式：\(rawFileText)"
+        )
+
         let version = try AppVersion.read(from: versionURL)
-        XCTAssertEqual(version.rawValue, "0.0.0")
-        XCTAssertEqual(version.displayString, "v0.0.0")
+        XCTAssertEqual(version.rawValue, rawFileText)
+        XCTAssertEqual(version.displayString, "v\(rawFileText)")
+        XCTAssertNotEqual(version.rawValue, "0.0.0", "正式發版後根目錄 VERSION 不可停留在開發佔位值 0.0.0")
     }
 
     func testParseTrimsWhitespaceAndFormatsDisplayPrefix() throws {
@@ -82,9 +95,15 @@ final class AppVersionSyncTests: XCTestCase {
         let scriptURL = repoRoot.appendingPathComponent("scripts/read-version.sh")
         XCTAssertTrue(FileManager.default.isExecutableFile(atPath: scriptURL.path), "scripts/read-version.sh 必須可執行")
 
-        let okResult = try runShell(scriptURL: scriptURL, arguments: [repoRoot.appendingPathComponent("VERSION").path])
+        let versionURL = repoRoot.appendingPathComponent("VERSION")
+        let expectedVersion = try AppVersion.read(from: versionURL)
+        let okResult = try runShell(scriptURL: scriptURL, arguments: [versionURL.path])
         XCTAssertEqual(okResult.status, 0, "讀取根目錄 VERSION 應該成功：\(okResult.stderr)")
-        XCTAssertEqual(okResult.stdout.trimmingCharacters(in: .whitespacesAndNewlines), "0.0.0")
+        let scriptOutput = okResult.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        XCTAssertEqual(scriptOutput, expectedVersion.rawValue)
+        let parsedFromScript = try AppVersion.parse(scriptOutput)
+        XCTAssertEqual(parsedFromScript.displayString, "v\(scriptOutput)")
+        XCTAssertNotEqual(scriptOutput, "0.0.0", "scripts/read-version.sh 讀到的版本號不可停留在開發佔位值 0.0.0")
 
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("glossa-script-version-\(UUID().uuidString)", isDirectory: true)
