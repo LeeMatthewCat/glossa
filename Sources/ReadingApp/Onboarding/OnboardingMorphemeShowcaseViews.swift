@@ -513,7 +513,7 @@ struct OnboardingMorphemeCardBrowseView: View {
 
                     Spacer()
 
-                    HStack(spacing: s.pt(12)) {
+                    HStack(spacing: s.pt(RootWordCardBrowseView.topActionStackSpacing)) {
                         Image(systemName: "speaker.wave.2")
                             .font(s.icon(13, weight: .medium))
                             .foregroundStyle(palette.inkSecondary)
@@ -524,13 +524,29 @@ struct OnboardingMorphemeCardBrowseView: View {
                                     .stroke(palette.borderHairline, lineWidth: 1)
                             )
                             .fixedSize()
+                            .background(
+                                GeometryReader { geo in
+                                    Color.clear.preference(
+                                        key: RootCardTopActionFramesPreferenceKey.self,
+                                        value: RootCardTopActionFrames(speakerFrame: geo.frame(in: .global))
+                                    )
+                                }
+                            )
 
                         Text("單字庫詳情 ↗")
                             .font(s.font(12, weight: .bold))
                             .foregroundStyle(palette.accent)
                             .lineLimit(1)
-                            .padding(.vertical, s.pt(3))
-                            .padding(.horizontal, s.pt(4))
+                            .background(
+                                GeometryReader { geo in
+                                    Color.clear.preference(
+                                        key: RootCardTopActionFramesPreferenceKey.self,
+                                        value: RootCardTopActionFrames(detailLinkTextFrame: geo.frame(in: .global))
+                                    )
+                                }
+                            )
+                            .padding(.vertical, s.pt(RootWordCardBrowseView.topActionDetailLinkVerticalPadding))
+                            .padding(.horizontal, s.pt(RootWordCardBrowseView.topActionDetailLinkHorizontalPadding))
                             .fixedSize()
                     }
                     .fixedSize()

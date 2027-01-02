@@ -2102,7 +2102,7 @@ rootCardBrowseB = frame {
             cbTopActions = frame {
               width: .auto,
               height: .auto,
-              layout: {stack: {align-items: .center, item-gap: 12px}},
+              layout: {stack: {align-items: .center, item-gap: 10px}},
               children: [cbSpeak, cbToVocab],
 
               cbSpeak = frame {
@@ -3403,7 +3403,7 @@ rootCardMorphemeDetail = frame {
             cmTopActions = frame {
               width: .auto,
               height: .auto,
-              layout: {stack: {align-items: .center, item-gap: 12px}},
+              layout: {stack: {align-items: .center, item-gap: 10px}},
               children: [cmSpeak, cmToVocab],
 
               cmSpeak = frame {

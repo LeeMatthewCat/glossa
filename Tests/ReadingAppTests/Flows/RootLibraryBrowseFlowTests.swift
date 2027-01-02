@@ -355,11 +355,45 @@ final class RootLibraryBrowseFlowTests: XCTestCase {
         }
     }
 
-    // MARK: - 4. #223 Card Top Action Spacing & Collected Layout Across Themes & Scales
+    // MARK: - 4. #223 / #224 Card Top Action Actual Visual Spacing Across Themes & Scales
+
+    private func measureTopActionFrames<Content: View>(
+        scale: CGFloat,
+        size: NSSize = NSSize(width: 980, height: 720),
+        @ViewBuilder content: () -> Content
+    ) -> RootCardTopActionFrames {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+
+        var measured = RootCardTopActionFrames()
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        let hosting = NSHostingView(
+            rootView: content()
+                .environment(\.interfaceScale, scale)
+                .onPreferenceChange(RootCardTopActionFramesPreferenceKey.self) { next in
+                    measured = next
+                }
+        )
+        hosting.frame = NSRect(origin: .zero, size: size)
+        window.contentView = hosting
+        defer {
+            window.orderOut(nil)
+            window.contentView = nil
+        }
+        hosting.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+        return measured
+    }
 
     func testRootCardTopActionsSpacingAndCollectedLayoutAcrossThemesAndScales() throws {
-        XCTAssertGreaterThanOrEqual(RootWordCardBrowseView.topActionSpacing, 10)
-        XCTAssertEqual(RootWordCardBrowseView.topActionSpacing, 12)
+        // 基準實際視覺間距須落在 8–10pt 規格區間內（含按鈕內距，不再寫死 12pt）
+        XCTAssertGreaterThanOrEqual(RootWordCardBrowseView.topActionVisualSpacing, 8)
+        XCTAssertLessThanOrEqual(RootWordCardBrowseView.topActionVisualSpacing, 10)
 
         let (appState, _) = try makeAppState()
         appState.openRootLibrary(allomorphId: "ject")
@@ -372,37 +406,92 @@ final class RootLibraryBrowseFlowTests: XCTestCase {
         let collectedDetail = try XCTUnwrap(appState.rootDetailSnapshot)
         XCTAssertTrue(collectedDetail.words[rejectIndex].isCollectedInVocab)
 
+        let scales: [CGFloat] = [0.8, 1.0, 1.3]
+        var mainGapsByScale: [CGFloat: CGFloat] = [:]
+
         for theme in AppTheme.allCases {
             appState.updatePreferences { $0.theme = theme }
-            for scale in [0.8, 1.0, 1.3] as [CGFloat] {
-                let host = NSHostingView(
-                    rootView: RootWordCardBrowseView(
+            for scale in scales {
+                let measured = measureTopActionFrames(scale: scale) {
+                    RootWordCardBrowseView(
                         appState: appState,
                         detail: collectedDetail,
                         cardIndex: rejectIndex
                     )
-                    .environment(\.interfaceScale, scale)
+                }
+                let speakerFrame = try XCTUnwrap(
+                    measured.speakerFrame,
+                    "Expected speaker button frame at theme=\(theme), scale=\(scale)"
                 )
-                host.frame = NSRect(x: 0, y: 0, width: 980, height: 720)
-                host.layoutSubtreeIfNeeded()
-                XCTAssertGreaterThan(host.fittingSize.width, 0)
-                XCTAssertGreaterThan(host.fittingSize.height, 0)
+                let detailFrame = try XCTUnwrap(
+                    measured.detailLinkTextFrame,
+                    "Expected detail link text frame at theme=\(theme), scale=\(scale)"
+                )
+                let visualGap = try XCTUnwrap(measured.visualGap)
+
+                XCTAssertGreaterThan(speakerFrame.width, 0)
+                XCTAssertGreaterThan(detailFrame.width, 0)
+
+                // 實際視覺間距換算回 100% 基準必須落在 8–10pt 內，並隨縮放保持等比例留白
+                let expectedScaledMin = InterfaceScaler(scale).pt(8)
+                let expectedScaledMax = InterfaceScaler(scale).pt(10)
+                XCTAssertGreaterThanOrEqual(
+                    visualGap,
+                    expectedScaledMin - 0.5,
+                    "Actual visual gap (\(visualGap)pt) too tight at theme=\(theme), scale=\(scale)"
+                )
+                XCTAssertLessThanOrEqual(
+                    visualGap,
+                    expectedScaledMax + 0.5,
+                    "Actual visual gap (\(visualGap)pt) exceeds 8–10pt spec at theme=\(theme), scale=\(scale)"
+                )
+
+                if theme == .paper {
+                    mainGapsByScale[scale] = visualGap
+                }
             }
         }
 
-        // Toggle familiarity to ensure layout stays stable when collected status updates
+        // Toggle familiarity to ensure actual visual gap stays stable when collected status updates
         _ = try XCTUnwrap(appState.setRootCardFamiliarity(.mastered))
         let updatedDetail = try XCTUnwrap(appState.rootDetailSnapshot)
-        let host = NSHostingView(
-            rootView: RootWordCardBrowseView(
+        let afterToggle = measureTopActionFrames(scale: 0.8) {
+            RootWordCardBrowseView(
                 appState: appState,
                 detail: updatedDetail,
                 cardIndex: rejectIndex
             )
-            .environment(\.interfaceScale, 0.8)
-        )
-        host.frame = NSRect(x: 0, y: 0, width: 980, height: 720)
-        host.layoutSubtreeIfNeeded()
-        XCTAssertGreaterThan(host.fittingSize.height, 0)
+        }
+        let afterToggleGap = try XCTUnwrap(afterToggle.visualGap)
+        XCTAssertGreaterThanOrEqual(afterToggleGap, InterfaceScaler(0.8).pt(8) - 0.5)
+        XCTAssertLessThanOrEqual(afterToggleGap, InterfaceScaler(0.8).pt(10) + 0.5)
+
+        // 首次導覽詞素示範卡須與正式畫面維持一致的實際視覺間距（8–10pt 基準）
+        let paperPalette = ThemePalette.forTheme(.paper)
+        for scale in scales {
+            let onboardingMeasured = measureTopActionFrames(scale: scale, size: NSSize(width: 1100, height: 760)) {
+                OnboardingMorphemeCardBrowseView(
+                    selectedTile: .rootCrit,
+                    palette: paperPalette,
+                    onSelectTile: { _ in },
+                    onBackToMorphemeHome: {},
+                    onReturnToReaderUnit9: {}
+                )
+            }
+            let onboardingGap = try XCTUnwrap(
+                onboardingMeasured.visualGap,
+                "Expected onboarding morpheme card top action visual gap at scale=\(scale)"
+            )
+            let mainGap = try XCTUnwrap(mainGapsByScale[scale])
+
+            XCTAssertGreaterThanOrEqual(onboardingGap, InterfaceScaler(scale).pt(8) - 0.5)
+            XCTAssertLessThanOrEqual(onboardingGap, InterfaceScaler(scale).pt(10) + 0.5)
+            XCTAssertEqual(
+                onboardingGap,
+                mainGap,
+                accuracy: 0.5,
+                "Onboarding card visual gap (\(onboardingGap)pt) must match main card (\(mainGap)pt) at scale=\(scale)"
+            )
+        }
     }
 }

@@ -4,8 +4,42 @@ import ReadingCore
 // @elyx .scratch/phase6-2-root-library-quiz/root-library-browse-variants.elyx#rootCardBrowseB
 // @elyx .scratch/phase6-2-root-library-quiz/root-library-browse-variants.elyx#rootCardMorphemeDetail
 
+struct RootCardTopActionFrames: Equatable {
+    var speakerFrame: CGRect?
+    var detailLinkTextFrame: CGRect?
+
+    /// 朗讀鈕外框右緣到「單字庫詳情 ↗」文字左緣的實際視覺間距（pt）。
+    var visualGap: CGFloat? {
+        guard let speakerFrame, let detailLinkTextFrame else { return nil }
+        return detailLinkTextFrame.minX - speakerFrame.maxX
+    }
+}
+
+struct RootCardTopActionFramesPreferenceKey: PreferenceKey {
+    static let defaultValue = RootCardTopActionFrames()
+
+    static func reduce(value: inout RootCardTopActionFrames, nextValue: () -> RootCardTopActionFrames) {
+        let next = nextValue()
+        if let speaker = next.speakerFrame {
+            value.speakerFrame = speaker
+        }
+        if let detail = next.detailLinkTextFrame {
+            value.detailLinkTextFrame = detail
+        }
+    }
+}
+
 struct RootWordCardBrowseView: View {
-    static let topActionSpacing: CGFloat = 12
+    /// 詞素庫展開字卡與首次導覽詞素示範卡右上角「朗讀鈕」與「單字庫詳情 ↗」的目標實際視覺間距（基準 pt，對應 #223/#224 約 8–10pt）。
+    static let topActionVisualSpacing: CGFloat = 10
+    /// 「單字庫詳情 ↗」連結的左右內距（基準 pt）；設為 0 讓文字右緣切齊卡片內界並由 HStack 直接提供精準留白。
+    static let topActionDetailLinkHorizontalPadding: CGFloat = 0
+    /// 「單字庫詳情 ↗」連結的上下內距（基準 pt），提供較舒適的點擊熱區。
+    static let topActionDetailLinkVerticalPadding: CGFloat = 3
+    /// HStack 套用的間距（扣除連結左側內距，確保含內距後的實際視覺間距恆等於 `topActionVisualSpacing`）。
+    static var topActionStackSpacing: CGFloat {
+        max(0, topActionVisualSpacing - topActionDetailLinkHorizontalPadding)
+    }
 
     @Bindable var appState: AppState
     @Environment(\.interfaceScale) private var uiScale
@@ -185,10 +219,18 @@ struct RootWordCardBrowseView: View {
 
                         Spacer()
 
-                        HStack(spacing: s.pt(Self.topActionSpacing)) {
+                        HStack(spacing: s.pt(Self.topActionStackSpacing)) {
                             hollowSpeakerButton(
                                 text: word.lemma,
                                 helpText: "朗讀單字（R）"
+                            )
+                            .background(
+                                GeometryReader { geo in
+                                    Color.clear.preference(
+                                        key: RootCardTopActionFramesPreferenceKey.self,
+                                        value: RootCardTopActionFrames(speakerFrame: geo.frame(in: .global))
+                                    )
+                                }
                             )
 
                             if word.isCollectedInVocab {
@@ -199,8 +241,16 @@ struct RootWordCardBrowseView: View {
                                         .font(s.font(12.5, weight: .semibold))
                                         .foregroundStyle(palette.accent)
                                         .lineLimit(1)
-                                        .padding(.vertical, s.pt(3))
-                                        .padding(.horizontal, s.pt(4))
+                                        .background(
+                                            GeometryReader { geo in
+                                                Color.clear.preference(
+                                                    key: RootCardTopActionFramesPreferenceKey.self,
+                                                    value: RootCardTopActionFrames(detailLinkTextFrame: geo.frame(in: .global))
+                                                )
+                                            }
+                                        )
+                                        .padding(.vertical, s.pt(Self.topActionDetailLinkVerticalPadding))
+                                        .padding(.horizontal, s.pt(Self.topActionDetailLinkHorizontalPadding))
                                         .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
