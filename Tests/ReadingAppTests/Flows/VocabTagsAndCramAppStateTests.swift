@@ -443,4 +443,49 @@ final class VocabTagsAndCramAppStateTests: XCTestCase {
         appState.destination = .vocab
         XCTAssertEqual(appState.vocabTags.first(where: { $0.name == "期中考" })?.cramCount, 0)
     }
+
+    // MARK: - #220 VocabFilter.cramStaged & AppState Counts Sync
+
+    func testBatchImportAndStageTransitionsKeepVocabFilterCountsSynchronized() throws {
+        let appState = try makeAppState()
+        let now = Date(timeIntervalSince1970: 1_760_000_000)
+        let nonAllFilters = VocabFilter.allCases.filter { $0 != .all }
+
+        _ = try appState.service.collectActiveWord(lemma: "go", origin: .manual, now: now)
+        _ = appState.batchImportCramWords(rawText: "adapt\nreshape", tagName: "期中考", now: now)
+
+        let cramSnap = try appState.service.queryVocab(filter: .cramStaged, now: now)
+        XCTAssertEqual(Set(cramSnap.items.map(\.lemma)), Set(["adapt", "reshape"]))
+        XCTAssertEqual(appState.vocabCounts.count(for: .cramStaged), 2)
+        XCTAssertEqual(
+            nonAllFilters.reduce(0) { $0 + appState.vocabCounts.count(for: $1) },
+            appState.vocabCounts.count(for: .all)
+        )
+
+        // Promote `adapt` -> .learning: counts sync immediately and sum still equals .all
+        _ = appState.setVocabStatusStage(lemma: "adapt", stage: .learning, now: now)
+        XCTAssertEqual(appState.vocabCounts.count(for: .cramStaged), 1)
+        XCTAssertEqual(appState.vocabCounts.count(for: .learning), 1)
+        XCTAssertEqual(
+            try appState.service.queryVocab(filter: .cramStaged, now: now).items.map(\.lemma),
+            ["reshape"]
+        )
+        XCTAssertEqual(
+            nonAllFilters.reduce(0) { $0 + appState.vocabCounts.count(for: $1) },
+            appState.vocabCounts.count(for: .all)
+        )
+
+        // Revert `adapt` -> .cramStaged: counts sync immediately and sum still equals .all
+        _ = appState.setVocabStatusStage(lemma: "adapt", stage: .cramStaged, now: now)
+        XCTAssertEqual(appState.vocabCounts.count(for: .cramStaged), 2)
+        XCTAssertEqual(appState.vocabCounts.count(for: .learning), 0)
+        XCTAssertEqual(
+            Set(try appState.service.queryVocab(filter: .cramStaged, now: now).items.map(\.lemma)),
+            Set(["adapt", "reshape"])
+        )
+        XCTAssertEqual(
+            nonAllFilters.reduce(0) { $0 + appState.vocabCounts.count(for: $1) },
+            appState.vocabCounts.count(for: .all)
+        )
+    }
 }

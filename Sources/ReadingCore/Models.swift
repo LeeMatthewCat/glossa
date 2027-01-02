@@ -874,6 +874,7 @@ public enum VocabFilter: String, CaseIterable, Hashable, Sendable {
     case unknown
     case learning
     case mastered
+    case cramStaged
     case posFamily
     case related
     case properNoun
@@ -884,6 +885,7 @@ public enum VocabFilter: String, CaseIterable, Hashable, Sendable {
         case .unknown: return "不會"
         case .learning: return "不熟"
         case .mastered: return "已掌握"
+        case .cramStaged: return "考前暫存"
         case .posFamily: return "其他詞性"
         case .related: return "關聯字"
         case .properNoun: return "專有名詞"
@@ -927,6 +929,7 @@ public struct VocabFilterCounts: Hashable, Sendable {
         case .unknown: return unknown
         case .learning: return learning
         case .mastered: return mastered
+        case .cramStaged: return cramStaged
         case .posFamily: return posFamily
         case .related: return related
         case .properNoun: return properNoun

@@ -412,4 +412,85 @@ final class VocabTagsAndCramTests: XCTestCase {
         let cramResult = try service.recordTagCramReview(lemma: "adapt", rating: .good, now: day1Later, calendar: cal)
         XCTAssertFalse(cramResult.didMutateFSRS)
     }
+
+    // MARK: - #220: VocabFilter.cramStaged & Bucket Sum Invariant
+
+    func testVocabFilterCramStagedMatchesOnlyCramEntriesAndAllBucketsSumToAll() throws {
+        XCTAssertEqual(VocabFilter.cramStaged.displayTitle, "考前暫存")
+
+        let service = try TestFixtureBuilder.makeInMemoryService()
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let today = Date(timeIntervalSince1970: 1_760_000_000)
+        let tenDaysAgo = cal.date(byAdding: .day, value: -10, to: today)!
+
+        let article = try service.importArticle(
+            title: "Cram Filter Article",
+            rawBody: "Species adapt quickly. Teams reshape systems and model ideas.",
+            now: today
+        )
+
+        // 1. Active unknown (`adapt`), auto-creates posFamily (`adaptation`) and related (`adjust` / `adopt` per fixture)
+        _ = try service.collectActiveWord(lemma: "adapt", origin: .article(articleId: article.id, focusIndex: 1), now: today)
+        // 2. Active learning (`go`)
+        _ = try service.setFamiliarity(lemma: "go", familiarity: .learning, origin: .manual, now: today)
+        // 3. Active mastered (`large`)
+        _ = try service.setFamiliarity(lemma: "large", familiarity: .mastered, origin: .manual, now: tenDaysAgo)
+        // 4. Proper noun (`Transformer`)
+        _ = try service.markAsProperNoun(lemma: "transformer", displayForm: "Transformer", note: "架構", now: today)
+        // 5. Ignored word (`build`)
+        _ = try service.markAsIgnored(lemma: "build", now: today)
+        // 6. Cram-staged entries (`reshape`, `model`)
+        _ = try service.batchImportCramWords(rawText: "reshape\nmodel", tagName: "期中考", now: today)
+        _ = try service.addTag("期中考", toLemma: "adapt", isProperNoun: false, now: today)
+        _ = try service.addTag("期中考", toLemma: "large", isProperNoun: false, now: tenDaysAgo)
+
+        let nonAllFilters = VocabFilter.allCases.filter { $0 != .all }
+
+        // Global counts
+        let allSnap = try service.queryVocab(filter: .all, now: today, calendar: cal)
+        XCTAssertEqual(allSnap.counts.count(for: .cramStaged), allSnap.counts.cramStaged)
+        XCTAssertEqual(allSnap.counts.cramStaged, 2)
+        XCTAssertEqual(
+            nonAllFilters.reduce(0) { $0 + allSnap.counts.count(for: $1) },
+            allSnap.counts.count(for: .all),
+            "Sum of all non-.all VocabFilter bucket counts must equal .all"
+        )
+        XCTAssertFalse(allSnap.items.contains(where: { $0.lemma == "build" }), "Ignored words must stay excluded")
+
+        // Filter .cramStaged returns only cramStaged entries
+        let cramSnap = try service.queryVocab(filter: .cramStaged, now: today, calendar: cal)
+        XCTAssertEqual(Set(cramSnap.items.map(\.lemma)), Set(["reshape", "model"]))
+        XCTAssertTrue(cramSnap.items.allSatisfy { $0.entryKind == .cramStaged })
+
+        // Bucket sum invariant holds across tag / date / origin / search intersections
+        let intersections: [VocabListCriteria] = [
+            VocabListCriteria(tagFilter: .tag(name: "期中考")),
+            VocabListCriteria(dateFilter: .today, tagFilter: .tag(name: "期中考")),
+            VocabListCriteria(originFilter: .manual),
+            VocabListCriteria(searchQuery: "re")
+        ]
+        for criteria in intersections {
+            let snap = try service.queryVocab(filter: .all, criteria: criteria, now: today, calendar: cal)
+            XCTAssertEqual(
+                nonAllFilters.reduce(0) { $0 + snap.counts.count(for: $1) },
+                snap.counts.count(for: .all),
+                "Bucket sum invariant failed for criteria: \(criteria)"
+            )
+        }
+
+        // Promoting `reshape` immediately moves it out of .cramStaged and into .unknown
+        _ = try service.setVocabStatusStage(lemma: "reshape", stage: .unknown, now: today)
+        let afterPromote = try service.queryVocab(filter: .cramStaged, now: today, calendar: cal)
+        XCTAssertEqual(afterPromote.items.map(\.lemma), ["model"])
+        XCTAssertEqual(afterPromote.counts.count(for: .cramStaged), 1)
+        XCTAssertEqual(afterPromote.counts.count(for: .unknown), 2)
+
+        // Reverting `reshape` immediately returns it to .cramStaged
+        _ = try service.setVocabStatusStage(lemma: "reshape", stage: .cramStaged, now: today)
+        let afterRevert = try service.queryVocab(filter: .cramStaged, now: today, calendar: cal)
+        XCTAssertEqual(Set(afterRevert.items.map(\.lemma)), Set(["reshape", "model"]))
+        XCTAssertEqual(afterRevert.counts.count(for: .cramStaged), 2)
+        XCTAssertEqual(afterRevert.counts.count(for: .unknown), 1)
+    }
 }

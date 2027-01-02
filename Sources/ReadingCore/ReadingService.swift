@@ -2815,6 +2815,8 @@ public final class ReadingService: @unchecked Sendable {
             return entry.entryKind == .active && entry.familiarity == .learning
         case .mastered:
             return entry.entryKind == .active && entry.familiarity == .mastered
+        case .cramStaged:
+            return entry.entryKind == .cramStaged
         case .posFamily:
             return entry.entryKind == .posFamily
         case .related:

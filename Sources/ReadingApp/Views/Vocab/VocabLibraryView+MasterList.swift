@@ -57,18 +57,25 @@ extension VocabLibraryView {
             }
             .zIndex(2)
 
-            VStack(spacing: 0) {
-                CollapsibleDrawer(
-                    isExpanded: isFilterDrawerOpen,
-                    openDuration: 0.24,
-                    closeDuration: 0.20,
-                    driftDistance: 10,
-                    surfaceBackground: palette.bgSurfaceSoft,
-                    topShadowColor: palette.cardShadow,
-                    bottomBorderColor: palette.borderHairline
-                ) {
-                    inlineFilterDrawer
-                }
+            GeometryReader { lowerGeo in
+                let drawerMaxHeight = Self.filterDrawerMaxHeight(
+                    availableHeight: lowerGeo.size.height,
+                    scale: s
+                )
+
+                VStack(spacing: 0) {
+                    CollapsibleDrawer(
+                        isExpanded: isFilterDrawerOpen,
+                        openDuration: 0.24,
+                        closeDuration: 0.20,
+                        driftDistance: 10,
+                        maxHeight: drawerMaxHeight,
+                        surfaceBackground: palette.bgSurfaceSoft,
+                        topShadowColor: palette.cardShadow,
+                        bottomBorderColor: palette.borderHairline
+                    ) {
+                        inlineFilterDrawer
+                    }
 
                 CollapsibleDrawer(
                     isExpanded: !isFilterDrawerOpen && currentCriteria.isSecondaryFilterActive,
@@ -130,7 +137,9 @@ extension VocabLibraryView {
                     }
                 }
             }
+            .frame(width: lowerGeo.size.width, height: lowerGeo.size.height, alignment: .top)
             .clipped()
+            }
             .zIndex(1)
         }
         .clipped()
@@ -226,8 +235,13 @@ extension VocabLibraryView {
         .accessibilityLabel(count > 0 ? "篩選條件（已啟用 \(count) 項）" : "篩選條件")
     }
 
-    private static let primaryCategoryFilters: [VocabFilter] = [.all, .unknown, .learning, .mastered]
-    private static let secondaryCategoryFilters: [VocabFilter] = [.posFamily, .related, .properNoun]
+    static let primaryCategoryFilters: [VocabFilter] = [.all, .unknown, .learning, .mastered]
+    static let secondaryCategoryFilters: [VocabFilter] = [.cramStaged, .posFamily, .related, .properNoun]
+
+    static func filterDrawerMaxHeight(availableHeight: CGFloat, scale: InterfaceScaler) -> CGFloat? {
+        guard availableHeight > 0 else { return nil }
+        return max(0, floor(availableHeight - scale.pt(8)))
+    }
 
     static func primaryCategorySegmentTone(for filter: VocabFilter) -> SlidingSegmentTone {
         switch filter {
@@ -266,7 +280,8 @@ extension VocabLibraryView {
                 .padding(.horizontal, s.pt(2))
             }
 
-            HStack(spacing: s.pt(4)) {
+            let secondaryColumns = Array(repeating: GridItem(.flexible(), spacing: s.pt(4)), count: 2)
+            LazyVGrid(columns: secondaryColumns, spacing: s.pt(4)) {
                 ForEach(Self.secondaryCategoryFilters, id: \.self) { filter in
                     secondaryCategoryTab(filter)
                 }

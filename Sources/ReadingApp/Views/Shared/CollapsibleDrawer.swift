@@ -134,6 +134,7 @@ struct CollapsibleDrawerLayout: Layout {
     let progress: CGFloat
     let driftDistance: CGFloat
     let reduceMotion: Bool
+    var maxHeight: CGFloat? = nil
 
     func makeCache(subviews: Subviews) -> CollapsibleDrawerLayoutCache {
         CollapsibleDrawerLayoutCache()
@@ -156,6 +157,12 @@ struct CollapsibleDrawerLayout: Layout {
         return measured
     }
 
+    private func resolvedTargetHeight(naturalHeight: CGFloat) -> CGFloat {
+        let safeNaturalHeight = max(0, naturalHeight)
+        guard let maxHeight else { return safeNaturalHeight }
+        return min(safeNaturalHeight, max(0, maxHeight))
+    }
+
     func sizeThatFits(
         proposal: ProposedViewSize,
         subviews: Subviews,
@@ -174,15 +181,16 @@ struct CollapsibleDrawerLayout: Layout {
             width: proposal.width,
             cache: &cache
         )
+        let targetHeight = resolvedTargetHeight(naturalHeight: childSize.height)
         if clamped >= 0.999 {
             return CGSize(
                 width: proposal.width ?? childSize.width,
-                height: max(0, childSize.height)
+                height: targetHeight
             )
         }
         let metrics = CollapsibleDrawerMetrics.evaluate(
             progress: clamped,
-            naturalHeight: childSize.height,
+            naturalHeight: targetHeight,
             driftDistance: driftDistance,
             reduceMotion: reduceMotion
         )
@@ -207,24 +215,25 @@ struct CollapsibleDrawerLayout: Layout {
             width: bounds.width,
             cache: &cache
         )
+        let targetHeight = resolvedTargetHeight(naturalHeight: childSize.height)
         if clamped >= 0.999 {
             child.place(
                 at: bounds.origin,
                 anchor: .topLeading,
-                proposal: ProposedViewSize(width: bounds.width, height: childSize.height)
+                proposal: ProposedViewSize(width: bounds.width, height: targetHeight)
             )
             return
         }
         let metrics = CollapsibleDrawerMetrics.evaluate(
             progress: clamped,
-            naturalHeight: childSize.height,
+            naturalHeight: targetHeight,
             driftDistance: driftDistance,
             reduceMotion: reduceMotion
         )
         child.place(
             at: CGPoint(x: bounds.minX, y: bounds.minY + metrics.contentOffsetY),
             anchor: .topLeading,
-            proposal: ProposedViewSize(width: bounds.width, height: childSize.height)
+            proposal: ProposedViewSize(width: bounds.width, height: targetHeight)
         )
     }
 }
@@ -234,6 +243,7 @@ private struct AnimatedCollapsibleDrawer<Content: View>: View, @preconcurrency A
     var progress: CGFloat
     let driftDistance: CGFloat
     let reduceMotion: Bool
+    var maxHeight: CGFloat? = nil
     let surfaceBackground: Color?
     let topShadowColor: Color?
     let bottomBorderColor: Color?
@@ -260,7 +270,8 @@ private struct AnimatedCollapsibleDrawer<Content: View>: View, @preconcurrency A
         CollapsibleDrawerLayout(
             progress: clamped,
             driftDistance: driftDistance,
-            reduceMotion: reduceMotion
+            reduceMotion: reduceMotion,
+            maxHeight: maxHeight
         ) {
             if shouldMount {
                 content()
@@ -307,6 +318,7 @@ struct CollapsibleDrawer<Content: View>: View {
     var closeDuration: Double = 0.20
     var driftDistance: CGFloat = 10
     var animateOnAppear: Bool = false
+    var maxHeight: CGFloat? = nil
     var surfaceBackground: Color? = nil
     var topShadowColor: Color? = nil
     var bottomBorderColor: Color? = nil
@@ -325,6 +337,7 @@ struct CollapsibleDrawer<Content: View>: View {
         closeDuration: Double = 0.20,
         driftDistance: CGFloat = 10,
         animateOnAppear: Bool = false,
+        maxHeight: CGFloat? = nil,
         surfaceBackground: Color? = nil,
         topShadowColor: Color? = nil,
         bottomBorderColor: Color? = nil,
@@ -336,6 +349,7 @@ struct CollapsibleDrawer<Content: View>: View {
         self.closeDuration = closeDuration
         self.driftDistance = driftDistance
         self.animateOnAppear = animateOnAppear
+        self.maxHeight = maxHeight
         self.surfaceBackground = surfaceBackground
         self.topShadowColor = topShadowColor
         self.bottomBorderColor = bottomBorderColor
@@ -359,6 +373,7 @@ struct CollapsibleDrawer<Content: View>: View {
             progress: animatedExpanded ? 1 : 0,
             driftDistance: s.pt(driftDistance),
             reduceMotion: reduceMotion,
+            maxHeight: maxHeight,
             surfaceBackground: surfaceBackground,
             topShadowColor: topShadowColor,
             bottomBorderColor: bottomBorderColor,

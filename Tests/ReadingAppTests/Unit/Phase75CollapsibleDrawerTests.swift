@@ -670,4 +670,98 @@ final class Phase75CollapsibleDrawerTests: XCTestCase {
         window.contentView = nil
         window.orderOut(nil)
     }
+
+    // MARK: - Issue #220: Optional maxHeight Cap on CollapsibleDrawerLayout
+
+    private struct MaxHeightDrawerProbeView: View {
+        let progress: CGFloat
+        let naturalHeight: CGFloat
+        let maxHeight: CGFloat?
+        let counter: MeasuringProbeCounter
+        let onFrameChange: (CGRect) -> Void
+
+        var body: some View {
+            VStack(spacing: 0) {
+                CollapsibleDrawerLayout(
+                    progress: progress,
+                    driftDistance: 10,
+                    reduceMotion: false,
+                    maxHeight: maxHeight
+                ) {
+                    MeasuringChildLayout(counter: counter) {
+                        Color.clear.frame(height: naturalHeight)
+                    }
+                }
+                .background(
+                    GeometryReader { geo in
+                        Color.clear
+                            .onAppear { onFrameChange(geo.frame(in: .named("max-h-probe"))) }
+                            .onChange(of: geo.frame(in: .named("max-h-probe"))) { _, newFrame in
+                                onFrameChange(newFrame)
+                            }
+                    }
+                )
+                Spacer(minLength: 0)
+            }
+            .coordinateSpace(name: "max-h-probe")
+            .frame(width: 320, height: 600)
+        }
+    }
+
+    func testCollapsibleDrawerLayoutMaxHeightBehaviorAndChildProposal() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+
+        func measure(
+            progress: CGFloat,
+            naturalHeight: CGFloat,
+            maxHeight: CGFloat?
+        ) -> (drawerFrame: CGRect, placedProposals: [(width: CGFloat?, height: CGFloat?)]) {
+            let counter = MeasuringProbeCounter()
+            var frame: CGRect = .zero
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 320, height: 600),
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
+            let hosting = NSHostingView(
+                rootView: MaxHeightDrawerProbeView(
+                    progress: progress,
+                    naturalHeight: naturalHeight,
+                    maxHeight: maxHeight,
+                    counter: counter,
+                    onFrameChange: { frame = $0 }
+                )
+            )
+            hosting.frame = NSRect(x: 0, y: 0, width: 320, height: 600)
+            window.contentView = hosting
+            hosting.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            window.contentView = nil
+            window.orderOut(nil)
+            let boundedProposals = counter.proposals.filter { $0.height != nil }
+            return (frame, boundedProposals)
+        }
+
+        // 1. maxHeight == nil preserves natural height
+        let nilCap = measure(progress: 1.0, naturalHeight: 420, maxHeight: nil)
+        XCTAssertEqual(nilCap.drawerFrame.height, 420, accuracy: 0.5)
+        XCTAssertEqual(nilCap.placedProposals.last?.height ?? -1, 420, accuracy: 0.5)
+
+        // 2. naturalHeight <= maxHeight hugs natural height without stretching
+        let underCap = measure(progress: 1.0, naturalHeight: 180, maxHeight: 300)
+        XCTAssertEqual(underCap.drawerFrame.height, 180, accuracy: 0.5)
+        XCTAssertEqual(underCap.placedProposals.last?.height ?? -1, 180, accuracy: 0.5)
+
+        // 3. naturalHeight > maxHeight caps container strictly at maxHeight and proposes maxHeight to child
+        let overCap = measure(progress: 1.0, naturalHeight: 480, maxHeight: 260)
+        XCTAssertEqual(overCap.drawerFrame.height, 260, accuracy: 0.5)
+        XCTAssertEqual(overCap.placedProposals.last?.height ?? -1, 260, accuracy: 0.5)
+
+        // 4. Mid-animation (progress = 0.5) scales capped height and still proposes maxHeight to child
+        let midReveal = measure(progress: 0.5, naturalHeight: 480, maxHeight: 260)
+        XCTAssertEqual(midReveal.drawerFrame.height, 130, accuracy: 0.5)
+        XCTAssertEqual(midReveal.placedProposals.last?.height ?? -1, 260, accuracy: 0.5)
+    }
 }

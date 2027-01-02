@@ -1644,7 +1644,7 @@ private struct OnboardingVocabMasterListPaneView: View {
             return allMasterItems
         case .unknown:
             return allMasterItems.filter { $0.entryKind == .active && $0.familiarity == .unknown }
-        case .learning, .mastered, .properNoun:
+        case .learning, .mastered, .cramStaged, .properNoun:
             return []
         case .posFamily:
             return allMasterItems.filter { $0.entryKind == .posFamily }
