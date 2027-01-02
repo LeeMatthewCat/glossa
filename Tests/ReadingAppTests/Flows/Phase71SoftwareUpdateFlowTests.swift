@@ -222,6 +222,51 @@ final class Phase71SoftwareUpdateFlowTests: XCTestCase {
             }
         }
     }
+
+    func testMockRelaunchTransitionFromCompletedCardToToastRendersCleanlyAcrossThemesAndScales() throws {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+
+        let (appState, driver) = try makeAppState()
+        let release = sampleRelease()
+
+        for theme in [AppTheme.paper, AppTheme.light, AppTheme.dark] {
+            appState.updatePreferences { $0.theme = theme }
+            for scale in [0.8, 1.0, 1.3] as [CGFloat] {
+                driver.emit(.downloadVerifiedAndReady(release: release, totalElapsedSeconds: 18))
+                XCTAssertEqual(appState.sidebarNotices.visibleStack.first?.item.id, AppState.appUpdateNoticeId)
+
+                let host = NSHostingView(
+                    rootView: RootShellView(appState: appState)
+                        .environment(\.interfaceScale, scale)
+                )
+                host.frame = NSRect(origin: .zero, size: NSSize(width: 1200, height: 800))
+                host.layoutSubtreeIfNeeded()
+                host.displayIfNeeded()
+                XCTAssertGreaterThan(host.fittingSize.height, 0)
+
+                // 模擬點擊「立即重啟」：同步移除更新完成卡並插入模擬重啟 Toast
+                appState.sidebarNotices.dismiss(id: AppState.appUpdateNoticeId)
+                appState.showSidebarToast(
+                    badge: .info,
+                    title: "沙盒模擬重啟",
+                    description: "（沙盒模擬）\(release.displayVersion) 驗證通過並已模擬重啟，未改動本機執行檔。",
+                    duration: .long
+                )
+                host.layoutSubtreeIfNeeded()
+                host.displayIfNeeded()
+
+                XCTAssertEqual(appState.sidebarNotices.visibleStack.count, 1)
+                XCTAssertEqual(
+                    appState.sidebarNotices.visibleStack[0].item.id,
+                    SidebarNoticeQueue.ephemeralToastNoticeId
+                )
+                XCTAssertGreaterThan(host.fittingSize.width, 0)
+                XCTAssertGreaterThan(host.fittingSize.height, 0)
+                appState.sidebarNotices.dismiss(id: SidebarNoticeQueue.ephemeralToastNoticeId)
+            }
+        }
+    }
 }
 
 @MainActor

@@ -845,4 +845,97 @@ final class SidebarNoticeQueueTests: XCTestCase {
         )
         XCTAssertEqual(queue.items.map(\.id), [SidebarNoticeQueue.ephemeralToastNoticeId, "persistent.b", "persistent.a"])
     }
+
+    func testRapidFrontCardReplacementCancelsMotionAndStabilizesRenderedSize() async throws {
+        let controller = SidebarNoticeCardMotionController(sleep: { _ in
+            try await Task.sleep(nanoseconds: 5_000_000_000)
+        })
+        controller.lastWaveToken = 1
+        controller.lastShakeToken = 2
+        controller.triggerCompletionWave(reduceMotion: false)
+        XCTAssertTrue(controller.isWaveActive)
+        XCTAssertTrue(controller.hasActiveTasks)
+
+        await Task.yield()
+        controller.resetForNewItem()
+        await Task.yield()
+
+        XCTAssertFalse(controller.isWaveActive)
+        XCTAssertTrue(controller.hasSettledCompletionCTA)
+        XCTAssertEqual(controller.elasticShakeOffset, 0, accuracy: 0.001)
+        XCTAssertEqual(controller.failShakeOffset, 0, accuracy: 0.001)
+        XCTAssertFalse(controller.hasActiveTasks)
+        XCTAssertEqual(controller.lastWaveToken, -1)
+        XCTAssertEqual(controller.lastShakeToken, -1)
+
+        // 重置後若新卡片帶有相同 token，仍可重新觸發完成綠波而不被舊紀錄吞掉
+        controller.lastWaveToken = 1
+        controller.triggerCompletionWave(reduceMotion: false)
+        XCTAssertTrue(controller.isWaveActive)
+        controller.cancelAll()
+
+        // 模擬更新「立即重啟」：同步 dismiss(appUpdateNoticeId) + presentEphemeralToast（保留背景常駐卡）
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+
+        let queue = SidebarNoticeQueue(scheduleAutoDismiss: { _, _, _ in {} })
+        queue.enqueue(SidebarNoticeItem(
+            id: AppState.appUpdateNoticeId,
+            payload: .task(
+                title: "下載 v0.1.0 更新",
+                state: .completed(primaryActionTitle: "立即重啟", waveToken: 1)
+            )
+        ))
+        queue.enqueue(SidebarNoticeItem(
+            id: "bg-persistent",
+            payload: .toast(
+                badge: .warning,
+                title: "背景提醒",
+                description: "排隊中的常駐提醒",
+                action: SidebarNoticeAction(id: "view", title: "查看"),
+                autoDismissSeconds: nil
+            )
+        ))
+
+        for theme in AppTheme.allCases {
+            let palette = ThemePalette.forTheme(theme)
+            for scale in [0.8, 1.0, 1.3] as [CGFloat] {
+                let host = NSHostingView(
+                    rootView: SidebarNoticeStackContainerView(queue: queue, palette: palette)
+                        .environment(\.interfaceScale, scale)
+                        .frame(width: SidebarNoticeMotionTokens.cardWidth * scale)
+                        .preferredColorScheme(palette.colorScheme)
+                )
+                host.frame = NSRect(origin: .zero, size: NSSize(width: SidebarNoticeMotionTokens.cardWidth * scale, height: 280))
+                host.layoutSubtreeIfNeeded()
+                let beforeSize = host.fittingSize
+                XCTAssertGreaterThan(beforeSize.height, 0)
+
+                // 同步替換前卡並連續切換多種狀態
+                queue.dismiss(id: AppState.appUpdateNoticeId)
+                queue.presentEphemeralToast(
+                    badge: .info,
+                    title: "沙盒模擬重啟",
+                    description: "（沙盒模擬）v0.1.0 驗證通過並已模擬重啟。",
+                    duration: .long
+                )
+                host.layoutSubtreeIfNeeded()
+                XCTAssertEqual(queue.visibleStack.count, 2)
+                XCTAssertEqual(queue.visibleStack[0].item.id, SidebarNoticeQueue.ephemeralToastNoticeId)
+                XCTAssertEqual(queue.visibleStack[1].item.id, "bg-persistent")
+                XCTAssertGreaterThan(host.fittingSize.width, 0)
+                XCTAssertGreaterThan(host.fittingSize.height, 0)
+
+                // 還原以便下一輪主題／縮放測試
+                queue.dismiss(id: SidebarNoticeQueue.ephemeralToastNoticeId)
+                queue.upsert(SidebarNoticeItem(
+                    id: AppState.appUpdateNoticeId,
+                    payload: .task(
+                        title: "下載 v0.1.0 更新",
+                        state: .completed(primaryActionTitle: "立即重啟", waveToken: 1)
+                    )
+                ), atFront: true)
+            }
+        }
+    }
 }

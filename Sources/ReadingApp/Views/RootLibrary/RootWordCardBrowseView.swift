@@ -5,6 +5,8 @@ import ReadingCore
 // @elyx .scratch/phase6-2-root-library-quiz/root-library-browse-variants.elyx#rootCardMorphemeDetail
 
 struct RootWordCardBrowseView: View {
+    static let topActionSpacing: CGFloat = 12
+
     @Bindable var appState: AppState
     @Environment(\.interfaceScale) private var uiScale
     let detail: WordRootDetailSnapshot
@@ -183,7 +185,7 @@ struct RootWordCardBrowseView: View {
 
                         Spacer()
 
-                        HStack(spacing: s.pt(10)) {
+                        HStack(spacing: s.pt(Self.topActionSpacing)) {
                             hollowSpeakerButton(
                                 text: word.lemma,
                                 helpText: "朗讀單字（R）"
@@ -196,10 +198,18 @@ struct RootWordCardBrowseView: View {
                                     Text("單字庫詳情 ↗")
                                         .font(s.font(12.5, weight: .semibold))
                                         .foregroundStyle(palette.accent)
+                                        .lineLimit(1)
+                                        .padding(.vertical, s.pt(3))
+                                        .padding(.horizontal, s.pt(4))
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
+                                .fixedSize()
+                                .pointingHandHover()
                             }
                         }
+                        .fixedSize()
+                        .transaction { $0.animation = nil }
                     }
 
                     // Centered Inline Morpheme Word Blocks + IPA
@@ -931,6 +941,8 @@ struct RootWordCardBrowseView: View {
                 )
         }
         .buttonStyle(.plain)
+        .fixedSize()
+        .pointingHandHover()
         .help(helpText)
     }
 

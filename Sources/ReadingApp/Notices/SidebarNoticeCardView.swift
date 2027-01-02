@@ -36,21 +36,30 @@ struct SidebarNoticeStackContainerView: View {
 
     var body: some View {
         let layers = queue.visibleStack
+        let backLayers = Array(layers.dropFirst())
         Group {
-            if !layers.isEmpty {
+            if let frontLayer = layers.first {
                 ZStack(alignment: .bottom) {
-                    ForEach(Array(layers.reversed())) { layer in
-                        if Self.backCardLayout(for: layer, frontCardHeight: frontCardHeight).isVisible {
-                            stackedCardView(for: layer)
+                    ForEach(Array(backLayers.reversed())) { layer in
+                        let layout = Self.backCardLayout(for: layer, frontCardHeight: frontCardHeight)
+                        if layout.isVisible {
+                            backStackedCardView(for: layer, layout: layout)
                                 .zIndex(Double(SidebarNoticeMotionTokens.maxVisibleStackedCount - layer.depth))
                         }
                     }
+
+                    frontStackedCardView(for: frontLayer)
+                        .zIndex(Double(SidebarNoticeMotionTokens.maxVisibleStackedCount))
                 }
                 .padding(.top, s.pt(queue.topPeekPadding))
                 .padding(.bottom, s.pt(SidebarNoticeMotionTokens.anchorBottomSpacing))
                 .transition(cardContainerTransition)
             }
         }
+        // 保留水平餘裕保護失敗震動（±4.5pt），同時嚴格垂直裁切避免卡片動畫下緣壓到下方「設定」按鈕。
+        .padding(.horizontal, s.pt(8))
+        .clipped()
+        .padding(.horizontal, -s.pt(8))
         .onChange(of: layers.isEmpty) { _, isEmpty in
             if isEmpty {
                 frontCardHeight = 0
@@ -71,7 +80,7 @@ struct SidebarNoticeStackContainerView: View {
             reduceMotion
                 ? .easeInOut(duration: 0.18)
                 : .easeOut(duration: SidebarNoticeMotionTokens.promoteDuration),
-            value: layers.map(\.id)
+            value: backLayers.map(\.id)
         )
         .animation(
             .easeOut(duration: SidebarNoticeMotionTokens.heightMorphDuration),
@@ -84,64 +93,73 @@ struct SidebarNoticeStackContainerView: View {
             return .opacity
         }
         return .asymmetric(
-            insertion: .offset(y: SidebarNoticeMotionTokens.enterOffsetY)
+            insertion: .offset(y: s.pt(SidebarNoticeMotionTokens.enterOffsetY))
                 .combined(with: .scale(scale: SidebarNoticeMotionTokens.enterScale, anchor: .bottom))
                 .combined(with: .opacity)
                 .animation(.spring(
                     duration: SidebarNoticeMotionTokens.enterDuration,
                     bounce: SidebarNoticeMotionTokens.enterBounce
                 )),
-            removal: .offset(y: SidebarNoticeMotionTokens.exitOffsetY)
+            removal: .offset(y: s.pt(SidebarNoticeMotionTokens.exitOffsetY))
                 .combined(with: .scale(scale: SidebarNoticeMotionTokens.exitScale, anchor: .bottom))
                 .combined(with: .opacity)
                 .animation(.easeIn(duration: SidebarNoticeMotionTokens.exitDuration))
         )
     }
 
-    @ViewBuilder
-    private func stackedCardView(for layer: StackedNoticeCard) -> some View {
-        let card = SidebarNoticeCardView(
+    private func frontStackedCardView(for layer: StackedNoticeCard) -> some View {
+        SidebarNoticeCardView(
             item: layer.item,
             queue: queue,
             palette: palette,
             cornerRadius: layer.cornerRadius,
-            isInteractive: layer.isInteractive,
+            isInteractive: true,
             promoVisualBuilder: promoVisualBuilder
         )
-
-        if layer.isInteractive {
-            card
-                .frame(maxWidth: .infinity)
-                .onHover { hovering in
-                    queue.setHovering(hovering, id: layer.item.id)
-                }
-                .onDisappear {
-                    queue.setHovering(false, id: layer.item.id)
-                }
-                .onGeometryChange(for: CGFloat.self) { proxy in
-                    proxy.size.height
-                } action: { newHeight in
-                    if newHeight > 0 {
-                        frontCardHeight = newHeight
-                    }
-                }
-        } else {
-            let layout = Self.backCardLayout(for: layer, frontCardHeight: frontCardHeight)
-            // 後方卡片以頂邊對齊主卡向上錯開 10px/19px，並裁切高度不超過主卡底邊，絕不露底。
-            card
-                .frame(width: s.pt(SidebarNoticeMotionTokens.cardWidth) * layer.scale, alignment: .top)
-                .frame(height: layout.clippedHeight, alignment: .top)
-                .clipShape(RoundedRectangle(cornerRadius: s.pt(layer.cornerRadius), style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: s.pt(layer.cornerRadius), style: .continuous)
-                        .strokeBorder(palette.borderHairline, lineWidth: 1)
-                )
-                .opacity(layer.opacity)
-                .offset(y: s.pt(layer.yOffset))
-                .transition(.opacity)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+        .frame(maxWidth: .infinity)
+        .onHover { hovering in
+            queue.setHovering(hovering, id: layer.item.id)
         }
+        .onChange(of: layer.item.id) { oldId, _ in
+            queue.setHovering(false, id: oldId)
+        }
+        .onDisappear {
+            queue.setHovering(false, id: layer.item.id)
+        }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.height
+        } action: { newHeight in
+            if newHeight > 0 {
+                frontCardHeight = newHeight
+            }
+        }
+    }
+
+    private func backStackedCardView(
+        for layer: StackedNoticeCard,
+        layout: (isVisible: Bool, clippedHeight: CGFloat)
+    ) -> some View {
+        SidebarNoticeCardView(
+            item: layer.item,
+            queue: queue,
+            palette: palette,
+            cornerRadius: layer.cornerRadius,
+            isInteractive: false,
+            promoVisualBuilder: promoVisualBuilder
+        )
+        // 後方卡片以頂邊對齊主卡向上錯開 10px/19px，並裁切高度不超過主卡底邊，絕不露底。
+        .frame(width: s.pt(SidebarNoticeMotionTokens.cardWidth) * layer.scale, alignment: .top)
+        .frame(height: layout.clippedHeight, alignment: .top)
+        .clipShape(RoundedRectangle(cornerRadius: s.pt(layer.cornerRadius), style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: s.pt(layer.cornerRadius), style: .continuous)
+                .strokeBorder(palette.borderHairline, lineWidth: 1)
+        )
+        .opacity(layer.opacity)
+        .offset(y: s.pt(layer.yOffset))
+        .transition(.opacity)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -302,6 +320,12 @@ final class SidebarNoticeCardMotionController {
         cancelCompletionWave(resetState: true)
         cancelFailureShake(resetOffset: true)
     }
+
+    func resetForNewItem() {
+        cancelAll()
+        lastWaveToken = -1
+        lastShakeToken = -1
+    }
 }
 
 // MARK: - Single Card Shell
@@ -362,14 +386,11 @@ struct SidebarNoticeCardView: View {
                 value: item.payload
             )
             .onAppear {
-                if let token = waveToken, token != motion.lastWaveToken {
-                    motion.lastWaveToken = token
-                    motion.triggerCompletionWave(reduceMotion: reduceMotion)
-                }
-                if let token = shakeToken, token != motion.lastShakeToken {
-                    motion.lastShakeToken = token
-                    motion.triggerFailureShake(reduceMotion: reduceMotion)
-                }
+                syncMotionTokensForCurrentItem()
+            }
+            .onChange(of: item.id) { _, _ in
+                motion.resetForNewItem()
+                syncMotionTokensForCurrentItem()
             }
             .onChange(of: waveToken) { _, newValue in
                 if let token = newValue {
@@ -396,6 +417,17 @@ struct SidebarNoticeCardView: View {
             }
     }
 
+    private func syncMotionTokensForCurrentItem() {
+        if let token = waveToken, token != motion.lastWaveToken {
+            motion.lastWaveToken = token
+            motion.triggerCompletionWave(reduceMotion: reduceMotion)
+        }
+        if let token = shakeToken, token != motion.lastShakeToken {
+            motion.lastShakeToken = token
+            motion.triggerFailureShake(reduceMotion: reduceMotion)
+        }
+    }
+
     @ViewBuilder
     private var cardContent: some View {
         switch item.payload {
@@ -406,10 +438,13 @@ struct SidebarNoticeCardView: View {
                 description: description,
                 primaryActionTitle: primaryActionTitle
             )
+            .transition(.identity)
         case .task(let title, let state):
             taskBody(title: title, state: state)
+                .transition(.identity)
         case .toast(let badge, let title, let description, let action, _):
             toastBody(badge: badge, title: title, description: description, action: action)
+                .transition(.identity)
         }
     }
 
@@ -432,6 +467,7 @@ struct SidebarNoticeCardView: View {
                         .font(s.font(13.5, weight: .bold))
                         .foregroundStyle(palette.inkPrimary)
                         .lineLimit(1)
+                        .contentTransition(.identity)
                     Spacer(minLength: s.pt(4))
                     SidebarNoticeCircleButton(
                         symbolName: "xmark",
@@ -533,6 +569,7 @@ struct SidebarNoticeCardView: View {
                     .foregroundStyle(palette.inkPrimary)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .contentTransition(.identity)
                 Spacer(minLength: s.pt(4))
                 taskTrailingControls(for: state)
             }
@@ -567,7 +604,7 @@ struct SidebarNoticeCardView: View {
                         guard isInteractive else { return }
                         queue.handlePrimaryAction(id: item.id)
                     }
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(.identity)
                 }
             case .completedQuiet(let hint, _):
                 taskProgressSection(
@@ -642,7 +679,7 @@ struct SidebarNoticeCardView: View {
                     queue.handleCancel(id: item.id)
                 }
             }
-            .transition(.opacity)
+            .transition(.identity)
         case .completed, .completedQuiet:
             EmptyView()
         case .failed:
@@ -704,6 +741,7 @@ struct SidebarNoticeCardView: View {
                     .foregroundStyle(palette.inkPrimary)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .contentTransition(.identity)
                 Spacer(minLength: showsCloseButton ? s.pt(4) : 0)
                 if showsCloseButton {
                     SidebarNoticeCircleButton(

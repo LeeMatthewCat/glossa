@@ -150,6 +150,55 @@ struct MorphemeAtlasTopBar: View {
     }
 }
 
+/// 詞素庫目錄／搜尋卡共用的「說明＋尾端單字數量」拆分排版，保證文字過長時只截斷說明本身而保留完整單字數量。
+struct MorphemeMeaningWithCountView: View {
+    let meaningZh: String
+    let totalWordCount: Int
+    let palette: ThemePalette
+    var onCountGeometryChange: ((CGSize) -> Void)? = nil
+
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
+    static func formattedCountText(_ count: Int) -> String {
+        "（\(count) 字）"
+    }
+
+    var body: some View {
+        HStack(alignment: .lastTextBaseline, spacing: s.pt(4)) {
+            Text(meaningZh)
+                .font(s.font(12.5))
+                .foregroundStyle(palette.inkSecondary)
+                .lineLimit(2)
+                .truncationMode(.tail)
+                .multilineTextAlignment(.leading)
+
+            countLabel
+        }
+    }
+
+    @ViewBuilder
+    private var countLabel: some View {
+        let label = Text(Self.formattedCountText(totalWordCount))
+            .font(s.font(12.5))
+            .monospacedDigit()
+            .foregroundStyle(palette.inkSecondary)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(1)
+
+        if let onCountGeometryChange {
+            label.onGeometryChange(for: CGSize.self) { proxy in
+                proxy.size
+            } action: { newSize in
+                onCountGeometryChange(newSize)
+            }
+        } else {
+            label
+        }
+    }
+}
+
 struct MorphemeRootAtlasView: View {
     @Bindable var appState: AppState
     @Environment(\.interfaceScale) private var uiScale
@@ -467,6 +516,7 @@ struct MorphemeRootAtlasView: View {
             ? "已解鎖字根測驗"
             : "已看 \(item.viewedCommonCount) / \(item.commonWordCount) 常用字"
         let statusColor = item.isQuizUnlocked ? palette.hlMasteredInk : palette.hlLearningInk
+        let helpText = "\(item.surfaceForm)\n\(item.coreMeaningZh)\(MorphemeMeaningWithCountView.formattedCountText(item.totalWordCount))"
 
         return Button {
             appState.openRootDetailFromAtlas(allomorphId: item.allomorphId, returnOrigin: .rootAtlas)
@@ -477,18 +527,21 @@ struct MorphemeRootAtlasView: View {
                         .font(s.font(15, weight: .bold))
                         .foregroundStyle(palette.rootInk)
                         .lineLimit(1)
+                        .truncationMode(.tail)
                     Spacer(minLength: s.pt(4))
                     Circle()
                         .fill(dotColor)
                         .frame(width: s.pt(7), height: s.pt(7))
+                        .fixedSize()
+                        .layoutPriority(1)
                 }
 
-                Text("\(item.coreMeaningZh)（\(item.totalWordCount) 字）")
-                    .font(s.font(12.5))
-                    .foregroundStyle(palette.inkSecondary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                    .padding(.top, s.pt(6))
+                MorphemeMeaningWithCountView(
+                    meaningZh: item.coreMeaningZh,
+                    totalWordCount: item.totalWordCount,
+                    palette: palette
+                )
+                .padding(.top, s.pt(6))
 
                 Spacer(minLength: s.pt(6))
 
@@ -510,6 +563,7 @@ struct MorphemeRootAtlasView: View {
         }
         .buttonStyle(.plain)
         .pointingHandHover()
+        .help(helpText)
     }
 
     // MARK: - All Roots Continuous Scroll Grid
@@ -581,6 +635,8 @@ struct MorphemeRootAtlasView: View {
             }
         }()
 
+        let helpText = "\(item.surfaceForm)\n\(item.coreMeaningZh)\(MorphemeMeaningWithCountView.formattedCountText(item.totalWordCount))"
+
         return Button {
             appState.openRootDetailFromAtlas(allomorphId: item.allomorphId, returnOrigin: .rootAtlas)
         } label: {
@@ -590,19 +646,22 @@ struct MorphemeRootAtlasView: View {
                         .font(s.font(15, weight: .bold))
                         .foregroundStyle(palette.rootInk)
                         .lineLimit(1)
+                        .truncationMode(.tail)
                     Spacer(minLength: s.pt(4))
                     Circle()
                         .fill(dotColor)
                         .frame(width: s.pt(7), height: s.pt(7))
+                        .fixedSize()
+                        .layoutPriority(1)
                 }
 
                 Spacer(minLength: s.pt(6))
 
-                Text("\(item.coreMeaningZh)（\(item.totalWordCount) 字）")
-                    .font(s.font(12.5))
-                    .foregroundStyle(palette.inkSecondary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
+                MorphemeMeaningWithCountView(
+                    meaningZh: item.coreMeaningZh,
+                    totalWordCount: item.totalWordCount,
+                    palette: palette
+                )
             }
             .padding(.horizontal, s.pt(14))
             .padding(.vertical, s.pt(12))
@@ -616,6 +675,7 @@ struct MorphemeRootAtlasView: View {
         }
         .buttonStyle(.plain)
         .pointingHandHover()
+        .help(helpText)
     }
 
     private func familiarityDotColor(_ familiarity: Familiarity) -> Color {

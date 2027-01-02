@@ -513,19 +513,27 @@ struct OnboardingMorphemeCardBrowseView: View {
 
                     Spacer()
 
-                    Image(systemName: "speaker.wave.2")
-                        .font(s.icon(13, weight: .medium))
-                        .foregroundStyle(palette.inkSecondary)
-                        .frame(width: s.pt(28), height: s.pt(28))
-                        .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
-                                .stroke(palette.borderHairline, lineWidth: 1)
-                        )
+                    HStack(spacing: s.pt(12)) {
+                        Image(systemName: "speaker.wave.2")
+                            .font(s.icon(13, weight: .medium))
+                            .foregroundStyle(palette.inkSecondary)
+                            .frame(width: s.pt(28), height: s.pt(28))
+                            .background(palette.bgSurfaceSoft, in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
+                                    .stroke(palette.borderHairline, lineWidth: 1)
+                            )
+                            .fixedSize()
 
-                    Text("單字庫詳情 ↗")
-                        .font(s.font(12, weight: .bold))
-                        .foregroundStyle(palette.accent)
+                        Text("單字庫詳情 ↗")
+                            .font(s.font(12, weight: .bold))
+                            .foregroundStyle(palette.accent)
+                            .lineLimit(1)
+                            .padding(.vertical, s.pt(3))
+                            .padding(.horizontal, s.pt(4))
+                            .fixedSize()
+                    }
+                    .fixedSize()
                 }
 
                 // Spotlighted interactive morpheme box

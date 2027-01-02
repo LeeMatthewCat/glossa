@@ -197,19 +197,24 @@ private struct RootShellContentView: View {
                     return AnyView(UpdateFlatBookBannerGraphic(palette: palette).padding(.top, s.pt(15)))
                 }
             )
+            .zIndex(0)
 
-            Divider()
-                .overlay(palette.borderHairline)
-                .padding(.bottom, s.pt(10))
+            VStack(spacing: 0) {
+                Divider()
+                    .overlay(palette.borderHairline)
+                    .padding(.bottom, s.pt(10))
 
-            sidebarNavButton(
-                title: "設定",
-                systemImage: "gearshape",
-                count: nil,
-                isActive: appState.destination == .settings
-            ) {
-                appState.requestNavigateFromSidebar(to: .settings)
+                sidebarNavButton(
+                    title: "設定",
+                    systemImage: "gearshape",
+                    count: nil,
+                    isActive: appState.destination == .settings
+                ) {
+                    appState.requestNavigateFromSidebar(to: .settings)
+                }
             }
+            .background(palette.bgSidebar)
+            .zIndex(1)
         }
         .padding(.horizontal, s.pt(12))
         .padding(.bottom, s.pt(14))

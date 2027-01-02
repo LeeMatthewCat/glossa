@@ -112,6 +112,9 @@ struct MorphemeAffixAtlasView: View {
             }
         }()
 
+        let variantsText = item.surfaceForms.isEmpty ? item.compactTileTitle : item.surfaceForms.joined(separator: " / ")
+        let helpText = "\(variantsText)\n\(item.coreMeaningZh)\(MorphemeMeaningWithCountView.formattedCountText(item.totalWordCount))"
+
         return Button {
             appState.openAffixDetail(
                 affixId: item.affixId,
@@ -124,19 +127,22 @@ struct MorphemeAffixAtlasView: View {
                         .font(s.font(15, weight: .bold))
                         .foregroundStyle(accentColor)
                         .lineLimit(1)
+                        .truncationMode(.tail)
                     Spacer(minLength: s.pt(4))
                     Circle()
                         .fill(dotColor)
                         .frame(width: s.pt(7), height: s.pt(7))
+                        .fixedSize()
+                        .layoutPriority(1)
                 }
 
                 Spacer(minLength: s.pt(6))
 
-                Text("\(item.coreMeaningZh)（\(item.totalWordCount) 字）")
-                    .font(s.font(12.5))
-                    .foregroundStyle(palette.inkSecondary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
+                MorphemeMeaningWithCountView(
+                    meaningZh: item.coreMeaningZh,
+                    totalWordCount: item.totalWordCount,
+                    palette: palette
+                )
             }
             .padding(.horizontal, s.pt(14))
             .padding(.vertical, s.pt(12))
@@ -150,5 +156,6 @@ struct MorphemeAffixAtlasView: View {
         }
         .buttonStyle(.plain)
         .pointingHandHover()
+        .help(helpText)
     }
 }

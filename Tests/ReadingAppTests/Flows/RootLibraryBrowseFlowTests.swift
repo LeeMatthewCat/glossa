@@ -354,4 +354,55 @@ final class RootLibraryBrowseFlowTests: XCTestCase {
             homeHost.layoutSubtreeIfNeeded()
         }
     }
+
+    // MARK: - 4. #223 Card Top Action Spacing & Collected Layout Across Themes & Scales
+
+    func testRootCardTopActionsSpacingAndCollectedLayoutAcrossThemesAndScales() throws {
+        XCTAssertGreaterThanOrEqual(RootWordCardBrowseView.topActionSpacing, 10)
+        XCTAssertEqual(RootWordCardBrowseView.topActionSpacing, 12)
+
+        let (appState, _) = try makeAppState()
+        appState.openRootLibrary(allomorphId: "ject")
+        let initialDetail = try XCTUnwrap(appState.rootDetailSnapshot)
+        let rejectIndex = try XCTUnwrap(initialDetail.words.firstIndex(where: { $0.lemma == "reject" }))
+        appState.openRootCardBrowse(at: rejectIndex)
+
+        // Mark as collected so both hollow speaker and "單字庫詳情 ↗" appear side-by-side
+        _ = try XCTUnwrap(appState.setRootCardFamiliarity(.learning))
+        let collectedDetail = try XCTUnwrap(appState.rootDetailSnapshot)
+        XCTAssertTrue(collectedDetail.words[rejectIndex].isCollectedInVocab)
+
+        for theme in AppTheme.allCases {
+            appState.updatePreferences { $0.theme = theme }
+            for scale in [0.8, 1.0, 1.3] as [CGFloat] {
+                let host = NSHostingView(
+                    rootView: RootWordCardBrowseView(
+                        appState: appState,
+                        detail: collectedDetail,
+                        cardIndex: rejectIndex
+                    )
+                    .environment(\.interfaceScale, scale)
+                )
+                host.frame = NSRect(x: 0, y: 0, width: 980, height: 720)
+                host.layoutSubtreeIfNeeded()
+                XCTAssertGreaterThan(host.fittingSize.width, 0)
+                XCTAssertGreaterThan(host.fittingSize.height, 0)
+            }
+        }
+
+        // Toggle familiarity to ensure layout stays stable when collected status updates
+        _ = try XCTUnwrap(appState.setRootCardFamiliarity(.mastered))
+        let updatedDetail = try XCTUnwrap(appState.rootDetailSnapshot)
+        let host = NSHostingView(
+            rootView: RootWordCardBrowseView(
+                appState: appState,
+                detail: updatedDetail,
+                cardIndex: rejectIndex
+            )
+            .environment(\.interfaceScale, 0.8)
+        )
+        host.frame = NSRect(x: 0, y: 0, width: 980, height: 720)
+        host.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThan(host.fittingSize.height, 0)
+    }
 }

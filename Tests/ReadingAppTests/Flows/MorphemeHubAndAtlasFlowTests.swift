@@ -128,4 +128,83 @@ final class MorphemeHubAndAtlasFlowTests: XCTestCase {
             host.layoutSubtreeIfNeeded()
         }
     }
+
+    func testMorphemeMeaningWithCountPreservesTrailingCountOnLongTextAndNarrowCard() throws {
+        XCTAssertEqual(MorphemeMeaningWithCountView.formattedCountText(449), "（449 字）")
+
+        let longMeaning = "形容詞字尾：表示屬於……的、具有……性質的、與……相關聯且常構成衍生詞的"
+        let countText = MorphemeMeaningWithCountView.formattedCountText(449)
+        let expectedCountWidth = (countText as NSString).size(
+            withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12.5 * 1.3, weight: .regular)]
+        ).width
+
+        for theme in AppTheme.allCases {
+            let palette = ThemePalette.forTheme(theme)
+            for scale in [0.8, 1.0, 1.3] as [CGFloat] {
+                var measuredCountSize: CGSize = .zero
+                let view = VStack(alignment: .leading, spacing: 6 * scale) {
+                    HStack(alignment: .center, spacing: 6 * scale) {
+                        Text("counter- / contra- / contro-")
+                            .font(.system(size: 15 * scale, weight: .bold))
+                            .foregroundStyle(palette.affixInk)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Spacer(minLength: 4 * scale)
+                        Circle()
+                            .fill(palette.hlLearningDot)
+                            .frame(width: 7 * scale, height: 7 * scale)
+                            .fixedSize()
+                            .layoutPriority(1)
+                    }
+
+                    MorphemeMeaningWithCountView(
+                        meaningZh: longMeaning,
+                        totalWordCount: 449,
+                        palette: palette,
+                        onCountGeometryChange: { measuredCountSize = $0 }
+                    )
+                }
+                .padding(.horizontal, 14 * scale)
+                .padding(.vertical, 12 * scale)
+                .frame(width: 180, alignment: .leading)
+                .environment(\.interfaceScale, scale)
+
+                let host = NSHostingView(rootView: view)
+                host.frame = NSRect(x: 0, y: 0, width: 180, height: 140)
+                host.layoutSubtreeIfNeeded()
+                host.displayIfNeeded()
+
+                XCTAssertGreaterThan(host.fittingSize.width, 0)
+                if scale == 1.3 {
+                    XCTAssertGreaterThanOrEqual(
+                        measuredCountSize.width,
+                        expectedCountWidth - 4,
+                        "超長後綴說明在 180pt 窄卡與 1.3x 縮放下，尾端單字數不得被截斷（theme: \(theme)）"
+                    )
+                    XCTAssertLessThanOrEqual(
+                        measuredCountSize.height,
+                        12.5 * 1.3 * 1.8,
+                        "單字數文字應維持單行顯示不換行"
+                    )
+                }
+            }
+        }
+
+        // 確認全域搜尋結果卡在三主題與 0.8x / 1.0x / 1.3x 下皆能穩定渲染
+        let appState = try makeAppState()
+        appState.openMorphemeLibrary(now: baseNow)
+        appState.setMorphemeGlobalSearch("reject")
+        for theme in AppTheme.allCases {
+            appState.updatePreferences { $0.theme = theme }
+            for scale in [0.8, 1.0, 1.3] as [CGFloat] {
+                let host = NSHostingView(
+                    rootView: MorphemeHubHomeView(appState: appState)
+                        .environment(\.interfaceScale, scale)
+                )
+                host.frame = NSRect(x: 0, y: 0, width: 1200, height: 800)
+                host.layoutSubtreeIfNeeded()
+                XCTAssertGreaterThan(host.fittingSize.height, 0)
+            }
+        }
+    }
 }

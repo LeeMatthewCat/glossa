@@ -520,6 +520,9 @@ struct MorphemeHubHomeView: View {
                 spacing: s.pt(12)
             ) {
                 ForEach(hits) { hit in
+                    let titleText = hit.variantSummary.isEmpty ? hit.displayTitle : "\(hit.displayTitle)（\(hit.variantSummary)）"
+                    let helpText = "\(titleText)\n\(hit.coreMeaningZh)\(MorphemeMeaningWithCountView.formattedCountText(hit.totalWordCount))"
+
                     Button {
                         appState.openMorphemeDetail(kind: hit.kind, morphemeId: hit.morphemeId, returnOrigin: .hub)
                     } label: {
@@ -529,19 +532,22 @@ struct MorphemeHubHomeView: View {
                                     .font(s.font(15, weight: .bold))
                                     .foregroundStyle(accentColor)
                                     .lineLimit(1)
+                                    .truncationMode(.tail)
                                 Spacer(minLength: s.pt(4))
                                 Circle()
                                     .fill(morphemeFamiliarityDotColor(hit.familiarity))
                                     .frame(width: s.pt(7), height: s.pt(7))
+                                    .fixedSize()
+                                    .layoutPriority(1)
                             }
 
                             Spacer(minLength: s.pt(6))
 
-                            Text("\(hit.coreMeaningZh)（\(hit.totalWordCount) 字）")
-                                .font(s.font(12.5))
-                                .foregroundStyle(palette.inkSecondary)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
+                            MorphemeMeaningWithCountView(
+                                meaningZh: hit.coreMeaningZh,
+                                totalWordCount: hit.totalWordCount,
+                                palette: palette
+                            )
 
                             if let example = hit.matchedExampleLemma {
                                 Text("例字：\(example)")
@@ -563,6 +569,7 @@ struct MorphemeHubHomeView: View {
                     }
                     .buttonStyle(.plain)
                     .pointingHandHover()
+                    .help(helpText)
                 }
             }
         }
