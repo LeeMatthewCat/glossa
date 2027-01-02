@@ -218,4 +218,88 @@ final class CrossPageNavigationAndOriginTests: XCTestCase {
         XCTAssertEqual(appState.selectedRootAllomorphId, "ject")
         XCTAssertEqual(appState.rootLibraryMode, .cardBrowse(index: projectIdx))
     }
+
+    // MARK: - 5. Issue #221: Inflection -> Base Lemma Collection Preserves Article Origin
+
+    func testChainedInflectionBaseLookupPreservesArticleOriginForButtonAndShortcut() throws {
+        let appState = try makeAppState()
+        let article = try appState.service.importArticle(
+            title: "Patient Reading",
+            rawBody: "Deep understanding grows from daily reading."
+        )
+        appState.reloadAll()
+
+        // Step 1: Verify real inflection -> base link exists in sample_reference.sqlite
+        let infLookup = try appState.service.lookupWord(surfaceForm: "understanding")
+        let baseLink = try XCTUnwrap(infLookup.inflectionBaseLinks.first(where: { $0.lemma == "understand" }))
+
+        var history = LookupHistory()
+        history.push(LookupItem(
+            surfaceForm: infLookup.surfaceForm,
+            lemma: infLookup.lemma,
+            preferProperNoun: infLookup.showingProperNoun,
+            preservesArticleOrigin: true
+        ))
+        // Step 2: Click "查看原型 understand" -> preservesArticleOrigin stays true
+        history.push(LookupItem(
+            surfaceForm: baseLink.lemma,
+            lemma: baseLink.lemma,
+            preferProperNoun: false,
+            preservesArticleOrigin: true
+        ))
+        XCTAssertTrue(history.preservesArticleOrigin)
+
+        let baseLookup = try appState.service.lookupWord(surfaceForm: baseLink.lemma, preferProperNoun: false)
+
+        // (a) Button collection using LookupTrayView's origin rule (history.preservesArticleOrigin)
+        let buttonOrigin: VocabOrigin = history.preservesArticleOrigin
+            ? .article(articleId: article.id, focusIndex: 1)
+            : .manual
+        _ = try appState.service.collectActiveWord(
+            lemma: baseLookup.lemma,
+            displayForm: baseLookup.lemma,
+            origin: buttonOrigin
+        )
+        let detailAfterButton = try appState.service.vocabDetail(lemma: "understand")
+        XCTAssertEqual(detailAfterButton.entry?.originKind, .article)
+        XCTAssertEqual(detailAfterButton.originArticleTitle, "Patient Reading")
+        XCTAssertEqual(detailAfterButton.entry?.originFocusIndex, 1)
+        let groups = ReadingService.groupSourceSentences(detailAfterButton.sourceSentences, entry: detailAfterButton.entry)
+        XCTAssertEqual(groups.first?.articleId, article.id)
+        XCTAssertEqual(groups.first?.isPrimaryOriginSentence, true)
+        XCTAssertTrue(groups.first?.primarySentence.matchedSurfaceForms.contains("understanding") == true)
+
+        // (b) Keyboard shortcut collection (`applyLookupFamiliarityShortcut`) starting from clean DB
+        let appState2 = try makeAppState()
+        let article2 = try appState2.service.importArticle(
+            title: "Shortcut Origin Article",
+            rawBody: "Deep understanding grows from daily reading."
+        )
+        appState2.reloadAll()
+        let updated = appState2.applyLookupFamiliarityShortcut(
+            .learning,
+            for: baseLookup,
+            articleId: history.preservesArticleOrigin ? article2.id : nil,
+            focusIndex: history.preservesArticleOrigin ? 1 : nil
+        )
+        XCTAssertNotNil(updated)
+        let detailAfterShortcut = try appState2.service.vocabDetail(lemma: "understand")
+        XCTAssertEqual(detailAfterShortcut.entry?.originKind, .article)
+        XCTAssertEqual(detailAfterShortcut.originArticleTitle, "Shortcut Origin Article")
+        XCTAssertEqual(detailAfterShortcut.entry?.originFocusIndex, 1)
+
+        // (c) Related word -> base lemma MUST fall back to .manual
+        history.push(LookupItem(surfaceForm: "project", lemma: "project", preservesArticleOrigin: false))
+        history.push(LookupItem(surfaceForm: "reject", lemma: "reject", preservesArticleOrigin: true))
+        XCTAssertFalse(history.preservesArticleOrigin)
+        let rejectLookup = try appState2.service.lookupWord(surfaceForm: "reject", preferProperNoun: false)
+        _ = appState2.applyLookupFamiliarityShortcut(
+            .unknown,
+            for: rejectLookup,
+            articleId: history.preservesArticleOrigin ? article2.id : nil,
+            focusIndex: history.preservesArticleOrigin ? 1 : nil
+        )
+        let rejectDetail = try appState2.service.vocabDetail(lemma: "reject")
+        XCTAssertEqual(rejectDetail.entry?.originKind, .manual)
+    }
 }

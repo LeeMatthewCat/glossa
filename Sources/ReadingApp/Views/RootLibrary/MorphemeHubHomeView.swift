@@ -37,18 +37,20 @@ struct MorphemeHubHomeView: View {
     private var topHeader: some View {
         HStack(alignment: .center, spacing: s.pt(20)) {
             VStack(alignment: .leading, spacing: s.pt(4)) {
-                Text("詞素庫")
-                    .font(s.font(28, weight: .bold))
-                    .foregroundStyle(palette.inkPrimary)
-                    .glossaTextSelection()
-                    .padding(.leading, appState.sidebarCollapsed ? s.pt(32) : 0)
+                HStack(alignment: .center, spacing: s.pt(10)) {
+                    SidebarToggleButton(appState: appState)
+
+                    Text("詞素庫")
+                        .font(s.font(28, weight: .bold))
+                        .foregroundStyle(palette.inkPrimary)
+                        .glossaTextSelection()
+                }
 
                 Text("依字根、前綴與後綴建立構詞直覺，點選任一分類進入瀏覽。")
                     .font(s.font(13.5))
                     .foregroundStyle(palette.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .glossaTextSelection()
-                    .padding(.leading, appState.sidebarCollapsed ? s.pt(32) : 0)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 

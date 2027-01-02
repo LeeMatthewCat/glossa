@@ -92,6 +92,8 @@ struct MorphemeAffixDetailView: View {
 
     private var returnBar: some View {
         HStack(alignment: .center, spacing: s.pt(12)) {
+            SidebarToggleButton(appState: appState)
+
             Button {
                 appState.returnFromMorphemeDetail()
             } label: {
@@ -99,7 +101,6 @@ struct MorphemeAffixDetailView: View {
                     .font(s.font(13, weight: .bold))
                     .foregroundStyle(palette.accent)
                     .lineLimit(1)
-                    .padding(.leading, appState.sidebarCollapsed ? s.pt(28) : 0)
             }
             .buttonStyle(.plain)
             .pointingHandHover()

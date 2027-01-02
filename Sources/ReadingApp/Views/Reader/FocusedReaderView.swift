@@ -483,19 +483,7 @@ struct FocusedReaderView: View {
             .buttonStyle(.plain)
             .help("返回文章庫")
 
-            Button {
-                withAnimation(.easeOut(duration: 0.2)) {
-                    appState.sidebarCollapsed.toggle()
-                }
-            } label: {
-                Image(systemName: "sidebar.left")
-                    .font(s.icon(14, weight: .medium))
-                    .foregroundStyle(palette.inkSecondary)
-                    .frame(width: s.pt(30), height: s.pt(30))
-                    .background(palette.bgHover, in: RoundedRectangle(cornerRadius: s.pt(7)))
-            }
-            .buttonStyle(.plain)
-            .help(appState.sidebarCollapsed ? "展開側邊欄" : "收合側邊欄")
+            SidebarToggleButton(appState: appState)
 
             Text(articleTitle)
                 .font(s.font(14, weight: .medium))
@@ -1287,7 +1275,8 @@ struct FocusedReaderView: View {
                     let item = LookupItem(
                         surfaceForm: localResult.surfaceForm,
                         lemma: localResult.lemma,
-                        preferProperNoun: false
+                        preferProperNoun: false,
+                        preservesArticleOrigin: true
                     )
                     lookupHistory = LookupHistory(entries: [item])
                     activeLookupResult = localResult
@@ -1353,7 +1342,8 @@ struct FocusedReaderView: View {
             let item = LookupItem(
                 surfaceForm: result.surfaceForm,
                 lemma: result.lemma,
-                preferProperNoun: result.showingProperNoun
+                preferProperNoun: result.showingProperNoun,
+                preservesArticleOrigin: true
             )
             lookupHistory = LookupHistory(entries: [item])
             clearCollapsingLookupSnapshotIfMatching(unitIndex: unitIndex)
@@ -1382,7 +1372,8 @@ struct FocusedReaderView: View {
             let resolvedItem = LookupItem(
                 surfaceForm: result.surfaceForm,
                 lemma: result.lemma,
-                preferProperNoun: result.showingProperNoun
+                preferProperNoun: result.showingProperNoun,
+                preservesArticleOrigin: item.preservesArticleOrigin
             )
             lookupHistory.push(resolvedItem)
             clearCollapsingLookupSnapshotIfMatching(unitIndex: focusedIndex)
@@ -1619,10 +1610,12 @@ struct FocusedReaderView: View {
         ) {
             activeLookupResult = updated
             if !lookupHistory.isEmpty {
+                let existing = lookupHistory.entries[lookupHistory.entries.count - 1]
                 let updatedItem = LookupItem(
                     surfaceForm: updated.surfaceForm,
                     lemma: updated.lemma,
-                    preferProperNoun: updated.showingProperNoun
+                    preferProperNoun: updated.showingProperNoun,
+                    preservesArticleOrigin: existing.preservesArticleOrigin
                 )
                 var entries = lookupHistory.entries
                 entries[entries.count - 1] = updatedItem
@@ -2174,8 +2167,8 @@ struct FocusedReaderView: View {
                    let updated = appState.applyLookupFamiliarityShortcut(
                     familiarity,
                     for: lookup,
-                    articleId: lookupHistory.entries.count <= 1 ? articleId : nil,
-                    focusIndex: lookupHistory.entries.count <= 1 ? focusedIndex : nil
+                    articleId: lookupHistory.preservesArticleOrigin ? articleId : nil,
+                    focusIndex: lookupHistory.preservesArticleOrigin ? focusedIndex : nil
                    ) {
                     activeLookupResult = updated
                 }

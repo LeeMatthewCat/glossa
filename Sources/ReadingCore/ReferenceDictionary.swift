@@ -541,6 +541,51 @@ public final class ReferenceDictionary: @unchecked Sendable {
         }
     }
 
+    /// Batch-looks up all base lemmas registered in `inflections` for the given surface forms
+    /// (hits `idx_inflections_form`, chunked by 250). Handles possessive `'s` / `’s` via
+    /// `WordTokenizer.normalizeSurfaceWord` and returns `[:]` safely if empty or table is absent.
+    public func inflectionBaseLemmas(forSurfaceForms surfaceForms: [String]) -> [String: [String]] {
+        var seenNorms: Set<String> = []
+        var queryForms: [String] = []
+        var seenQueryForms: Set<String> = []
+        var queryToOriginals: [String: [String]] = [:]
+
+        for raw in surfaceForms {
+            let norm = WordTokenizer.normalizeSurfaceWord(raw)
+            guard !norm.isEmpty, !norm.contains(" "), seenNorms.insert(norm).inserted else { continue }
+            if seenQueryForms.insert(norm).inserted {
+                queryForms.append(norm)
+            }
+            queryToOriginals[norm, default: []].append(norm)
+
+            if norm.hasSuffix("'s"), norm.count > 2 {
+                let base = String(norm.dropLast(2))
+                if !base.isEmpty {
+                    if seenQueryForms.insert(base).inserted {
+                        queryForms.append(base)
+                    }
+                    queryToOriginals[base, default: []].append(norm)
+                }
+            }
+        }
+        guard !queryForms.isEmpty else { return [:] }
+
+        var setsBySurface: [String: Set<String>] = [:]
+        SQLiteDatabase.forEachChunk(queryForms, size: 250) { chunk, ph in
+            let sql = "SELECT form, lemma FROM inflections WHERE form IN (\(ph));"
+            guard let rows = try? db.query(sql, bindings: chunk.map(SQLiteValue.text)) else { return }
+            for row in rows {
+                let form = row.text(0).lowercased()
+                let lemma = row.text(1).lowercased()
+                guard !lemma.isEmpty, let originals = queryToOriginals[form] else { continue }
+                for orig in originals where lemma != orig {
+                    setsBySurface[orig, default: []].insert(lemma)
+                }
+            }
+        }
+        return setsBySurface.mapValues { $0.sorted() }
+    }
+
     public func wordFreq(forLemma lemma: String) -> Double? {
         let key = lemma.lowercased()
         if let cached = cacheLock.withLock({ wordFreqCache[key] }) { return cached }

@@ -130,10 +130,13 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: s.pt(22)) {
-                Text("設定")
-                    .font(s.font(24, weight: .bold))
-                    .foregroundStyle(palette.inkPrimary)
-                    .padding(.leading, appState.sidebarCollapsed ? s.pt(28) : 0)
+                HStack(alignment: .center, spacing: s.pt(10)) {
+                    SidebarToggleButton(appState: appState)
+
+                    Text("設定")
+                        .font(s.font(24, weight: .bold))
+                        .foregroundStyle(palette.inkPrimary)
+                }
 
                 topTabsBar
 

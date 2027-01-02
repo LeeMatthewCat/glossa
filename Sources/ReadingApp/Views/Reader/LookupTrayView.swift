@@ -579,7 +579,8 @@ struct LookupTrayView: View {
                                 LookupItem(
                                     surfaceForm: link.lemma,
                                     lemma: link.lemma,
-                                    preferProperNoun: false
+                                    preferProperNoun: false,
+                                    preservesArticleOrigin: true
                                 )
                             )
                         } label: {
@@ -861,6 +862,7 @@ struct LookupTrayView: View {
                         onOpenAISettings: onOpenAISettings ?? { appState.openAISettings() },
                         onSelectFallbackPhrase: onSelectFallbackPhrase
                     )
+                    .id("\(result.lemma)#\(result.showingProperNoun)")
                 }
 
                 if definitions.isEmpty {
@@ -1302,7 +1304,7 @@ struct LookupTrayView: View {
     // MARK: - Actions
 
     private var currentCollectionOrigin: VocabOrigin {
-        if history.entries.count <= 1, let artId = sourceArticleId, let focusIdx = sourceFocusIndex {
+        if history.preservesArticleOrigin, let artId = sourceArticleId, let focusIdx = sourceFocusIndex {
             return .article(articleId: artId, focusIndex: focusIdx)
         }
         return .manual

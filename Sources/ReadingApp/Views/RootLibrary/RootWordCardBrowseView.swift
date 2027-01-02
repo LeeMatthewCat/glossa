@@ -115,6 +115,8 @@ struct RootWordCardBrowseView: View {
 
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: s.pt(12)) {
+                SidebarToggleButton(appState: appState)
+
                 backButton
                     .fixedSize()
 
@@ -131,6 +133,8 @@ struct RootWordCardBrowseView: View {
 
             VStack(alignment: .leading, spacing: s.pt(6)) {
                 HStack(spacing: s.pt(10)) {
+                    SidebarToggleButton(appState: appState)
+
                     backButton
                         .fixedSize()
                     Spacer(minLength: s.pt(8))

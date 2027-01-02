@@ -58,21 +58,7 @@ struct ArticleLibraryView: View {
 
     private var headerRow: some View {
         HStack(spacing: s.pt(12)) {
-            if appState.sidebarCollapsed {
-                Button {
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        appState.sidebarCollapsed = false
-                    }
-                } label: {
-                    Image(systemName: "sidebar.left")
-                        .font(s.icon(15, weight: .medium))
-                        .foregroundStyle(palette.inkSecondary)
-                        .frame(width: s.pt(32), height: s.pt(32))
-                        .background(palette.bgHover, in: RoundedRectangle(cornerRadius: s.pt(7)))
-                }
-                .buttonStyle(.plain)
-                .help("展開側邊欄")
-            }
+            SidebarToggleButton(appState: appState)
 
             Text("文章庫")
                 .font(s.font(26, weight: .bold))

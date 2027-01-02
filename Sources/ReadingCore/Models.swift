@@ -742,11 +742,18 @@ public struct LookupItem: Hashable, Sendable {
     public let surfaceForm: String
     public let lemma: String
     public let preferProperNoun: Bool
+    public let preservesArticleOrigin: Bool
 
-    public init(surfaceForm: String, lemma: String, preferProperNoun: Bool = false) {
+    public init(
+        surfaceForm: String,
+        lemma: String,
+        preferProperNoun: Bool = false,
+        preservesArticleOrigin: Bool = false
+    ) {
         self.surfaceForm = surfaceForm
         self.lemma = lemma.lowercased()
         self.preferProperNoun = preferProperNoun
+        self.preservesArticleOrigin = preservesArticleOrigin
     }
 }
 

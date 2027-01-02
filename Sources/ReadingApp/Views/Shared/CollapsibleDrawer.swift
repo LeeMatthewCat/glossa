@@ -198,13 +198,15 @@ struct CollapsibleDrawerLayout: Layout {
         subviews: Subviews,
         cache: inout CollapsibleDrawerLayoutCache
     ) {
+        defer { cache.invalidate() }
         guard let child = subviews.first else { return }
+        let clamped = max(0, min(1, progress))
+        guard clamped > 0.001 else { return }
         let childSize = resolvedNaturalSize(
             for: child,
             width: bounds.width,
             cache: &cache
         )
-        let clamped = max(0, min(1, progress))
         if clamped >= 0.999 {
             child.place(
                 at: bounds.origin,

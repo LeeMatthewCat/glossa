@@ -783,6 +783,176 @@ final class ReadingCoreTests: XCTestCase {
         XCTAssertEqual(building.inflectionBaseLinks.first?.primaryPos, "動")
     }
 
+    // MARK: - Issue #221: LookupHistory Origin Inheritance & Inflection Reverse Lookup
+
+    func testLookupHistoryPreservesArticleOriginInheritanceAndPop() {
+        var history = LookupHistory()
+        XCTAssertFalse(history.preservesArticleOrigin, "Empty history has no article origin")
+
+        // Root lookup preserves article origin even if caller omits preservesArticleOrigin
+        history.push(LookupItem(surfaceForm: "building", lemma: "building"))
+        XCTAssertTrue(history.preservesArticleOrigin)
+
+        // Pushing the exact same root item with default false must still dedupe
+        history.push(LookupItem(surfaceForm: "building", lemma: "building"))
+        XCTAssertEqual(history.entries.count, 1)
+        XCTAssertTrue(history.preservesArticleOrigin)
+
+        // Direct inflection -> base lookup keeps article origin
+        history.push(LookupItem(surfaceForm: "build", lemma: "build", preservesArticleOrigin: true))
+        XCTAssertTrue(history.preservesArticleOrigin)
+
+        // Chaining to a related word breaks article origin preservation
+        history.push(LookupItem(surfaceForm: "construct", lemma: "construct", preservesArticleOrigin: false))
+        XCTAssertFalse(history.preservesArticleOrigin)
+
+        // Following "查看原型" after a related word MUST stay false
+        history.push(LookupItem(surfaceForm: "make", lemma: "make", preservesArticleOrigin: true))
+        XCTAssertFalse(history.preservesArticleOrigin)
+
+        // Popping back restores each layer's recorded inheritance state
+        history.pop()
+        XCTAssertEqual(history.current?.lemma, "construct")
+        XCTAssertFalse(history.preservesArticleOrigin)
+
+        history.pop()
+        XCTAssertEqual(history.current?.lemma, "build")
+        XCTAssertTrue(history.preservesArticleOrigin)
+
+        history.pop()
+        XCTAssertEqual(history.current?.lemma, "building")
+        XCTAssertTrue(history.preservesArticleOrigin)
+
+        // Sliding window trimming preserves non-origin state once root is evicted
+        var trimmedHistory = LookupHistory()
+        trimmedHistory.push(LookupItem(surfaceForm: "w0", lemma: "w0", preservesArticleOrigin: true))
+        trimmedHistory.push(LookupItem(surfaceForm: "w1", lemma: "w1", preservesArticleOrigin: false))
+        for i in 2...5 {
+            trimmedHistory.push(LookupItem(surfaceForm: "w\(i)", lemma: "w\(i)", preservesArticleOrigin: true))
+        }
+        XCTAssertTrue(trimmedHistory.trimmed)
+        XCTAssertEqual(trimmedHistory.entries.count, 5)
+        XCTAssertFalse(trimmedHistory.preservesArticleOrigin)
+        let rebuilt = LookupHistory(entries: trimmedHistory.entries, trimmed: trimmedHistory.trimmed)
+        XCTAssertFalse(rebuilt.preservesArticleOrigin)
+    }
+
+    func testInflectionBaseLemmasAndSourceSentenceReverseLookup() throws {
+        // 1. Dedicated reference DB with `build`, `building`, `builder` (builder is NOT an inflection of build)
+        let refDB = try SQLiteDatabase(path: ":memory:")
+        try refDB.execute("""
+            CREATE TABLE entries (
+                lemma TEXT PRIMARY KEY,
+                ipa TEXT NOT NULL,
+                primary_pos TEXT NOT NULL,
+                zh_brief TEXT NOT NULL,
+                definitions_json TEXT NOT NULL,
+                examples_json TEXT NOT NULL,
+                inflections_json TEXT NOT NULL,
+                word_freq REAL NOT NULL DEFAULT 0
+            );
+            CREATE TABLE inflections (
+                form TEXT NOT NULL,
+                lemma TEXT NOT NULL,
+                form_label TEXT NOT NULL,
+                PRIMARY KEY (form, lemma)
+            );
+            CREATE INDEX idx_inflections_form ON inflections(form);
+            CREATE TABLE relations (
+                source_lemma TEXT NOT NULL,
+                target_lemma TEXT NOT NULL,
+                relation_type TEXT NOT NULL,
+                rank INTEGER NOT NULL
+            );
+            CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            """)
+        let entries: [(String, String, String)] = [
+            ("build", "動", "建造"),
+            ("building", "名", "建築物"),
+            ("builder", "名", "建築者")
+        ]
+        for (lemma, pos, zh) in entries {
+            try refDB.execute(
+                "INSERT INTO entries (lemma, ipa, primary_pos, zh_brief, definitions_json, examples_json, inflections_json, word_freq) VALUES (?, '', ?, ?, '[]', '[]', '[]', 5.0);",
+                bindings: [.text(lemma), .text(pos), .text(zh)]
+            )
+        }
+        try refDB.execute(
+            "INSERT INTO inflections (form, lemma, form_label) VALUES ('building', 'build', '現在分詞'), ('built', 'build', '過去式');"
+        )
+        let refDict = ReferenceDictionary(database: refDB)
+
+        // Empty input returns empty safely
+        XCTAssertEqual(refDict.inflectionBaseLemmas(forSurfaceForms: []), [:])
+        // Handles mixed case, curly possessive apostrophe, and >250 chunking
+        var batchInputs = (0..<260).map { "word\($0)" }
+        batchInputs.append("Building")
+        batchInputs.append("building’s")
+        batchInputs.append("builder")
+        let baseMap = refDict.inflectionBaseLemmas(forSurfaceForms: batchInputs)
+        XCTAssertEqual(baseMap["building"], ["build"])
+        XCTAssertEqual(baseMap["building's"], ["build"])
+        XCTAssertNil(baseMap["builder"], "Derived noun 'builder' must not be treated as an inflection of 'build'")
+
+        // Missing inflections table must return [:] safely without crashing
+        let minimalDB = try SQLiteDatabase(path: ":memory:")
+        let minimalRef = ReferenceDictionary(database: minimalDB)
+        XCTAssertEqual(minimalRef.inflectionBaseLemmas(forSurfaceForms: ["building"]), [:])
+
+        // 2. Service reverse lookup, article filter, dedupe, and origin grouping
+        let service = ReadingService(userDB: try UserDatabase(path: ":memory:"), referenceDictionary: refDict)
+        let artInflectionOnly = try service.importArticle(
+            title: "Inflection Only",
+            rawBody: "Building resilient teams takes patience."
+        )
+        let artBothForms = try service.importArticle(
+            title: "Both Forms",
+            rawBody: "Building trust helps us build better software."
+        )
+        let artDerivedOnly = try service.importArticle(
+            title: "Derived Only",
+            rawBody: "Every builder loves clean blueprints."
+        )
+
+        let entry = try service.collectActiveWord(
+            lemma: "build",
+            displayForm: "build",
+            origin: .article(articleId: artInflectionOnly.id, focusIndex: 1)
+        )
+        let detail = try service.vocabDetail(lemma: "build")
+
+        // Sentence with only "Building" matches "build" and preserves original casing
+        let infMatch = try XCTUnwrap(detail.sourceSentences.first(where: { $0.articleId == artInflectionOnly.id }))
+        XCTAssertTrue(infMatch.matchedSurfaceForms.contains("Building"))
+
+        // Origin article is promoted to first with isPrimaryOriginSentence == true
+        let groups = ReadingService.groupSourceSentences(detail.sourceSentences, entry: entry)
+        XCTAssertEqual(groups.first?.articleId, artInflectionOnly.id)
+        XCTAssertEqual(groups.first?.isPrimaryOriginSentence, true)
+
+        // Sentence containing both "Building" and "build" produces ONLY one sentence card
+        let bothMatches = detail.sourceSentences.filter { $0.articleId == artBothForms.id && !$0.isTitle }
+        XCTAssertEqual(bothMatches.count, 1, "Same sentence containing both 'Building' and 'build' must not duplicate")
+        XCTAssertTrue(bothMatches[0].matchedSurfaceForms.contains("Building"))
+        XCTAssertTrue(bothMatches[0].matchedSurfaceForms.contains("build"))
+
+        // Derived word "builder" must NOT falsely match "build"
+        XCTAssertFalse(detail.sourceSentences.contains(where: { $0.articleId == artDerivedOnly.id }))
+
+        // Article filter in queryVocab hits article containing only "Building"
+        let filteredInf = try service.queryVocab(
+            filter: .all,
+            criteria: VocabListCriteria(articleFilter: .article(id: artInflectionOnly.id))
+        )
+        XCTAssertEqual(filteredInf.items.map(\.lemma), ["build"])
+
+        let filteredDerived = try service.queryVocab(
+            filter: .all,
+            criteria: VocabListCriteria(articleFilter: .article(id: artDerivedOnly.id))
+        )
+        XCTAssertTrue(filteredDerived.items.isEmpty)
+    }
+
     // MARK: - 10. Mac System Dictionary Structured Parsing & Per-POS Merge (#16)
 
     func testSystemDictionaryParserFormatsAndSafeFallback() throws {

@@ -127,13 +127,12 @@ final class ReaderContextualSenseController {
         lookupHistoryDepth: Int,
         aiEnabled: Bool
     ) -> ContextualWordSense? {
-        guard aiEnabled else { return nil }
+        guard aiEnabled, lookupHistoryDepth <= 1 else { return nil }
         if let manualSense = selection?.manualContextualSense,
            selection?.isManualMultiWordSpan == true {
             return manualSense
         }
-        guard lookupHistoryDepth <= 1,
-              let lookup,
+        guard let lookup,
               !lookup.showingProperNoun else { return nil }
         return cache[Self.cacheKey(unitIndex: unitIndex, lemma: lookup.lemma)]
     }

@@ -518,4 +518,62 @@ final class Phase74ContextualSenseControllerTests: XCTestCase {
 
         XCTAssertEqual(controller.quotaNotice, .failed(reason: "模型回傳內容為空"))
     }
+
+    func testResolvedSenseReturnsNilForManualContextualSenseWhenLookupHistoryDepthExceedsOne() throws {
+        let clock = VirtualClock(Date(timeIntervalSince1970: 1_760_800_000))
+        let transport = ScriptedContextualTransport { _, _ in
+            ScriptedContextualTransport.geminiContextualJSON(pos: "名", sense: "緊迫發布")
+        }
+        let (appState, service, article) = try makeFixture(clock: clock, transport: transport)
+        let tokens = service.tokenize(unit: article.focusUnits[1])
+        let tightTok = try XCTUnwrap(tokens.first(where: { $0.normalizedWord == "tight" }))
+        _ = appState.selectReaderToken(articleId: article.id, focusIndex: 1, tokens: tokens, tokenId: tightTok.id)
+        appState.expandReaderManualSelection(
+            articleId: article.id,
+            focusIndex: 1,
+            tokens: tokens,
+            direction: .right,
+            debounceNanoseconds: 0
+        )
+
+        var selection = try XCTUnwrap(appState.readerSelection)
+        selection.manualContextualSense = ContextualWordSense(
+            id: "manual-1",
+            articleId: article.id,
+            focusIndex: 1,
+            lemma: selection.activeSpan.matchedLemma,
+            pos: "片",
+            senseZh: "緊迫發布",
+            provider: "google",
+            modelId: "gemini-2.5-flash",
+            matchKind: .newSense,
+            matchedDefinitionIndex: nil,
+            fallbackPhrase: nil
+        )
+        let lookup = try service.lookupWord(surfaceForm: "release", preferProperNoun: false)
+        let controller = ReaderContextualSenseController(now: { clock.now })
+
+        // At root depth (<= 1), manualContextualSense is shown.
+        XCTAssertEqual(
+            controller.resolvedSense(
+                for: 1,
+                lookup: lookup,
+                selection: selection,
+                lookupHistoryDepth: 1,
+                aiEnabled: true
+            )?.senseZh,
+            "緊迫發布"
+        )
+
+        // During chained lookup (depth > 1), manualContextualSense must NOT leak into the chained entry.
+        XCTAssertNil(
+            controller.resolvedSense(
+                for: 1,
+                lookup: lookup,
+                selection: selection,
+                lookupHistoryDepth: 2,
+                aiEnabled: true
+            )
+        )
+    }
 }

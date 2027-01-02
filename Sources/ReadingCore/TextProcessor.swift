@@ -370,21 +370,56 @@ public struct LookupHistory: Hashable, Sendable {
     public private(set) var trimmed: Bool = false
 
     public init(entries: [LookupItem] = [], trimmed: Bool = false) {
-        self.entries = Array(entries.suffix(Self.capacity))
-        self.trimmed = trimmed || entries.count > Self.capacity
+        let wasTrimmed = trimmed || entries.count > Self.capacity
+        let sliced = Array(entries.suffix(Self.capacity))
+        var normalized: [LookupItem] = []
+        normalized.reserveCapacity(sliced.count)
+        for (idx, item) in sliced.enumerated() {
+            let effectivePreserves: Bool
+            if idx == 0 {
+                effectivePreserves = wasTrimmed ? item.preservesArticleOrigin : true
+            } else {
+                effectivePreserves = normalized[idx - 1].preservesArticleOrigin && item.preservesArticleOrigin
+            }
+            normalized.append(
+                LookupItem(
+                    surfaceForm: item.surfaceForm,
+                    lemma: item.lemma,
+                    preferProperNoun: item.preferProperNoun,
+                    preservesArticleOrigin: effectivePreserves
+                )
+            )
+        }
+        self.entries = normalized
+        self.trimmed = wasTrimmed
     }
 
     public var current: LookupItem? { entries.last }
     public var canGoBack: Bool { entries.count > 1 }
     public var isEmpty: Bool { entries.isEmpty }
+    public var preservesArticleOrigin: Bool { entries.last?.preservesArticleOrigin ?? false }
 
     public mutating func push(_ item: LookupItem) {
-        if entries.last == item { return }
+        let effectivePreserves = entries.isEmpty
+            ? true
+            : (preservesArticleOrigin && item.preservesArticleOrigin)
+        let resolved = LookupItem(
+            surfaceForm: item.surfaceForm,
+            lemma: item.lemma,
+            preferProperNoun: item.preferProperNoun,
+            preservesArticleOrigin: effectivePreserves
+        )
+        if let last = entries.last,
+           last.surfaceForm == resolved.surfaceForm,
+           last.lemma == resolved.lemma,
+           last.preferProperNoun == resolved.preferProperNoun {
+            return
+        }
         if entries.count >= Self.capacity {
             entries.removeFirst()
             trimmed = true
         }
-        entries.append(item)
+        entries.append(resolved)
     }
 
     @discardableResult

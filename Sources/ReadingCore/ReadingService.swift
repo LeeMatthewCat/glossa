@@ -2285,9 +2285,11 @@ public final class ReadingService: @unchecked Sendable {
 
         var lemmaMap: [String: String] = [:]
         lemmaMap.reserveCapacity(uniqueSurfaces.count)
+        var inflectionBasesMap: [String: [String]] = [:]
         if let referenceDictionary, !uniqueSurfaces.isEmpty {
             let resolved = referenceDictionary.resolveSurfaceForms(uniqueSurfaces)
             for (k, v) in resolved { lemmaMap[k] = v.lemma }
+            inflectionBasesMap = referenceDictionary.inflectionBaseLemmas(forSurfaceForms: uniqueSurfaces)
         }
 
         var indexedList: [IndexedArticle] = []
@@ -2329,6 +2331,17 @@ public final class ReadingService: @unchecked Sendable {
                     appearing.insert(lemma)
                     appearing.insert(norm)
                     formsByLemma[lemma, default: []].append(token.text)
+                    if let baseLemmas = inflectionBasesMap[norm] {
+                        for base in baseLemmas where !base.isEmpty && base != lemma {
+                            if unitLocsByTerm[base]?.last != loc {
+                                unitLocsByTerm[base, default: []].append(loc)
+                            }
+                            appearing.insert(base)
+                            if !formsByLemma[base, default: []].contains(token.text) {
+                                formsByLemma[base, default: []].append(token.text)
+                            }
+                        }
+                    }
                 }
                 let unitOffset32 = Int32(uIdx)
                 for (lemma, forms) in formsByLemma {

@@ -204,11 +204,14 @@ public struct QuizView: View {
 
     private func quizHomeStage(isCompactWidth: Bool) -> some View {
         VStack(alignment: .leading, spacing: s.pt(28)) {
-            Text("測驗")
-                .font(s.font(26, weight: .bold))
-                .tracking(-0.5 * s.scale)
-                .foregroundStyle(palette.inkPrimary)
-                .padding(.leading, appState.sidebarCollapsed ? s.pt(24) : 0)
+            HStack(alignment: .center, spacing: s.pt(10)) {
+                SidebarToggleButton(appState: appState)
+
+                Text("測驗")
+                    .font(s.font(26, weight: .bold))
+                    .tracking(-0.5 * s.scale)
+                    .foregroundStyle(palette.inkPrimary)
+            }
 
             dailyReviewSection
 
@@ -911,6 +914,8 @@ public struct QuizView: View {
             // Top bar
             VStack(spacing: s.pt(8)) {
                 HStack(spacing: s.pt(10)) {
+                    SidebarToggleButton(appState: appState)
+
                     backButton
 
                     Spacer()
@@ -2028,7 +2033,9 @@ public struct QuizView: View {
         let totalWrongAccum = appState.quizAccumulatedWrongLemmas.count
 
         return VStack(spacing: s.pt(14)) {
-            HStack {
+            HStack(spacing: s.pt(10)) {
+                SidebarToggleButton(appState: appState)
+
                 Button {
                     appState.returnToQuizHome()
                 } label: {
@@ -2171,38 +2178,46 @@ public struct QuizView: View {
             )
         }
 
-        return VStack(spacing: s.pt(18)) {
-            Text(doneTitle)
-                .font(s.customFont("Georgia", size: 30).weight(.semibold))
-                .foregroundStyle(palette.inkPrimary)
-                .multilineTextAlignment(.center)
-
-            Text(doneSubtitle)
-                .font(s.font(15))
-                .foregroundStyle(palette.inkSecondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: s.pt(440))
-                .fixedSize(horizontal: false, vertical: true)
-
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: s.pt(10)) {
-                    quizDoneActionButtons(canReturnToRoot: canReturnToRoot, restartTitle: restartTitle)
-                }
-                VStack(spacing: s.pt(10)) {
-                    quizDoneActionButtons(canReturnToRoot: canReturnToRoot, restartTitle: restartTitle)
-                }
+        return VStack(spacing: s.pt(14)) {
+            HStack {
+                SidebarToggleButton(appState: appState)
+                Spacer()
             }
-            .padding(.top, s.pt(6))
+
+            VStack(spacing: s.pt(18)) {
+                Text(doneTitle)
+                    .font(s.customFont("Georgia", size: 30).weight(.semibold))
+                    .foregroundStyle(palette.inkPrimary)
+                    .multilineTextAlignment(.center)
+
+                Text(doneSubtitle)
+                    .font(s.font(15))
+                    .foregroundStyle(palette.inkSecondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: s.pt(440))
+                    .fixedSize(horizontal: false, vertical: true)
+
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: s.pt(10)) {
+                        quizDoneActionButtons(canReturnToRoot: canReturnToRoot, restartTitle: restartTitle)
+                    }
+                    VStack(spacing: s.pt(10)) {
+                        quizDoneActionButtons(canReturnToRoot: canReturnToRoot, restartTitle: restartTitle)
+                    }
+                }
+                .padding(.top, s.pt(6))
+            }
+            .padding(.horizontal, isCompactWidth ? s.pt(24) : s.pt(40))
+            .padding(.vertical, isCompactHeight ? s.pt(28) : s.pt(48))
+            .frame(maxWidth: .infinity, minHeight: cardMinHeight)
+            .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(18), style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: s.pt(18), style: .continuous)
+                    .stroke(palette.borderHairline, lineWidth: 1)
+            )
+            .shadow(color: palette.cardShadow, radius: s.pt(18), x: 0, y: s.pt(8))
         }
-        .padding(.horizontal, isCompactWidth ? s.pt(24) : s.pt(40))
-        .padding(.vertical, isCompactHeight ? s.pt(28) : s.pt(48))
-        .frame(maxWidth: s.pt(680), minHeight: cardMinHeight)
-        .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(18), style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: s.pt(18), style: .continuous)
-                .stroke(palette.borderHairline, lineWidth: 1)
-        )
-        .shadow(color: palette.cardShadow, radius: s.pt(18), x: 0, y: s.pt(8))
+        .frame(maxWidth: s.pt(680))
     }
 
     @ViewBuilder

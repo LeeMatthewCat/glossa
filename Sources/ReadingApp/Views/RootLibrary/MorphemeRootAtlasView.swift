@@ -50,33 +50,36 @@ struct MorphemeAtlasTopBar: View {
     }
 
     private var tabsRow: some View {
-        HStack(alignment: .top, spacing: s.pt(20)) {
-            tabButton(title: "總覽", isSelected: false, underlineColor: palette.accent) {
-                appState.openMorphemeHub()
-            }
-            tabButton(
-                title: "字根 \(hub.rootPillar.totalCount.formatted())",
-                isSelected: activeTab == .root,
-                underlineColor: palette.rootInk
-            ) {
-                appState.openRootAtlas()
-            }
-            tabButton(
-                title: "前綴 \(hub.prefixPillar.totalCount.formatted())",
-                isSelected: activeTab == .prefix,
-                underlineColor: palette.affixInk
-            ) {
-                appState.openAffixAtlas(.prefix)
-            }
-            tabButton(
-                title: "後綴 \(hub.suffixPillar.totalCount.formatted())",
-                isSelected: activeTab == .suffix,
-                underlineColor: palette.variantInk
-            ) {
-                appState.openAffixAtlas(.suffix)
+        HStack(alignment: .center, spacing: s.pt(12)) {
+            SidebarToggleButton(appState: appState)
+
+            HStack(alignment: .top, spacing: s.pt(20)) {
+                tabButton(title: "總覽", isSelected: false, underlineColor: palette.accent) {
+                    appState.openMorphemeHub()
+                }
+                tabButton(
+                    title: "字根 \(hub.rootPillar.totalCount.formatted())",
+                    isSelected: activeTab == .root,
+                    underlineColor: palette.rootInk
+                ) {
+                    appState.openRootAtlas()
+                }
+                tabButton(
+                    title: "前綴 \(hub.prefixPillar.totalCount.formatted())",
+                    isSelected: activeTab == .prefix,
+                    underlineColor: palette.affixInk
+                ) {
+                    appState.openAffixAtlas(.prefix)
+                }
+                tabButton(
+                    title: "後綴 \(hub.suffixPillar.totalCount.formatted())",
+                    isSelected: activeTab == .suffix,
+                    underlineColor: palette.variantInk
+                ) {
+                    appState.openAffixAtlas(.suffix)
+                }
             }
         }
-        .padding(.leading, appState.sidebarCollapsed ? s.pt(32) : 0)
     }
 
     private var searchField: some View {

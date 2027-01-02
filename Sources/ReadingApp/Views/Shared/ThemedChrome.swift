@@ -223,6 +223,43 @@ struct ThemedActionButton: View {
     }
 }
 
+struct SidebarToggleButton: View {
+    @Bindable var appState: AppState
+    var size: CGFloat = 30
+    var iconSize: CGFloat = 14
+
+    @State private var isHovered = false
+    @Environment(\.interfaceScale) private var uiScale
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+    private var palette: ThemePalette { appState.palette }
+
+    private var labelText: String {
+        appState.sidebarCollapsed ? "展開側邊欄" : "收合側邊欄"
+    }
+
+    var body: some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.2)) {
+                appState.sidebarCollapsed.toggle()
+            }
+        } label: {
+            Image(systemName: "sidebar.left")
+                .font(s.icon(iconSize, weight: .medium))
+                .foregroundStyle(isHovered ? palette.inkPrimary : palette.inkSecondary)
+                .frame(width: s.pt(size), height: s.pt(size))
+                .background(
+                    isHovered ? palette.bgHover : Color.clear,
+                    in: RoundedRectangle(cornerRadius: s.pt(7), style: .continuous)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: s.pt(7), style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .pointingHandHover { isHovered = $0 }
+        .help("\(labelText) (⌘\\)")
+        .accessibilityLabel(labelText)
+    }
+}
+
 struct CloseIconButton: View {
     let palette: ThemePalette
     let action: () -> Void

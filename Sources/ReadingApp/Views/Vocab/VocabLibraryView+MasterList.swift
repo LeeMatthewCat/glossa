@@ -9,10 +9,11 @@ extension VocabLibraryView {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: s.pt(11)) {
                 HStack(alignment: .center, spacing: s.pt(8)) {
+                    SidebarToggleButton(appState: appState)
+
                     Text("單字庫")
                         .font(s.font(20, weight: .bold))
                         .foregroundStyle(palette.inkPrimary)
-                        .padding(.leading, appState.sidebarCollapsed ? s.pt(38) : 0)
 
                     Spacer(minLength: s.pt(6))
 

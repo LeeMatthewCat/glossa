@@ -297,38 +297,34 @@ struct LookupUnifiedDefinitionsView: View {
                     .transition(.opacity)
             }
 
-            if state.visibleRows.allSatisfy({ !$0.isWhiteBox }) && zhLineLimit == nil && enLineLimit == nil {
-                combinedStandardRowsView(state.visibleRows)
-            } else {
-                let firstWhiteBox = state.visibleRows.first?.isWhiteBox == true ? state.visibleRows.first : nil
-                let trailingStandardRows = firstWhiteBox != nil ? Array(state.visibleRows.dropFirst()) : state.visibleRows
-                if let whiteRow = firstWhiteBox {
-                    whiteBoxRow(
-                        whiteRow,
-                        showRetryButton: state.retryButtonVisible,
-                        enLineLimit: enLineLimit
-                    )
-                    .transition(.opacity.combined(with: .scale(scale: 0.99, anchor: .top)))
-                }
-                if !trailingStandardRows.isEmpty {
-                    if zhLineLimit == nil && enLineLimit == nil && trailingStandardRows.allSatisfy({ !$0.isWhiteBox }) {
-                        combinedStandardRowsView(trailingStandardRows)
-                    } else {
-                        ForEach(trailingStandardRows) { row in
-                            if row.isWhiteBox {
-                                whiteBoxRow(
-                                    row,
-                                    showRetryButton: state.retryButtonVisible,
-                                    enLineLimit: enLineLimit
-                                )
-                                .transition(.opacity.combined(with: .scale(scale: 0.99, anchor: .top)))
-                            } else {
-                                standardRow(
-                                    row,
-                                    zhLineLimit: zhLineLimit,
-                                    enLineLimit: enLineLimit
-                                )
-                            }
+            let firstWhiteBox = state.visibleRows.first?.isWhiteBox == true ? state.visibleRows.first : nil
+            let trailingStandardRows = firstWhiteBox != nil ? Array(state.visibleRows.dropFirst()) : state.visibleRows
+            if let whiteRow = firstWhiteBox {
+                whiteBoxRow(
+                    whiteRow,
+                    showRetryButton: state.retryButtonVisible,
+                    enLineLimit: enLineLimit
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.99, anchor: .top)))
+            }
+            if !trailingStandardRows.isEmpty {
+                if zhLineLimit == nil && enLineLimit == nil && trailingStandardRows.allSatisfy({ !$0.isWhiteBox }) {
+                    combinedStandardRowsView(trailingStandardRows)
+                } else {
+                    ForEach(trailingStandardRows) { row in
+                        if row.isWhiteBox {
+                            whiteBoxRow(
+                                row,
+                                showRetryButton: state.retryButtonVisible,
+                                enLineLimit: enLineLimit
+                            )
+                            .transition(.opacity.combined(with: .scale(scale: 0.99, anchor: .top)))
+                        } else {
+                            standardRow(
+                                row,
+                                zhLineLimit: zhLineLimit,
+                                enLineLimit: enLineLimit
+                            )
                         }
                     }
                 }

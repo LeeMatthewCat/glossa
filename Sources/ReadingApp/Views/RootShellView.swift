@@ -143,20 +143,6 @@ private struct RootShellContentView: View {
                     .foregroundStyle(palette.inkPrimary)
 
                 Spacer()
-
-                Button {
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        appState.sidebarCollapsed = true
-                    }
-                } label: {
-                    Image(systemName: "sidebar.left")
-                        .font(s.icon(13, weight: .medium))
-                        .foregroundStyle(palette.inkMuted)
-                        .frame(width: s.pt(26), height: s.pt(26))
-                        .background(Color.clear, in: RoundedRectangle(cornerRadius: s.pt(6)))
-                }
-                .buttonStyle(.plain)
-                .help("收合側邊欄")
             }
             .padding(.horizontal, s.pt(10))
             .padding(.top, s.pt(14))
@@ -291,14 +277,6 @@ private struct RootShellContentView: View {
 
     // MARK: - Main Workspace
 
-    private var showFloatingSidebarRestore: Bool {
-        guard appState.sidebarCollapsed, !isDistractionFreeMorphemeQuiz else { return false }
-        switch appState.destination {
-        case .vocab, .rootLibrary, .quiz, .settings: return true
-        case .articles, .reader: return false
-        }
-    }
-
     private var mainWorkspace: some View {
         ZStack(alignment: .topLeading) {
             switch appState.destination {
@@ -315,9 +293,6 @@ private struct RootShellContentView: View {
                 QuizView(appState: appState)
             case .settings:
                 SettingsView(appState: appState)
-            }
-            if showFloatingSidebarRestore {
-                floatingSidebarRestoreButton
             }
         }
         .overlay(alignment: .bottomLeading) {
@@ -367,27 +342,5 @@ private struct RootShellContentView: View {
         .pointingHandHover()
         .help(presentation.collapsedTooltip)
         .accessibilityLabel(presentation.collapsedTooltip)
-    }
-
-    private var floatingSidebarRestoreButton: some View {
-        Button {
-            withAnimation(.easeOut(duration: 0.2)) {
-                appState.sidebarCollapsed = false
-            }
-        } label: {
-            Image(systemName: "sidebar.left")
-                .font(s.icon(14, weight: .medium))
-                .foregroundStyle(palette.inkSecondary)
-                .frame(width: s.pt(30), height: s.pt(30))
-                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: s.pt(7)))
-                .overlay(
-                    RoundedRectangle(cornerRadius: s.pt(7))
-                        .stroke(palette.borderHairline, lineWidth: 1)
-                )
-        }
-        .buttonStyle(.plain)
-        .padding(.top, s.pt(14))
-        .padding(.leading, s.pt(14))
-        .help("展開側邊欄")
     }
 }

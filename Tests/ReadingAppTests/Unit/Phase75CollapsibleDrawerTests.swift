@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import ReadingApp
+@testable import ReadingCore
 
 @MainActor
 final class Phase75CollapsibleDrawerTests: XCTestCase {
@@ -418,6 +419,252 @@ final class Phase75CollapsibleDrawerTests: XCTestCase {
             counter.unconstrainedHeightCount(forWidth: 320),
             1,
             "After cache invalidation, the new 320pt layout pass should still measure natural height only once"
+        )
+
+        window.contentView = nil
+        window.orderOut(nil)
+    }
+
+    // MARK: - Issue #221: Independent @Observable Child Growth Without Parent updateCache
+
+    @Observable
+    final class IndependentChildHeightModel {
+        var height: CGFloat = 120
+    }
+
+    private struct IndependentHeightChildView: View {
+        let model: IndependentChildHeightModel
+        let counter: MeasuringProbeCounter
+
+        var body: some View {
+            MeasuringChildLayout(counter: counter) {
+                Color.clear.frame(height: model.height)
+            }
+        }
+    }
+
+    private struct ParentIsolatedDrawerProbeView: View {
+        let childModel: IndependentChildHeightModel
+        let counter: MeasuringProbeCounter
+        let onFrameChange: (CGRect) -> Void
+
+        var body: some View {
+            VStack(spacing: 0) {
+                CollapsibleDrawerLayout(progress: 1.0, driftDistance: 10, reduceMotion: false) {
+                    IndependentHeightChildView(model: childModel, counter: counter)
+                }
+                .background(
+                    GeometryReader { geo in
+                        Color.clear
+                            .onAppear { onFrameChange(geo.frame(in: .named("probe"))) }
+                            .onChange(of: geo.frame(in: .named("probe"))) { _, newFrame in
+                                onFrameChange(newFrame)
+                            }
+                    }
+                )
+                Spacer(minLength: 0)
+            }
+            .coordinateSpace(name: "probe")
+            .frame(width: 320, height: 400)
+        }
+    }
+
+    func testCollapsibleDrawerLayoutUpdatesWhenIndependentObservableChildGrowsWithoutParentUpdate() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+
+        let childModel = IndependentChildHeightModel()
+        let counter = MeasuringProbeCounter()
+        var latestDrawerFrame: CGRect = .zero
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 400),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        let hosting = NSHostingView(
+            rootView: ParentIsolatedDrawerProbeView(
+                childModel: childModel,
+                counter: counter,
+                onFrameChange: { latestDrawerFrame = $0 }
+            )
+        )
+        hosting.frame = NSRect(x: 0, y: 0, width: 320, height: 400)
+        window.contentView = hosting
+        hosting.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+
+        XCTAssertEqual(latestDrawerFrame.height, 120, accuracy: 0.5)
+        XCTAssertEqual(counter.unconstrainedHeightCount(forWidth: 320), 1)
+
+        // Mutate only the child's own @Observable state; parent never re-renders or calls updateCache.
+        counter.proposals.removeAll()
+        childModel.height = 220
+        hosting.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+
+        XCTAssertEqual(
+            latestDrawerFrame.height,
+            220,
+            accuracy: 0.5,
+            "Drawer must grow from 120 to 220 even when parent view does not re-render to call updateCache"
+        )
+        XCTAssertEqual(
+            counter.unconstrainedHeightCount(forWidth: 320),
+            1,
+            "Each layout pass must still measure unconstrained natural height only once"
+        )
+
+        window.contentView = nil
+        window.orderOut(nil)
+    }
+
+    @Observable
+    final class LookupSwitchProbeModel {
+        var result: WordLookupResult
+        var history: LookupHistory
+        var contextualSense: ContextualWordSense?
+
+        init(result: WordLookupResult, history: LookupHistory, contextualSense: ContextualWordSense?) {
+            self.result = result
+            self.history = history
+            self.contextualSense = contextualSense
+        }
+    }
+
+    private struct LookupInCollapsibleDrawerProbeView: View {
+        let appState: AppState
+        let probe: LookupSwitchProbeModel
+        let onFrameChange: (CGRect) -> Void
+
+        var body: some View {
+            VStack(spacing: 0) {
+                CollapsibleDrawer(isExpanded: true, driftDistance: 0) {
+                    LookupTrayView(
+                        appState: appState,
+                        result: probe.result,
+                        history: probe.history,
+                        contextualSense: probe.contextualSense,
+                        availableWidth: 680,
+                        onSelectHistoryIndex: { _ in },
+                        onGoBack: {},
+                        onLookupChained: { _ in },
+                        onRefreshLookup: { _ in },
+                        onClose: {}
+                    )
+                }
+                .background(
+                    GeometryReader { geo in
+                        Color.clear
+                            .onAppear { onFrameChange(geo.frame(in: .named("lookup-probe"))) }
+                            .onChange(of: geo.frame(in: .named("lookup-probe"))) { _, newFrame in
+                                onFrameChange(newFrame)
+                            }
+                    }
+                )
+                Spacer(minLength: 0)
+            }
+            .coordinateSpace(name: "lookup-probe")
+            .frame(width: 720, height: 900)
+        }
+    }
+
+    func testLiveLookupTrayInCollapsibleDrawerExpandsForWordRootDrawerAndClearsOldContextualSense() throws {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        var refPath: String?
+        for _ in 0..<8 {
+            let candidate = dir.appendingPathComponent("data/sample_reference.sqlite")
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                refPath = candidate.path
+                break
+            }
+            dir = dir.deletingLastPathComponent()
+        }
+        let resolvedRefPath = try XCTUnwrap(refPath)
+        let service = ReadingService(
+            userDB: try UserDatabase(path: ":memory:"),
+            referenceDictionary: try ReferenceDictionary(path: resolvedRefPath)
+        )
+        let appState = AppState(service: service)
+        let article = try service.importArticle(
+            title: "Drawer Growth Test",
+            rawBody: "Deep understanding requires rejecting lazy shortcuts."
+        )
+
+        let infResult = try service.lookupWord(surfaceForm: "understanding")
+        let sense = ContextualWordSense(
+            id: "ctx-u",
+            articleId: article.id,
+            focusIndex: 1,
+            lemma: infResult.lemma,
+            pos: "名",
+            senseZh: "深刻的理解",
+            provider: "google",
+            modelId: "gemini-2.5-flash",
+            matchKind: .newSense
+        )
+        let probe = LookupSwitchProbeModel(
+            result: infResult,
+            history: LookupHistory(entries: [LookupItem(surfaceForm: "understanding", lemma: "understanding", preservesArticleOrigin: true)]),
+            contextualSense: sense
+        )
+        var latestFrame: CGRect = .zero
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 720, height: 900),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        let hosting = NSHostingView(
+            rootView: LookupInCollapsibleDrawerProbeView(
+                appState: appState,
+                probe: probe,
+                onFrameChange: { latestFrame = $0 }
+            )
+        )
+        hosting.frame = NSRect(x: 0, y: 0, width: 720, height: 900)
+        window.contentView = hosting
+        hosting.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+
+        let initialHeight = latestFrame.height
+        XCTAssertGreaterThan(initialHeight, 80)
+
+        // Switch to `reject` (has WordRootDrawerView) without carrying over the old contextual sense
+        let rootResult = try service.lookupWord(surfaceForm: "reject")
+        let controller = ReaderContextualSenseController()
+        let chainedSense = controller.resolvedSense(
+            for: 1,
+            lookup: rootResult,
+            selection: nil,
+            lookupHistoryDepth: 2,
+            aiEnabled: true
+        )
+        XCTAssertNil(chainedSense)
+
+        var chainedHistory = probe.history
+        chainedHistory.push(LookupItem(surfaceForm: "reject", lemma: "reject", preservesArticleOrigin: true))
+        probe.result = rootResult
+        probe.history = chainedHistory
+        probe.contextualSense = chainedSense
+
+        hosting.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.10))
+        appState.toggleWordRootDrawerExpanded(in: .readerLookup)
+        hosting.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.10))
+
+        XCTAssertTrue(appState.readerWordRootDrawer.isVisible)
+        XCTAssertTrue(appState.readerWordRootDrawer.isExpanded)
+        XCTAssertGreaterThan(
+            latestFrame.height,
+            initialHeight,
+            "CollapsibleDrawer wrapping LookupTrayView must expand fully after WordRootDrawerView loads and expands"
         )
 
         window.contentView = nil
