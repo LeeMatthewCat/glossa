@@ -102,7 +102,7 @@
 - **系統需求**：**macOS 15.0（Sequoia）或以上版本**（不需要安裝 Xcode 或任何開發工具）。
   - **Apple Silicon（M1 及以上）**：完整支援本機離線 `Kokoro-82M` 神經語音朗讀（於設定頁或初次導覽按需下載，約 425 MB）。
   - **Intel Mac**：完整支援所有閱讀、離線詞典、AI 與測驗功能；語音朗讀自動使用 macOS 系統語音（避免無 ANE 晶片的純 CPU 推論延遲與發熱）。
-- **取得方式**：前往本倉庫的 [GitHub Releases](https://github.com/LeeMatthewCat/glossa/releases/latest) 下載最新版 `.dmg` 安裝檔（目前為 `v0.1.0` 公開預覽版），雙擊掛載後將 **Glossa** 拖入 `Applications` 資料夾即可。
+- **取得方式**：前往本倉庫的 [GitHub Releases](https://github.com/LeeMatthewCat/glossa/releases/latest) 下載最新版 `.dmg` 安裝檔（目前為 `v0.1.1` 公開預覽版），雙擊掛載後將 **Glossa** 拖入 `Applications` 資料夾即可。
 
 > **首次開啟說明（未公證開源 App）**：Glossa 為免費開源專案，未購買付費 Apple 開發者證書進行公證。首次開啟時若 macOS 顯示「無法打開『Glossa』，因為 Apple 無法檢查其是否包含惡意軟體」，請開啟 **系統設定 → 隱私權與安全性**，拉到最下方點擊**「強制打開」**並輸入密碼即可；之後開啟皆不會再受阻擋。
 

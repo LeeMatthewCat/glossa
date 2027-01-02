@@ -102,7 +102,7 @@ All screenshots below are rendered live from Glossa (shown in the Warm Paper the
 - **Requirements**: **macOS 15.0 (Sequoia) or later** (no Xcode or developer tools required).
   - **Apple Silicon (M1 or later)**: Full support for on-demand local offline `Kokoro-82M` neural TTS (~425 MB download in Settings or onboarding).
   - **Intel Macs**: Full support for reading, offline dictionary, AI features, and FSRS quizzes; speech automatically uses macOS System Speech to avoid CPU-only neural inference lag and heat.
-- **Download**: Grab the latest `.dmg` installer from [GitHub Releases](https://github.com/LeeMatthewCat/glossa/releases/latest) (currently `v0.1.0` Public Preview), open it, and drag **Glossa** into `Applications`.
+- **Download**: Grab the latest `.dmg` installer from [GitHub Releases](https://github.com/LeeMatthewCat/glossa/releases/latest) (currently `v0.1.1` Public Preview), open it, and drag **Glossa** into `Applications`.
 
 > **First-Launch Note (Unnotarized Open-Source App)**: Glossa is a free open-source project without a paid Apple Developer notarization certificate. On first launch, if macOS blocks the app ("Apple could not verify Glossa is free of malware"), open **System Settings → Privacy & Security**, scroll to the bottom, click **"Open Anyway"**, and authenticate once—subsequent launches will open normally.
 
