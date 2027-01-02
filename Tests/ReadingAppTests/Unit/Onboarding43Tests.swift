@@ -974,6 +974,230 @@ final class Onboarding43Tests: XCTestCase {
         XCTAssertTrue((2500...3000).contains(OnboardingPhase43Fixtures.unit12CalloutHoldMs))
         XCTAssertEqual(OnboardingPhase43Fixtures.lateAIResumeCalloutBufferMs, 1100)
     }
+
+    func testCoreferenceTargetGeometryGroupingAndPlanEndpoints() {
+        let columnRect = CGRect(x: 68, y: 0, width: 820, height: 600)
+        let pronounRect = CGRect(x: 92, y: 310, width: 24, height: 28)
+
+        // 1. 單行先行詞（Transformer architecture 同在一行）
+        let t1Single = CGRect(x: 210, y: 120, width: 120, height: 26)
+        let t2Single = CGRect(x: 336, y: 120, width: 118, height: 26)
+        let singleAnchors: [OnboardingCorefGeomAnchor: CGRect] = [
+            .columnFrame: columnRect,
+            .pronounWord: pronounRect,
+            .antecedentToken(4): t1Single,
+            .antecedentToken(5): t2Single
+        ]
+        let singleGeom = OnboardingCoreferenceConnectorOverlay.resolveTargetGeometry(anchors: singleAnchors, lineTolerance: 12)
+        XCTAssertEqual(singleGeom?.isSingleLine, true)
+        XCTAssertEqual(singleGeom?.firstLineRect, t1Single.union(t2Single))
+        XCTAssertEqual(singleGeom?.boundingRect, t1Single.union(t2Single))
+
+        let singlePlan = OnboardingCoreferenceConnectorOverlay.resolvePlan(anchors: singleAnchors, stageHeight: 740, uiScale: 1.0)
+        XCTAssertEqual(singlePlan?.visibility, .bothVisible)
+        XCTAssertEqual(singlePlan?.connectorStyle, .crossSentenceLeftGutter)
+        XCTAssertEqual(singlePlan?.showsArrowhead, true)
+        if let pts = singlePlan?.points {
+            XCTAssertEqual(pts.first?.x ?? 0, pronounRect.midX, accuracy: 0.01)
+            XCTAssertEqual(pts.first?.y ?? 0, pronounRect.minY - 1, accuracy: 0.01)
+            XCTAssertEqual(pts.last?.x ?? 0, t1Single.union(t2Single).midX, accuracy: 0.01)
+            XCTAssertEqual(pts.last?.y ?? 0, t1Single.minY - 3, accuracy: 0.01)
+        } else {
+            XCTFail("單行指代應產出有效折線座標")
+        }
+
+        // 2. 跨行折行先行詞（Transformer 在第 1 行、architecture 折到第 2 行）
+        let t1Wrapped = CGRect(x: 680, y: 120, width: 120, height: 26)
+        let t2Wrapped = CGRect(x: 86, y: 158, width: 118, height: 26)
+        let wrappedAnchors: [OnboardingCorefGeomAnchor: CGRect] = [
+            .columnFrame: columnRect,
+            .pronounWord: pronounRect,
+            .antecedentToken(4): t1Wrapped,
+            .antecedentToken(5): t2Wrapped
+        ]
+        let wrappedGeom = OnboardingCoreferenceConnectorOverlay.resolveTargetGeometry(anchors: wrappedAnchors, lineTolerance: 12)
+        XCTAssertEqual(wrappedGeom?.isSingleLine, false)
+        XCTAssertEqual(wrappedGeom?.firstLineRect, t1Wrapped)
+        XCTAssertEqual(wrappedGeom?.boundingRect, t1Wrapped.union(t2Wrapped))
+
+        let wrappedPlan = OnboardingCoreferenceConnectorOverlay.resolvePlan(anchors: wrappedAnchors, stageHeight: 740, uiScale: 1.0)
+        XCTAssertEqual(wrappedPlan?.visibility, .bothVisible)
+        XCTAssertEqual(wrappedPlan?.showsArrowhead, true)
+        if let pts = wrappedPlan?.points {
+            let expectedTargetX = (t1Wrapped.minX + min(t1Wrapped.maxX, t1Wrapped.minX + 120)) / 2
+            XCTAssertEqual(pts.first?.x ?? 0, pronounRect.midX, accuracy: 0.01)
+            XCTAssertEqual(pts.last?.x ?? 0, expectedTargetX, accuracy: 0.01)
+            XCTAssertEqual(pts.last?.y ?? 0, t1Wrapped.minY - 3, accuracy: 0.01)
+        } else {
+            XCTFail("跨行指代應產出有效折線座標")
+        }
+
+        // 3. 先行詞滾出視口上方：切換為漸隱虛線與頂端跳轉鈕
+        let offscreenAnchors: [OnboardingCorefGeomAnchor: CGRect] = [
+            .columnFrame: columnRect,
+            .pronounWord: pronounRect,
+            .antecedentToken(4): CGRect(x: 210, y: -60, width: 120, height: 26),
+            .antecedentToken(5): CGRect(x: 336, y: -60, width: 118, height: 26)
+        ]
+        let offscreenPlan = OnboardingCoreferenceConnectorOverlay.resolvePlan(anchors: offscreenAnchors, stageHeight: 740, uiScale: 1.0)
+        XCTAssertEqual(offscreenPlan?.visibility, .pronounOnlyVisible)
+        XCTAssertEqual(offscreenPlan?.connectorStyle, .fadingDashedToEdge)
+        XCTAssertEqual(offscreenPlan?.isDashed, true)
+        XCTAssertEqual(offscreenPlan?.showsArrowhead, false)
+    }
+
+    func testSentenceAnchorCoordinatesStayStableWhenCursorMountsAndUnmounts() {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let palette = ThemePalette.forTheme(.paper)
+        let tracker = SimulatedCursorPositionTracker()
+        let spaceName = "testCorefAnchorStability"
+
+        final class AnchorBox: @unchecked Sendable {
+            var anchors: [OnboardingCorefGeomAnchor: CGRect] = [:]
+        }
+
+        func capture(unit: OnboardingUnit, anchorReport: OnboardingAnchorReportSpec, cursorSpec: OnboardingWordCursorSpec?) -> [OnboardingCorefGeomAnchor: CGRect] {
+            let box = AnchorBox()
+            let view = OnboardingTokenizedSentenceView(
+                unit: unit,
+                fontSize: 23,
+                fontWeight: .regular,
+                theme: .paper,
+                palette: palette,
+                corefHighlightedTerms: unit.id == 12 ? ["It"] : [],
+                corefHighlightedSequence: unit.id == 11 ? ["Transformer", "architecture"] : [],
+                cursorSpec: cursorSpec,
+                cursorTracker: tracker,
+                anchorReport: anchorReport
+            )
+            .frame(width: 680, alignment: .leading)
+            .coordinateSpace(name: spaceName)
+            .onPreferenceChange(OnboardingCorefGeomPreferenceKey.self) { updated in
+                box.anchors = updated
+            }
+            let host = NSHostingView(rootView: view)
+            host.frame = NSRect(x: 0, y: 0, width: 680, height: 220)
+            host.layoutSubtreeIfNeeded()
+            host.displayIfNeeded()
+            return box.anchors
+        }
+
+        let pronounReport = OnboardingAnchorReportSpec(term: "It", key: .pronounWord, coordinateSpaceName: spaceName)
+        let cursorMounted = OnboardingWordCursorSpec(
+            term: "It",
+            isMounted: true,
+            hasArrived: true,
+            isClicking: false,
+            hasClicked: true,
+            opacity: 0.0,
+            approachOffset: CGSize(width: 48, height: 30),
+            anchorTarget: .unit12PronounWord
+        )
+        let pronWithCursor = capture(unit: OnboardingArticleFixture.unit12, anchorReport: pronounReport, cursorSpec: cursorMounted)[.pronounWord]
+        let pronWithoutCursor = capture(unit: OnboardingArticleFixture.unit12, anchorReport: pronounReport, cursorSpec: nil)[.pronounWord]
+        XCTAssertNotNil(pronWithCursor)
+        XCTAssertNotNil(pronWithoutCursor)
+        if let a = pronWithCursor, let b = pronWithoutCursor {
+            XCTAssertEqual(a.minX, b.minX, accuracy: 0.01)
+            XCTAssertEqual(a.minY, b.minY, accuracy: 0.01)
+            XCTAssertEqual(a.width, b.width, accuracy: 0.01)
+            XCTAssertEqual(a.height, b.height, accuracy: 0.01)
+        }
+
+        let antecedentReport = OnboardingAnchorReportSpec(
+            term: "Transformer",
+            sequence: ["Transformer", "architecture"],
+            key: .antecedentWord,
+            coordinateSpaceName: spaceName
+        )
+        let antAnchors = capture(unit: OnboardingArticleFixture.unit11, anchorReport: antecedentReport, cursorSpec: nil)
+        let antTokens = antAnchors.compactMap { anchor, rect -> CGRect? in
+            if case .antecedentToken = anchor { return rect }
+            return nil
+        }
+        XCTAssertEqual(antTokens.count, 2, "Transformer architecture 應回報兩個獨立單字錨點")
+        XCTAssertTrue(antTokens.allSatisfy { $0.width > 10 && $0.height > 10 })
+    }
+
+    func testUnit12ExpandedLayoutHasZeroVerticalOverlapAt23ptAnd26pt() {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+
+        final class LayoutCapture: @unchecked Sendable {
+            var sections: [OnboardingUnit12LayoutSection: CGRect] = [:]
+            var anchors: [OnboardingCorefGeomAnchor: CGRect] = [:]
+        }
+
+        for fontSize in [ReaderFontSize.large, .xlarge] {
+            let controller = OnboardingController(
+                speechService: FakePhase43SpeechSynthesizer(),
+                initialPhase: .coreferenceDemo
+            )
+            controller.selectFontSize(fontSize)
+            controller.applyCoreferenceDemoBeat(.calloutRevealed)
+
+            let capture = LayoutCapture()
+            let root = OnboardingPreviewRootView(controller: controller)
+                .onPreferenceChange(OnboardingUnit12SectionFramesPreferenceKey.self) { updated in
+                    capture.sections = updated
+                }
+                .onPreferenceChange(OnboardingCorefGeomPreferenceKey.self) { updated in
+                    capture.anchors = updated
+                }
+            let host = NSHostingView(rootView: root)
+            host.frame = NSRect(x: 0, y: 0, width: 1140, height: 900)
+            host.layoutSubtreeIfNeeded()
+            host.displayIfNeeded()
+
+            let label = "\(Int(fontSize.bodyFontSize))pt"
+            guard let sentenceRect = capture.sections[.sentence],
+                  let translationRect = capture.sections[.translation],
+                  let trayRect = capture.sections[.tray] else {
+                XCTFail("Unit 12 (\(label)) 應完整回報 sentence / translation / tray 版面框")
+                continue
+            }
+
+            XCTAssertGreaterThan(sentenceRect.height, 0, "\(label) 句子區高度應大於 0")
+            XCTAssertGreaterThan(translationRect.height, 0, "\(label) 翻譯區高度應大於 0")
+            XCTAssertGreaterThan(trayRect.height, 0, "\(label) 抽屜區高度應大於 0")
+            XCTAssertLessThanOrEqual(sentenceRect.maxY, translationRect.minY + 0.5, "\(label) 聚焦句與中文譯文不得重疊")
+            XCTAssertLessThanOrEqual(translationRect.maxY, trayRect.minY + 0.5, "\(label) 中文譯文與指代抽屜不得重疊")
+
+            let pronRect = capture.anchors[.pronounWord]
+            let targetGeom = OnboardingCoreferenceConnectorOverlay.resolveTargetGeometry(anchors: capture.anchors, lineTolerance: 12)
+            XCTAssertNotNil(pronRect, "Unit 12 (\(label)) 缺少 pronounWord 錨點，anchors=\(capture.anchors)")
+            XCTAssertNotNil(targetGeom, "Unit 12 (\(label)) 缺少 antecedentToken 錨點，anchors=\(capture.anchors)")
+
+            if let pronRect, let targetGeom {
+                // 模擬 ScrollView 將 Unit 11 與 Unit 12 捲入 740pt 可視視口後的外層舞台座標
+                let scrollShiftY = targetGeom.firstLineRect.minY - 60
+                let scrolledAnchors = capture.anchors.mapValues { $0.offsetBy(dx: 0, dy: -scrollShiftY) }
+                let scrolledPron = pronRect.offsetBy(dx: 0, dy: -scrollShiftY)
+                let scrolledTarget = targetGeom.firstLineRect.offsetBy(dx: 0, dy: -scrollShiftY)
+                let scrolledBounds = targetGeom.boundingRect.offsetBy(dx: 0, dy: -scrollShiftY)
+                let visibleStageH = max(740, scrolledPron.maxY + 120)
+
+                let plan = OnboardingCoreferenceConnectorOverlay.resolvePlan(
+                    anchors: scrolledAnchors,
+                    stageHeight: visibleStageH,
+                    uiScale: 1.0
+                )
+                XCTAssertEqual(plan?.visibility, .bothVisible, "\(label) 視口內應為 bothVisible")
+                XCTAssertEqual(plan?.connectorStyle, .crossSentenceLeftGutter, "\(label) 應走左側留白正交折線")
+                XCTAssertEqual(plan?.showsArrowhead, true, "\(label) 應顯示箭頭")
+                guard let pts = plan?.points, let start = pts.first, let end = pts.last, pts.count >= 2 else {
+                    XCTFail("Unit 12 (\(label)) 應成功產出非空折線座標")
+                    continue
+                }
+                XCTAssertEqual(start.x, scrolledPron.midX, accuracy: 0.5, "\(label) 折線起點 X 應對準 It 頂端中點")
+                XCTAssertEqual(start.y, scrolledPron.minY - 1, accuracy: 0.5, "\(label) 折線起點 Y 應貼合 It 頂端")
+                let expectedTargetX = targetGeom.isSingleLine
+                    ? scrolledBounds.midX
+                    : (scrolledTarget.minX + min(scrolledTarget.maxX, scrolledTarget.minX + 120)) / 2
+                XCTAssertEqual(end.x, expectedTargetX, accuracy: 0.5, "\(label) 箭頭終點 X 應對準 Transformer architecture 首行頂端中點")
+                XCTAssertEqual(end.y, scrolledTarget.minY - 3, accuracy: 0.5, "\(label) 箭頭終點 Y 應對準 Transformer architecture 首行頂端")
+            }
+        }
+    }
 }
 
 private struct StaticTestDeviceIdentity: DeviceIdentityProviding {

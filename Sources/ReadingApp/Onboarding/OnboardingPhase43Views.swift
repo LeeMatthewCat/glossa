@@ -363,6 +363,7 @@ public struct OnboardingCoreferenceLookupTrayView: View, Equatable {
                                 palette: palette
                             )
                         )
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.leading, s.pt(9))
                         .overlay(alignment: .leading) {
                             Rectangle()
@@ -389,7 +390,14 @@ public struct OnboardingCoreferenceLookupTrayView: View, Equatable {
 enum OnboardingCorefGeomAnchor: Hashable, Sendable {
     case columnFrame
     case antecedentWord
+    case antecedentToken(Int)
     case pronounWord
+}
+
+struct OnboardingCorefTargetGeometry: Equatable, Sendable {
+    let firstLineRect: CGRect
+    let boundingRect: CGRect
+    let isSingleLine: Bool
 }
 
 struct OnboardingCorefGeomPreferenceKey: PreferenceKey {
@@ -400,41 +408,88 @@ struct OnboardingCorefGeomPreferenceKey: PreferenceKey {
     }
 }
 
-/// 導覽第 6 句專用跨句指代視覺連線覆蓋層：直接呼叫主程式 `CoreferenceOverlayPlanner` 與 `RoundedPolylinePathBuilder`，
-/// 沿左側留白畫出零壓字圓角折線與指向第 5 句 `Transformer` 的青藍色箭頭。
+private struct OnboardingCoreferenceConnectorCanvas: View, @preconcurrency Animatable {
+    let plan: CoreferenceOverlayPlan
+    var drawProgress: CGFloat
+    let palette: ThemePalette
+    let uiScale: CGFloat
+
+    var animatableData: CGFloat {
+        get { drawProgress }
+        set { drawProgress = newValue }
+    }
+
+    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
+
+    var body: some View {
+        Canvas { context, _ in
+            guard plan.points.count >= 2 else { return }
+            let clamped = max(0, min(1, drawProgress))
+            guard clamped > 0.001 else { return }
+            let polyline = RoundedPolylinePathBuilder.polylinePath(
+                points: plan.points,
+                radius: s.pt(plan.cornerRadius)
+            )
+            let strokeStyle = StrokeStyle(
+                lineWidth: max(1.5, 2.0 * uiScale),
+                lineCap: .round,
+                lineJoin: .round,
+                dash: plan.isDashed ? [s.pt(5), s.pt(4)] : []
+            )
+            let trimmed = polyline.trimmedPath(from: 0, to: clamped)
+            if plan.isDashed, let y1 = plan.fadeStartY, let y2 = plan.fadeEndY {
+                let grad = Gradient(stops: [
+                    .init(color: palette.corefLine.opacity(0.92), location: 0.0),
+                    .init(color: palette.corefLine.opacity(0.72), location: 0.72),
+                    .init(color: palette.corefLine.opacity(0.22), location: 1.0)
+                ])
+                context.stroke(
+                    trimmed,
+                    with: .linearGradient(grad, startPoint: CGPoint(x: 0, y: y1), endPoint: CGPoint(x: 0, y: y2)),
+                    style: strokeStyle
+                )
+            } else {
+                context.stroke(trimmed, with: .color(palette.corefLine), style: strokeStyle)
+            }
+
+            if plan.showsArrowhead, clamped > 0.85 {
+                let prev = plan.points[plan.points.count - 2]
+                let tip = plan.points[plan.points.count - 1]
+                let arrowPath = RoundedPolylinePathBuilder.arrowheadPath(
+                    from: prev,
+                    to: tip,
+                    length: s.pt(7.5),
+                    width: s.pt(6.5)
+                )
+                context.fill(arrowPath, with: .color(palette.corefLine))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// 導覽第 6 句專用跨句指代視覺連線覆蓋層：對齊正式閱讀頁 `ReaderConnectorOverlayCanvas` 與外層視口座標，
+/// 沿左側留白畫出零壓字圓角折線與指向第 5 句 `Transformer architecture` 首行頂端中點的青藍色箭頭。
 struct OnboardingCoreferenceConnectorOverlay: View {
     @Environment(\.interfaceScale) private var uiScale
 
     let anchors: [OnboardingCorefGeomAnchor: CGRect]
+    var stageHeight: CGFloat = 0
     let isVisible: Bool
     let palette: ThemePalette
 
     @State private var drawProgress: CGFloat = 0
 
-    private var s: InterfaceScaler { InterfaceScaler(uiScale) }
-
     var body: some View {
-        let plan = buildPlan()
+        let plan = Self.resolvePlan(anchors: anchors, stageHeight: stageHeight, uiScale: uiScale)
         ZStack {
             if isVisible, let plan, plan.points.count >= 2 {
-                let polyline = RoundedPolylinePathBuilder.polylinePath(
-                    points: plan.points,
-                    radius: s.pt(plan.cornerRadius)
+                OnboardingCoreferenceConnectorCanvas(
+                    plan: plan,
+                    drawProgress: drawProgress,
+                    palette: palette,
+                    uiScale: uiScale
                 )
-                polyline
-                    .trim(from: 0, to: drawProgress)
-                    .stroke(
-                        palette.corefLine,
-                        style: StrokeStyle(lineWidth: max(1.5, 2.0 * uiScale), lineCap: .round, lineJoin: .round)
-                    )
-
-                if plan.showsArrowhead, drawProgress > 0.85 {
-                    let prev = plan.points[plan.points.count - 2]
-                    let tip = plan.points[plan.points.count - 1]
-                    RoundedPolylinePathBuilder.arrowheadPath(from: prev, to: tip, length: s.pt(7.5), width: s.pt(6.5))
-                        .fill(palette.corefLine)
-                        .transition(.opacity)
-                }
             }
         }
         .allowsHitTesting(false)
@@ -455,22 +510,60 @@ struct OnboardingCoreferenceConnectorOverlay: View {
         }
     }
 
-    private func buildPlan() -> CoreferenceOverlayPlan? {
-        guard let pronounRect = anchors[.pronounWord],
-              let targetRect = anchors[.antecedentWord],
-              pronounRect.width > 1, targetRect.width > 1 else {
+    static func resolveTargetGeometry(
+        anchors: [OnboardingCorefGeomAnchor: CGRect],
+        lineTolerance: CGFloat
+    ) -> OnboardingCorefTargetGeometry? {
+        var tokenRects: [CGRect] = anchors.compactMap { anchor, rect in
+            if case .antecedentToken = anchor, rect.width > 0.5 && rect.height > 0.5 {
+                return rect
+            }
             return nil
         }
-        let columnMinX = anchors[.columnFrame]?.minX ?? min(pronounRect.minX, targetRect.minX)
+        if tokenRects.isEmpty, let fallback = anchors[.antecedentWord], fallback.width > 0.5 && fallback.height > 0.5 {
+            tokenRects = [fallback]
+        }
+        guard !tokenRects.isEmpty else { return nil }
+        tokenRects.sort { lhs, rhs in
+            if abs(lhs.midY - rhs.midY) > lineTolerance { return lhs.midY < rhs.midY }
+            return lhs.minX < rhs.minX
+        }
+        let first = tokenRects[0]
+        let firstLineGroup = tokenRects.filter { abs($0.midY - first.midY) <= lineTolerance }
+        let firstLineRect = firstLineGroup.dropFirst().reduce(first) { $0.union($1) }
+        let boundingRect = tokenRects.dropFirst().reduce(first) { $0.union($1) }
+        let isSingleLine = firstLineGroup.count == tokenRects.count
+        return OnboardingCorefTargetGeometry(
+            firstLineRect: firstLineRect,
+            boundingRect: boundingRect,
+            isSingleLine: isSingleLine
+        )
+    }
+
+    static func resolvePlan(
+        anchors: [OnboardingCorefGeomAnchor: CGRect],
+        stageHeight: CGFloat,
+        uiScale: CGFloat = 1.0
+    ) -> CoreferenceOverlayPlan? {
+        let s = InterfaceScaler(uiScale)
+        guard let pronounRect = anchors[.pronounWord],
+              pronounRect.width > 1, pronounRect.height > 1,
+              let targetGeom = resolveTargetGeometry(anchors: anchors, lineTolerance: s.pt(12)),
+              targetGeom.firstLineRect.width > 1 else {
+            return nil
+        }
+        let columnMinX = anchors[.columnFrame]?.minX ?? min(pronounRect.minX, targetGeom.boundingRect.minX)
         let leftGutterX = max(s.pt(14), columnMinX - s.pt(18))
-        let stageHeight = max(pronounRect.maxY, targetRect.maxY) + s.pt(120)
+        let effectiveStageHeight = stageHeight > 0
+            ? stageHeight
+            : max(pronounRect.maxY, targetGeom.boundingRect.maxY) + s.pt(120)
         return CoreferenceOverlayPlanner.plan(
             pronounRect: pronounRect,
-            targetFirstLineRect: targetRect,
-            targetBoundingRect: targetRect,
-            isSingleLineTarget: true,
+            targetFirstLineRect: targetGeom.firstLineRect,
+            targetBoundingRect: targetGeom.boundingRect,
+            isSingleLineTarget: targetGeom.isSingleLine,
             sameUnit: false,
-            stageHeight: stageHeight,
+            stageHeight: effectiveStageHeight,
             leftGutterX: leftGutterX,
             pronounWord: OnboardingPhase43Fixtures.coreferenceSpec.pronoun,
             targetText: OnboardingPhase43Fixtures.coreferenceSpec.targetDisplayText

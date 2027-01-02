@@ -145,6 +145,20 @@ private struct CursorTipAnchorView: NSViewRepresentable {
     }
 }
 
+enum OnboardingUnit12LayoutSection: Hashable, Sendable {
+    case sentence
+    case translation
+    case tray
+}
+
+struct OnboardingUnit12SectionFramesPreferenceKey: PreferenceKey {
+    static var defaultValue: [OnboardingUnit12LayoutSection: CGRect] { [:] }
+
+    static func reduce(value: inout [OnboardingUnit12LayoutSection: CGRect], nextValue: () -> [OnboardingUnit12LayoutSection: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
 /// 右側真實 Glossa 閱讀舞台：
 /// 整合 Phase 4-1（Units 0~6）、Phase 4-2（Units 7~10）與 Phase 4-3（Units 11~12 專有名詞辨識與跨句指代釐清）。
 /// 各句卡片皆拆分為獨立子視圖，藉由 `@Observable` 欄位級追蹤，任一節拍或互動只更新目標單句，其餘句子零重算。
@@ -196,125 +210,136 @@ struct OnboardingReaderStageView: View {
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    OnboardingUnit0Card(
-                        controller: controller,
-                        cursorTracker: cursorTracker,
-                        keepTitleCursorForSidebarHandoff: keepTitleCursorForSidebarHandoff,
-                        focusCardNamespace: focusCardNamespace
-                    )
-                    .id(0)
+        GeometryReader { proxy in
+            ScrollViewReader { scrollProxy in
+                ZStack(alignment: .topLeading) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            OnboardingUnit0Card(
+                                controller: controller,
+                                cursorTracker: cursorTracker,
+                                keepTitleCursorForSidebarHandoff: keepTitleCursorForSidebarHandoff,
+                                focusCardNamespace: focusCardNamespace
+                            )
+                            .id(0)
 
-                    OnboardingUnit1Card(
-                        controller: controller,
-                        focusCardNamespace: focusCardNamespace
-                    )
-                    .id(1)
-
-                    OnboardingThematicBreakDivider(controller: controller)
-
-                    VStack(alignment: .leading, spacing: s.pt(4)) {
-                        ForEach(OnboardingArticleFixture.authorUnits) { unit in
-                            OnboardingAuthorUnitCard(
-                                unit: unit,
+                            OnboardingUnit1Card(
                                 controller: controller,
                                 focusCardNamespace: focusCardNamespace
                             )
-                            .id(unit.id)
-                        }
-                    }
+                            .id(1)
 
-                    OnboardingThematicBreakDivider(controller: controller)
+                            OnboardingThematicBreakDivider(controller: controller)
 
-                    OnboardingUnit6Card(
-                        controller: controller,
-                        cursorTracker: cursorTracker,
-                        focusCardNamespace: focusCardNamespace
-                    )
-                    .id(6)
+                            VStack(alignment: .leading, spacing: s.pt(4)) {
+                                ForEach(OnboardingArticleFixture.authorUnits) { unit in
+                                    OnboardingAuthorUnitCard(
+                                        unit: unit,
+                                        controller: controller,
+                                        focusCardNamespace: focusCardNamespace
+                                    )
+                                    .id(unit.id)
+                                }
+                            }
 
-                    OnboardingThematicBreakDivider(controller: controller)
+                            OnboardingThematicBreakDivider(controller: controller)
 
-                    OnboardingUnit7Card(
-                        controller: controller,
-                        isWindowAttached: isWindowAttached,
-                        focusCardNamespace: focusCardNamespace
-                    )
-                    .id(7)
-
-                    OnboardingUnit8Card(
-                        controller: controller,
-                        cursorTracker: cursorTracker,
-                        focusCardNamespace: focusCardNamespace
-                    )
-                    .id(8)
-
-                    OnboardingUnit9Card(
-                        controller: controller,
-                        cursorTracker: cursorTracker,
-                        isWindowAttached: isWindowAttached,
-                        focusCardNamespace: focusCardNamespace
-                    )
-                    .id(9)
-
-                    OnboardingUnit10Card(
-                        controller: controller,
-                        cursorTracker: cursorTracker,
-                        isWindowAttached: isWindowAttached,
-                        focusCardNamespace: focusCardNamespace
-                    )
-                    .id(10)
-                    .zIndex(controller.isUnit10BlunderStyle ? 30 : 1)
-
-                    OnboardingThematicBreakDivider(controller: controller)
-
-                    OnboardingUnit11Card(
-                        controller: controller,
-                        cursorTracker: cursorTracker,
-                        focusCardNamespace: focusCardNamespace
-                    )
-                    .id(11)
-
-                    OnboardingUnit12Card(
-                        controller: controller,
-                        cursorTracker: cursorTracker,
-                        focusCardNamespace: focusCardNamespace
-                    )
-                    .id(12)
-
-                    OnboardingThematicBreakDivider(controller: controller)
-
-                    OnboardingReadmeAppendixView(
-                        selectedTheme: controller.selectedTheme,
-                        baseBodySize: controller.selectedFontSize.bodyFontSize,
-                        isGliding: controller.phase == .outroShowcase,
-                        palette: controller.palette
-                    )
-                    .equatable()
-                }
-                .background {
-                    if controller.phase == .coreferenceDemo {
-                        GeometryReader { geo in
-                            Color.clear.preference(
-                                key: OnboardingCorefGeomPreferenceKey.self,
-                                value: [.columnFrame: geo.frame(in: .named(Self.contentCoordinateSpaceName))]
+                            OnboardingUnit6Card(
+                                controller: controller,
+                                cursorTracker: cursorTracker,
+                                focusCardNamespace: focusCardNamespace
                             )
+                            .id(6)
+
+                            OnboardingThematicBreakDivider(controller: controller)
+
+                            OnboardingUnit7Card(
+                                controller: controller,
+                                isWindowAttached: isWindowAttached,
+                                focusCardNamespace: focusCardNamespace
+                            )
+                            .id(7)
+
+                            OnboardingUnit8Card(
+                                controller: controller,
+                                cursorTracker: cursorTracker,
+                                focusCardNamespace: focusCardNamespace
+                            )
+                            .id(8)
+
+                            OnboardingUnit9Card(
+                                controller: controller,
+                                cursorTracker: cursorTracker,
+                                isWindowAttached: isWindowAttached,
+                                focusCardNamespace: focusCardNamespace
+                            )
+                            .id(9)
+
+                            OnboardingUnit10Card(
+                                controller: controller,
+                                cursorTracker: cursorTracker,
+                                isWindowAttached: isWindowAttached,
+                                focusCardNamespace: focusCardNamespace
+                            )
+                            .id(10)
+                            .zIndex(controller.isUnit10BlunderStyle ? 30 : 1)
+
+                            OnboardingThematicBreakDivider(controller: controller)
+
+                            OnboardingUnit11Card(
+                                controller: controller,
+                                cursorTracker: cursorTracker,
+                                focusCardNamespace: focusCardNamespace
+                            )
+                            .id(11)
+
+                            OnboardingUnit12Card(
+                                controller: controller,
+                                cursorTracker: cursorTracker,
+                                focusCardNamespace: focusCardNamespace
+                            )
+                            .id(12)
+
+                            OnboardingThematicBreakDivider(controller: controller)
+
+                            OnboardingReadmeAppendixView(
+                                selectedTheme: controller.selectedTheme,
+                                baseBodySize: controller.selectedFontSize.bodyFontSize,
+                                isGliding: controller.phase == .outroShowcase,
+                                palette: controller.palette
+                            )
+                            .equatable()
                         }
+                        .background {
+                            if controller.phase == .coreferenceDemo {
+                                GeometryReader { geo in
+                                    Color.clear.preference(
+                                        key: OnboardingCorefGeomPreferenceKey.self,
+                                        value: [.columnFrame: geo.frame(in: .named(Self.contentCoordinateSpaceName))]
+                                    )
+                                }
+                            }
+                        }
+                        .frame(maxWidth: s.pt(960), alignment: .leading)
+                        .padding(.horizontal, s.pt(68))
+                        .padding(.top, s.pt(32))
+                        .padding(.bottom, s.pt(220))
+                        .frame(maxWidth: .infinity)
+                        .scaleEffect(cameraScale, anchor: .top)
+                        .offset(y: cameraOffsetY)
+                        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.65), value: cameraScale)
+                        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.65), value: cameraOffsetY)
+                        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.34), value: focusedIndex)
                     }
-                }
-                .frame(maxWidth: s.pt(960), alignment: .leading)
-                .padding(.horizontal, s.pt(68))
-                .padding(.top, s.pt(32))
-                .padding(.bottom, s.pt(220))
-                .frame(maxWidth: .infinity)
-                .overlay {
+                    .background(OnboardingScrollSyncView(controller: controller, proxy: scrollProxy))
+
                     OnboardingCoreferenceConnectorOverlay(
                         anchors: corefAnchors,
+                        stageHeight: proxy.size.height,
                         isVisible: controller.phase == .coreferenceDemo && controller.coreferenceDemoBeat >= .coreferenceResolved,
                         palette: palette
                     )
+                    .frame(width: proxy.size.width, height: proxy.size.height)
                 }
                 .coordinateSpace(name: Self.contentCoordinateSpaceName)
                 .onPreferenceChange(OnboardingCorefGeomPreferenceKey.self) { updated in
@@ -322,14 +347,12 @@ struct OnboardingReaderStageView: View {
                         corefAnchors = updated
                     }
                 }
-                .scaleEffect(cameraScale, anchor: .top)
-                .offset(y: cameraOffsetY)
-                .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.65), value: cameraScale)
-                .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.65), value: cameraOffsetY)
-                .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.34), value: focusedIndex)
-                .animation(.easeOut(duration: 0.22), value: controller.selectedFontSize)
+                .onChange(of: controller.phase) { _, newPhase in
+                    if newPhase != .coreferenceDemo && !corefAnchors.isEmpty {
+                        corefAnchors = [:]
+                    }
+                }
             }
-            .background(OnboardingScrollSyncView(controller: controller, proxy: proxy))
         }
         .background(palette.bgCanvas)
     }
@@ -499,6 +522,7 @@ private func onboardingRealStyleTranslationBlock(
             .foregroundStyle(palette.inkSecondary)
             .lineSpacing(s.pt(4))
             .opacity(isFocused ? 1.0 : 0.46)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.top, s.pt(isFocused ? 2 : 5))
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -611,6 +635,7 @@ private struct OnboardingSimulatedTranslateActionPills: View {
                 s: s
             )
         }
+        .fixedSize()
         .padding(.top, s.pt(topPadding))
         .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .trailing)))
     }
@@ -1686,9 +1711,12 @@ private struct OnboardingUnit11Card: View {
                     )
                 }
             }
-            .zIndex(10)
-
-            if controller.isUnit11TranslationVisible {
+            CollapsibleDrawer(
+                isExpanded: controller.isUnit11TranslationVisible,
+                openDuration: 0.24,
+                closeDuration: 0.20,
+                driftDistance: 8
+            ) {
                 onboardingRealStyleTranslationBlock(
                     text: OnboardingPhase43Fixtures.unit11Zh,
                     isFocused: isFocused,
@@ -1696,23 +1724,23 @@ private struct OnboardingUnit11Card: View {
                     palette: palette,
                     s: s
                 )
-                .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
-            if isLookupVisible {
+            CollapsibleDrawer(
+                isExpanded: isLookupVisible,
+                openDuration: 0.28,
+                closeDuration: 0.20,
+                driftDistance: 8
+            ) {
                 OnboardingProperNounLookupTrayView(
                     spec: OnboardingPhase43Fixtures.transformerProperNounSpec,
                     palette: palette
                 )
                 .equatable()
                 .padding(.top, s.pt(14))
-                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
         .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace, s: s)
-        .animation(.easeOut(duration: 0.24), value: controller.isUnit11TranslationVisible)
-        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28), value: isLookupVisible)
-        .animation(.easeOut(duration: 0.24), value: isCorefAntecedentActive)
     }
 }
 
@@ -1795,9 +1823,23 @@ private struct OnboardingUnit12Card: View {
                     )
                 }
             }
-            .zIndex(10)
+            .background {
+                if isCorefPhase && isFocused {
+                    GeometryReader { geo in
+                        Color.clear.preference(
+                            key: OnboardingUnit12SectionFramesPreferenceKey.self,
+                            value: [.sentence: geo.frame(in: .named(OnboardingReaderStageView.contentCoordinateSpaceName))]
+                        )
+                    }
+                }
+            }
 
-            if controller.isUnit12TranslationVisible {
+            CollapsibleDrawer(
+                isExpanded: controller.isUnit12TranslationVisible,
+                openDuration: 0.24,
+                closeDuration: 0.20,
+                driftDistance: 8
+            ) {
                 onboardingRealStyleTranslationBlock(
                     text: OnboardingPhase43Fixtures.unit12Zh,
                     isFocused: isFocused,
@@ -1805,10 +1847,24 @@ private struct OnboardingUnit12Card: View {
                     palette: palette,
                     s: s
                 )
-                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+            .background {
+                if isCorefPhase && isFocused && controller.isUnit12TranslationVisible {
+                    GeometryReader { geo in
+                        Color.clear.preference(
+                            key: OnboardingUnit12SectionFramesPreferenceKey.self,
+                            value: [.translation: geo.frame(in: .named(OnboardingReaderStageView.contentCoordinateSpaceName))]
+                        )
+                    }
+                }
             }
 
-            if isCorefResolved {
+            CollapsibleDrawer(
+                isExpanded: isCorefResolved,
+                openDuration: 0.28,
+                closeDuration: 0.20,
+                driftDistance: 8
+            ) {
                 OnboardingCoreferenceLookupTrayView(
                     spec: OnboardingPhase43Fixtures.coreferenceSpec,
                     connectedModelId: connectedModelId,
@@ -1816,12 +1872,19 @@ private struct OnboardingUnit12Card: View {
                 )
                 .equatable()
                 .padding(.top, s.pt(14))
-                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+            .background {
+                if isCorefPhase && isFocused && isCorefResolved {
+                    GeometryReader { geo in
+                        Color.clear.preference(
+                            key: OnboardingUnit12SectionFramesPreferenceKey.self,
+                            value: [.tray: geo.frame(in: .named(OnboardingReaderStageView.contentCoordinateSpaceName))]
+                        )
+                    }
+                }
             }
         }
         .onboardingUnitCardChrome(isFocused: isFocused, palette: palette, namespace: focusCardNamespace, s: s, topPadding: 8)
-        .animation(.easeOut(duration: 0.24), value: controller.isUnit12TranslationVisible)
-        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28), value: isCorefResolved)
     }
 }
 

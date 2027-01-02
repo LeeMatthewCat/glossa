@@ -622,4 +622,128 @@ final class OnboardingPhase76KokoroDownloadTests: XCTestCase {
         XCTAssertTrue(queue.items.isEmpty)
         XCTAssertEqual(AppState.cancelKokoroDownloadConfirmSpec.title, OnboardingKokoroNoticeMapper.cancelConfirmSpec.title)
     }
+
+    func testVoiceSelectionSidebarNeverTruncatesKokoroTitleOrBadgesAcrossAllStatesAndScales() {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+
+        final class FrameBox: @unchecked Sendable {
+            var frames: [OnboardingVoiceCardFrameKey: CGRect] = [:]
+        }
+
+        func measureNaturalTextWidth(
+            _ text: String,
+            fontSize: CGFloat,
+            weight: Font.Weight,
+            scale: CGFloat,
+            monospacedDigit: Bool = false
+        ) -> CGFloat {
+            let s = InterfaceScaler(scale)
+            let base = Text(text).font(s.font(fontSize, weight: weight))
+            let view = (monospacedDigit ? AnyView(base.monospacedDigit()) : AnyView(base))
+                .fixedSize(horizontal: true, vertical: false)
+            let host = NSHostingView(rootView: view)
+            host.layoutSubtreeIfNeeded()
+            return host.fittingSize.width
+        }
+
+        let totalBytes = NeuralTTSModelState.expectedDownloadBytes
+        let states: [(label: String, state: OnboardingKokoroDownloadState, badge: String, isBusy: Bool)] = [
+            ("notInstalled", .notInstalled, "↓ 下載 425 MB", false),
+            ("downloading", .downloading(progress: 1.0, bytesReceived: totalBytes, bytesTotal: totalBytes), "背景下載中 100%", true),
+            ("compiling", .compiling(progress: 0.95), "最佳化編譯中…", true),
+            ("failed", .failed(message: "連線中斷"), "↻ 重試下載", false),
+            ("ready", .ready(installedBeforeOnboarding: false), "已就緒 ✓", false)
+        ]
+        let scales: [CGFloat] = [0.8, 0.9, 1.0, 1.1, 1.2, 1.3]
+
+        for scale in scales {
+            let s = InterfaceScaler(scale)
+            let kokoroTitleW = measureNaturalTextWidth("Kokoro-82M 神經語音", fontSize: 12.5, weight: .bold, scale: scale)
+            let systemTitleW = measureNaturalTextWidth("macOS 系統朗讀", fontSize: 12.5, weight: .bold, scale: scale)
+
+            for item in states {
+                let downloader = FakeOnboardingTTSDownloadController(initialState: item.state)
+                let controller = OnboardingController(
+                    speechService: SpySystemVoiceSpeech(),
+                    ttsDownloadController: downloader,
+                    initialPhase: .voiceSelection,
+                    platformCapabilities: SpeechPlatformCapabilities(supportsLocalNeuralTTS: true)
+                )
+                let box = FrameBox()
+                let root = OnboardingSidebarView(controller: controller)
+                    .environment(\.interfaceScale, scale)
+                    .onPreferenceChange(OnboardingVoiceCardFramesPreferenceKey.self) { updated in
+                        box.frames = updated
+                    }
+                let host = NSHostingView(rootView: root)
+                host.frame = NSRect(x: 0, y: 0, width: s.pt(280), height: s.pt(740))
+                host.layoutSubtreeIfNeeded()
+                host.displayIfNeeded()
+
+                let ctx = "scale=\(Int((scale * 100).rounded()))% state=\(item.label)"
+                XCTAssertEqual(host.fittingSize.width, s.pt(280), accuracy: 2.0, "側欄應維持 280pt 縮放寬度 (\(ctx))")
+
+                if item.state.isReady {
+                    let card = box.frames[.kokoroReadyCard]
+                    let title = box.frames[.kokoroReadyTitle]
+                    let badge = box.frames[.kokoroReadyBadge]
+                    XCTAssertNotNil(card, "缺少 kokoroReadyCard (\(ctx))")
+                    XCTAssertNotNil(title, "缺少 kokoroReadyTitle (\(ctx))")
+                    XCTAssertNotNil(badge, "缺少 kokoroReadyBadge (\(ctx))")
+                    if let card, let title, let badge {
+                        let readyBadgeW = measureNaturalTextWidth("已就緒 ✓", fontSize: 10.5, weight: .bold, scale: scale)
+                        XCTAssertGreaterThanOrEqual(title.width + 1.0, kokoroTitleW, "Ready 標題遭截斷 (\(ctx)): \(title.width) < \(kokoroTitleW)")
+                        XCTAssertGreaterThanOrEqual(badge.width + 1.0, readyBadgeW, "Ready 徽章遭截斷 (\(ctx)): \(badge.width) < \(readyBadgeW)")
+                        XCTAssertLessThanOrEqual(title.maxX, badge.minX + 0.5, "Ready 標題與徽章重疊 (\(ctx))")
+                        XCTAssertLessThanOrEqual(badge.maxX, card.maxX + 0.5, "Ready 徽章超出卡片右緣 (\(ctx))")
+                        XCTAssertGreaterThanOrEqual(title.minX, card.minX - 0.5, "Ready 標題超出卡片左緣 (\(ctx))")
+                    }
+                } else {
+                    let sysCard = box.frames[.systemCard]
+                    let sysTitle = box.frames[.systemTitle]
+                    let sysBadge = box.frames[.systemBadge]
+                    if let sysCard, let sysTitle, let sysBadge {
+                        let sysBadgeText = item.isBusy ? "暫代朗讀" : "使用中 ✓"
+                        let sysBadgeW = measureNaturalTextWidth(
+                            sysBadgeText,
+                            fontSize: 10.5,
+                            weight: item.isBusy ? .regular : .bold,
+                            scale: scale
+                        )
+                        XCTAssertGreaterThanOrEqual(sysTitle.width + 1.0, systemTitleW, "系統卡片標題遭截斷 (\(ctx))")
+                        XCTAssertGreaterThanOrEqual(sysBadge.width + 1.0, sysBadgeW, "系統卡片標籤遭截斷 (\(ctx))")
+                        XCTAssertLessThanOrEqual(sysTitle.maxX, sysBadge.minX + 0.5, "系統卡片標題與標籤重疊 (\(ctx))")
+                        XCTAssertLessThanOrEqual(sysBadge.maxX, sysCard.maxX + 0.5, "系統卡片標籤超出卡片右緣 (\(ctx))")
+                    } else {
+                        XCTFail("缺少系統引擎卡片度量 (\(ctx))")
+                    }
+
+                    let card = box.frames[.kokoroEntryCard]
+                    let title = box.frames[.kokoroEntryTitle]
+                    let badge = box.frames[.kokoroEntryBadge]
+                    XCTAssertNotNil(card, "缺少 kokoroEntryCard (\(ctx))")
+                    XCTAssertNotNil(title, "缺少 kokoroEntryTitle (\(ctx))")
+                    XCTAssertNotNil(badge, "缺少 kokoroEntryBadge (\(ctx))")
+                    if let card, let title, let badge {
+                        let badgeTextW = measureNaturalTextWidth(
+                            item.badge,
+                            fontSize: 10,
+                            weight: item.isBusy ? .bold : .medium,
+                            scale: scale,
+                            monospacedDigit: item.isBusy
+                        )
+                        let minBadgeCapsuleW = badgeTextW + s.pt(16)
+                        XCTAssertLessThanOrEqual(card.width, s.pt(240) + 1.0, "卡片寬度不得超過 240pt 可用欄寬 (\(ctx))")
+                        XCTAssertGreaterThanOrEqual(title.width + 1.0, kokoroTitleW, "Kokoro 標題遭擠壓截斷 (\(ctx)): \(title.width) < \(kokoroTitleW)")
+                        XCTAssertGreaterThanOrEqual(badge.width + 1.0, minBadgeCapsuleW, "Kokoro 徽章遭擠壓截斷 (\(ctx)): \(badge.width) < \(minBadgeCapsuleW)")
+                        XCTAssertLessThanOrEqual(title.maxY, badge.minY + 0.5, "標題與狀態徽章應上下分行不重疊 (\(ctx))")
+                        XCTAssertGreaterThanOrEqual(title.minX, card.minX - 0.5, "標題超出卡片左緣 (\(ctx))")
+                        XCTAssertLessThanOrEqual(title.maxX, card.maxX + 0.5, "標題超出卡片右緣 (\(ctx))")
+                        XCTAssertGreaterThanOrEqual(badge.minX, card.minX - 0.5, "徽章超出卡片左緣 (\(ctx))")
+                        XCTAssertLessThanOrEqual(badge.maxX, card.maxX + 0.5, "徽章超出卡片右緣 (\(ctx))")
+                    }
+                }
+            }
+        }
+    }
 }

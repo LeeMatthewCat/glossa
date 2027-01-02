@@ -273,4 +273,105 @@ final class OnboardingPerfTests: XCTestCase {
         XCTAssertLessThan(resizeMs / 30.0, 8.0, "側欄寬度動畫單幀排版應低於 8ms")
         XCTAssertLessThan(totalMs, 700.0, "完整 4-1 ＋ 4-2 基準總耗時不應退化超過 700ms（優化前基準 ~1050ms）")
     }
+
+    func testAllUnitsAllFontSizesAndZoomsHaveNoDescenderClippingAndNoWrapCliff() {
+        let fontSizes = ReaderFontSize.allCases // 17, 20, 23, 26 pt
+        let scales: [CGFloat] = [0.8, 0.9, 1.0, 1.1, 1.2, 1.3]
+        let candidateWidths: [CGFloat] = [260, 420.5, 420.0, 501.5, 501.0, 653.5, 653.0, 740.75, 740.0, 820]
+
+        var descenderClipFailures: [String] = []
+        var nonIntegerHeightFailures: [String] = []
+        var wrapCliffFailures: [String] = []
+
+        for unit in OnboardingArticleFixture.allUnits {
+            let precomputed = OnboardingPrecomputedSentence.forUnit(unit)
+            let kind: FocusUnitKind = unit.isTitle ? .title : .paragraph
+            let weight: Font.Weight = unit.isTitle ? .bold : .regular
+            let weightCode = OnboardingCTLineCache.weightCode(for: weight)
+
+            for fontSizeCase in fontSizes {
+                for scale in scales {
+                    let scaler = InterfaceScaler(scale)
+                    let scaledBody = scaler.fontSize(fontSizeCase.bodyFontSize)
+                    let resolvedFontSize = RichFontMetrics.fontSize(
+                        for: kind,
+                        baseBodySize: scaledBody,
+                        isFocused: unit.id == 0
+                    )
+                    let fontKey = OnboardingCTLineCache.fontKey(fontSize: resolvedFontSize, weightCode: weightCode)
+                    let fm = OnboardingCTLineCache.metrics(for: fontKey)
+                    let ctFont = fm.font as CTFont
+                    let bbox = CTFontGetBoundingBox(ctFont)
+                    let realGlyphDescent = max(CTFontGetDescent(ctFont), max(0, -bbox.minY))
+                    let strokeHalf = max(0.5, 0.75 * scale)
+
+                    let measured = OnboardingMeasuredSentence.build(
+                        unitId: unit.id,
+                        precomputed: precomputed,
+                        fontSize: resolvedFontSize,
+                        fontWeight: weight,
+                        accentIds: [],
+                        highlightStyles: precomputed.baseHighlights,
+                        interfaceScale: scale
+                    )
+
+                    for width in candidateWidths {
+                        let fitted = measured.sizeThatFits(maxWidth: width)
+                        let floored = measured.sizeThatFits(maxWidth: floor(width))
+
+                        if abs(fitted.height - ceil(fitted.height)) > 0.0001 {
+                            nonIntegerHeightFailures.append("u\(unit.id) \(Int(fontSizeCase.bodyFontSize))pt \(Int(scale * 100))% w=\(width): h=\(fitted.height)")
+                        }
+
+                        var rowsAtWidth = 0
+                        measured.forEachRow(maxWidth: width) { _, _, _, _ in
+                            rowsAtWidth += 1
+                            return true
+                        }
+                        var rowsAtFloored = 0
+                        measured.forEachRow(maxWidth: floor(width)) { _, _, _, _ in
+                            rowsAtFloored += 1
+                            return true
+                        }
+                        if rowsAtWidth != rowsAtFloored || fitted.height != floored.height {
+                            wrapCliffFailures.append(
+                                "u\(unit.id) \(Int(fontSizeCase.bodyFontSize))pt \(Int(scale * 100))% w=\(width): rows \(rowsAtWidth) vs \(rowsAtFloored), h \(fitted.height) vs \(floored.height)"
+                            )
+                        }
+
+                        // 檢查末行每個片段的真實字形底緣與外擴 pill 邊框下緣（含描邊半寬）皆不得超出 fitted.height
+                        var maxGlyphBottom: CGFloat = 0
+                        var maxPillBottom: CGFloat = 0
+                        var minPillTop: CGFloat = .infinity
+                        measured.forEachPlacedPiece(maxWidth: width) { piece, rect in
+                            switch piece.kind {
+                            case .word:
+                                let baselineY = rect.minY + measured.wordPadV + piece.ascent
+                                maxGlyphBottom = max(maxGlyphBottom, baselineY + realGlyphDescent)
+                                maxPillBottom = max(maxPillBottom, rect.maxY + measured.wordPadV + strokeHalf)
+                                minPillTop = min(minPillTop, rect.minY - measured.wordPadV - strokeHalf)
+                            case .nonWord:
+                                let baselineY = rect.minY + piece.ascent
+                                maxGlyphBottom = max(maxGlyphBottom, baselineY + realGlyphDescent)
+                            }
+                            return true
+                        }
+                        if maxGlyphBottom > fitted.height + 0.001 || maxPillBottom > fitted.height + 0.001 || minPillTop < -0.001 {
+                            descenderClipFailures.append(
+                                String(
+                                    format: "u%d %dpt %d%% w=%.2f: minPillTop=%.2f maxGlyphBottom=%.2f maxPillBottom=%.2f fittedH=%.2f",
+                                    unit.id, Int(fontSizeCase.bodyFontSize), Int((scale * 100).rounded()),
+                                    width, minPillTop, maxGlyphBottom, maxPillBottom, fitted.height
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        XCTAssertTrue(nonIntegerHeightFailures.isEmpty, "高度必須向上取整為整數：\n\(nonIntegerHeightFailures.prefix(10).joined(separator: "\n"))")
+        XCTAssertTrue(wrapCliffFailures.isEmpty, "不可存在浮點寬度 wrap cliff：\n\(wrapCliffFailures.prefix(10).joined(separator: "\n"))")
+        XCTAssertTrue(descenderClipFailures.isEmpty, "字形下緣與外框不可超出容器高度（含 Unit 3 'simply by reading.'）：\n\(descenderClipFailures.prefix(10).joined(separator: "\n"))")
+    }
 }

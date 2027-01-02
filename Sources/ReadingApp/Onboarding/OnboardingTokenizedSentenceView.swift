@@ -165,10 +165,12 @@ enum OnboardingCTLineCache {
         let font = NSFont(descriptor: descriptor, size: size) ?? base
         let ctFont = font as CTFont
         let ascent = CTFontGetAscent(ctFont)
-        let descent = CTFontGetDescent(ctFont)
-        let leading = CTFontGetLeading(ctFont)
-        let lineHeight = ceil(ascent + descent + leading)
-        let metrics = FontMetrics(font: font, ascent: ascent, descent: descent, lineHeight: lineHeight)
+        let rawDescent = CTFontGetDescent(ctFont)
+        let bboxDescent = max(0, -CTFontGetBoundingBox(ctFont).minY)
+        let effectiveDescent = max(rawDescent, bboxDescent)
+        let leading = max(0, CTFontGetLeading(ctFont))
+        let lineHeight = ceil(ascent + effectiveDescent + leading)
+        let metrics = FontMetrics(font: font, ascent: ascent, descent: effectiveDescent, lineHeight: lineHeight)
         fontCache[key] = metrics
         return metrics
     }
@@ -217,6 +219,12 @@ struct OnboardingMeasuredSentence: @unchecked Sendable {
     let verticalSpacing: CGFloat
     let wordPadH: CGFloat
     let wordPadV: CGFloat
+    let verticalInset: CGFloat
+
+    /// 統一折行寬度（取整避免 `sizeThatFits`、`placeSubviews` 與 `Canvas` 間的浮點 wrap cliff）。
+    static func effectiveMaxWidth(_ maxWidth: CGFloat) -> CGFloat {
+        maxWidth.isFinite ? floor(maxWidth) : maxWidth
+    }
 
     struct CacheKey: Hashable {
         let unitId: Int
@@ -329,12 +337,14 @@ struct OnboardingMeasuredSentence: @unchecked Sendable {
             measuredClusters.append(MeasuredCluster(width: x, height: maxH, pieces: pieces))
         }
 
+        let verticalInset = ceil(padV + max(0.5, 0.75 * interfaceScale))
         let built = OnboardingMeasuredSentence(
             clusters: measuredClusters,
             horizontalSpacing: max(s.pt(4), fontSize * 0.27),
             verticalSpacing: fontSize * 0.34,
             wordPadH: padH,
-            wordPadV: padV
+            wordPadV: padV,
+            verticalInset: verticalInset
         )
         cache[cacheKey] = built
         return built
@@ -346,9 +356,10 @@ struct OnboardingMeasuredSentence: @unchecked Sendable {
         maxWidth: CGFloat,
         _ body: (_ range: Range<Int>, _ rowWidth: CGFloat, _ rowY: CGFloat, _ rowHeight: CGFloat) -> Bool
     ) {
+        let wrapWidth = Self.effectiveMaxWidth(maxWidth)
         let count = clusters.count
         var rowStart = 0
-        var currentY: CGFloat = 0
+        var currentY: CGFloat = verticalInset
 
         while rowStart < count {
             var rowWidth: CGFloat = 0
@@ -357,7 +368,7 @@ struct OnboardingMeasuredSentence: @unchecked Sendable {
             while rowEnd < count {
                 let c = clusters[rowEnd]
                 let nextW = rowWidth == 0 ? c.width : rowWidth + horizontalSpacing + c.width
-                if rowWidth > 0 && nextW > maxWidth { break }
+                if rowWidth > 0 && nextW > wrapWidth { break }
                 rowWidth = nextW
                 if c.height > rowHeight { rowHeight = c.height }
                 rowEnd += 1
@@ -398,18 +409,19 @@ struct OnboardingMeasuredSentence: @unchecked Sendable {
 
     func sizeThatFits(maxWidth: CGFloat) -> CGSize {
         var maxRowWidth: CGFloat = 0
-        var totalHeight: CGFloat = 0
+        var contentHeight: CGFloat = 0
         var rowCount = 0
 
         forEachRow(maxWidth: maxWidth) { _, rowWidth, _, rowHeight in
             if rowWidth > maxRowWidth { maxRowWidth = rowWidth }
-            totalHeight += rowHeight
+            contentHeight += rowHeight
             rowCount += 1
             return true
         }
         if rowCount > 1 {
-            totalHeight += verticalSpacing * CGFloat(rowCount - 1)
+            contentHeight += verticalSpacing * CGFloat(rowCount - 1)
         }
+        let totalHeight = rowCount == 0 ? 0 : ceil(verticalInset * 2 + contentHeight)
         return CGSize(width: maxWidth.isFinite ? maxWidth : maxRowWidth, height: totalHeight)
     }
 
@@ -442,7 +454,17 @@ struct OnboardingMeasuredSentence: @unchecked Sendable {
     }
 }
 
-/// 1~3 子視圖（Canvas + 可選單字鼠標錨點 + 可選跨句連線座標錨點）的極速折行 Layout：寬度動畫期間僅執行純算術折行，零 SwiftUI 子視圖量測。
+private enum OnboardingSentenceSubviewRole: Equatable {
+    case canvas
+    case cursor
+    case corefAnchor(OnboardingCorefGeomAnchor)
+}
+
+private struct OnboardingSentenceSubviewRoleKey: LayoutValueKey {
+    static let defaultValue: OnboardingSentenceSubviewRole = .canvas
+}
+
+/// 以 `LayoutValueKey` 明確標記 Canvas、單字鼠標與跨句連線座標錨點子視圖，避免鼠標卸載造成索引錯位。
 private struct OnboardingSentenceCanvasLayout: Layout {
     let measured: OnboardingMeasuredSentence
     let cursorTokenId: Int?
@@ -453,30 +475,41 @@ private struct OnboardingSentenceCanvasLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard !subviews.isEmpty else { return }
-        subviews[0].place(
-            at: bounds.origin,
-            anchor: .topLeading,
-            proposal: ProposedViewSize(width: bounds.width, height: bounds.height)
-        )
-        var nextIndex = 1
-        if let cursorTokenId, nextIndex < subviews.count {
-            if let center = measured.centerOfWordToken(cursorTokenId, maxWidth: bounds.width) {
-                subviews[nextIndex].place(
-                    at: CGPoint(x: bounds.minX + center.x, y: bounds.minY + center.y),
-                    anchor: .center,
-                    proposal: .unspecified
+        for subview in subviews {
+            switch subview[OnboardingSentenceSubviewRoleKey.self] {
+            case .canvas:
+                subview.place(
+                    at: bounds.origin,
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: bounds.width, height: bounds.height)
                 )
+            case .cursor:
+                if let cursorTokenId,
+                   let center = measured.centerOfWordToken(cursorTokenId, maxWidth: bounds.width) {
+                    subview.place(
+                        at: CGPoint(x: bounds.minX + center.x, y: bounds.minY + center.y),
+                        anchor: .center,
+                        proposal: .unspecified
+                    )
+                }
+            case .corefAnchor(.antecedentToken(let tokenId)):
+                if let rect = measured.rectOfWordToken(tokenId, maxWidth: bounds.width) {
+                    subview.place(
+                        at: CGPoint(x: bounds.minX + rect.minX, y: bounds.minY + rect.minY),
+                        anchor: .topLeading,
+                        proposal: ProposedViewSize(width: rect.width, height: rect.height)
+                    )
+                }
+            case .corefAnchor:
+                if !reportedTokenIds.isEmpty,
+                   let rect = measured.unionRectOfWordTokens(reportedTokenIds, maxWidth: bounds.width) {
+                    subview.place(
+                        at: CGPoint(x: bounds.minX + rect.minX, y: bounds.minY + rect.minY),
+                        anchor: .topLeading,
+                        proposal: ProposedViewSize(width: rect.width, height: rect.height)
+                    )
+                }
             }
-            nextIndex += 1
-        }
-        if !reportedTokenIds.isEmpty, nextIndex < subviews.count,
-           let rect = measured.unionRectOfWordTokens(reportedTokenIds, maxWidth: bounds.width) {
-            subviews[nextIndex].place(
-                at: CGPoint(x: bounds.minX + rect.minX, y: bounds.minY + rect.minY),
-                anchor: .topLeading,
-                proposal: ProposedViewSize(width: rect.width, height: rect.height)
-            )
         }
     }
 }
@@ -667,6 +700,8 @@ struct OnboardingTokenizedSentenceView: View, Equatable {
         let reportedTokenIds = state.reportedTokenIds
         let measured = state.measured
 
+        let sortedReportedTokenIds = reportedTokenIds.sorted()
+
         OnboardingSentenceCanvasLayout(
             measured: measured,
             cursorTokenId: cursorTokenId,
@@ -679,6 +714,7 @@ struct OnboardingTokenizedSentenceView: View, Equatable {
                 // 單次 withCGContext 批次繪製整句文字，取代每個單字各呼叫一次 saveGState/restoreGState。
                 var textDraws: [(line: CTLine, x: CGFloat, y: CGFloat, isAccent: Bool)] = []
                 textDraws.reserveCapacity(measured.clusters.count * 2)
+                var corefRects: [CGRect] = []
 
                 measured.forEachPlacedPiece(maxWidth: size.width) { piece, rect in
                     switch piece.kind {
@@ -689,10 +725,7 @@ struct OnboardingTokenizedSentenceView: View, Equatable {
                         let isCorefHighlighted = corefHighlightedIds.contains(tokenId)
 
                         if isCorefHighlighted {
-                            let pillRect = rect.insetBy(dx: -measured.wordPadH, dy: -measured.wordPadV)
-                            let pillPath = Path(roundedRect: pillRect, cornerRadius: s.pt(6))
-                            context.fill(pillPath, with: .color(palette.corefBg))
-                            context.stroke(pillPath, with: .color(palette.corefBorder), lineWidth: max(1, 1.5 * uiScale))
+                            corefRects.append(rect)
                         } else if isProperSelected {
                             let pillRect = rect.insetBy(dx: -measured.wordPadH, dy: -measured.wordPadV)
                             let pillPath = Path(roundedRect: pillRect, cornerRadius: s.pt(6))
@@ -743,6 +776,34 @@ struct OnboardingTokenizedSentenceView: View, Equatable {
                     return true
                 }
 
+                // 依視覺行合併連續指代先行詞外框（對齊 ADR-0008 / MergedSpanPillsBackground）。
+                if !corefRects.isEmpty {
+                    let lineTolerance = s.pt(12)
+                    let sortedRects = corefRects.sorted { lhs, rhs in
+                        if abs(lhs.midY - rhs.midY) > lineTolerance { return lhs.midY < rhs.midY }
+                        return lhs.minX < rhs.minX
+                    }
+                    var lineGroups: [[CGRect]] = []
+                    for rect in sortedRects {
+                        if let lastGroup = lineGroups.last, let ref = lastGroup.first, abs(rect.midY - ref.midY) <= lineTolerance {
+                            lineGroups[lineGroups.count - 1].append(rect)
+                        } else {
+                            lineGroups.append([rect])
+                        }
+                    }
+                    let lineWidth = max(1, 1.5 * uiScale)
+                    for group in lineGroups {
+                        guard var union = group.first else { continue }
+                        for r in group.dropFirst() {
+                            union = union.union(r)
+                        }
+                        let pillRect = union.insetBy(dx: -measured.wordPadH, dy: -measured.wordPadV)
+                        let pillPath = Path(roundedRect: pillRect, cornerRadius: s.pt(6))
+                        context.fill(pillPath, with: .color(palette.corefBg))
+                        context.stroke(pillPath, with: .color(palette.corefBorder), lineWidth: lineWidth)
+                    }
+                }
+
                 context.withCGContext { cg in
                     cg.saveGState()
                     cg.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
@@ -760,6 +821,7 @@ struct OnboardingTokenizedSentenceView: View, Equatable {
                 }
             }
             .allowsHitTesting(false)
+            .layoutValue(key: OnboardingSentenceSubviewRoleKey.self, value: .canvas)
 
             if let spec = mountedCursorSpec, let cursorTracker {
                 OnboardingSimulatedCursorOverlay(
@@ -773,16 +835,32 @@ struct OnboardingTokenizedSentenceView: View, Equatable {
                     cursorTracker: cursorTracker,
                     anchorTarget: spec.anchorTarget
                 )
+                .layoutValue(key: OnboardingSentenceSubviewRoleKey.self, value: .cursor)
             }
 
-            if !reportedTokenIds.isEmpty, let anchorReport {
-                GeometryReader { geo in
-                    Color.clear.preference(
-                        key: OnboardingCorefGeomPreferenceKey.self,
-                        value: [anchorReport.key: geo.frame(in: .named(anchorReport.coordinateSpaceName))]
-                    )
+            if !sortedReportedTokenIds.isEmpty, let anchorReport {
+                if anchorReport.key == .antecedentWord {
+                    ForEach(sortedReportedTokenIds, id: \.self) { tokenId in
+                        let tokenAnchor = OnboardingCorefGeomAnchor.antecedentToken(tokenId)
+                        GeometryReader { geo in
+                            Color.clear.preference(
+                                key: OnboardingCorefGeomPreferenceKey.self,
+                                value: [tokenAnchor: geo.frame(in: .named(anchorReport.coordinateSpaceName))]
+                            )
+                        }
+                        .allowsHitTesting(false)
+                        .layoutValue(key: OnboardingSentenceSubviewRoleKey.self, value: .corefAnchor(tokenAnchor))
+                    }
+                } else {
+                    GeometryReader { geo in
+                        Color.clear.preference(
+                            key: OnboardingCorefGeomPreferenceKey.self,
+                            value: [anchorReport.key: geo.frame(in: .named(anchorReport.coordinateSpaceName))]
+                        )
+                    }
+                    .allowsHitTesting(false)
+                    .layoutValue(key: OnboardingSentenceSubviewRoleKey.self, value: .corefAnchor(anchorReport.key))
                 }
-                .allowsHitTesting(false)
             }
         }
     }

@@ -1,6 +1,26 @@
 import SwiftUI
 import ReadingCore
 
+enum OnboardingVoiceCardFrameKey: Hashable, Sendable {
+    case systemCard
+    case systemTitle
+    case systemBadge
+    case kokoroReadyCard
+    case kokoroReadyTitle
+    case kokoroReadyBadge
+    case kokoroEntryCard
+    case kokoroEntryTitle
+    case kokoroEntryBadge
+}
+
+struct OnboardingVoiceCardFramesPreferenceKey: PreferenceKey {
+    static var defaultValue: [OnboardingVoiceCardFrameKey: CGRect] { [:] }
+
+    static func reduce(value: inout [OnboardingVoiceCardFrameKey: CGRect], nextValue: () -> [OnboardingVoiceCardFrameKey: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
 // @elyx .scratch/phase7-6-onboarding-redesign/phase7-6-onboarding-flow.elyx#s02SettingsTheme
 /// 4-1 導覽左側設定欄（280pt，統一內距 20pt，對齊 Phase 7-6 四步驟：主題 → 縮放 → 字級 → 語音）。
 struct OnboardingSidebarView: View {
@@ -427,6 +447,18 @@ struct OnboardingSidebarView: View {
 
     // MARK: - Step ④ Voice Model, System Voice & Speech Rate (s05a)
 
+    private static let voiceSidebarCoordinateSpace = "onboardingVoiceSidebar"
+
+    private func voiceFrameReporter(_ key: OnboardingVoiceCardFrameKey) -> some View {
+        GeometryReader { geo in
+            Color.clear.preference(
+                key: OnboardingVoiceCardFramesPreferenceKey.self,
+                value: [key: geo.frame(in: .named(Self.voiceSidebarCoordinateSpace))]
+            )
+        }
+        .allowsHitTesting(false)
+    }
+
     private var voiceSelectionPane: some View {
         let dlState = controller.kokoroDownloadState
         let isBusy = dlState.isBusy
@@ -498,22 +530,30 @@ struct OnboardingSidebarView: View {
             }
             .padding(.top, s.pt(10))
         }
+        .coordinateSpace(name: Self.voiceSidebarCoordinateSpace)
     }
 
     private func systemEngineCard(isFallback: Bool) -> some View {
         VStack(alignment: .leading, spacing: s.pt(3)) {
-            HStack {
+            HStack(spacing: s.pt(6)) {
                 Text("macOS 系統朗讀")
                     .font(s.font(12.5, weight: .bold))
                     .foregroundStyle(isFallback ? palette.inkPrimary : palette.accent)
-                Spacer()
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                    .background(voiceFrameReporter(.systemTitle))
+                Spacer(minLength: s.pt(4))
                 Text(isFallback ? "暫代朗讀" : "使用中 ✓")
                     .font(s.font(10.5, weight: isFallback ? .regular : .bold))
                     .foregroundStyle(isFallback ? palette.inkMuted : palette.accent)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .background(voiceFrameReporter(.systemBadge))
             }
             Text(isFallback ? "目前：\(controller.resolvedOnboardingSystemVoiceDisplayName)" : "免下載、立即選聲線朗讀")
                 .font(s.font(11))
                 .foregroundStyle(isFallback ? palette.inkMuted : palette.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, s.pt(11))
         .padding(.vertical, s.pt(9))
@@ -523,18 +563,25 @@ struct OnboardingSidebarView: View {
             RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                 .stroke(isFallback ? palette.borderHairline : palette.accent, lineWidth: isFallback ? 1 : 1.2)
         )
+        .background(voiceFrameReporter(.systemCard))
     }
 
     private var kokoroReadyEngineCard: some View {
         VStack(alignment: .leading, spacing: s.pt(4)) {
-            HStack {
+            HStack(spacing: s.pt(6)) {
                 Text("Kokoro-82M 神經語音")
                     .font(s.font(12.5, weight: .bold))
                     .foregroundStyle(palette.accent)
-                Spacer()
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                    .background(voiceFrameReporter(.kokoroReadyTitle))
+                Spacer(minLength: s.pt(4))
                 Text("已就緒 ✓")
                     .font(s.font(10.5, weight: .bold))
                     .foregroundStyle(palette.hlMasteredDot)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .background(voiceFrameReporter(.kokoroReadyBadge))
             }
             Text(
                 controller.kokoroDownloadState == .ready(installedBeforeOnboarding: true)
@@ -553,6 +600,7 @@ struct OnboardingSidebarView: View {
             RoundedRectangle(cornerRadius: s.pt(10), style: .continuous)
                 .stroke(palette.accent, lineWidth: 1.2)
         )
+        .background(voiceFrameReporter(.kokoroReadyCard))
     }
 
     private var kokoroEngineEntryCard: some View {
@@ -588,34 +636,45 @@ struct OnboardingSidebarView: View {
                 }
             }
         } label: {
-            VStack(alignment: .leading, spacing: s.pt(3.5)) {
-                HStack(spacing: s.pt(6)) {
-                    Text("Kokoro-82M 神經語音")
-                        .font(s.font(12.5, weight: .bold))
-                        .foregroundStyle(isBusy ? palette.accent : palette.inkPrimary)
-                        .lineLimit(1)
-                    Spacer(minLength: s.pt(4))
+            VStack(alignment: .leading, spacing: s.pt(6)) {
+                Text("Kokoro-82M 神經語音")
+                    .font(s.font(12.5, weight: .bold))
+                    .foregroundStyle(isBusy ? palette.accent : palette.inkPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(voiceFrameReporter(.kokoroEntryTitle))
+
+                Text(descText)
+                    .font(s.font(11))
+                    .foregroundStyle(isBusy ? palette.inkSecondary : palette.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Group {
                     if isBusy {
                         Text(badgeText)
                             .font(s.font(10, weight: .bold))
                             .monospacedDigit()
                             .foregroundStyle(palette.accent)
                             .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, s.pt(8))
+                            .padding(.vertical, s.pt(2.5))
+                            .background(palette.bgSurface.opacity(0.65), in: Capsule())
+                            .overlay(Capsule().stroke(palette.accent.opacity(0.35), lineWidth: 1))
                     } else {
                         Text(badgeText)
-                            .font(s.font(10))
+                            .font(s.font(10, weight: .medium))
                             .foregroundStyle(palette.inkPrimary)
                             .lineLimit(1)
-                            .padding(.horizontal, s.pt(7))
-                            .padding(.vertical, s.pt(2))
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, s.pt(8))
+                            .padding(.vertical, s.pt(2.5))
                             .background(palette.bgSurfaceSoft, in: Capsule())
                             .overlay(Capsule().stroke(palette.borderStrong, lineWidth: 1))
                     }
                 }
-                Text(descText)
-                    .font(s.font(11))
-                    .foregroundStyle(isBusy ? palette.inkSecondary : palette.inkMuted)
-                    .fixedSize(horizontal: false, vertical: true)
+                .background(voiceFrameReporter(.kokoroEntryBadge))
             }
             .padding(.horizontal, s.pt(11))
             .padding(.vertical, s.pt(9))
@@ -630,6 +689,7 @@ struct OnboardingSidebarView: View {
         .buttonStyle(.plain)
         .disabled(isBusy)
         .pointingHandHover()
+        .background(voiceFrameReporter(.kokoroEntryCard))
     }
 
     private func systemVoiceRow(option: OnboardingSystemVoiceOption) -> some View {
